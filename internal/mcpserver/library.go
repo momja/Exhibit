@@ -56,28 +56,29 @@ func (t *tools) searchArtifacts(ctx context.Context, _ *mcp.CallToolRequest, in 
 }
 
 func (t *tools) createArtifact(ctx context.Context, _ *mcp.CallToolRequest, in createInput) (*mcp.CallToolResult, any, error) {
-	var created patchResponse
-	if err := t.call(ctx, http.MethodPost, "/api/artifacts", in, &created); err != nil {
+	created, err := t.writeSource(ctx, http.MethodPost, "/api/artifacts", in)
+	if err != nil {
 		return nil, nil, err
-	}
-	if created.Artifact.ID == "" {
-		return nil, nil, errors.New("Exhibit returned no artifact id after creation. Search the library before creating another artifact")
 	}
 	if _, err := artifactPath(created.Artifact.ID, ""); err != nil {
-		return nil, nil, err
+		return nil, nil, errors.New("Exhibit returned no valid artifact id. Use search_artifacts and get_artifact before creating another artifact")
 	}
 	defer t.lockArtifact(created.Artifact.ID)()
 	r := t.revisions(created.Artifact.ID)
-	r.sourceRevision = created.Artifact.SourceRevision
+	r.pinSource(created.Artifact.SourceRevision, created.sourceSnapshot)
 	t.remember(created.Artifact.ID, r)
+	note := "Created the artifact."
+	if len(created.NetworkFootprint) != 0 {
+		note += " Network origins found in the document must be approved by the owner in Exhibit before the artifact can reach them."
+	}
 	return jsonText(struct {
 		ID               string   `json:"id"`
 		NetworkFootprint []string `json:"network_footprint"`
-		Note             string   `json:"note"`
+		sourceReceipt
 	}{
 		ID:               created.Artifact.ID,
 		NetworkFootprint: created.NetworkFootprint,
-		Note:             "Created the artifact. Network origins found in the document must be approved by the owner in Exhibit before the artifact can reach them.",
+		sourceReceipt:    t.receipt(created.Artifact.ID, created.sourceMetadata, note, in.Setup, true),
 	})
 }
 

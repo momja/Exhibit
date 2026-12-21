@@ -162,15 +162,16 @@ type VendorConnectionSpec struct {
 }
 
 type vendorFlow struct {
-	ownerID        int64
-	provider       string
-	binding        [32]byte
-	expires        time.Time
-	cleanupExpires time.Time
-	resultID       string
-	request        VendorFlowRequest
-	setup          SetupContext
-	repair         *store.ConnectionRecord
+	ownerID             int64
+	provider            string
+	binding             [32]byte
+	expires             time.Time
+	cleanupExpires      time.Time
+	resultID            string
+	awaitingReplacement bool
+	request             VendorFlowRequest
+	setup               SetupContext
+	repair              *store.ConnectionRecord
 }
 
 type VendorProviderInfo struct {
@@ -224,7 +225,7 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 	if ownerID <= 0 || binding == "" {
 		return nil, ErrInvalid
 	}
-	if err := s.validateSetup(ctx, ownerID, setup); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, setup, "vendor", provider); err != nil {
 		return nil, err
 	}
 	raw, ok := s.cfg.Vendor.Providers[provider]
@@ -238,6 +239,9 @@ func (s *Service) BeginVendorFor(ctx context.Context, ownerID int64, provider st
 		}
 		if repair.Kind != "vendor" || repair.Provider != provider {
 			return nil, ErrInvalid
+		}
+		if setup.Review != nil && !s.matchesConnectionRequest(repair) {
+			return nil, store.ErrSetupConflict
 		}
 		r, c, err := s.readCredential(repair)
 		if err != nil {
@@ -364,7 +368,7 @@ func (s *Service) CompleteVendorFor(ctx context.Context, ownerID int64, binding,
 	if !ok || flow.ownerID != ownerID || !flow.expires.After(s.cfg.Now()) || subtle.ConstantTimeCompare(hash[:], flow.binding[:]) != 1 {
 		return nil, false, nil, fmt.Errorf("%w: managed OAuth session expired or did not match this browser", ErrInvalid)
 	}
-	if err := s.validateSetup(ctx, ownerID, flow.setup); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, flow.setup, "vendor", flow.provider); err != nil {
 		if flow.resultID == "" {
 			err = errors.Join(err, s.abortVendorFlow(ctx, flow))
 		}
@@ -378,6 +382,9 @@ func (s *Service) CompleteVendorFor(ctx context.Context, ownerID int64, binding,
 		c, err := s.metadata(ctx, record)
 		return c, true, &flow.setup, err
 	}
+	if flow.awaitingReplacement {
+		return nil, false, &flow.setup, &ReplacementRequired{ID: id}
+	}
 	engine, err := s.vendorEngine(flow.request.Spec.Engine)
 	if err != nil {
 		return nil, false, nil, err
@@ -390,22 +397,44 @@ func (s *Service) CompleteVendorFor(ctx context.Context, ownerID int64, binding,
 	if err := s.cfg.Store.UpdatePendingVendorConnection(ctx, pendingVendorConnection(flow)); err != nil {
 		return nil, false, nil, errors.Join(err, s.abortVendorFlow(ctx, flow))
 	}
+	if flow.repair != nil {
+		// A managed reference identifies a vendor authorization, not the
+		// underlying user. Pause before transferring any existing access.
+		if err := s.checkReplacement(ctx, flow.repair, flow.setup); err != nil {
+			return nil, false, nil, errors.Join(err, s.abortVendorFlow(ctx, flow))
+		}
+		flow.awaitingReplacement = true
+		s.mu.Lock()
+		s.vendorFlows[id] = flow
+		s.mu.Unlock()
+		return nil, false, &flow.setup, &ReplacementRequired{ID: id}
+	}
+	c, err := s.saveReadyVendor(ctx, flow, name, limits)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	return c, true, &flow.setup, nil
+}
+
+// Caller holds the flow lock. Once the local transaction commits, failure
+// to retire the previous authorization is a retryable maintenance job.
+func (s *Service) saveReadyVendor(ctx context.Context, flow vendorFlow, name string, limits Limits) (*Connection, error) {
+	id := flow.request.ID
 	c, err := s.completeVendorFlow(ctx, flow, name, limits)
 	if err != nil {
-		var pending *vendorRetirementPending
-		if errors.As(err, &pending) {
-			return nil, false, &flow.setup, err
-		}
-		return nil, false, nil, errors.Join(err, s.abortVendorFlow(ctx, flow))
+		return nil, errors.Join(err, s.abortVendorFlow(ctx, flow))
 	}
+	flow.awaitingReplacement = false
 	flow.resultID = c.ID
 	s.mu.Lock()
 	s.vendorFlows[id] = flow
 	s.mu.Unlock()
 	// If this bookkeeping fails, maintenance recognizes the saved reference
 	// and discards the pending row without revoking the adopted account.
-	_ = s.cfg.Store.DeletePendingVendorConnection(ctx, ownerID, id)
-	return c, true, &flow.setup, nil
+	if flow.repair == nil || flow.repair.ExternalRef == flow.request.ExternalRef {
+		_ = s.cfg.Store.DeletePendingVendorConnection(ctx, flow.ownerID, id)
+	}
+	return c, nil
 }
 
 func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name string, limits Limits) (*Connection, error) {
@@ -413,10 +442,7 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 	if strings.TrimSpace(name) == "" {
 		name = flow.request.Spec.Name
 	}
-	if err := s.validateSetup(ctx, ownerID, flow.setup); err != nil {
-		return nil, err
-	}
-	engine, err := s.vendorEngine(flow.request.Spec.Engine)
+	setup, err := s.validateSetup(ctx, ownerID, flow.setup, "vendor", flow.provider)
 	if err != nil {
 		return nil, err
 	}
@@ -441,21 +467,27 @@ func (s *Service) completeVendorFlow(ctx context.Context, flow vendorFlow, name 
 		if specErr != nil {
 			return nil, specErr
 		}
-		// Retire the previous remote account before losing its durable identity.
-		// A refusal leaves this flow retryable and all local grants intact.
 		if previous.ExternalRef != ref {
-			if err := engine.Revoke(ctx, previous); err != nil {
-				return nil, &vendorRetirementPending{err}
-			}
+			repair.retirement = s.retireVendorAccount(flow, previous)
 		}
+		repair.setup = setup
 		c, err = s.repairCredential(ctx, repair, credential{VendorConnectionID: ref})
+		if err == nil && repair.retirement != nil {
+			// Cleanup checks ownership and leaves the durable job in place
+			// if the provider refuses, times out, or this request is cancelled.
+			_ = s.cleanupVendorConnection(ctx, *repair.retirement)
+		}
 	} else {
-		c, err = s.saveVendor(ctx, ownerID, name, flow.request.Provider, flow.request.OwnerTag, ref, flow.request.Spec, limits)
+		c, err = s.saveVendorForSetup(ctx, ownerID, name, flow.request.Provider, flow.request.OwnerTag, ref, flow.request.Spec, limits, setup)
 	}
 	return c, err
 }
 
 func (s *Service) saveVendor(ctx context.Context, ownerID int64, name, provider, ownerTag, ref string, spec VendorProvider, limits Limits) (*Connection, error) {
+	return s.saveVendorForSetup(ctx, ownerID, name, provider, ownerTag, ref, spec, limits, nil)
+}
+
+func (s *Service) saveVendorForSetup(ctx context.Context, ownerID int64, name, provider, ownerTag, ref string, spec VendorProvider, limits Limits, setup *store.ConnectionSetup) (*Connection, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 100 || !validVendorReference(ref) {
 		return nil, ErrInvalid
@@ -479,7 +511,7 @@ func (s *Service) saveVendor(ctx context.Context, ownerID int64, name, provider,
 		spec.Origins[i] = normalized
 	}
 	r := recipe{Origins: append([]string{}, spec.Origins...), Header: "Authorization", Scheme: "Bearer ", Sensitivity: "personal", DailyLimit: spec.DailyLimit, CacheSeconds: spec.CacheMinutes * 60, VendorProvider: provider, VendorEngine: spec.Engine, VendorSpec: &spec, VendorOwnerTag: ownerTag}
-	return s.save(ctx, ownerID, name, provider, "vendor", r, credential{VendorConnectionID: ref}, limits)
+	return s.saveForSetup(ctx, ownerID, name, provider, "vendor", r, credential{VendorConnectionID: ref}, limits, setup)
 }
 
 func (s *Service) vendorConnectionSpec(rec *store.ConnectionRecord, r recipe, c credential) (VendorConnectionSpec, error) {

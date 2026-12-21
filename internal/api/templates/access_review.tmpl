@@ -1,0 +1,38 @@
+{{/* Outside the swap: the dialog, focus owner and live artifact never move. */}}
+{{define "accessReview"}}
+<dialog class="modal-dialog modal-sheet access-review" id="access-review" data-controller="modal" aria-labelledby="access-title" aria-describedby="access-intro">
+  <div class="modal-header">
+    <div>
+      <bdi class="access-artifact">{{.Title}}</bdi>
+      <h2 id="access-title" class="font-headline" tabindex="-1" autofocus>{{if and .Setup.Updated .NeedsReview}}{{msg "templates.accessReview.updated"}}{{else}}{{msg "templates.accessReview.heading"}}{{end}}</h2>
+    </div>
+    {{template "modalClose"}}
+  </div>
+  <div class="modal-body">
+    <p id="access-intro">{{if or .Setup.Connections .Setup.AI}}{{msgHTML "templates.accessReview.requested" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{else}}{{msgHTML "templates.accessReview.siteScan" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{end}}</p>
+    <div data-access-review-target="items" data-action="click->access-review#account">{{template "accessReviewItems" .}}</div>
+    <button type="button" class="connect-text" data-access-review-target="all" data-action="access-review#showAll" hidden>{{msg "templates.accessReview.all"}}</button>
+  </div>
+  <div class="modal-footer">
+    <p class="access-error" role="alert" data-access-review-target="error" hidden>
+      <span>{{msg "templates.accessReview.changed"}}</span>
+      <a href="/artifacts/{{.Setup.ArtifactID}}" data-access-review-target="latest">{{msg "templates.accessReview.openLatest"}}</a>
+    </p>
+    <div class="text-action-row access-finish">
+      <p class="form-help">{{msg "templates.accessReview.return"}}</p>
+      <button type="button" class="btn btn-sec" data-modal-dismiss data-access-review-target="later">{{msg "templates.accessReview.later"}}</button>
+      <button type="button" class="btn" data-modal-dismiss data-access-review-target="done" data-done-label="{{msg "templates.common.done"}}" hidden>{{msg "templates.accessReview.open"}}</button>
+    </div>
+    <span class="sr-only" role="status" data-access-review-target="status"></span>
+  </div>
+</dialog>
+{{end}}
+
+{{define "accessReviewItems"}}
+<div class="request-list" data-setup-id="{{.Setup.ID}}" data-revision="{{.Revision}}">
+  {{if .Shared}}<p class="access-warning">{{msg "templates.accessReview.shared"}}</p>{{end}}
+  {{if .SharedData}}<p class="access-warning">{{msg "templates.accessReview.sharedData"}}</p>{{end}}
+  {{if .AnySite}}<p class="access-warning">{{msg "templates.accessReview.anySite"}}</p>{{end}}
+  {{template "accessRequests" .Items}}
+</div>
+{{end}}

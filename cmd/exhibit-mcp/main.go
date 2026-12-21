@@ -1,5 +1,5 @@
 // Command exhibit-mcp runs the optional Streamable HTTP MCP service.
-// Configure it with EXHIBIT_URL, MCP_PUBLIC_URL, MCP_ADDR and
+// Configure it with EXHIBIT_URL, EXHIBIT_PUBLIC_URL, MCP_PUBLIC_URL, MCP_ADDR and
 // MAX_REQUEST_BODY_BYTES, plus EXHIBIT_AI_KINDS ("complete,decide", or a
 // subset, and "images" when complete() accepts images) naming the
 // window.exhibit.ai kinds the core offers, so the agent instructions teach

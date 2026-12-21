@@ -29,9 +29,12 @@
      asset, never a CDN. Loaded only for the owner: a recipient's page has no
      share controls and cannot approve an origin, so nothing on it changes
      and it should not carry the library that refreshes them. */}}
-{{if or .Share .RelayEnabled .ModifyChrome}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
+{{if or .Share .RelayEnabled .ModifyChrome .Review}}<script src="{{asset "htmx/htmx.min.js"}}"></script>{{end}}
 </head>
-<body class="pip-inset" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"{{if .RelayEnabled}} data-controller="relay-host" data-relay-host-frame-selector-value="#live-artifact-frame"{{end}}>
+<body class="pip-inset" data-relay-host-artifact-id-value="{{.ID}}" data-relay-host-policy-value="{{.RelayPolicy}}"
+  {{if or .RelayEnabled (not .ReadOnly)}}data-controller="{{if .RelayEnabled}}relay-host{{if not .ReadOnly}} {{end}}{{end}}{{if not .ReadOnly}}access-review{{end}}"{{end}}
+  {{if .RelayEnabled}}data-relay-host-frame-selector-value="#live-artifact-frame"{{end}}
+  {{if not .ReadOnly}}data-access-review-id-value="{{.ID}}"{{with .Review}} data-access-review-setup-value="{{.Setup.ID}}"{{end}}{{if .ResumeReview}} data-access-review-resume-value="true"{{end}}{{end}}>
 {{/* Modify mode's root (Exh-64uv). It wraps the artifact bar, the stage and the
      notices so one controller can own intent, surface and the layout of the
      three together. Only the artifact's owner on an instance with an agent
@@ -55,7 +58,7 @@
        Clipboard read/write is instead proxied through the host via the shim's
        capability bridge, gated by per-artifact first-use approval. Native
        keyboard paste (Ctrl/Cmd+V) is a browser event and works without it. */}}
-  <iframe id="live-artifact-frame" {{if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="lazy" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}" data-source-revision="{{.SourceRevision}}"></iframe>
+  <iframe id="live-artifact-frame" {{if .HoldForReview}}data-review-src{{else if .RelayEnabled}}data-relay-src{{else}}src{{end}}="{{.FrameURL}}" sandbox="allow-scripts allow-forms" loading="lazy" title="{{.Title}}" data-ai-frame data-artifact-channel="{{.ArtifactChannel}}" data-source-revision="{{.SourceRevision}}"></iframe>
   {{/* Layers over the frame, never around it (Exh-64uv): the edge glow, the
        ink and the pen's capture surface are siblings of the iframe, so the
        live frame keeps its node and browsing context through every
@@ -69,6 +72,17 @@
      the artifact bar at the bottom. */}}
 <div class="pip-notices">
 {{template "inferenceBanner"}}
+{{if not .ReadOnly}}
+<div class="banner banner-info" data-access-review-target="notice" role="status" hidden>
+  <i class="ph ph-arrow-clockwise" aria-hidden="true"></i>
+  <div class="banner-body">
+    <span data-access-review-target="update">{{msg "templates.accessReview.update"}}</span>
+    <span data-access-review-target="refresh" hidden>{{msg "templates.accessReview.refresh"}}</span>
+  </div>
+  <a class="banner-action" href="/artifacts/{{.ID}}" target="_blank" rel="noopener noreferrer" data-retry-label="{{msg "templates.common.tryAgain"}}">{{msg "templates.accessReview.openLatest"}}</a>
+  <button type="button" class="banner-action" data-action="access-review#dismiss" aria-label="{{msg "templates.common.dismiss"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+</div>
+{{end}}
 {{/* Unsupported-capability warning (av-yvtb): hidden until the render shim
      reports that the artifact tried something the opaque-origin sandbox can't
      run. Phase 1 detects a Worker({type:'module'}) (browsers refuse it in the
@@ -266,6 +280,7 @@
     </div>
 </dialog>
 
+{{if and .Review .Review.Items}}{{template "accessReview" .Review}}{{end}}
 {{template "networkPrompt"}}
 {{template "inferencePrompt" .Title}}
 {{template "directOpenPrompt" .}}

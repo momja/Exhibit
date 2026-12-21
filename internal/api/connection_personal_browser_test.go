@@ -92,8 +92,8 @@ func TestCustomConnectionSuggestionBrowser(t *testing.T) {
 	defer cancel()
 	require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 844),
 		chromedp.Navigate(app.URL+"/connections?artifact="+id),
-		chromedp.Poll[chromedp.Void](`document.querySelector('.connect-request')?.innerText.includes("reading.example.test")`)))
-	followConnectionStep(t, ctx, `.connect-request a[href*="advanced=1"]`)
+		chromedp.Poll[chromedp.Void](`document.querySelector('[data-connection-request]')?.innerText.includes("reading.example.test")`)))
+	followConnectionStep(t, ctx, `[data-connection-request] a[href*="advanced=1"]`)
 	require.NoError(t, chromedp.Do(ctx,
 		chromedp.Poll[chromedp.Void](`document.querySelector('#connection-kind')?.value === 'bearer' && document.querySelector('#connection-setup').innerText.includes('Show upcoming events.')`),
 		chromedp.Poll[chromedp.Void](`[...document.querySelectorAll('[data-recipes]')].every(section =>
@@ -145,11 +145,14 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 				require.True(t, ok, message)
 			}
 			base := app.URL + "/connections?artifact=" + id
-			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base), chromedp.Poll[chromedp.Void](`!!document.querySelector('.connect-request a')`)))
-			check(`!document.querySelector('#connection-origin, #connection-secret, #connection-header, [name="share_with_recipients"]') && !!document.querySelector('[aria-label="Connect GitHub"]')`, "ordinary setup contains named services and no custom credential or account-sharing inputs")
+			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base), chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-connection-request] a')`)))
+			check(`!document.querySelector('#connection-origin, #connection-secret, #connection-header, [name="share_with_recipients"]') && !!document.querySelector('[aria-label="Review GitHub"]') && !document.querySelector('[aria-label="Connect GitHub"]')`, "the suggested app has one entry and ordinary setup has no custom credential or account-sharing inputs")
 			check(`document.querySelector('.connection-grant').textContent.includes('Linked') && document.body.textContent.includes('Only you can use your accounts') && document.body.textContent.includes('Saved data') && document.documentElement.scrollWidth <= innerWidth`, "personal permission and saved results are distinct, with no horizontal overflow")
-			check(fmt.Sprintf(`(() => { const link = document.querySelector('.connect-request a'); const url = new URL(link.href); return link.textContent === 'Connect account' && url.searchParams.get('artifact') === %q && url.searchParams.get('provider') === 'github'; })()`, id), "agent request offers a concrete setup action tied to the tool")
-			followConnectionStep(t, ctx, `.connect-request a`)
+			check(fmt.Sprintf(`(() => { const link = document.querySelector('[data-connection-request] a'); const url = new URL(link.href); return link.textContent.trim() === 'Review' && link.getAttribute('aria-label') === 'Review GitHub' && url.searchParams.get('artifact') === %q && url.searchParams.get('provider') === 'github'; })()`, id), "agent request offers a concrete setup action tied to the tool")
+			b := connectionBrowser{t, ctx}
+			b.wait(`!document.activeViewTransition && document.getAnimations().length === 0 && document.querySelector('[data-connection-request] img')?.naturalWidth > 0`)
+			b.capture("directory-suggestion", width)
+			followConnectionStep(t, ctx, `[data-connection-request] a`)
 			check(fmt.Sprintf(`new URLSearchParams(location.search).get('artifact') === %q && document.querySelector('#connection-setup .lede strong').textContent === 'My reading list' && document.querySelector('.connect-submit').textContent.includes('Continue to GitHub')`, id), "request navigation preserves the originating tool")
 
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(base+"&advanced=1&provider=bearer"), chromedp.Poll[chromedp.Void](`document.querySelector('#connection-secret')?.disabled === false`)))
@@ -176,6 +179,15 @@ func TestPersonalConnectionsBrowser(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, grants, 1)
 			require.Equal(t, connectionID, grants[0].Connection.ID)
+
+			b.run(chromedp.Navigate(base), chromedp.WaitVisible(chromedp.CSS("[data-dismiss-connection]")))
+			b.wait(`!document.activeViewTransition && document.getAnimations().length === 0`)
+			b.run(chromedp.SendKeys(chromedp.CSS("[data-dismiss-connection]"), "\r"))
+			b.wait(`!document.querySelector('[data-connection-request]') && !!document.querySelector('.connection-grant') &&
+				!!document.querySelector('[aria-label="Connect GitHub"]')`)
+			pending, err := ro.cfg.Connections.Requests().ListArtifactConnectionRequests(ctx, 1, id)
+			require.NoError(t, err)
+			require.Empty(t, pending)
 		})
 	}
 }

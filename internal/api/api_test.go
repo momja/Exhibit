@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/blob"
@@ -33,18 +35,38 @@ func newTestRouterWithBlobDir(t *testing.T) (*Router, string) {
 	return ro, blobDir
 }
 
+// Build the empty schema once for the API suite. Closing the only connection
+// checkpoints the WAL before we read it. Each router opens its own copy with
+// the usual SQLite settings, so even destructive requests stay isolated.
+var emptyRouterDatabase = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "test-api-schema-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "empty.db")
+	st, err := store.OpenSQLite(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
 // newTestRouterAt is newTestRouterWithBlobDir plus the path of the database
 // file, for the tests that need a row the API can no longer produce — a
 // conversation kept before the schema grew a column, say.
 func newTestRouterAt(t *testing.T) (*Router, string, string) {
 	t.Helper()
 
-	f, err := os.CreateTemp("", "test-api-*.db")
+	schema, err := emptyRouterDatabase()
 	require.NoError(t, err)
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
+	path := filepath.Join(t.TempDir(), "api.db")
+	require.NoError(t, os.WriteFile(path, schema, 0600))
 
-	st, err := store.OpenSQLite(f.Name())
+	st, err := store.OpenSQLite(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { st.Close() })
 
@@ -66,7 +88,7 @@ func newTestRouterAt(t *testing.T) (*Router, string, string) {
 		RenderOrigin: "http://render.test",
 		AuthToken:    "secret",
 		Secrets:      box,
-	}), blobDir, f.Name()
+	}), blobDir, path
 }
 
 func authHeader() string { return "Bearer secret" }

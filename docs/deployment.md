@@ -987,7 +987,8 @@ Configure the service separately from the core:
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `EXHIBIT_URL` | **required** | How the service reaches the core API; Compose uses `http://app:8080`. This may be an internal address |
-| `EXHIBIT_PUBLIC_URL` | `EXHIBIT_URL` | The core's public `APP_ORIGIN`, advertised as the OAuth authorization-server issuer. Must be an HTTP(S) origin without a path. Set this when `EXHIBIT_URL` is internal; Compose defaults it to `APP_ORIGIN` |
+| `EXHIBIT_PUBLIC_URL` | See below | The core's public `APP_ORIGIN` for OAuth discovery and the private **Open in Exhibit** links returned after a build or edit. Use an HTTP(S) origin without a path. Include any public port |
+| `EXHIBIT_AI_KINDS` | *(unset)* | Comma-separated artifact AI methods the service teaches agents. Use `complete`, `decide` or both. Add `images` only with `complete` when it accepts image input. Unsupported values fail startup |
 | `MCP_PUBLIC_URL` | `http://localhost:8090/mcp` | The service's public URL, including the endpoint path. An omitted path means `/mcp`. Its origin is the only accepted browser `Origin` for MCP requests; non-browser clients may omit Origin. Discovery metadata allows cross-origin reads |
 | `MCP_ADDR` | `:8090` | Service listen address |
 | `MAX_REQUEST_BODY_BYTES` | `33554432` (32 MiB) | Maximum MCP request body, a positive integer; invalid values fail startup |
@@ -998,6 +999,11 @@ internal `EXHIBIT_URL`. Set `EXHIBIT_PUBLIC_URL` to the core's public
 `APP_ORIGIN`, with no endpoint path. When calling the core at an internal address,
 leaving the service default would send clients to that internal address for OAuth.
 Compose supplies `APP_ORIGIN` (or its local default) unless explicitly overridden.
+Outside Compose, an omitted `EXHIBIT_PUBLIC_URL` leaves OAuth discovery using
+`EXHIBIT_URL`. For artifact links the service then relies on the current core’s
+`artifact_url` from `APP_ORIGIN`. If neither supplies a public address, clients
+must open the library. Artifact links always use the app route
+`/artifacts/{id}` and contain no grant or share token.
 
 Without `MCP_URL`, the instance offers no MCP connection:
 `POST /api/agent-grants`, `/oauth/*`, and
@@ -1031,6 +1037,43 @@ clients to reconnect.
 With `MCP_URL` set, **Settings → Connected agents** shows the endpoint address and
 Claude Code command up front, along with browser sign-in instructions. Other
 MCP clients use that same URL and sign-in flow.
+
+#### Artifact setup and upgrades
+
+Deploy the same revision of the core and the MCP service. Reconnect clients
+to pick up tool schemas and instructions. The updated service reports
+`setup_supported: false` when paired with an older core that saved the
+source but ignored the requests. Check `get_artifact` before resubmitting.
+An older MCP service cannot send the setup revision. The new core replies
+with HTTP 428 and leaves the artifact unchanged if a source edit would
+remove an AI or connection request. Upgrade the MCP service, reconnect
+and read the artifact again before retrying. Older clients can still
+change source when there are no AI or connection requests to lose.
+Requests are stored in the core database and survive an MCP service restart.
+
+Existing OAuth and manually issued library grants gain the same read-only
+service discovery as new grants. Connected agents can check saved-account
+availability, linked origins and coarse access status. Raw library clients
+must remove permission fields from creates and updates, including empty
+allowlists and false approval values. A request mixing them with a source
+edit is rejected in full. Owners review requests in Exhibit. See
+[the MCP workflow](agent.md#building-with-connections-and-ai).
+
+Enable [relay and connectors](relay-connectors.md#operator-setup) on the
+core to make account-backed services available. Configure each named
+provider there. Keep keys, provider credentials and all connector storage
+on the core. If connections are off, discovery reports `enabled: false`.
+An enabled instance with no named services may have an empty provider list.
+
+For artifact AI, configure [inference on the core](inference.md#configuration)
+first. Match `EXHIBIT_AI_KINDS` on the MCP service to the available methods,
+for example `complete,decide`. Leave it empty to omit AI method guidance.
+This variable alone cannot enable inference or authorize spending.
+The Compose profile forwards `EXHIBIT_AI_KINDS` to the MCP service.
+Use a Compose override for optional connector and inference settings on
+the `app` service. The built-in chat can stay off throughout artifact setup.
+
+#### Authorization
 
 The core supplies OAuth for local, OIDC and Clerk logins; no separate
 authorization server is needed. Clients register without operator setup, then

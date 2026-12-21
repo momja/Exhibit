@@ -70,8 +70,11 @@ func (s *SQLiteStore) GetRelayGrant(ctx context.Context, viewer int64, artifact 
 	return g, err
 }
 
+const upsertRelayGrantSQL = `INSERT INTO artifact_relay_grants(artifact_id,viewer_id,allowed) VALUES (?,?,?)
+ ON CONFLICT(artifact_id,viewer_id) DO UPDATE SET allowed=excluded.allowed,updated_at=CURRENT_TIMESTAMP`
+
 func (s *SQLiteStore) SetRelayGrant(ctx context.Context, viewer int64, artifact string, g RelayGrant) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO artifact_relay_grants(artifact_id,viewer_id,allowed) VALUES (?,?,?) ON CONFLICT(artifact_id,viewer_id) DO UPDATE SET allowed=excluded.allowed,updated_at=CURRENT_TIMESTAMP`, artifact, viewer, g.Allowed)
+	_, err := s.db.ExecContext(ctx, upsertRelayGrantSQL, artifact, viewer, g.Allowed)
 	return err
 }
 

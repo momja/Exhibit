@@ -193,6 +193,8 @@ type Router struct {
 	actionQueue  actionQueue
 	// stateFeed fans committed state writes out to open pages (Exh-1axc).
 	stateFeed *statefeed.Broker
+	// Only an owner's event stream receives notice of a new MCP revision.
+	setupFeed *statefeed.Broker
 	// tokens signs the render-origin credentials this surface mints for every
 	// frame and link it points at RENDER_ORIGIN (av-c5aq). Held on the Router
 	// rather than passed around so a page render mints in memory, with no I/O
@@ -431,6 +433,7 @@ func NewRouter(cfg Config) *Router {
 	}
 	r := &Router{
 		stateFeed:    cfg.StateFeed,
+		setupFeed:    statefeed.New(),
 		stateStore:   cfg.Store,
 		actionQueue:  newActionQueue(16),
 		Mux:          chi.NewRouter(),
@@ -707,6 +710,9 @@ func (ro *Router) setupRoutes() {
 				r.Get("/preview", ro.artifactPreview)
 				r.Post("/relay", ro.performRelay)
 				r.Post("/navigation-check", ro.checkArtifactNavigation)
+				// Only the owner can see or answer a connected agent's suggestions.
+				r.Get("/setup", ro.artifactAccessReview)
+				r.With(limitRequestBody(16<<10)).Put("/setup", ro.artifactAccessReview)
 				// Artifact AI calls (Exh-zue3), made by the host page for
 				// window.exhibit.ai in the frame. Not in agentSubResources:
 				// an agent has its own model and never spends a viewer's
@@ -792,6 +798,7 @@ func (ro *Router) setupRoutes() {
 		r.Post("/api/library/look", ro.setLibraryLook)
 		r.Route("/api/agent", func(r chi.Router) {
 			r.Get("/credential", ro.agentCredential)
+			r.Get("/connections", ro.mcpConnections)
 			// The per-owner key, and only when the owner is the one who
 			// supplies it: in platform mode this resource does not exist
 			// (av-siqf, agentplatform.go).

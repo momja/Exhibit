@@ -39,7 +39,7 @@ func TestPerArtifactToolsRejectInvalidIDsBeforeOtherWork(t *testing.T) {
 				return tools.writeArtifact(ctx, nil, writeArtifactInput{artifactInput: artifactInput{id}})
 			},
 			"edit_artifact": func() (*mcp.CallToolResult, any, error) {
-				return tools.editArtifact(ctx, nil, editsInput{artifactInput: artifactInput{id}})
+				return tools.editArtifact(ctx, nil, editArtifactInput{editsInput: editsInput{artifactInput: artifactInput{id}}})
 			},
 			"set_widget": func() (*mcp.CallToolResult, any, error) {
 				return tools.setWidget(ctx, nil, setWidgetInput{artifactInput: artifactInput{id}})

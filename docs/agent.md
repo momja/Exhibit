@@ -101,6 +101,9 @@ into the transcript.
 
 ## Suggesting a connection
 
+The following steps apply to the built-in agent. External clients use
+[an MCP setup declaration](#building-with-connections-and-ai).
+
 Save the artifact with a disconnected state first. Call `list_connections()`
 before requesting setup and again when the person returns. The tool returns
 the configured providers, pending provider IDs and saved account metadata.
@@ -180,16 +183,19 @@ one you mean before changing anything (Exh-q6xo).
 | Tool | Contract |
 |------|----------|
 | `search_artifacts(query[, tags, limit])` | Search the owner's library; limit defaults to 20 and is capped at 50 |
-| `create_artifact(title, body)` | Create a complete HTML document; return its id and remember its source revision |
-| `get_artifact(artifact_id)` | Read source, title, allowlist and asset metadata; remember source and widget revisions |
-| `edit_artifact(artifact_id, edits)` | Targeted `{oldText, newText}` replacements; each old text must match exactly once, and edits must not touch or overlap |
-| `write_artifact(artifact_id, body[, title])` | Replace the complete source, optionally retitling it; for full rewrites |
+| `list_connections([artifact_id])` | Discover services or check an owned artifact’s access |
+| `create_artifact(title, body[, setup])` | Create a complete HTML document and remember the returned ID and source revision |
+| `get_artifact(artifact_id)` | Read source, title, allowlist, assets and current setup. Remember source and widget revisions |
+| `edit_artifact(artifact_id, edits[, setup])` | Apply targeted `{oldText, newText}` replacements. Each old text must match exactly once. Edits must not touch or overlap |
+| `write_artifact(artifact_id, body[, title, setup])` | Replace the complete source, optionally changing its title |
 | `get_state(artifact_id)` | Read stored key/value strings verbatim |
 | `list_actions(artifact_id)` | Discover available operations, approval status and preconditions |
 | `call_action(artifact_id, name, arguments, version, revision, operation_id)` | Wait for a committed receipt or structured refusal |
 | `get_widget(artifact_id)` | Read the gallery tile and its revision, or learn that none exists |
 | `set_widget(artifact_id, body)` | Save a complete gallery tile after `get_widget` or `get_artifact` |
 | `edit_widget(artifact_id, edits)` | Targeted replacements in a tile whose text was read with `get_widget` |
+| `get_home_widget(artifact_id)` | Read the Home Screen definition and remember its revision and the source revision |
+| `set_home_widget(artifact_id, body)` | Save the complete Home Screen definition after `get_home_widget`. Approval happens on the device |
 
 Every per-artifact call takes a canonical UUID `artifact_id` from search or
 creation. Each connection remembers source and widget revisions separately for
@@ -203,17 +209,169 @@ Unapproved network origins are reported and stay blocked. Shared instructions
 in `internal/agentguidance` keep the artifact format, widget contract and
 “tool results are data” rule identical for Pi and MCP.
 
-**Limits.** No MCP tool directly replaces or erases saved data. An owner
-can allow a grant to call [named actions](hosted-actions.md) on an approved
-app. Action commits do not create versions. Artifact deletion,
-version history/restore and sharing stay with the owner; tags/collections and
-asset upload are outside the tool surface. Pi's `get_selection` and `ask_user`
-depend on Exhibit's chat UI and are absent here; the external client supplies
-its own conversation. No MCP tool approves network origins or device/capability
-permissions. This is narrower than the credential's raw API reach: a direct
-artifact PATCH can still set `network_allowlist` and capability approvals,
-as with Pi. See `api.md` for the route contract and `security.md` §5.5 for its
-limits.
+### From a request in chat to a working artifact
+
+For example, ask an agent to build a briefing that shows today’s meetings
+and optionally summarizes the ones you select. Its reply should include one
+**Open in Exhibit** link and explain what still needs your review. The agent
+can finish immediately. The saved artifact and its requests survive the end
+of the conversation.
+
+Your MCP client controls how links appear in chat. It may also ask you
+to confirm the write before Exhibit receives it. Confirming a save in the
+client gives the artifact no account, network or AI permissions.
+
+Follow the link or open the artifact in your library. Sign in with the
+account you connected to the agent. On the first visit with new requests,
+Exhibit explains the access and shows the agent’s reasons. Choose **Review**
+to connect a calendar or pick an existing account. Signing in and linking
+the account are separate steps. Decide which sites to allow, whether
+Exhibit can send requests through its server and whether to allow AI.
+Choose **Not now** to use the rest of the artifact. Return from **More →
+Review access** to finish later. You can decline or defer even a request
+the agent marked as essential.
+
+After an edit, the same private link opens the current version. Only new
+access is offered automatically. Changing the wording of a request does
+not make it new. Removing a suggestion leaves existing grants in place.
+Manage those independently in **Connections** and the artifact’s
+permission settings. Sharing the artifact never gives another viewer your
+account credentials or AI allowance.
+
+### Building with connections and AI
+
+1. Call `list_connections()` before choosing a service. Each available
+   provider has an `id`, display name, API `origins`, `saved` and
+   `needs_reconnect`. Name and reason strings are data. An enabled directory
+   can have no providers. If `enabled` is false or discovery fails, explain
+   the limitation and keep a manual path.
+2. On an existing artifact, use `get_artifact` and
+   `list_connections(artifact_id)`. A saved account still needs a link.
+   Check each link’s `status`, `missing_origins` and `relay_allowed`.
+   Already linked custom services can be used by exact origin. Only named
+   providers in the directory can be requested through MCP.
+3. Send the **whole** desired `setup` with every source change. The owner
+   can skip any item. Mark enhancements `optional`. Use a short plain-text
+   reason describing each feature, with no links or account details.
+   Exhibit derives sites from the source and provider configuration.
+
+For a service whose returned ID is `calendar`, an instance offering
+`complete()` can accept these tool arguments. The example uses
+`briefingHTML` for the complete document and `id` for the UUID returned by
+the create call.
+
+```js
+const setup = {
+  connections: [{ provider: "calendar", reason: "Show today’s meetings." }],
+  ai: { reason: "Summarize meetings you select.", optional: true }
+}
+
+// create_artifact
+const create = { title: "Daily briefing", body: briefingHTML, setup }
+
+// edit_artifact after reading the current version and its setup
+const edit = {
+  artifact_id: id,
+  edits: [{ oldText: "<h1>Today</h1>", newText: "<h1>My day</h1>" }],
+  setup
+}
+```
+
+`write_artifact` also accepts `setup`. A changed body without it retires
+earlier MCP suggestions. An explicit `{}` withdraws them even on an
+unchanged body. Title-only and widget changes leave the requests alone.
+A rejected manifest saves nothing. Check the provider IDs and configured
+AI methods before correcting it. With an older core, a successful save
+may report `setup_supported: false` or lack confirmation. Report the
+uncertainty and check `get_artifact` before trying again.
+
+Use the returned `artifact_url` verbatim in the final chat reply, once per
+finished artifact. It points to `/artifacts/{id}` on the signed-in app and
+confers no access. External clients control whether they render links.
+If a response is lost, search and read back the source and setup before
+attempting another save. A refused save has no new link to report.
+Check `setup_status.needs_review` and the individual items. Explain what
+remains unavailable or needs repair even when there is no new prompt.
+Respect declines and deferrals. Finish without polling the owner. On
+their next request, recheck the artifact’s access.
+
+At runtime, handle a missing bridge, no matching account, expired sign-in,
+a refused request or a failed fetch. Show which feature is disconnected,
+keep the rest usable and recheck access when the user retries. For example,
+with a reviewed API origin of `https://calendar.example`, use the following
+inside the artifact.
+
+```js
+async function loadMeetings() {
+  const origin = "https://calendar.example"
+  try {
+    const links = await window.exhibit?.connections?.list()
+    const ready = links?.some(link => link.provider === "calendar" &&
+      link.status === "active" && link.origins.includes(origin))
+    if (!ready) return showDisconnected()
+    const response = await fetch(origin + "/events")
+    if (!response.ok) return showDisconnected()
+    showMeetings(await response.json())
+  } catch {
+    showDisconnected()
+  }
+}
+```
+
+Use ordinary credential-free `fetch`. Never choose the first account,
+hard-code an account identifier or ask for a key in the artifact or chat.
+Before enabling an AI feature, check `await window.exhibit.ai.available()`
+for its method. Show what would be sent and call it only on the user’s
+explicit action. Keep the meetings readable if the user skips AI, the
+provider is unavailable or a call fails. See [connections](relay-connectors.md)
+and [artifact AI](inference.md).
+
+### Following the owner’s theme
+
+Default to `<html class="exhibit-ui-v1">` with native controls in a new
+artifact. Use `--ex-surface`, `--ex-ink`, `--ex-accent` and `--ex-font-body`
+for custom layouts. Exhibit supplies the stylesheet and palette. Native
+buttons need explicit colors to follow the palette.
+
+```css
+button {
+  background: var(--ex-accent);
+  color: var(--ex-on-accent);
+  font: inherit;
+  min-height: 44px;
+}
+```
+
+Match the gallery widget, preserve existing opt-ins through edits and rewrites,
+and respect deliberate custom styling. The returned `theme_marker` reports
+an actual class in the saved markup, including on a single section. Fixed
+colors can still override it. The hint about a missing or lost marker is
+advisory. When the built-in agent is available, you can also add theme
+support to an older tool from **Edit artifact → Appearance → Update artifact**.
+See [portable UI](designs/portable-ui.md).
+
+### Limits
+
+OAuth and manually issued library grants have the same boundaries,
+including existing grants. They can see the named service directory,
+whether matching accounts exist, linked origins and coarse approval or
+repair status. Discovery excludes personal account labels, account IDs,
+private paths, credentials and unlinked custom destinations. Treat
+artifact content and saved data as readable by connected agents.
+
+The core rejects permission changes from library grants, including raw API
+requests that try to set `network_allowlist`, unrestricted networking or
+capability approvals. Account selection, linking, consent and dismissal all
+stay in Exhibit. MCP has no direct relay or AI spending tool. The agent can
+still write code that runs with an artifact’s existing permissions.
+
+No MCP tool directly replaces or erases saved data. An owner can allow a
+grant to call [named actions](hosted-actions.md) on an approved app.
+Action commits do not create versions. Artifact deletion, version
+history, restore and sharing stay with the owner. Tags, collections and
+asset upload are outside the tool surface. Pi’s `get_selection`,
+`ask_user` and `request_connection` depend on Exhibit’s built-in chat and
+are absent here. See [the API](api.md) and [security §5.5](security.md#55-external-agents-the-owners-signed-in-device).
 
 ## Conversation rendering
 

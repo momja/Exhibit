@@ -29,6 +29,7 @@ type composioFixtureState struct {
 	ProxyHeaders                                    map[string]string
 	ProxyData, BinaryData                           json.RawMessage
 	ProxyWait                                       bool
+	BeforeRevoke                                    func(string)
 }
 
 type composioFixture struct {
@@ -91,6 +92,9 @@ func newComposioFixture(t *testing.T, s *Service, origin string) *composioFixtur
 			case strings.HasSuffix(r.URL.Path, "/revoke"):
 				assert.Equal(t, http.MethodPost, r.Method)
 				f.revokes.Add(1)
+				if state.BeforeRevoke != nil {
+					state.BeforeRevoke(r.URL.Path)
+				}
 				w.WriteHeader(state.RevokeHTTP)
 				fmt.Fprint(w, `{"connected_account":{"id":"ca_fixture","status":"REVOKED"},"revoked_tokens":["access_token"]}`)
 			case r.Method == http.MethodDelete:

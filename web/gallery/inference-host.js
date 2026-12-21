@@ -2,6 +2,7 @@ import { modalFor } from './modal.js';
 import { viewerFetch, apiFetch } from './api-module.js';
 import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
 import { msg } from './messages.js';
+import { currentPermission, reviewBlocks, reviewCovers } from './reviewed-access.js';
 
 /* Host half of window.exhibit.ai (Exh-zue3).
  *
@@ -38,30 +39,35 @@ const REFUSED = {
 export function connectInferenceHost({ artifactId, title }) {
   const dialog = document.getElementById('ai-modal');
   const banner = document.getElementById('ai-banner');
-  const states = new Map(); // viewer/artifact channel -> Promise<state>
-  const decisions = new Map(); // viewer/artifact channel -> Promise<boolean> while asking
+  let states = new WeakMap(); // sending window -> { channel, source, pending }
+  const decisions = new Map(); // fetched state -> Promise<boolean> while asking
   const bannered = new Set();
   // "Not now" holds for this page load: a tool that calls again at once, or in
   // a loop, is refused without raising the dialog again. Reloading the page,
   // or allowing it under Edit → Permissions or Settings, asks afresh.
   const declined = new Set();
 
-  function stateFor(id, channel, headers, fresh = false) {
-    if (fresh || !states.has(channel)) {
+  function stateFor(id, sender, headers, fresh = false) {
+    // A preview can reuse the channel. A live edit can also reuse the
+    // iframe element, with a new window or a different source revision.
+    const channel = headers['X-Exhibit-Inference-Channel'];
+    const source = headers['X-Exhibit-Source-Revision'];
+    const cached = states.get(sender);
+    if (fresh || !cached || cached.channel !== channel || cached.source !== source) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
-        .then(r => (r.ok ? r.json() : {}))
+        .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Exhibit-Prompt-Revision') } : {})
         .catch(() => ({}))
         .then(state => {
           // The first request can hit a worker that failed to start. Let the
           // next request retry without disturbing a newer refresh.
-          if ((!state.enabled || state.reason === 'unavailable') && states.get(channel) === pending) {
-            states.delete(channel);
+          if ((!state.enabled || state.reason === 'unavailable') && states.get(sender)?.pending === pending) {
+            states.delete(sender);
           }
           return state;
         });
-      states.set(channel, pending);
+      states.set(sender, { channel, source, pending });
     }
-    return states.get(channel);
+    return states.get(sender).pending;
   }
 
   function frameFor(source) {
@@ -80,10 +86,27 @@ export function connectInferenceHost({ artifactId, title }) {
   }
   document.getElementById('ai-banner-dismiss')?.addEventListener('click', () => { banner.hidden = true; });
 
-  // Asks once per artifact however many calls arrive while the dialog is up;
-  // every waiting call settles with the one answer.
+  // Modify puts a version preview in a modal above the page's AI banner.
+  // Edit uses the same status bar, without a live artifact or its review.
+  function showReviewHint(frame) {
+    const bar = frame.closest?.('.version-viewer')?.querySelector('.version-viewer-text');
+    const text = msg('inference.reviewRequired');
+    if (!bar) {
+      if (frame.id === 'live-artifact-frame') showBanner('review', text);
+      return;
+    }
+    if (bar.querySelector('[data-ai-review]')) return;
+    const note = document.createElement('div');
+    note.className = 'version-viewer-note';
+    note.dataset.aiReview = '';
+    note.textContent = text;
+    bar.append(note);
+  }
+
+  // Only concurrent calls using the same snapshot can share an answer.
+  // A replacement document must never join the previous prompt.
   function ask(id, channel, headers, st, frame) {
-    if (decisions.has(channel)) return decisions.get(channel);
+    if (decisions.has(st)) return decisions.get(st);
     if (decisions.size) return Promise.resolve(false);
     const decision = new Promise(resolve => {
       if (!dialog) { resolve(false); return; }
@@ -112,11 +135,13 @@ export function connectInferenceHost({ artifactId, title }) {
         allow.disabled = true;
         const path = '/api/artifacts/' + encodeURIComponent(id);
         const res = await (st.owner
-          ? apiFetch(path, { method: 'PATCH', headers, body: JSON.stringify({ inference_approved: true }) })
+          ? apiFetch(path, { method: 'PATCH',
+              headers: { ...headers, 'X-Exhibit-Prompt-Revision': st.promptRevision || '' },
+              body: JSON.stringify({ inference_approved: true, expected_source_revision: headers['X-Exhibit-Source-Revision'] }) })
           : viewerFetch(path + '/inference/consent', { method: 'PUT', headers })).catch(() => null);
         if (!res || !res.ok) {
-          status.textContent = msg('inference.saveChoiceFailed');
-          allow.disabled = false;
+          status.textContent = res?.status === 409 ? msg('accessReview.stalePrompt') : msg('inference.saveChoiceFailed');
+          allow.disabled = res?.status === 409;
           return;
         }
         st.approved = true;
@@ -128,8 +153,8 @@ export function connectInferenceHost({ artifactId, title }) {
       dialog.addEventListener('modal:closed', onClosed);
       allow.addEventListener('click', onAllow);
       modal.show(frame);
-    }).finally(() => decisions.delete(channel));
-    decisions.set(channel, decision);
+    }).finally(() => decisions.delete(st));
+    decisions.set(st, decision);
     return decision;
   }
 
@@ -137,8 +162,22 @@ export function connectInferenceHost({ artifactId, title }) {
     const { artifactId: id, channel } = d;
     // Recheck the page-load viewer on the server, even when the browser has
     // since switched accounts and now sends a different session cookie.
+    const sender = frame.contentWindow;
+    const source = frame.dataset.sourceRevision;
     const headers = { 'X-Exhibit-Inference-Channel': channel };
-    const st = await stateFor(id, channel, headers);
+    if (source) headers['X-Exhibit-Source-Revision'] = source;
+    // Skip the lookup for a declined or deferred request. Otherwise check
+    // consent before suppressing a prompt: the review may open mid-lookup.
+    const st = reviewCovers(frame, 'ai') ? null : await currentPermission(() => stateFor(id, sender, headers));
+    const current = frame.isConnected !== false && frame.contentWindow === sender &&
+      frame.dataset.artifactChannel === channel && frame.dataset.sourceRevision === source;
+    const needsReview = st?.owner && !st.approved && st.review_required;
+    if (!st || !current || needsReview || (!st.consented && reviewBlocks(frame, 'ai'))) {
+      if (current && needsReview) showReviewHint(frame);
+      if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
+      else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
+      return;
+    }
     const usable = st.enabled && (st.owner || st.approved);
     const notAllowed = st.enabled && !st.owner && !st.approved;
     const OWNER_NOTE = msg('inference.ownerNote');
@@ -200,7 +239,7 @@ export function connectInferenceHost({ artifactId, title }) {
     const err = body.error && typeof body.error === 'object' ? body.error : { code: 'provider_error' };
     if (err.code === 'limit_reached') showBanner('limit', err.message || msg('inference.limitReached'));
     if (err.code === 'no_key') showBanner('no_key', msg('inference.noKeyBanner'), true);
-    if (err.code === 'not_approved') stateFor(id, channel, headers, true); // a decision changed elsewhere
+    if (err.code === 'not_approved') stateFor(id, sender, headers, true); // a decision changed elsewhere
     fail(err.code || 'provider_error', err.message);
   }
 
@@ -244,15 +283,17 @@ export function connectInferenceHost({ artifactId, title }) {
   const onFrameLoad = e => { if (e.target?.tagName === 'IFRAME' && e.target.hasAttribute?.('data-ai-frame')) announce(e.target); };
   document.querySelectorAll('iframe[data-ai-frame]').forEach(announce);
   document.addEventListener('load', onFrameLoad, true);
-  // A decision made on another page (Edit → Permissions, Settings) must not
-  // be outlived by this page's cached copy.
-  const refresh = () => states.clear();
+  // A setup-only edit can change who prompts without changing the source.
+  // Recheck it just like a permission change made on another page.
+  const refresh = () => { states = new WeakMap(); };
   document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('exhibit:setup-changed', refresh);
   document.body.addEventListener('exhibit:capabilities-changed', refresh);
   return () => {
     window.removeEventListener('message', onMessage);
     document.removeEventListener('load', onFrameLoad, true);
     document.removeEventListener('visibilitychange', refresh);
+    document.removeEventListener('exhibit:setup-changed', refresh);
     document.body.removeEventListener('exhibit:capabilities-changed', refresh);
   };
 }

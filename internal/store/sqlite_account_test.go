@@ -59,6 +59,8 @@ const (
 )
 
 var accountTables = map[string]accountTable{
+	"artifact_setups":          {reachCascade, "current declaration belongs to the artifact", "SELECT COUNT(*) FROM artifact_setups WHERE artifact_id = '" + deletedArtifact + "'"},
+	"artifact_setup_decisions": {reachCascade, "owner review decisions belong to the artifact", "SELECT COUNT(*) FROM artifact_setup_decisions WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_action_policy":   {reachCascade, "cascades from the owner's artifact", "SELECT COUNT(*) FROM artifact_action_policy WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_action_heads":    {reachTrigger, "user deletion removes private heads and artifact deletion cascades", "SELECT COUNT(*) FROM artifact_action_heads WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"artifact_action_receipts": {reachCascade, "receipts cascade from the principal's revision row", "SELECT COUNT(*) FROM artifact_action_receipts WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
@@ -283,6 +285,13 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{
 		ID: deletedArtifact, OwnerID: member.ID, Title: "membersearchtoken tracker",
 		SourceBlobID: "member-body", WidgetBlobID: "member-widget", Tier: Tier1,
+		InitialSetup: &ArtifactSetup{Agent: "Builder", AI: &SetupAI{Reason: "Summarize."}},
+	}))
+	setup, err := s.GetArtifactSetup(ctx, member.ID, deletedArtifact)
+	require.NoError(t, err)
+	require.NotNil(t, setup)
+	require.NoError(t, s.ApplyArtifactSetup(ctx, member.ID, deletedArtifact, setup.ID, SetupChoice{
+		ExpectedAccessRevision: setup.AccessRevision, Decisions: map[string]string{"ai": "deferred"},
 	}))
 
 	require.NoError(t, s.SetArtifactStarred(ctx, ViewerID(member.ID), deletedArtifact, true))

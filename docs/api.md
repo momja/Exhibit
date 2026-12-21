@@ -25,6 +25,7 @@ GET    /api/agent-grants             List the owner's connections: {"grants": [.
 POST   /api/agent-grants             Issue {"label": "My agent"} → {"grant": {...}, "token": "exgrant_..."} (201)
 DELETE /api/agent-grants/:grantID    Revoke a connection (204; foreign/missing id: 404)
 GET    /api/agent/credential         Describe the authenticated agent credential
+GET    /api/agent/connections        Library grant only, optional ?artifact_id=<uuid>
 ```
 
 Management requires a signed-in session. On an instance with no configured login,
@@ -51,10 +52,14 @@ allowlist also refuses direct state writes and erasure, artifact deletion,
 shares/grants, origin-decision routes, versions/restore, tags/collections,
 duplicate, refetch, imports/exports, account/admin, pages and partials. Only source and widget changes create restorable versions.
 
-Ordinary API validation, quotas and revision preconditions still apply. Agent
-PATCH cannot set `share_state_mode`; it **can** set `network_allowlist` and
-capability approval fields, as Pi can. No MCP tool exposes those fields; the
-absence of an approval tool is not a field-level API restriction. Versions take
+Ordinary API validation, quotas and revision preconditions still apply.
+The core restricts both OAuth and manually issued library grants, including
+older grants. A create may specify `title`, `tier`, `body`, `url`, `snapshot`
+and `setup`. A PATCH may specify `title`, `tier`, `body`, `edits`,
+`expected_source_revision`, `expected_setup_revision`, `source_url` and `setup`.
+Direct clients that used to send approval fields must omit them. Supplying even an empty
+`network_allowlist`, a false approval flag, or an unknown field rejects the
+entire operation with 400. Pi retains its separate session policy. Versions take
 `origin=agent`, the grant label as `message`, and `grant:<id>` as `session_id`
 from the resolved grant, never from the caller's claimed provenance. See
 [Conditional source and widget saves](#conditional-source-and-widget-saves-av-n0gl)
@@ -142,6 +147,72 @@ expiry or refresh token. It is an ordinary library grant with both `label` and
 **Settings → Connected agents**; there is no separate OAuth revocation route.
 
 Screenshot: [Library consent](screenshots/Exh-rhlq/01-consent.png).
+
+### MCP discovery and setup
+
+`GET /api/agent/connections` returns `enabled` and a `providers` array of
+named services with `id`, `name`, `origins`, `saved` and `needs_reconnect`.
+An enabled instance can have an empty directory. Only library grants can
+use this route. Adding `artifact_id` requires a canonical UUID owned by
+the grant’s issuer. Missing, foreign and received artifacts return 404.
+`connections` lists linked origins, the matching provider where known,
+link status, missing origins and relay consent. An already linked custom
+site can appear without a named provider. `pending_requests` contains
+unfulfilled provider IDs. `setup_status` distinguishes outstanding new
+items (`needs_review`) from previously deferred or denied requests.
+
+A library create or source PATCH can include a complete declaration.
+
+```json
+{
+  "setup": {
+    "connections": [{"provider": "calendar", "reason": "Show upcoming meetings."}],
+    "ai": {"reason": "Summarize the meeting you select.", "optional": true}
+  }
+}
+```
+
+Use the IDs returned by discovery. Up to eight different providers may be
+requested. Reasons are required plain text of up to 1,000 characters.
+Omit credentials, sign-in URLs, accounts and permission flags. Both request
+kinds support `optional` and the owner may skip either. An empty object
+withdraws the suggestions. Changing the source without a declaration also
+retires them. A metadata-only change leaves the declaration alone. Exhibit
+still checks sites detected in the new document.
+
+Library source reads and successful writes include `artifact_url`,
+`theme_marker` and `setup_supported`. When confirmed, the response also includes
+`setup`, `setup_status` and a top-level `setup_revision`. This opaque revision
+tracks changes to the declaration even when the HTML stays the same. Owner
+decisions leave it unchanged. The value `"none"` means no declaration exists.
+An omitted revision means the server could not confirm setup after a save.
+Keep the saved link and re-read before editing or reporting setup as saved.
+
+For a library PATCH, send `expected_setup_revision` and
+`expected_source_revision` from the same read. The MCP server does this
+automatically. Include the current body to update only the declaration.
+Repeating an identical save with current revisions preserves owner decisions
+and creates no version. A stale revision returns 409 `source_conflict` and
+leaves the entire edit unapplied. Re-read both the HTML and setup before
+retrying.
+
+Omitting `expected_setup_revision` returns 428 `precondition_required` with
+`resource: "setup"` when a PATCH includes `setup` (even `{}`) or a source
+change would retire an AI or connection request. Older clients can still
+change source with only its revision when no such request exists. Creating
+an artifact, renaming it and editing its widget need no setup revision.
+See [the client workflow](agent.md#building-with-connections-and-ai)
+for examples, version compatibility and recovery.
+
+The owner’s page uses `GET` and `PUT /api/artifacts/:id/setup` with its
+viewer-bound `X-Exhibit-State-Channel`. A GET returns the current review
+fragment, 204 for no declaration, or a revision check with `?check=1`.
+A PUT submits the rendered `revision`, `item` and one `decision` (`allow`
+or `decline`). With an empty item, `seen` records that a foreground dialog
+opened and `defer` skips remaining unanswered requests. Neither grants access.
+An unanswered request stays pending in **Review access** after the tab closes.
+Account selection and linking use Connections. A stale choice returns 409.
+Agents cannot call either method.
 
 ### Remote MCP service
 
@@ -482,8 +553,11 @@ can neither record a block nor return an origin to undecided; both are here.
   permission prompt stops raising that origin.
 - `DELETE` is how a block is forgotten. Without it a block would be a permanent
   trap: a blocked origin never prompts again on its own.
-- `source` is provenance and informational only, defaulting to `"user"`. The
-  runtime prompt sends `"runtime"`.
+- `source` defaults to `"user"`. A first-use prompt sends `"runtime"`,
+  `expected_source_revision` from its frame and `expected_setup_id` if
+  the owner’s page has a setup declaration. A missing or outdated revision,
+  a changed declaration or a conflicting decision from another tab returns 409. Only an explicit
+  change in the owner’s settings can replace a previous decision.
 
 The origin goes through the same normalization and the same `400` as a
 `network_allowlist` entry (above), for the same reason: an allow row is pasted
@@ -492,8 +566,8 @@ than a path segment, because an origin is arbitrary caller-supplied text and a
 path segment is resolved by the URL parser before the request is sent.
 
 Pi credentials and library grants cannot reach these origin-decision routes.
-Their artifact PATCH route still accepts `network_allowlist`, however; MCP tools
-expose no approval field. See **Agent grants and MCP** above for that boundary.
+Pi’s artifact PATCH still accepts `network_allowlist`. The core refuses it for
+library grants on both create and PATCH. See **Agent grants and MCP** above.
 
 ## Approved app actions
 
@@ -695,7 +769,13 @@ requests and the first-use approval PATCH. A channel that belongs to a
 different viewer or artifact is refused with 403. Browser requests to the
 inference and consent endpoints also require the channel.
 
-- `GET /api/artifacts/:id/inference` → `{enabled, complete, decide, images, payer, reason, owner, approved, consented}`. `images` says whether `complete` accepts image parts for this viewer (Exh-v81w). Never names a provider or model.
+When the owner needs a first-use prompt, the inference state response
+includes `X-Exhibit-Prompt-Revision`. The host echoes it on the approval
+PATCH and includes the frame’s `expected_source_revision`. A changed
+source, declaration or decision returns 409. Open the latest artifact to
+review the request. Settings can still change an approval independently.
+
+- `GET /api/artifacts/:id/inference` → `{enabled, complete, decide, images, payer, reason, owner, approved, consented, review_required?}`. `images` says whether `complete` accepts image parts for this viewer (Exh-v81w). An authenticated owner’s host page receives `review_required: true` when an outstanding AI request belongs in **Review access**. In that case the host suppresses the first-use prompt, including in version previews. The response omits provider and model names.
 - `POST /api/artifacts/:id/inference` `{kind: "complete"|"decide", payload}`. A `complete` message's `content` is a string or a list of `{type: "text", text}` and (user messages only) `{type: "image", mimeType, data}` parts, `data` being base64 or a base64 `data:` URL; limits and refusals are in [inference.md](inference.md). A body over `MAX_REQUEST_BODY_BYTES` is answered `413 {error: "<text>", limit_bytes}` by the body-limit middleware before this handler, in that shape rather than the inference error shape; the artifact page's bridge reports it to the artifact as `invalid_request`. Otherwise responds → `200 {value}` or `{error: {code, message, needs?, reset_at?, retry_after_ms?, limit?}}` with 503 unavailable, 403 not_approved (`needs`: `owner_approval` | `consent`) / no_key, 429 limit_reached / rate_limited, 400 invalid_request, 502 provider_error / invalid_output.
 - `PUT` / `DELETE /api/artifacts/:id/inference/consent` → 204. A named recipient agrees to (or stops) spending their own allowance on this artifact. The owner uses `PATCH inference_approved` instead (PUT answers 400 for the owner).
 - `inference_approved` is a strict-boolean `PATCH /api/artifacts/:id` field like the other approvals.
@@ -790,7 +870,8 @@ Send the token from that read with the complete replacement document:
 {"body":"<html>…</html>","expected_source_revision":"…"}
 ```
 
-on `PATCH /api/artifacts/:id`, or
+on `PATCH /api/artifacts/:id`. Library grants should also send
+[`expected_setup_revision`](#mcp-discovery-and-setup). For a widget, send
 
 ```json
 {"body":"<html>…</html>","expected_widget_revision":"…"}
@@ -855,7 +936,7 @@ policy; the artifact bridge supplies it without exposing it to artifact code.
 ```text
 GET    /api/connections                         Safe connection metadata and providers
 POST   /api/connections                         Acquire a native connection in app chrome
-POST   /api/connections/:connectionID/reconnect Repair a native connection in place
+POST   /api/connections/:connectionID/reconnect Repair a native credential or decide a sign-in replacement
 DELETE /api/connections/:connectionID           Revoke a connection
 POST   /api/connections/oauth/github/begin      Begin bound GitHub consent
 GET    /api/connections/oauth/github/callback   Complete one-shot bound consent
@@ -891,14 +972,23 @@ The host supplies `X-Exhibit-Relay-Policy` for relay, connection metadata,
 stand-ins, link validation and state synchronization. A stale policy returns
 409. Ordinary state API clients can omit this header.
 
+For a first-use relay prompt the host includes the policy on both the GET
+and PUT to `/relay-grant`. It echoes the GET response’s
+`X-Exhibit-Prompt-Revision` on approval. The server checks the viewer,
+source, setup and current access in the same transaction as the grant.
+A stale prompt returns 409. A recipient’s relay choice stays independent
+of the owner’s setup.
+
 The detail page renews the preview after a source edit, including when the
 relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
 `GET /api/artifacts/:id/preview`. The server checks access again and returns
 `{url, policy, source_revision, version_seq, theme, chrome_light, chrome_dark}`
 with `Cache-Control: no-store`. The viewer applies the resolved toolbar theme
 and browser colors once the new document confirms its version.
-Only the signed URL goes into the sandbox. A private document path that
-differs from the one pinned by the page requires a fresh visit to the artifact.
+An owner’s response also includes `setup_id` when the artifact has an
+active declaration. Only the signed URL goes into the sandbox. Changing
+the private document path or replacing or retiring a declaration requires
+a fresh visit. Exhibit offers a new tab so the current one keeps its work.
 
 Native connection creation requires `CONNECTORS_CUSTOM_ENABLED=true` in addition
 to the connector and relay switches. This advanced option accepts a reviewed
@@ -921,21 +1011,32 @@ Equivalent `Cache-Control` directives apply to direct requests. Responses with
 per-connection and instance storage limits documented in
 [relay-connectors.md](relay-connectors.md).
 
-`POST /api/connections/:connectionID/reconnect` accepts only replacement
-`secret`, `username`, `password` or `access_url` fields, according to the existing
-native recipe. It requires custom setup to be enabled and returns `200` with the
-same connection ID. Name, origin, header, Basic base path and limits cannot change
-through repair; a supplied Basic credential URL must match the saved origin and
-base path. Existing tool grants, schedules and spent request quota are retained.
-Response caches and stand-ins are invalidated after replacement.
+For a native repair, `POST /api/connections/:connectionID/reconnect` accepts
+replacement `secret`, `username`, `password` or `access_url` fields according to
+the saved recipe. It requires custom setup to be enabled and returns `200` with
+the same connection ID. Name, origin, header, Basic base path and limits cannot
+change through repair. A Basic credential URL must match the saved origin and
+base path. Successful repairs preserve grants, schedules and spent request
+quota and invalidate response caches and stand-ins.
 
-GitHub OAuth begins with `{name, artifact_id?, connection_id?}`; `connection_id`
-selects an existing owned OAuth connection to repair. Server-side one-shot state
-binds both IDs to the authenticated browser. Completion redirects to
-`/connections?artifact=...&connection=...&connected=github`; cancellation or a
-known-flow failure returns to that context with `connection_error=cancelled` or
-`failed`. The server generates the local return path rather than accepting an
-arbitrary redirect URL. Tool readability and connection ownership are rechecked.
+GitHub OAuth begins with `{name, artifact_id?, connection_id?}`. A
+`connection_id` selects an existing owned account to repair. One-shot state
+binds the flow to the authenticated browser. A new sign-in redirects to
+`/connections?artifact=...&connection=...&connected=github`. For a repair,
+GitHub's callback redirects to a replacement review. Exhibit exchanges the
+code only after confirmation. A verified flow can return a
+`connection_error` of `cancelled`, `failed` or `stale`. The server generates
+the local return path and rechecks tool readability and connection ownership.
+
+Both GitHub and managed OAuth repairs require an explicit decision in the
+same browser. The review shows which linked artifacts and scheduled requests
+would use the new sign-in. Send `{replacement, confirm}` to
+`POST /api/connections/:connectionID/reconnect`, using the opaque `replace`
+value from the review URL and no credential fields. With `confirm: true`,
+success returns `200` and `{status: "connected", return_url}`. With
+`confirm: false`, it returns `200` and `{status: "cancelled"}` and leaves the
+saved account and grants unchanged. The short-lived decision is bound to the
+browser, owner, account and sign-in attempt.
 
 Connections and relay consent do not distinguish reads from writes (Exh-cxzb).
 An HTTP method says nothing reliable about what a request does: a GET can change
@@ -994,18 +1095,29 @@ When signing in from an agent suggestion, the UI also sends the opaque
 showing sign-in and again before contacting a provider. A stale request
 at sign-in returns 409 and leaves accounts and grants unchanged.
 
+When starting sign-in from **Review access**, the owner UI sends `artifact_id`
+and `review: {id, provider, revision}` for the displayed setup. Exhibit checks
+that the request still belongs to this owner, artifact and service before
+using it. Signing in alone does not link a new account to the artifact.
+
 Managed OAuth begins with `{provider, artifact_id?, connection_id?}` and returns
-`{session_id,url,expires_at}`. Open the provider URL, then submit `{session_id,name}`
-to `vendor/complete`. It returns 202 while pending or 201 with connected metadata
-and a generated `return_url` preserving the originating tool. The server verifies
-the browser binding, provider, owner, target connection and exact flow tags before
-accepting a vendor connection; frontend messages cannot establish that authority.
-An optional `connection_id` repairs that existing account in place, preserving
-grants, schedules and quota while invalidating response caches and stand-ins.
-Repair retains the pinned engine and reviewed policy, including its API origins;
-it does not silently adopt a new provider configuration. The original engine must
-remain configured. Failure to retire the previous remote account leaves the
-repair flow retryable; failure to save a replacement queues its cleanup.
+`{session_id,url,expires_at}`. Open the provider URL, then submit
+`{session_id,name}` to `vendor/complete`. The server verifies the browser binding,
+provider, owner, target connection and flow tags. Polling returns one of these
+successful responses.
+
+- `202` with `{status: "pending"}` while sign-in is incomplete.
+- `201` with `{status: "connected", connection, return_url}` after saving an account.
+- `200` with `{status: "review_replacement", return_url}` when a repair needs a
+  decision. Stop polling and follow the generated URL to the replacement
+  review described above. The saved account remains unchanged.
+
+Repair keeps the original engine, reviewed policy and API origins. That
+engine must remain configured. When replacing a managed authorization, Exhibit
+saves the new credential and queues retirement of the previous authorization
+in one transaction. If the provider fails to retire it, the repair stays in
+effect and Exhibit retries cleanup across restarts. If the owner cancels or
+the save fails, Exhibit cleans up the unused replacement instead.
 
 Configured managed services appear by name in the trusted connection UI.
 Advanced API setup uses `POST /api/artifacts/:id/agent-api-proposals` with

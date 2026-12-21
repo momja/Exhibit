@@ -1,6 +1,6 @@
 ---
 id: Exh-cvy2
-status: open
+status: closed
 deps: [Exh-v9rv]
 links: []
 created: 2026-12-18T23:11:46Z
@@ -20,7 +20,7 @@ Have the core reconcile current requests against the saved version, service iden
 
 - Show new actionable items once. Retain unfinished items in **Review access**. Remember deferral separately from refusal. Respect explicit blocks and revocations. Reloading, switching devices, resaving or dropping and resubmitting the same request cannot reset that choice.
 - A changed service, scope or newly required site gets its own review. Hide obsolete requests. Removing a suggestion never revokes an existing grant. Show when a connection needs repair, has been disabled or is only partially approved.
-- Recheck the viewer, current source, request and provider identity before applying a choice, including after sign-in. A stale review refreshes safely. Use the current grant policy, including any future [source-based suspension](Exh-eq3p.md).
+- Recheck the viewer, current source, request and provider identity before applying a choice, including after sign-in. A stale review refreshes safely. Use the access state reported by the server. [Planning when existing connections need renewed approval](Exh-wlr5.md) is separate from this story.
 
 ## Acceptance Criteria
 

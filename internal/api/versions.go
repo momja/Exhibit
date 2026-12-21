@@ -190,6 +190,7 @@ func (ro *Router) beginVersionStorageWrite(ctx context.Context, ownerID int64, i
 	return ro.beginStorageWriteChecked(ctx, ownerID, blobs, func() error {
 		_, err := ro.cfg.Store.CommitVersion(ctx, ownerID, id, store.VersionChange{
 			ExpectedSourceRevision: change.ExpectedSourceRevision,
+			ExpectedSetupRevision:  change.ExpectedSetupRevision,
 			ExpectedWidgetRevision: change.ExpectedWidgetRevision,
 			ExpectedHomeRevision:   change.ExpectedHomeRevision,
 			CheckOnly:              true,

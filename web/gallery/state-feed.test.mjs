@@ -53,6 +53,7 @@ function harness(responses) {
   const timers = manualTimers();
   const requests = [];
   let changes = 0;
+  let setup = 0;
   let gone = 0;
   const request = (url, opts) => {
     requests.push({ url, signal: opts.signal });
@@ -62,9 +63,10 @@ function harness(responses) {
   const feed = watchStateChanges({
     url: URL, request, doc, timers,
     onChange: () => { changes++; },
+    onSetup: () => { setup++; },
     onGone: () => { gone++; },
   });
-  return { doc, timers, requests, feed, changes: () => changes, gone: () => gone };
+  return { doc, timers, requests, feed, changes: () => changes, setup: () => setup, gone: () => gone };
 }
 
 test("parseEvents keeps an event split across chunks for the next read", () => {
@@ -185,4 +187,19 @@ test("a stream that goes silent past the keep-alive deadline is dropped and reop
   await tick();
   assert.equal(h.feed.connected(), true);
   assert.equal(h.changes(), 2, "reconnecting catches up");
+});
+
+test("a setup signal checks access without triggering a data resync", async () => {
+  const server = serverStream();
+  const h = harness([server.response]);
+  await tick();
+  server.send("event: ready\n\nevent: setup\n\n");
+  await tick();
+  assert.equal(h.changes(), 1);
+  assert.equal(h.setup(), 2, "catch-up and setup event");
+  server.send("event: state\n\n");
+  await tick();
+  assert.equal(h.changes(), 2);
+  assert.equal(h.setup(), 2);
+  h.feed.stop();
 });

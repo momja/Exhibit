@@ -67,6 +67,7 @@ type oauthFlow struct {
 	expires                  time.Time
 	setup                    SetupContext
 	repair                   *credentialRepair
+	code                     string // Held only until a replacement is confirmed or expires.
 }
 
 func randomToken() string {
@@ -95,7 +96,7 @@ func (s *Service) BeginOAuthFor(ctx context.Context, ownerID int64, binding, nam
 	if len(name) > 100 {
 		return "", ErrInvalid
 	}
-	if err := s.validateSetup(ctx, ownerID, setup); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, setup, "oauth", "github"); err != nil {
 		return "", err
 	}
 	var repair *credentialRepair
@@ -143,26 +144,53 @@ func (s *Service) CompleteOAuthFor(ctx context.Context, ownerID int64, binding, 
 	}
 	s.mu.Lock()
 	flow, ok := s.flows[state]
-	if ok {
+	if ok && flow.code == "" {
 		delete(s.flows, state)
+	} else {
+		ok = false // A pending replacement cannot be replayed as a callback.
 	}
 	s.mu.Unlock()
 	hash := sha256.Sum256([]byte(binding))
 	if !ok || state == "" || flow.ownerID != ownerID || !flow.expires.After(s.cfg.Now()) || subtle.ConstantTimeCompare(hash[:], flow.binding[:]) != 1 {
 		return nil, nil, fmtOAuthState()
 	}
-	if err := s.validateSetup(ctx, ownerID, flow.setup); err != nil {
+	if _, err := s.validateSetup(ctx, ownerID, flow.setup, "oauth", "github"); err != nil {
+		if errors.Is(err, store.ErrSetupConflict) {
+			return nil, &flow.setup, err
+		}
 		return nil, nil, err
 	}
 	if code == "" {
 		return nil, &flow.setup, fmtOAuthState()
 	}
+	if flow.repair != nil {
+		if err := s.checkReplacement(ctx, flow.repair.record, flow.setup); err != nil {
+			return nil, &flow.setup, err
+		}
+		// A login can select a different GitHub principal. Keep the short-
+		// lived code server-side and exchange it only after the owner agrees.
+		id := randomToken()
+		flow.code = code
+		s.mu.Lock()
+		s.flows[id] = flow
+		s.mu.Unlock()
+		return nil, &flow.setup, &ReplacementRequired{ID: id}
+	}
+	return s.exchangeOAuth(ctx, flow, code, limits)
+}
+
+func (s *Service) exchangeOAuth(ctx context.Context, flow oauthFlow, code string, limits Limits) (*Connection, *SetupContext, error) {
+	ownerID := flow.ownerID
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, s.oauthClient())
 	token, err := s.cfg.GitHub.oauthConfig(flow.redirect).Exchange(ctx, code, oauth2.VerifierOption(flow.verifier))
 	if err != nil {
 		return nil, &flow.setup, errors.New("GitHub authorization could not be completed; reconnect from Exhibit")
 	}
-	if err := s.validateSetup(ctx, ownerID, flow.setup); err != nil {
+	setup, err := s.validateSetup(ctx, ownerID, flow.setup, "oauth", "github")
+	if err != nil {
+		if errors.Is(err, store.ErrSetupConflict) {
+			return nil, &flow.setup, err
+		}
 		return nil, nil, err
 	}
 	raw, err := json.Marshal(token)
@@ -175,9 +203,10 @@ func (s *Service) CompleteOAuthFor(ctx context.Context, ownerID int64, binding, 
 		mu := lock.(*sync.Mutex)
 		mu.Lock()
 		defer mu.Unlock()
+		flow.repair.setup = setup
 		c, err = s.repairCredential(ctx, flow.repair, credential{OAuthToken: raw})
 	} else {
-		c, err = s.save(ctx, ownerID, flow.name, "github", "oauth", recipe{Origins: []string{s.cfg.GitHub.APIOrigin}, Header: "Authorization", Scheme: "Bearer ", Sensitivity: "personal"}, credential{OAuthToken: raw}, limits)
+		c, err = s.saveForSetup(ctx, ownerID, flow.name, "github", "oauth", recipe{Origins: []string{s.cfg.GitHub.APIOrigin}, Header: "Authorization", Scheme: "Bearer ", Sensitivity: "personal"}, credential{OAuthToken: raw}, limits, setup)
 	}
 	return c, &flow.setup, err
 }
@@ -305,7 +334,7 @@ func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
 	default:
 		return ErrNeedsReconnect
 	}
-	if err = s.cfg.Store.DeleteUnchangedConnection(ctx, rec); err != nil {
+	if err = s.cfg.Store.RevokeConnection(ctx, rec, s.withdrawalFingerprint(rec, policy)); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -346,7 +375,7 @@ func ErrorStatus(err error) int {
 		return 429
 	case errors.Is(err, ErrEgress), errors.Is(err, ErrStandin):
 		return 403
-	case errors.Is(err, store.ErrConnectionSharing), errors.Is(err, store.ErrConnectionOverlap), errors.Is(err, store.ErrConnectionDuplicate):
+	case errors.Is(err, store.ErrConnectionSharing), errors.Is(err, store.ErrConnectionOverlap), errors.Is(err, store.ErrConnectionDuplicate), errors.Is(err, store.ErrSetupConflict):
 		return 409
 	case errors.As(err, new(*CredentialOriginError)):
 		// The save is refused, but the refusal is answerable: the same request

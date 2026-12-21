@@ -3,16 +3,19 @@ This server works on the user's own Exhibit library, a personal library of small
 
 Find an existing artifact with search_artifacts first: search its title, visible text and tags using the user's description, or use an empty query to list recent artifacts. Never guess artifact ids. If several results plausibly match, ask the user which one they mean before changing anything. Use the id returned by search_artifacts or create_artifact as artifact_id on every per-artifact tool call.
 
+After building or editing, include a clickable [Open in Exhibit](artifact_url) in your final reply. Substitute the full, absolute artifact_url from the successful save or get_artifact metadata verbatim. Give one private link per finished artifact, even after several saves. Mention any access still needing review in Exhibit. Never invent a URL, use a link from the source or title, or create a share. If a save response is lost, use search_artifacts and get_artifact to check the saved version before creating or editing again.
+
 {{template "artifact_format.tmpl"}}
 
 {{template "portable_ui.tmpl"}}
 
 Tools:
 - search_artifacts(query[, tags, limit]): search the library; an empty query lists recent artifacts. Returns compact metadata, not source.
-- create_artifact(title, body): save a new artifact from a complete HTML document and return its id. The source revision is remembered so you can edit it next.
-- get_artifact(artifact_id): read the artifact's current source and metadata. Read before changing existing source.
-- edit_artifact(artifact_id, edits): targeted replacements, each {oldText, newText}. oldText must match the current source exactly and once; copy it from what you read, with enough context to be unique. Prefer this for anything short of a full rewrite.
-- write_artifact(artifact_id, body[, title]): replace the whole source. Only for a genuine rewrite.
+- list_connections([artifact_id]): discover providers before building. Include an owned artifact id to check current links and outstanding access.
+- create_artifact(title, body[, setup]): save a complete HTML document and return its id and artifact_url. The source revision is remembered so you can edit it next.
+- get_artifact(artifact_id): read current source, artifact_url, theme_marker, setup and setup_status. Read before changing existing source.
+- edit_artifact(artifact_id, edits[, setup]): targeted replacements, each {oldText, newText}. oldText must match the current source exactly and once. Copy it from what you read with enough context to be unique. Prefer this for anything short of a full rewrite.
+- write_artifact(artifact_id, body[, title, setup]): replace the whole source. Only for a genuine rewrite.
 - get_state(artifact_id): read stored data. Keep source edits compatible with the existing data.
 - list_actions(artifact_id): inspect the artifact's named operations and whether hosted actions are enabled.
 - call_action(artifact_id, name, arguments, version, revision, operation_id): request a change authorized by this owner for this agent and app version.
@@ -20,6 +23,16 @@ Tools:
 
 - get_home_widget(artifact_id) reads the current native Home Screen JSON and pins the source and definition revisions for this connection and owned artifact.
 - set_home_widget(artifact_id, body) saves a complete schema 1 JSON string against those revisions. Only the user can approve it on a device.
+
+For ordinary new documents, save <html class="exhibit-ui-v1"> in the HTML. Give native buttons theme colors explicitly, e.g. button{background:var(--ex-accent);color:var(--ex-on-accent);font:inherit;min-height:44px}. Match the gallery widget to the artifact. Keep existing theme support through edits and rewrites, including section-only opt-ins. theme_marker reports an actual class in saved markup. Fixed colors can still override the theme.
+
+SETUP. Call list_connections() before choosing a service and list_connections(artifact_id) again after setup. When enabled is false, connections are unavailable. A provider's saved account still needs linking. Only the owner chooses accounts in Exhibit. Check the linked service's status, missing_origins and relay_allowed separately. Use only returned provider ids for new requests. An existing custom link without a provider id matches by exact approved origin and active status.
+
+Send the complete setup declaration with the source. For example, if discovery offers calendar, use {"connections":[{"provider":"calendar","reason":"Show your upcoming meetings."}]{{if .AI.Any}},"ai":{"reason":"Summarize the meetings you select.","optional":true}{{end}}}. Explain each feature in plain text. Mark enhancements optional. The owner can skip any request. Carry still-needed items from get_artifact through each source save. Changing the body without setup retires prior suggestions. An empty object {} withdraws them. Existing grants remain. Finish without waiting or polling. Saving grants nothing.
+
+When setup_status.needs_review is true, explain what the owner can review on opening the artifact. Even when false, check individual items for denied, deferred, unavailable or needs_reconnect status. Explain affected features and mention Review access for later. Respect prior choices without asking again. If setup was requested but setup_supported is false, report that setup was unconfirmed and check get_artifact before any further save.
+
+At runtime, await window.exhibit.connections.list() returns an array for this viewer. Match provider, status === "active" and origins.includes(theExactApiOrigin). Use ordinary fetch without credentials at the reviewed API origin. Never pick the first account, hard-code an account, or ask for a key in chat or in the artifact. Handle a missing bridge, refused access, expired connections and fetch errors with a useful disconnected state. Check access again on retry and keep unrelated features working.
 
 Source and widget saves carry the revision you last read for that artifact in this connection. A read of one artifact does not authorize saving another. If the source or widget changed since (someone edited it in the browser, say), the save is refused and nothing is written: read it again, reapply your change to what is there now, and save again. Never automatically retry a conflict or write a body from memory to get past a refusal.
 

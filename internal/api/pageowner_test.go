@@ -109,6 +109,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/partials/ai-permissions", scopedByHandler: true, coveredBy: "inference_test.go", why: "Lists only the caller’s own AI permissions (owned approvals and their own consents), with no owner id accepted"},
 	{route: "/partials/agent-grants", scopedByHandler: true, coveredBy: "agentgrants_test.go", why: "Lists only the caller’s library grants, with no owner id accepted; tested with two owners and a no-login instance"},
 	{route: "/api/agent-grants", why: "API owner-only grant listing, covered by agentgrants_test.go"},
+	{route: "/api/agent/connections", scopedByHandler: true, coveredBy: "access_review_test.go", why: "Only a library grant can discover its owner’s services. Artifact details require ownership, even for shared artifacts."},
 	{route: "/api/agent/credential", why: "Describes only the authenticated agent credential, covered by agentgrants_test.go"},
 	// These selections need grants/links, unlike the ordinary owner library.
 	// Their dedicated tests cover both session and single-user principals.
@@ -238,6 +239,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/artifacts/{artifactID}/state/events", why: "API group, covered by owner_scope_test.go (StatePrincipalAsViewer)"},
 	{route: "/api/artifacts/{artifactID}/connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "API group resolves the viewer and connectionArtifact checks artifact read authority; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},
 	{route: "/api/artifacts/{artifactID}/agent-connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "agent metadata is restricted to the request owner; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},
+	{route: "/api/artifacts/{artifactID}/setup", scopedByHandler: true, coveredBy: "access_review_test.go", why: "The signed-in owner and the channel of the original page must agree before the review is visible."},
 	{route: "/api/artifacts/{artifactID}/inference", why: "API route: GetArtifactReadableBy the session viewer; a foreign artifact is 404 (inference_test.go)"},
 	{route: "/api/artifacts/{artifactID}/relay-grant", scopedByHandler: true, coveredBy: "connections_test.go", why: "relayArtifact resolves session viewer and verifies artifact access; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},
 	{route: "/api/artifacts/{artifactID}/relay-schedules", scopedByHandler: true, coveredBy: "connections_test.go", why: "same viewer boundary as relay grants, covered by TestConnectionSurfacesFollowTheSessionViewer"},

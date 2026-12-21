@@ -17,8 +17,8 @@ const DETAIL_JS = [
 ];
 
 // Runs one refetch against a queued response and returns what the page did.
-async function refetchWith(body) {
-  const api = recordingApi([{ ok: true, status: 200, json: async () => body }]);
+async function refetchWith(...responses) {
+  const api = recordingApi(responses.map(body => ({ ok: true, status: 200, json: async () => body })));
   let warning;
   const page = loadPageScript(DETAIL_JS, {
     TOKEN: "",
@@ -50,10 +50,24 @@ async function refetchWith(body) {
   await page.loadModule(path.join(ASSETS, 'detail.js'));
   await page.window.refetchSource();
   const status = page.byId("al-status");
-  return { api, status, warning, reloads: () => calls.length };
+  return { api, status, warning, frame: page.frame, refetch: page.window.refetchSource, reloads: () => calls.length };
 }
 
 const artifact = { id: "art-1", source_revision: "source-v2", network_unrestricted: false };
+
+test("a deferred refetch never gives the running frame the saved revision", async () => {
+  const changed = { artifact, updated: true, footprint_changed: true, undecided_origins: ["https://new.example.com"] };
+  const { api, status, frame, refetch } = await refetchWith(changed, { updated: false }, { updated: false });
+  assert.equal(frame.dataset.sourceRevision, "source-v1");
+  await refetch();
+  assert.equal(JSON.parse(api.calls[1].body).expected_source_revision, "source-v2");
+  assert.equal(frame.dataset.sourceRevision, "source-v1");
+  assert.match(status.textContent, /new.example.com/);
+  await status.children.at(-1).click();
+  assert.equal(frame.dataset.sourceRevision, "new-source");
+  await refetch();
+  assert.equal(JSON.parse(api.calls[2].body).expected_source_revision, "new-source");
+});
 
 test("an unchanged source says so and does not reload", async () => {
   const { api, status, reloads } = await refetchWith({

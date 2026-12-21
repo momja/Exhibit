@@ -79,7 +79,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		field.dispatchEvent(new Event('input', {bubbles:true}));
 		document.querySelector('#modify-send').click();
 	})()`))
-	wait(`window.suggestions === 1 && document.querySelector('.connection-suggestion')?.innerText.includes('Show your upcoming meetings')`)
+	wait(`window.suggestions === 1 && document.querySelector('[data-connection-request]')?.innerText.includes('Show your upcoming meetings')`)
 	wait(`document.querySelector('#modify-mode').dataset.run === 'idle'`)
 	session, err := chromedp.Run(ctx, chromedp.Evaluate[string](`new URLSearchParams(location.search).get('saved_session')`))
 	require.NoError(t, err)
@@ -87,9 +87,9 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	require.Equal(t, []string{"list_connections", "request_connection"}, slices.DeleteFunc(h.llm.toolCallNames(), func(name string) bool { return name == "get_artifact" }))
 	modelTurns := len(h.llm.declaredToolSets())
 	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
-	wait(`document.querySelector('.connection-suggestion strong').innerText === 'Connect Google Calendar?' && document.querySelector('.connection-suggestion img')?.naturalWidth > 0`)
+	wait(`document.querySelector('[data-connection-request] h3').innerText === 'Google Calendar' && document.querySelector('[data-connection-request] img')?.naturalWidth > 0`)
 	wait(`(() => {
-		const row = document.querySelector('.connection-suggestion');
+		const row = document.querySelector('[data-connection-request]');
 		const href = new URL(row.querySelector('a').href);
 		return href.pathname === '/connections' && href.searchParams.get('artifact') === '` + id + `' &&
 			href.searchParams.get('request') === row.dataset.connectionRequest &&
@@ -97,11 +97,12 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	})()`)
 	for _, width := range []int64{390, 1280, 320} {
 		run(chromedp.EmulateViewport(width, 844))
-		wait(`[...document.querySelectorAll('.connection-suggestion a, [data-dismiss-connection]')].every(el => {
+		wait(`[...document.querySelectorAll('[data-connection-request] a, [data-dismiss-connection]')].every(el => {
 			const box = el.getBoundingClientRect();
 			return box.height >= 44 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight &&
 				el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
 		})`)
+		wait(`!document.activeViewTransition && !document.getAnimations().some(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')`)
 		journey.capture("suggestion", width)
 	}
 
@@ -113,6 +114,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	saveCalendarAccount(t, ro, "account-work", "Work")
 	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))
 	wait(`document.querySelectorAll('.connection-choice').length === 2 &&
+		document.querySelector('[data-connection-request] .request-actions a')?.textContent === 'Add another account' &&
 		document.querySelector('[aria-label="Review Personal"]').href.endsWith('connection=account-personal#connection-access') &&
 		document.querySelector('[aria-label="Review Work"]').href.endsWith('connection=account-work#connection-access')`)
 	run(chromedp.Evaluate[chromedp.Void](`(() => {
@@ -123,7 +125,9 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 			reply.dispatchEvent(new Event('input', { bubbles: true }));
 		})()`),
 		chromedp.SendKeys(chromedp.CSS("[data-dismiss-connection]"), "\r"))
-	wait(`!document.querySelector('.connection-suggestion') && document.querySelector('#modify-reply-text').value === 'Keep my draft'`)
+	wait(`!document.querySelector('[data-connection-request]') && document.querySelector('#modify-reply-text').value === 'Keep my draft'`)
+	wait(`document.querySelector('.modify-notices [role=status]').textContent === 'Request dismissed.'`)
+	wait(`document.querySelector('.modify-notices [role=status]').textContent === ''`)
 	s := ro.cfg.Store.(*store.SQLiteStore)
 	pending, err := s.ListArtifactConnectionRequests(ctx, 1, id)
 	require.NoError(t, err)
@@ -144,6 +148,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	run(chromedp.Evaluate[chromedp.Void](`window.reviewOrigin = true`))
 	followConnectionStep(t, ctx, `[aria-label="Review Work"]`)
 	run(chromedp.WaitVisible(chromedp.CSS(`[data-connections-target="cancel"][href*="saved_session"]`)))
+	wait(`document.querySelector('#connection-access .request-reason')?.innerText.includes('Show my work meetings')`)
 	_, err = chromedp.RunResponse(ctx, chromedp.Evaluate[chromedp.Void](`history.back()`))
 	require.NoError(t, err)
 	run(chromedp.WaitVisible(chromedp.CSS("#modify-reply-text")))
@@ -159,7 +164,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	}
 	wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && document.querySelector('#messages').innerText.includes('Add meetings to my weekly planner')`)
 	wait(`document.querySelector('#modify-reply-text').value === 'Keep my draft' && !sessionStorage.getItem('exhibit:connection-return') && !new URLSearchParams(location.search).has('handoff')`)
-	wait(`!document.querySelector('.connection-suggestion') && new URLSearchParams(location.search).get('saved_session') === '` + session + `'`)
+	wait(`!document.querySelector('[data-connection-request]') && new URLSearchParams(location.search).get('saved_session') === '` + session + `'`)
 	grants, err = s.ListConnectionGrants(ctx, 1, id)
 	require.NoError(t, err)
 	require.Len(t, grants, 1)

@@ -70,6 +70,41 @@ func (s *Service) requestProvider(rec *store.ConnectionRecord, policy recipe) st
 	return rec.Provider
 }
 
+// An owner can unlink an account after its app disappears or the provider
+// key is reused. Only withdrawals can use the old identity. The caller must
+// authenticate the saved policy before identifying the service.
+func (s *Service) withdrawalFingerprint(rec *store.ConnectionRecord, policy recipe) string {
+	if !validStoredOrigins(policy.Origins) {
+		return ""
+	}
+	switch rec.Kind {
+	case "oauth":
+		if rec.Provider == "github" && len(policy.Origins) == 1 {
+			return serviceFingerprint(rec.Provider, "oauth", "native", rec.Provider, policy.Origins)
+		}
+	case "vendor":
+		if policy.VendorProvider != "" && policy.VendorProvider != rec.Provider {
+			return ""
+		}
+		spec := policy.VendorSpec
+		if spec == nil || spec.Toolkit == "" {
+			// Legacy accounts can still match a live request. Without that
+			// match, the alias and sites alone cannot recover the old toolkit.
+			if s.requestProvider(rec, policy) != "" {
+				return s.RequestFingerprint(rec.Provider)
+			}
+			return ""
+		}
+		engine := savedEngine(rec, policy)
+		if (spec.Engine != "" && spec.Engine != engine) || (policy.VendorEngine != "" && policy.VendorEngine != engine) ||
+			!sameDestinations(spec.Origins, policy.Origins) {
+			return ""
+		}
+		return serviceFingerprint(rec.Provider, "vendor", engine, spec.Toolkit, policy.Origins)
+	}
+	return ""
+}
+
 func (s *Service) managedRequestApp(provider string) (VendorProvider, bool) {
 	raw, ok := s.cfg.Vendor.Providers[provider]
 	if !ok || !s.cfg.VendorEnabled {
@@ -79,10 +114,13 @@ func (s *Service) managedRequestApp(provider string) (VendorProvider, bool) {
 	return app, s.cfg.Vendor.engineConfigured(app.Engine)
 }
 
-// Bind the explanation to the app the agent selected. Labels, sign-in
+// RequestFingerprint binds the explanation to the app the agent selected. Labels, sign-in
 // settings and credentials are not service identity. When an app is absent,
 // leave its bound request available for dismissal or an unchanged return.
-func (s *Service) requestFingerprint(provider string) string {
+func (s *Service) RequestFingerprint(provider string) string {
+	if s == nil {
+		return ""
+	}
 	if app, ok := s.managedRequestApp(provider); ok {
 		return serviceFingerprint(provider, "vendor", app.Engine, app.Toolkit, app.Origins)
 	}
@@ -126,5 +164,5 @@ func (s *Service) Requests() store.ConnectionRequestStore {
 	if s == nil || s.cfg.Store == nil {
 		return nil
 	}
-	return s.cfg.Store.VerifiedConnectionRequests(s.matchesConnectionRequest, s.requestFingerprint)
+	return s.cfg.Store.VerifiedConnectionRequests(s.matchesConnectionRequest, s.RequestFingerprint)
 }

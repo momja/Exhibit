@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,7 +84,9 @@ func TestReconnectBasicKeepsPrivateServicePath(t *testing.T) {
 func TestOAuthSetupRepairsExistingIdentityAndBindsToolContext(t *testing.T) {
 	s, _ := testService(t)
 	ctx := context.Background()
+	var exchanges atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprint(w, `{"access_token":"new-token","token_type":"bearer","expires_in":3600}`)
 	}))
@@ -109,8 +112,44 @@ func TestOAuthSetupRepairsExistingIdentityAndBindsToolContext(t *testing.T) {
 	require.Error(t, err)
 	require.NotNil(t, bound)
 	assert.Equal(t, setup, *bound)
-	repaired, bound, err := s.CompleteOAuthFor(ctx, 1, "browser", begin(), "code", Limits{})
+	review := func() string {
+		t.Helper()
+		c, bound, err := s.CompleteOAuthFor(ctx, 1, "browser", begin(), "code", Limits{})
+		var decision *ReplacementRequired
+		require.ErrorAs(t, err, &decision)
+		require.Nil(t, c)
+		require.Equal(t, setup, *bound)
+		return decision.ID
+	}
+	cancelled := review()
+	c, _, err := s.DecideReplacement(ctx, 1, "browser", original.ID, cancelled, false)
 	require.NoError(t, err)
+	require.Nil(t, c)
+	_, _, err = s.DecideReplacement(ctx, 1, "browser", original.ID, cancelled, true)
+	require.ErrorIs(t, err, store.ErrSetupConflict)
+	// Existing confirmation from another tab becomes stale when a permission
+	// changes. A rejected review cannot even exchange the provider code.
+	require.NoError(t, s.cfg.Store.PutArtifact(ctx, &store.Artifact{
+		ID: "briefing", OwnerID: 1, Title: "Briefing", SourceBlobID: "body2", Tier: store.Tier1,
+		InitialSetup: &store.ArtifactSetup{Connections: []store.SetupConnection{
+			{Provider: "github", Reason: "Show changes", Fingerprint: s.RequestFingerprint("github")},
+		}},
+	}))
+	current, err := s.cfg.Store.GetArtifactSetup(ctx, 1, "briefing")
+	require.NoError(t, err)
+	setup.ArtifactID = current.ArtifactID
+	setup.Review = &SetupReview{ID: current.ID, Provider: "github", Revision: current.ReviewRevision()}
+	stale := review()
+	require.NoError(t, s.cfg.Store.SetOriginDecision(ctx, 1, "briefing", "https://other.example.test", store.DecisionBlock, "user"))
+	_, _, err = s.DecideReplacement(ctx, 1, "browser", original.ID, stale, true)
+	require.ErrorIs(t, err, store.ErrSetupConflict)
+	setup.ArtifactID, setup.Review = "app", nil
+	pending := review()
+	checkReplacementBinding(t, s, pending, original.ID)
+	require.Zero(t, exchanges.Load(), "no exchange before the owner accepts the new sign-in")
+	repaired, bound, err := s.DecideReplacement(ctx, 1, "browser", original.ID, pending, true)
+	require.NoError(t, err)
+	require.Equal(t, int32(1), exchanges.Load())
 	assert.Equal(t, setup, *bound)
 	assert.Equal(t, original.ID, repaired.ID)
 	assert.Equal(t, original.Name, repaired.Name)
@@ -144,9 +183,19 @@ func TestVendorReconnectPreservesIdentityAndPinnedProviderPolicy(t *testing.T) {
 	assert.Equal(t, "composio", session.Engine)
 	_, _, _, err = s.CompleteVendorFor(ctx, 1, "different-browser", session.ID, "rename", Limits{})
 	require.Error(t, err)
-	repaired, ready, bound, err := s.CompleteVendorFor(ctx, 1, "browser", session.ID, "rename", Limits{})
+	pendingAccount, ready, bound, err := s.CompleteVendorFor(ctx, 1, "browser", session.ID, "rename", Limits{})
+	var pending *ReplacementRequired
+	require.ErrorAs(t, err, &pending)
+	require.False(t, ready)
+	require.Nil(t, pendingAccount)
+	assert.Equal(t, setup, *bound)
+	checkReplacementBinding(t, s, pending.ID, original.ID)
+	require.Zero(t, fixture.revokes.Load())
+	old, err := s.cfg.Store.GetConnection(ctx, 1, original.ID)
 	require.NoError(t, err)
-	require.True(t, ready)
+	require.Equal(t, "ca_old", old.ExternalRef)
+	repaired, bound, err := s.DecideReplacement(ctx, 1, "browser", original.ID, pending.ID, true)
+	require.NoError(t, err)
 	assert.Equal(t, setup, *bound)
 	assert.Equal(t, original.ID, repaired.ID)
 	assert.Equal(t, original.Name, repaired.Name)
@@ -171,4 +220,17 @@ func TestVendorReconnectPreservesIdentityAndPinnedProviderPolicy(t *testing.T) {
 	require.True(t, ready)
 	assert.Equal(t, repaired.ID, again.ID)
 	assert.Equal(t, int32(1), fixture.deletes.Load())
+}
+
+func checkReplacementBinding(t *testing.T, s *Service, pending, account string) {
+	t.Helper()
+	for _, bad := range []struct {
+		owner            int64
+		browser, account string
+	}{{1, "another-tab", account}, {2, "browser", account}, {1, "browser", "another-account"}} {
+		require.Nil(t, s.ReplacementSetup(bad.owner, bad.browser, bad.account, pending))
+		_, _, err := s.DecideReplacement(t.Context(), bad.owner, bad.browser, bad.account, pending, true)
+		require.ErrorIs(t, err, store.ErrSetupConflict)
+	}
+	require.NotNil(t, s.ReplacementSetup(1, "browser", account, pending))
 }

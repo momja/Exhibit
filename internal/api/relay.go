@@ -141,12 +141,32 @@ func (ro *Router) getRelayGrant(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
-	g, err := s.GetRelayGrant(r.Context(), ownerIDFromCtx(r.Context()), a.ID)
+	viewer := ownerIDFromCtx(r.Context())
+	grant, err := s.GetRelayGrant(r.Context(), viewer, a.ID)
 	if err != nil {
 		serverError(w, r, "relay grant", err)
 		return
 	}
-	writeJSON(w, 200, g)
+	state := struct {
+		store.RelayGrant
+		ReviewRequired bool `json:"review_required,omitempty"`
+	}{RelayGrant: grant}
+	if !grant.Allowed && r.Header.Get("X-Exhibit-Relay-Policy") != "" {
+		if !ro.requireRelayPolicy(w, r, a) || !ro.bindRuntimePrompt(w, r, a.ID, "relay") {
+			return
+		}
+		// A setup-only edit can leave the frame's source and relay policy
+		// unchanged. Only the owner can see that the review now covers it.
+		if viewer == a.OwnerID {
+			review, err := ro.currentReview(r.Context(), a)
+			if err != nil {
+				writeArtifactError(w, r, "check relay review", err)
+				return
+			}
+			state.ReviewRequired = review.covers("relay")
+		}
+	}
+	writeJSON(w, 200, state)
 }
 
 func (ro *Router) setRelayGrant(w http.ResponseWriter, r *http.Request) {
@@ -154,11 +174,20 @@ func (ro *Router) setRelayGrant(w http.ResponseWriter, r *http.Request) {
 	if a == nil {
 		return
 	}
+	// A runtime prompt carries the policy of the exact document that
+	// raised it. Independent permission settings have no live frame.
+	if r.Header.Get("X-Exhibit-Relay-Policy") != "" && !ro.requireRelayPolicy(w, r, a) {
+		return
+	}
 	var g store.RelayGrant
 	if !decodeJSON(w, r, &g) {
 		return
 	}
-	if err := s.SetRelayGrant(r.Context(), ownerIDFromCtx(r.Context()), a.ID, g); err != nil {
+	if g.Allowed && r.Header.Get("X-Exhibit-Relay-Policy") != "" {
+		if !ro.approveRuntimePrompt(w, r, a.ID, "relay") {
+			return
+		}
+	} else if err := s.SetRelayGrant(r.Context(), ownerIDFromCtx(r.Context()), a.ID, g); err != nil {
 		serverError(w, r, "save relay grant", err)
 		return
 	}

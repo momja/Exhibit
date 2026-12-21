@@ -32,6 +32,7 @@
   </figure>
   <div class="exhibit-404__copy">
     <h2 class="exhibit-404__headline font-headline">{{msg "templates.notFound.headline"}}</h2>
+    {{if .ArtifactPath}}<p>{{msg "templates.notFound.artifactAccount"}} <a href="/settings">{{msg "templates.notFound.checkAccount"}}</a></p>{{end}}
     <details class="exhibit-404__path"><summary>{{msg "templates.notFound.details"}}</summary><code>{{.RequestedPath}}</code></details>
     <div class="exhibit-404__actions">
       <a class="btn" href="/"><i class="ph ph-arrow-left"></i> {{msg "templates.notFound.back"}}</a>

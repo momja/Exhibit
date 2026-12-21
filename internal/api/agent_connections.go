@@ -84,7 +84,7 @@ func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "list agent connection metadata", err)
 		return
 	}
-	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
+	providers := ro.connectionDirectory().providers
 	metadata := make([]agentConnectionMetadata, 0, len(connections))
 	for _, connection := range connections {
 		provider := providers.find(connection.Provider)
@@ -127,7 +127,7 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.reasonMost1000CharactersRequiredNever"))
 		return
 	}
-	providers := connectionApps(ro.cfg.Connections.Providers(), ro.cfg.Connections.VendorProviders()).providers
+	providers := ro.connectionDirectory().providers
 	provider := providers.find(req.Provider)
 	if !provider.Enabled {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentconnections.chooseEnabledProviderListConnections"))
@@ -179,7 +179,7 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 			return p
 		}
 	}
-	return agentConnectionProvider{Name: messages.Text(messages.EnglishUS, "server.api.agentconnections.thisApp")}
+	return agentConnectionProvider{}
 }
 
 func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {

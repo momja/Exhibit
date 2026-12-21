@@ -49,12 +49,13 @@ export function parseEvents(buffer) {
 //   url       the artifact's /state/events route
 //   request   (url, {signal}) => Promise<Response>, credentialed for this page
 //   onChange  called on `ready` (catch-up) and on every `state` event
+//   onSetup   called on an owner-only setup update or on reconnect
 //   onGone    called once when the viewer may no longer read this state
 //
 // It returns { connected(), stop() }. connected() is true between `ready` and
 // the stream dropping, so the page can keep its slower fallback poll for the
 // times push is unavailable.
-export function watchStateChanges({ url, request, onChange, onGone = () => {}, doc = document, timers = globalThis }) {
+export function watchStateChanges({ url, request, onChange, onSetup = () => {}, onGone = () => {}, doc = document, timers = globalThis }) {
   let controller = null;
   let live = false;
   let stopped = false;
@@ -131,6 +132,9 @@ export function watchStateChanges({ url, request, onChange, onGone = () => {}, d
             live = true;
             backoff = INITIAL_BACKOFF_MS;
             onChange();
+            onSetup();
+          } else if (name === 'setup') {
+            onSetup();
           } else if (name === 'state') {
             onChange();
           } else if (name === 'gone') {

@@ -76,7 +76,7 @@ func TestConnectionSuggestionCannotFollowAReassignedAlias(t *testing.T) {
 	require.Contains(t, setup(), "Continue to Google Calendar", "ordinary directory setup remains available")
 	page := review(viewed)
 	require.NotContains(t, page, "Show my issues")
-	require.NotContains(t, page, "Connect Google Calendar")
+	require.NotContains(t, page, `aria-label="Review Google Calendar"`)
 	rows, err := st.ListArtifactConnectionRequests(t.Context(), 1, viewed)
 	require.NoError(t, err)
 	require.Empty(t, rows)
@@ -86,7 +86,7 @@ func TestConnectionSuggestionCannotFollowAReassignedAlias(t *testing.T) {
 	require.NotEqual(t, old.Request.ID, fresh.Request.ID)
 	require.Equal(t, "Show my meetings", fresh.Request.Reason)
 	page = review(retried)
-	require.Contains(t, page, "Connect Google Calendar")
+	require.Contains(t, page, `aria-label="Review Google Calendar"`)
 	require.Contains(t, page, fresh.Request.Reason)
 	require.NotContains(t, page, old.Request.Reason)
 }
