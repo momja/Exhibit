@@ -206,8 +206,11 @@ for examples, version compatibility and recovery.
 
 The owner’s page uses `GET` and `PUT /api/artifacts/:id/setup` with its
 viewer-bound `X-Exhibit-State-Channel`. A GET returns the current review
-fragment, 204 for no declaration, or a revision check with `?check=1`.
-A PUT submits the rendered `revision`, `item` and one `decision` (`allow`
+fragment, including pending suggestions from the built-in agent, or 204
+when there is neither a declaration nor a suggestion. With `?check=1`
+it returns the setup ID, revision and flags for pending and missed
+suggestions without account details. A PUT applies only to the declared
+setup. It submits the rendered `revision`, `item` and one `decision` (`allow`
 or `decline`). With an empty item, `seen` records that a foreground dialog
 opened and `defer` skips remaining unanswered requests. Neither grants access.
 An unanswered request stays pending in **Review access** after the tab closes.
@@ -1087,17 +1090,21 @@ Recipients cannot clear a shared board; the owner must do that. Cleanup remains
 available with acquisition disabled. Previously open pages may retain copies of
 data they already read.
 
-The Connections UI may include an opaque `handoff` UUID with an artifact
-when starting sign-in. Only the verified setup state can return that marker
-to the app, including on GitHub cancellation or failure. The draft and
-conversation ID stay in the originating tab during sign-in.
-When signing in from an agent suggestion, the UI also sends the opaque
+When starting sign-in, Connections can pass a `handoff` marker with the
+artifact. A UUID returns to a draft in Modify. The fixed value `review`
+returns to **Review access** for a built-in suggestion. Neither marker
+provides a redirect URL or grants access. Only verified setup state can
+return the marker from the provider, including on GitHub cancellation or
+failure. The draft and conversation ID stay in the originating tab.
+
+When signing in from a built-in suggestion, the UI also sends the opaque
 `request_id`. The app checks the pending request and service before
 showing sign-in and again before contacting a provider. A stale request
 at sign-in returns 409 and leaves accounts and grants unchanged.
 
-When starting sign-in from **Review access**, the owner UI sends `artifact_id`
-and `review: {id, provider, revision}` for the displayed setup. Exhibit checks
+When starting sign-in for a service declared by an MCP agent, the owner
+UI sends `artifact_id` and `review: {id, provider, revision}` for the
+displayed setup. Exhibit checks
 that the request still belongs to this owner, artifact and service before
 using it. Signing in alone does not link a new account to the artifact.
 

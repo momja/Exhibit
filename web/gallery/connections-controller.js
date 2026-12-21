@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { markRequestsSeen } from './connection-requests.js';
+import { observeSuggestions } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -11,39 +11,24 @@ export default class extends Controller {
   };
   static targets = ['suggestion', 'provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
-  connect() {
-    this.lifetime = new AbortController();
-    const { signal } = this.lifetime;
-    // A row can stay in the viewport while the tab or another modal hides it.
-    const recheck = () => {
-      if (!this.observer || document.visibilityState !== 'visible') return;
-      this.observer.disconnect();
-      for (const row of this.suggestionTargets) this.observer.observe(row);
-    };
-    document.addEventListener('visibilitychange', recheck, { signal });
-    document.addEventListener('modal:closed', recheck, { signal });
-  }
+  connect() { this.lifetime = new AbortController(); }
 
   disconnect() {
     this.lifetime.abort();
     this.observer?.disconnect();
+    this.observer = null;
     this.clearCreateWarning();
   }
 
-  // Modify loads suggestions even when the conversation is folded away.
-  // An HTML fetch, background stream or offscreen row is not a presentation.
-  suggestionTargetConnected(row) {
-    this.observer ??= new IntersectionObserver(entries => {
-      if (document.querySelector('dialog[open], #live-artifact-frame[data-review-src]')) return;
-      const visible = entries.filter(entry => entry.isIntersecting && entry.intersectionRect.height > 0)
-        .map(entry => entry.target).filter(row => row.isConnected && !row.closest('[hidden], [inert]') &&
-          !row.closest('#modify-mode:not([data-surface="conversation"])'));
-      markRequestsSeen(this.artifactIdValue, visible);
+  suggestionTargetConnected(heading) {
+    this.observer ??= observeSuggestions(this.artifactIdValue, () => {
+      for (const row of this.element.querySelectorAll('[data-connection-request]')) row.remove();
+      this.dispatch('refused');
     });
-    this.observer.observe(row);
+    this.observer.observe(heading);
   }
 
-  suggestionTargetDisconnected(row) { this.observer?.unobserve(row); }
+  suggestionTargetDisconnected(heading) { this.observer?.unobserve(heading); }
 
   // Only carry the current suggestion through setup and approval. Leaving
   // through the normal directory links deliberately ends this handoff.

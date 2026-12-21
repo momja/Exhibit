@@ -102,7 +102,7 @@ func TestAgentConnectionPresentationPrivate(t *testing.T) {
 	}
 	seen := map[string]any{"requests": []string{request.ID}}
 	w := doWithCookie(t, ro, "PUT", "/api"+path+"/connection-requests/seen", in.cookieTwo, seen)
-	require.Equal(t, 204, w.Code, "an idempotent receipt reveals nothing to another viewer")
+	require.Equal(t, http.StatusNotFound, w.Code, "another viewer must retire the owner's private review")
 	owner := in.get(t, path, in.cookieOne)
 	require.Contains(t, owner.Body.String(), "data-review-src=")
 	pending, err := requests.ListArtifactConnectionRequests(t.Context(), in.ownerOne, id)

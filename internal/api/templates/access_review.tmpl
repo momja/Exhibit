@@ -8,7 +8,8 @@
     </div>
     {{template "modalClose"}}
   </div>
-  <div class="modal-body">
+  <div class="modal-body" data-controller="connections" data-connections-artifact-id-value="{{.Setup.ArtifactID}}" data-action="connections:dismissed->access-review#dismissed">
+    <p class="connect-feedback" role="status" data-connections-target="feedback"></p>
     <div data-access-review-target="items" data-action="click->access-review#account">{{template "accessReviewItems" .InitialItems}}</div>
     <button type="button" class="connect-text" data-access-review-target="all" data-action="access-review#showAll" hidden>{{msg "templates.accessReview.all"}}</button>
   </div>
@@ -34,11 +35,6 @@
   {{if .SharedData}}<p class="access-warning">{{msg "templates.accessReview.sharedData"}}</p>{{end}}
   {{if .AnySite}}<p class="access-warning">{{msg "templates.accessReview.anySite"}}</p>{{end}}
   {{template "accessRequests" .Items}}
-  {{if .Suggestions}}
-    <div data-controller="connections" data-connections-artifact-id-value="{{.Setup.ArtifactID}}" data-action="connections:dismissed->access-review#dismissed">
-      <p class="connect-feedback" role="status" data-connections-target="feedback"></p>
-      {{template "agentConnectionRequests" .Suggestions}}
-    </div>
-  {{end}}
+  {{template "agentConnectionRequests" .Suggestions}}
 </div>
 {{end}}

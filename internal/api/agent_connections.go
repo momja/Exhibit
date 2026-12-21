@@ -177,7 +177,19 @@ func (ro *Router) seeConnectionRequests(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.accessReview.invalid"))
 		return
 	}
-	err := requests.MarkConnectionRequestsSeen(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), in.Requests)
+	owner, id := ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID")
+	// The session may have switched between rendering the account labels
+	// and acknowledging the row. Tell that page to retire its private UI.
+	a, err := ro.cfg.Store.GetArtifact(r.Context(), owner, id)
+	if err != nil {
+		serverError(w, r, "check connection request owner", err)
+		return
+	}
+	if a == nil {
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
+		return
+	}
+	err = requests.MarkConnectionRequestsSeen(r.Context(), owner, id, in.Requests)
 	if err != nil {
 		serverError(w, r, "record connection suggestions shown", err)
 		return

@@ -96,13 +96,17 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 	b.run(chromedp.Navigate(url))
 	waitInArtifactFrame(t, b.ctx, `!!document.querySelector('input') && !!(document.querySelector('input').value = 'Keep my draft')`)
 	b.eval(`window.beforeReview = document.querySelector('#live-artifact-frame').contentWindow;
+		document.querySelector('#clip-modal').showModal();
 		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
 		document.dispatchEvent(new Event('visibilitychange'));`)
 	suggest()
 	b.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'))`)
 	b.wait(`!!document.querySelector('#agent-connection-requests [data-unseen-request]')`)
-	b.check(`!document.querySelector('dialog[open]')`)
+	b.check(`!document.querySelector('#access-review[open]')`)
 	b.eval(`delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
+	b.wait(`!document.querySelector('#review-access-open').hidden`)
+	b.check(`document.querySelector('#clip-modal').open && !document.querySelector('#access-review').open`)
+	b.eval(`document.querySelector('#clip-modal').close()`)
 	b.wait(`document.querySelectorAll('#access-review[open] .connection-choice').length === 2 &&
 		!document.querySelector('#access-review [data-unseen-request]')`)
 	b.run(chromedp.Click(chromedp.CSS("#access-review [data-dismiss-connection]")))
@@ -139,10 +143,49 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 	follow(".grant-form button")
 	b.run(chromedp.WaitVisible(chromedp.CSS("#live-artifact-frame")))
 	b.wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+	b.wait(`!new URL(location.href).searchParams.has('review_access')`)
 	grants, err = ro.cfg.Connections.Grants(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
 	require.Equal(t, "calendar-work", grants[0].Connection.ID)
+}
+
+// Lose the viewer after the review fragment was checked, while recording
+// the first visible row. Preserve the running document and remove the
+// private UI. A late refusal from a previous visit must be ignored.
+func TestAgentReviewRefusalBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	id := createOwnArtifact(t, ro)
+	saveCalendarAccount(t, ro, "private-account", "Private planner")
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.wait(`!!document.querySelector('#live-artifact-frame[src]')`)
+	_, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Private meetings.")
+	require.NoError(t, err)
+	b.eval(`{
+		window.beforeReview = document.querySelector('#live-artifact-frame').contentWindow;
+		const realFetch = window.fetch;
+		window.refusals = [];
+		window.fetch = (url, opts) => String(url).endsWith('/connection-requests/seen')
+			? new Promise(resolve => window.refusals.push(() => resolve(new Response('', {status:403}))))
+			: realFetch(url, opts);
+		document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'));
+	}`)
+	b.wait(`!document.querySelector('#review-access-open').hidden && !!document.querySelector('#agent-connection-requests [data-connection-request]')`)
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(`window.refusals.length === 1 && document.querySelector('#access-review[open]').innerText.includes('Private planner')`)
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));
+		delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
+	b.wait(`window.refusals.length >= 2 && !document.querySelector('#access-review').inert`)
+	b.eval(`window.refusals[0]()`)
+	b.check(`!!document.querySelector('#access-review[open]')`)
+	b.eval(`window.refusals.at(-1)()`)
+	b.wait(`!document.querySelector('#access-review, #review-access-open, [data-connection-request]')`)
+	b.check(`!document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.') &&
+		window.beforeReview === document.querySelector('#live-artifact-frame').contentWindow`)
 }
 
 func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
@@ -194,12 +237,19 @@ func TestMixedAgentReviewBrowser(t *testing.T) {
 	}
 	app := serveInferenceBrowser(t, ro, 0)
 	b := newModalBrowser(t, 390)
-	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.run(chromedp.EmulateViewport(390, 600), chromedp.Navigate(app.URL+"/artifacts/"+id))
 	b.wait(`document.querySelectorAll('#access-review[open] [data-kind=connection]').length === 2 &&
 		!document.querySelector('#access-review [data-new], #access-review button:disabled')`)
 	b.check(`document.querySelectorAll('#access-review [data-connection-request]').length === 1 &&
 		!!document.querySelector('#access-review [aria-label="Review Google Calendar"][href*="setup="]') &&
 		!!document.querySelector('#access-review [aria-label="Review Slack"][href*="request="]')`)
+	// The second service is below the fold. Closing the page without
+	// scrolling must leave it eligible while retiring the first prompt.
+	b.wait(`!document.querySelector('#access-review [data-kind=connection]:not([data-connection-request])[data-unseen-request]')`)
+	b.check(`!!document.querySelector('#access-review [data-connection-request][data-unseen-request]')`)
+	b.run(chromedp.Reload())
+	b.wait(`!!document.querySelector('#access-review[open] [data-connection-request]:not([hidden]):not([data-unseen-request])')`)
+	b.check(`document.querySelectorAll('#access-review [data-kind]:not([hidden])').length === 1`)
 	pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.Len(t, pending, 2)
