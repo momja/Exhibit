@@ -203,6 +203,75 @@ func testAgentReviewRefusal(t *testing.T, method string) {
 		window.beforeReview === document.querySelector('#live-artifact-frame').contentWindow`)
 }
 
+// Delay a real dismissal past a tab switch. A successful delete is final
+// even when the foreground check finished first. A refused directory
+// refresh must not redisplay the previous owner's account labels.
+func TestAgentDismissalOnReturnBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	saveCalendarAccount(t, ro, "private-account", "Private planner")
+	requests := ro.cfg.Connections.Requests()
+	app := serveInferenceBrowser(t, ro, 0)
+	for _, surface := range []string{"Modify", "Connections", "Replacement", "Expired"} {
+		t.Run(surface, func(t *testing.T) {
+			id := createOwnArtifact(t, ro)
+			request, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Private meetings.")
+			require.NoError(t, err)
+			require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, []string{request.ID}))
+			path := "/connections?artifact=" + id
+			if surface == "Modify" {
+				path = "/artifacts/" + id + "?modify=1"
+			}
+			b := newModalBrowser(t, 390)
+			b.run(chromedp.Navigate(app.URL + path))
+			b.wait(`!!document.querySelector('[data-dismiss-connection]')`)
+			b.eval(`{
+				const send = window.fetch;
+				window.fetch = (url, opts) => {
+					if (opts?.method === 'DELETE') return new Promise(resolve => {
+						window.complete = () => resolve(window.expired ? new Response('', {status:403}) : send(url, opts));
+					});
+					if (window.expired) {
+						window.rechecked = true;
+						return Promise.resolve(new Response('', {status:403}));
+					}
+					return send(url, opts);
+				};
+				document.querySelector('[data-dismiss-connection]').click();
+			}`)
+			b.wait(`!!window.complete`)
+			b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+				document.dispatchEvent(new Event('visibilitychange'));`)
+			if surface == "Expired" {
+				b.eval(`window.expired = true; window.complete()`)
+			}
+			if surface == "Replacement" {
+				require.NoError(t, requests.DeleteArtifactConnectionRequest(t.Context(), defaultOwnerID, id, request.ID))
+				next, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Show the new schedule.")
+				require.NoError(t, err)
+				require.NotEqual(t, request.ID, next.ID)
+			}
+			b.eval(`delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
+			if surface == "Expired" {
+				b.wait(`window.rechecked && !document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.') &&
+					document.querySelector('#connection-workspace').innerText.includes('Couldn’t verify your account.')`)
+				return
+			}
+			b.wait(`!!document.querySelector('[data-connection-request]')`)
+			b.eval(`window.complete()`)
+			if surface == "Replacement" {
+				b.wait(`document.querySelector('[data-connection-request]')?.innerText.includes('Show the new schedule.') &&
+					document.querySelector('[data-connections-target=feedback]').innerText.length > 0`)
+				return
+			}
+			b.wait(`!document.querySelector('[data-connection-request]')`)
+			pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+			require.NoError(t, err)
+			require.Empty(t, pending)
+		})
+	}
+}
+
 func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)

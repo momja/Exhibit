@@ -23,6 +23,7 @@ const required = new Set([
   'TestAgentReviewOnReturnBrowser',
   'TestAgentReviewBackgroundTabBrowser',
   'TestAgentReviewRefusalBrowser',
+  'TestAgentDismissalOnReturnBrowser',
   'TestMixedAgentReviewBrowser',
   'TestMissedSharedServiceBrowser',
   'TestArtifactConnectionReviewBrowser',

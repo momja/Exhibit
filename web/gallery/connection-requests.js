@@ -12,10 +12,14 @@ export function visibleSuggestion(heading) {
   return heading.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
 }
 
+export function refreshConnections() {
+  document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed', { bubbles: true }));
+}
+
 // Modify, Connections and Review access all observe the same service
 // heading. A tab switch or an overlapping dialog can change its visibility
 // without moving the heading, so ask the observer to sample again.
-export function connectionRequests(artifact, refused) {
+export function connectionRequests(artifact, directory, refused) {
   const path = '/api/artifacts/' + encodeURIComponent(artifact) + '/connection-requests/';
   const events = eventScope();
   const headings = new Set();
@@ -28,10 +32,16 @@ export function connectionRequests(artifact, refused) {
     const current = visit;
     if (!current) return false;
     const response = await apiFetch(path + suffix, { ...options, redirect: 'manual' });
+    // Success is final for these exact request IDs, even if the owner
+    // switched tabs in the meantime. Never act on a detached controller.
+    if (response.status === 204) return options.method === 'DELETE' ? !options.signal.aborted : current === visit;
     if (current !== visit) return false;
-    if (lostViewer(response)) { refused(); return false; }
-    if (response.status !== 204) throw new Error(msg('connections.saveFailed'));
-    return true;
+    if (lostViewer(response)) {
+      if (directory) directory.textContent = msg('accessReview.unverified');
+      refused();
+      return false;
+    }
+    throw new Error(msg('connections.saveFailed'));
   }
 
   async function record(entries) {
@@ -49,12 +59,29 @@ export function connectionRequests(artifact, refused) {
     } catch { /* Keep an unconfirmed suggestion eligible on the next open. */ }
   }
 
-  function suspend() { visit = null; }
+  function suspend() {
+    visit = null;
+    // The artifact checks its viewer on return. A standalone directory
+    // needs to refresh its own copy, including the saved account labels.
+    if (directory) directory.hidden = true;
+  }
   function recheck() {
     if (document.visibilityState !== 'visible') return;
+    if (!visit && directory?.hidden) {
+      directory.replaceChildren();
+      directory.hidden = false;
+      refreshConnections();
+    }
     visit ??= {};
     observer.disconnect();
     for (const heading of headings) observer.observe(heading);
+  }
+  if (directory) {
+    // On a failed refresh there may be no fragment to swap in.
+    events.on(directory, 'htmx:finally:request', () => {
+      if (!directory.childElementCount) directory.textContent = msg('accessReview.unverified');
+    });
+    if (document.visibilityState !== 'visible') suspend();
   }
   events.on(window, 'pagehide', suspend);
   events.on(window, 'pageshow', event => { if (event.persisted) recheck(); });
@@ -63,10 +90,14 @@ export function connectionRequests(artifact, refused) {
 
   return {
     dismiss(id, signal) { return write(encodeURIComponent(id), { method: 'DELETE', signal }); },
-    observe(heading) { headings.add(heading); observer.observe(heading); },
+    observe(heading) {
+      if (!heading.closest('[data-unseen-request]')) return;
+      headings.add(heading);
+      observer.observe(heading);
+    },
     unobserve(heading) { headings.delete(heading); observer.unobserve(heading); },
     disconnect() {
-      suspend();
+      visit = null;
       events.disconnect();
       observer.disconnect();
       headings.clear();

@@ -19,7 +19,7 @@
       {{if eq .Kind "connection"}}{{template "connectionIcon" .Icon}}
       {{else}}<i class="ph {{if eq .Kind "site"}}ph-globe{{else if eq .Kind "relay"}}ph-hard-drives{{else}}ph-sparkle{{end}}" aria-hidden="true"></i>{{end}}
       <div>
-        <h3 id="{{$label}}" tabindex="-1"{{if .UnseenID}} data-connections-target="suggestion"{{end}}>
+        <h3 id="{{$label}}" tabindex="-1"{{if or .UnseenID .Suggestion}} data-connections-target="suggestion"{{end}}>
           {{if eq .Kind "connection"}}<bdi>{{$service}}</bdi>
           {{else if eq .Kind "site"}}<bdi dir="ltr">{{.Origin}}</bdi>
           {{else if eq .Kind "relay"}}{{msg "templates.accessReview.server"}}

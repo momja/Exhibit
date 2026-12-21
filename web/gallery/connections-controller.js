@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { connectionRequests } from './connection-requests.js';
+import { connectionRequests, refreshConnections } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -21,10 +21,13 @@ export default class extends Controller {
   }
 
   get requests() {
-    return this.observer ??= connectionRequests(this.artifactIdValue, () => {
+    if (this.observer) return this.observer;
+    const directory = this.element.querySelector('#connection-workspace');
+    this.observer = connectionRequests(this.artifactIdValue, directory, () => {
       for (const row of this.element.querySelectorAll('[data-connection-request]')) row.remove();
       this.dispatch('refused');
     });
+    return this.observer;
   }
 
   suggestionTargetConnected(heading) { this.requests.observe(heading); }
@@ -143,7 +146,7 @@ export default class extends Controller {
   changed(message) {
     this.feedbackTarget.textContent = message;
     this.feedbackTarget.classList.remove('is-error');
-    document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed', { bubbles: true }));
+    refreshConnections();
   }
 
   async action(event, work) {
