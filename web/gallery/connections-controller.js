@@ -15,9 +15,9 @@ export default class extends Controller {
     this.lifetime = new AbortController();
     // Repairing a linked account can resolve its suggestion before
     // sign-in returns. Its review still belongs to the artifact owner.
-    this.fetch = this.requestIdValue || this.reviewUrlValue
+    this.formFetch = this.requestIdValue || this.reviewUrlValue
       ? requestFormFetch(this.element, this.artifactIdValue, this.requestIdValue, this.lifetime)
-      : viewerFetch;
+      : null;
   }
 
   disconnect() {
@@ -31,7 +31,12 @@ export default class extends Controller {
     if (this.observer) return this.observer;
     const panel = this.element.querySelector('#connection-workspace, #agent-connection-requests');
     this.observer = connectionRequests(this.artifactIdValue, panel, () => {
-      for (const row of this.element.querySelectorAll('[data-connection-request]')) row.remove();
+      // Retire the swap target itself. A directory response rendered
+      // before this refusal could otherwise restore the private rows.
+      this.lifetime.abort();
+      this.observer?.disconnect();
+      panel?.remove();
+      this.feedbackTarget.textContent = msg('accessReview.unverified');
       this.dispatch('refused');
     });
     return this.observer;
@@ -143,7 +148,8 @@ export default class extends Controller {
 
   async request(path, options = {}) {
     const { signal } = this.lifetime;
-    const response = await this.fetch(path, { ...options, signal });
+    const send = this.formFetch || this.observer?.fetch || viewerFetch;
+    const response = await send(path, { ...options, signal });
     const data = response.status === 204 ? null : await response.json().catch(() => null);
     // Disconnect can also happen after fetch resolves, during JSON parsing.
     signal.throwIfAborted();

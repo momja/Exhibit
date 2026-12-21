@@ -361,7 +361,7 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 			}
 			if surface == "Expired" {
 				b.wait(`window.rechecked && !document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.') &&
-					document.querySelector('#connection-workspace').innerText.includes('Couldn’t verify your account.')`)
+					document.body.innerText.includes('Couldn’t verify your account.')`)
 				return
 			}
 			b.wait(`!!document.querySelector('[data-connection-request]')`)
@@ -375,6 +375,61 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 			pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
 			require.NoError(t, err)
 			require.Empty(t, pending)
+		})
+	}
+}
+
+// The first dismissal refreshes the directory. Its response can already
+// contain the second suggestion when a subsequent request loses access.
+func TestConnectionDirectoryRefusalBrowser(t *testing.T) {
+	ro, _ := managedSignInFixture(t)
+	saveCalendarAccount(t, ro, "private-account", "Private planner")
+	requests := ro.cfg.Connections.Requests()
+	app := serveInferenceBrowser(t, ro, 0)
+	for _, refused := range []string{"dismiss", "refresh", "account"} {
+		t.Run(refused, func(t *testing.T) {
+			id := createOwnArtifact(t, ro)
+			for _, provider := range []string{"team", "team-calendar"} {
+				req, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, provider, "Private reason.")
+				require.NoError(t, err)
+				require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, []string{req.ID}))
+			}
+			b := newModalBrowser(t, 390)
+			b.run(chromedp.Navigate(app.URL + "/connections?artifact=" + id))
+			b.wait(`document.querySelectorAll('[data-dismiss-connection]').length === 2 && document.body.innerText.includes('Private planner')`)
+			b.eval(`{
+				const send = window.fetch;
+				const panel = document.querySelector('#connection-workspace');
+				// htmx sends completion to the document if the target was removed.
+				document.addEventListener('htmx:finally:request', event => {
+					if (event.detail.ctx.sourceElement === panel) window.settled = true;
+				}, true);
+				window.fetch = async (url, opts) => {
+					if (window.expired) return new Response('', {status:403});
+					const response = await send(url, opts);
+					if (!String(url.url || url).includes('/partials/connections')) return response;
+					window.snapshot = await response.clone().text();
+					return new Promise(resolve => { window.release = refused => resolve(refused ? new Response('', {status:403}) : response); });
+				};
+				panel.querySelector('[data-provider="team"] [data-dismiss-connection]').click();
+			}`)
+			b.wait(`!!window.release && window.snapshot.includes('Private planner') && window.snapshot.includes('Private reason.')`)
+			if refused == "refresh" {
+				b.eval(`window.release(true)`)
+			} else {
+				b.eval(`window.expired = true; window.confirm = () => true;`)
+				if refused == "dismiss" {
+					b.eval(`document.querySelector('[data-dismiss-connection]').click()`)
+				} else {
+					b.eval(`document.querySelector('[data-action="connections#revoke"]').click()`)
+				}
+				b.wait(`document.body.innerText.includes('Couldn’t verify your account.')`)
+				b.eval(`window.release(false)`)
+			}
+			b.wait(`window.settled`)
+			b.check(`document.body.innerText.includes('Couldn’t verify your account.') &&
+				!document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private reason.') &&
+				!document.querySelector('[data-dismiss-connection]')`)
 		})
 	}
 }

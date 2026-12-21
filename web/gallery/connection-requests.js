@@ -9,6 +9,20 @@ function onVisibility(events, suspend, resume) {
   if (document.visibilityState !== 'visible') suspend();
 }
 
+// A directory action and a form submission can both reveal a session
+// change. Only a refusal from the current foreground visit applies.
+function verifiedViewerFetch(visit, refused) {
+  return async (path, options) => {
+    const current = visit();
+    const response = await viewerFetch(path, { ...options, redirect: 'manual' });
+    // The vendor can refuse sign-in for an authenticated owner.
+    // Keep that provider error and retry action on the form.
+    if (response.status === 403 && (await response.clone().json().catch(() => null))?.code === 'refused') return response;
+    if (current && current === visit() && lostViewer(response)) refused(current);
+    return response;
+  };
+}
+
 // Sign-in and confirmation can contain a draft, a selected account or a
 // provider popup. Keep that exact handoff while its owner and request still
 // match. Never restore the private form on the strength of a cached page.
@@ -45,15 +59,7 @@ export function requestFormFetch(form, artifact, id, lifetime) {
   }
   onVisibility(events, suspend, resume);
 
-  return async (path, options) => {
-    const current = visit;
-    const response = await viewerFetch(path, { ...options, redirect: 'manual' });
-    // The vendor can refuse sign-in for an authenticated owner.
-    // Keep that provider error and retry action on the form.
-    if (response.status === 403 && (await response.clone().json().catch(() => null))?.code === 'refused') return response;
-    if (lostViewer(response)) retire(current);
-    return response;
-  };
+  return verifiedViewerFetch(() => visit, retire);
 }
 
 // Use the service name as the visibility target. A long list of saved
@@ -87,7 +93,6 @@ export function connectionRequests(artifact, panel, refused) {
     if (response.status === 204) return options.method === 'DELETE' ? !options.signal.aborted : current === visit;
     if (current !== visit) return false;
     if (lostViewer(response)) {
-      if (panel) panel.textContent = msg('accessReview.unverified');
       refused();
       return false;
     }
@@ -129,7 +134,11 @@ export function connectionRequests(artifact, panel, refused) {
   if (panel) {
     // A successful Modify refresh can legitimately return an empty list.
     events.on(panel, 'htmx:finally:request', event => {
-      if (!event.detail.ctx.response?.raw.ok && !panel.childElementCount) {
+      const { request, response } = event.detail.ctx;
+      if (request.signal.aborted) return;
+      if (response && lostViewer(response.raw)) {
+        refused();
+      } else if (!response?.raw.ok && !panel.childElementCount) {
         panel.textContent = msg('accessReview.unverified');
       }
     });
@@ -138,6 +147,7 @@ export function connectionRequests(artifact, panel, refused) {
   events.on(document, 'close', recheck, true);
 
   return {
+    fetch: verifiedViewerFetch(() => visit, refused),
     dismiss(id, signal) { return write(encodeURIComponent(id), { method: 'DELETE', signal }); },
     observe(heading) {
       if (!heading.closest('[data-unseen-request]')) return;
