@@ -20,10 +20,11 @@ import vm from "node:vm";
 import { dirname, resolve } from "node:path";
 
 // An element. Created on first lookup and cached, so a script and its test
-// address the same object without either declaring the page's markup. One
-// that replaces it (replaceWith) takes its place in that cache, as it would
-// under its id in a document.
-function makeElement(id, onFocus = () => {}, nodeType = 1, onReplace = () => {}) {
+// address the same object without either declaring the page's markup. `page`
+// is what it needs of its document: focused(el) when it takes focus,
+// replaced(el, node) when another takes its place, and now() for the time its
+// events are stamped with.
+function makeElement(id, page = {}, nodeType = 1) {
   const listeners = {};
   const attributes = {};
   // A fragment's nodes move into the parent, as in the DOM.
@@ -56,7 +57,10 @@ function makeElement(id, onFocus = () => {}, nodeType = 1, onReplace = () => {})
     // no need for and a test does: these handlers are async (they write a
     // decision through the API before touching the DOM), so a test that only
     // dispatched would assert against the state before the answer landed.
+    // An event the test does not date is stamped now, on the page's clock, as
+    // a browser stamps every event.
     dispatchEvent(ev) {
+      if (ev.timeStamp === undefined && page.now) ev.timeStamp = page.now();
       return Promise.all((listeners[ev.type] || []).map((fn) => fn(ev)));
     },
     // A click carries `target` so the delegated handlers (which read
@@ -64,19 +68,20 @@ function makeElement(id, onFocus = () => {}, nodeType = 1, onReplace = () => {})
     click(target) {
       return el.dispatchEvent({ type: "click", target: target || el, id: el.id });
     },
-    focus() { el.focused = true; onFocus(el); },
+    focus() { el.focused = true; page.focused?.(el); },
     select() { el.selected = true; },
     setAttribute(name, value) { attributes[name] = String(value); },
     removeAttribute(name) { delete attributes[name]; },
     getAttribute(name) { return name in attributes ? attributes[name] : null; },
     get childNodes() { return el.children; },
-    // A shallow copy, as cloneNode(false): attributes, no children or
-    // listeners.
-    cloneNode() {
-      const copy = makeElement(id, onFocus, nodeType, onReplace);
+    // A copy, as cloneNode: attributes, and the children copied too when
+    // deep, but never listeners.
+    cloneNode(deep = false) {
+      const copy = makeElement(id, page, nodeType);
       for (const [name, value] of Object.entries(attributes)) copy.setAttribute(name, value);
       copy.className = el.className;
       copy.hidden = el.hidden;
+      if (deep) copy.append(...el.children.map((child) => child.cloneNode ? child.cloneNode(true) : { ...child }));
       return copy;
     },
     replaceWith(node) {
@@ -86,7 +91,7 @@ function makeElement(id, onFocus = () => {}, nodeType = 1, onReplace = () => {})
         node.parent = parent;
         el.parent = null;
       }
-      onReplace(node);
+      page.replaced?.(el, node);
     },
     // Children remember their parent and remove themselves from it, because a
     // module that clears its own markup (`transcript.clear()`) is only testable
@@ -131,9 +136,27 @@ function makeElement(id, onFocus = () => {}, nodeType = 1, onReplace = () => {})
 export function loadPageScript(scriptPaths, globals = {}, initial = {}, documentInit = {}) {
   const elements = new Map();
   let activeElement = null;
-  const onFocus = (element) => { activeElement = element; };
+  const clock = globals.performance ?? globalThis.performance;
+  const page = {
+    // Focus is announced to the document (focusin), as a browser does.
+    focused(element) {
+      activeElement = element;
+      document.dispatchEvent({ type: "focusin", target: element });
+    },
+    // One element replacing another takes its place under its id, as in a
+    // document. Focus leaves with the old one, and Chromium says so (blur) as
+    // it goes.
+    replaced(old, node) {
+      if (activeElement === old) {
+        activeElement = null;
+        old.dispatchEvent({ type: "blur" });
+      }
+      if (elements.get(old.id) === old) elements.set(old.id, node);
+    },
+    now: () => clock.now()
+  };
   const byId = (id) => {
-    if (!elements.has(id)) elements.set(id, makeElement(id, onFocus, 1, (node) => elements.set(id, node)));
+    if (!elements.has(id)) elements.set(id, makeElement(id, page));
     return elements.get(id);
   };
   for (const [id, props] of Object.entries(initial)) Object.assign(byId(id), props);
@@ -158,7 +181,7 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}, document
     querySelectorAll() { return []; },
     createElement: (tag) => makeElement(tag),
     createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
-    createDocumentFragment: () => makeElement("#fragment", () => {}, 11),
+    createDocumentFragment: () => makeElement("#fragment", {}, 11),
     addEventListener(type, fn, capture) {
       const listeners = documentListeners[type] ||= [];
       if (capture === true) listeners.unshift(fn); else listeners.push(fn);
