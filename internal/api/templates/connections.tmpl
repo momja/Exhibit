@@ -83,7 +83,7 @@
 {{end}}
 
 {{define "connectionDirectory"}}
-  <div class="lede">
+  <div class="lede"{{if and .Artifact .IsOwner}} data-connections-target="requestList"{{end}}>
     <h2 class="font-headline">{{msg "templates.connections.heading"}}</h2>
     {{if .Artifact}}
       {{template "connectionOwner" .}}

@@ -157,6 +157,7 @@ export default class extends Controller {
 
   dismissed() {
     this.updateSuggestions(this.content.querySelector('[data-connection-request]'));
+    if (!this.dialog.open || this.dialog.inert) return;
     this.arrange();
     const next = this.rows.find(row => !row.hidden);
     if (!next) this.modal.close();

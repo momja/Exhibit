@@ -24,6 +24,8 @@ const required = new Set([
   'TestAgentReviewBackgroundTabBrowser',
   'TestAgentConfirmationViewerBrowser',
   'TestConnectionDirectoryRefusalBrowser',
+  'TestInitialModifySuggestionBrowser',
+  'TestModifyDismissalDuringReviewBrowser',
   'TestAgentSuggestionDuringHeldReviewBrowser',
   'TestAgentReviewRefusalBrowser',
   'TestAgentDismissalOnReturnBrowser',

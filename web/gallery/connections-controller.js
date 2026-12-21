@@ -9,7 +9,7 @@ export default class extends Controller {
     artifactId: String, returnUrl: String, requestId: String,
     reviewId: String, reviewProvider: String, reviewRevision: String, reviewUrl: String,
   };
-  static targets = ['suggestion', 'provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
+  static targets = ['requestList', 'suggestion', 'provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
   connect() {
     this.lifetime = new AbortController();
@@ -18,6 +18,8 @@ export default class extends Controller {
     this.formFetch = this.requestIdValue || this.reviewUrlValue
       ? requestFormFetch(this.element, this.artifactIdValue, this.requestIdValue, this.lifetime)
       : null;
+    // The first Modify response may still be in flight when the tab hides.
+    if (this.hasRequestListTarget) this.watchRequests();
   }
 
   disconnect() {
@@ -27,7 +29,7 @@ export default class extends Controller {
     this.clearCreateWarning();
   }
 
-  get requests() {
+  watchRequests() {
     if (this.observer) return this.observer;
     const panel = this.element.querySelector('#connection-workspace, #agent-connection-requests');
     this.observer = connectionRequests(this.artifactIdValue, panel, () => {
@@ -42,7 +44,7 @@ export default class extends Controller {
     return this.observer;
   }
 
-  suggestionTargetConnected(heading) { this.requests.observe(heading); }
+  suggestionTargetConnected(heading) { this.watchRequests().observe(heading); }
   suggestionTargetDisconnected(heading) { this.observer?.unobserve(heading); }
 
   // Only carry the current suggestion through setup and approval. Leaving
@@ -398,11 +400,10 @@ export default class extends Controller {
   dismissRequest(event) {
     this.action(event, async () => {
       const id = event.currentTarget.closest('[data-connection-request]').dataset.connectionRequest;
-      if (!await this.requests.dismiss(id, this.lifetime.signal)) return;
-      // Returning to the tab can replace the list during the delete.
-      // Remove only that exact request from the current copy.
-      const row = this.element.querySelector(`[data-connection-request="${CSS.escape(id)}"]`);
-      if (row) {
+      if (!await this.watchRequests().dismiss(id, this.lifetime.signal)) return;
+      // Modify and Review access can both be mounted when the delete
+      // finishes. Reconcile the exact request in every current list.
+      for (const row of document.querySelectorAll(`[data-connection-request="${CSS.escape(id)}"]`)) {
         const list = row.parentElement;
         row.remove();
         this.dispatch('dismissed', { target: list });

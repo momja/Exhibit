@@ -81,6 +81,7 @@ export function connectionRequests(artifact, panel, refused) {
   const headings = new Set();
   const observer = new IntersectionObserver(record, { threshold: 0.5 });
   let visit = {};
+  let loading;
 
   // Receipts and dismissals must both retire private details if the
   // viewer changed. A refusal from an older visit is no longer relevant.
@@ -116,26 +117,36 @@ export function connectionRequests(artifact, panel, refused) {
 
   function suspend() {
     visit = null;
+    loading = null;
     // The modal checks its own viewer. Modify and Connections each
     // need a fresh, owner-verified partial before revealing saved labels.
     if (panel) panel.hidden = true;
   }
   function recheck() {
     if (document.visibilityState !== 'visible') return;
-    if (!visit && panel?.hidden) {
+    const refresh = !visit && panel?.hidden;
+    visit ??= {};
+    if (refresh) {
       panel.replaceChildren();
       panel.hidden = false;
       panel.dispatchEvent(new Event('connections:resume'));
     }
-    visit ??= {};
     observer.disconnect();
     for (const heading of headings) observer.observe(heading);
   }
   if (panel) {
-    // A successful Modify refresh can legitimately return an empty list.
+    // htmx can start the first load before Stimulus connects. After a
+    // tab switch only a request from the new visit may populate the panel,
+    // even if a previous response was buffered before cancellation.
+    const current = ctx => visit && !ctx.request.signal.aborted && (loading === undefined || loading === ctx);
+    events.on(panel, 'htmx:before:request', event => { loading = event.detail.ctx; });
+    for (const name of ['htmx:before:response', 'htmx:after:request', 'htmx:before:swap']) {
+      events.on(panel, name, event => { if (!current(event.detail.ctx)) event.preventDefault(); });
+    }
     events.on(panel, 'htmx:finally:request', event => {
-      const { request, response } = event.detail.ctx;
-      if (request.signal.aborted) return;
+      if (!current(event.detail.ctx)) return;
+      loading = null;
+      const { response } = event.detail.ctx;
       if (response && lostViewer(response.raw)) {
         refused();
       } else if (!response?.raw.ok && !panel.childElementCount) {

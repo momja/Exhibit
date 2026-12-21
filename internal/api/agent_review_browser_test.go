@@ -71,6 +71,13 @@ func TestBackgroundAgentReviewBrowser(t *testing.T) {
 	}
 }
 
+// Wait for the hidden request to finish, even though its HTML must never
+// be inserted. The foreground visit will request a fresh copy.
+const observeHiddenSuggestions = `document.addEventListener('htmx:finally:request', event => {
+    const {sourceElement, response} = event.detail.ctx;
+    if (sourceElement?.id === 'agent-connection-requests' && response?.raw.ok) window.hiddenLoadFinished = true;
+}, true);`
+
 // Exercise a browser coming back to an already running artifact and one
 // reopening it from scratch. Neither the delivery record nor reviewing a
 // saved account confers access.
@@ -100,9 +107,14 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
 		document.dispatchEvent(new Event('visibilitychange'));`)
 	suggest()
-	b.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'))`)
-	b.wait(`!!document.querySelector('#agent-connection-requests [data-unseen-request]')`)
-	b.check(`!document.querySelector('#access-review[open]')`)
+	b.eval(observeHiddenSuggestions + `document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'))`)
+	b.wait(`window.hiddenLoadFinished`)
+	b.check(`document.querySelector('#agent-connection-requests').hidden &&
+		!document.querySelector('#agent-connection-requests [data-connection-request], #access-review[open]')`)
+	pending, err := ro.cfg.Connections.Requests().ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.False(t, pending[0].Seen)
 	b.eval(`delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
 	b.wait(`!document.querySelector('#review-access-open').hidden`)
 	b.check(`document.querySelector('#clip-modal').open && !document.querySelector('#access-review').open`)
@@ -379,6 +391,80 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 	}
 }
 
+// The initial Modify list can still be in flight before its first
+// suggestion heading exists. Delay the rendered HTML across a tab change.
+func TestInitialModifySuggestionBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	id := createOwnArtifact(t, ro)
+	saveCalendarAccount(t, ro, "private-account", "Private planner")
+	requests := ro.cfg.Connections.Requests()
+	req, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Private meetings.")
+	require.NoError(t, err)
+	require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, []string{req.ID}))
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	_, err = chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self) {
+			const send = window.fetch;
+			window.fetch = async (url, opts) => {
+				const path = String(url.url || url);
+				if (window.expired && path.includes('/setup')) {
+					window.checked = true;
+					return new Response('', {status:503});
+				}
+				if (!path.includes('/partials/agent-connection-requests')) return send(url, opts);
+				if (window.expired) return new Response('', {status:503});
+				const response = await send(url, opts);
+				const html = await response.text();
+				if (!html.includes('Private planner')) throw new Error('expected a saved account');
+				// Once buffered, the HTML can arrive even after fetch is aborted.
+				window.buffered = new Response(html, {headers:response.headers});
+				return new Promise(resolve => { window.release = () => resolve(window.buffered); });
+			};
+			document.addEventListener('htmx:finally:request', event => {
+				if (event.detail.ctx.response?.raw === window.buffered && window.buffered) window.settled = true;
+			}, true);
+		}`,
+	})
+	require.NoError(t, err)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "?modify=1"))
+	b.wait(`!!window.release && document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange')); window.expired = true;` + returnToSuggestions)
+	b.wait(`window.checked`)
+	b.eval(`window.release()`)
+	b.wait(`window.settled`)
+	b.check(`!document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.') &&
+		!document.querySelector('[data-dismiss-connection]')`)
+}
+
+func TestModifyDismissalDuringReviewBrowser(t *testing.T) {
+	ro, id := newConnectionDirectory(t)
+	requests := ro.cfg.Connections.Requests()
+	for _, service := range []string{"work", "slack"} {
+		req, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, service, "Show team updates.")
+		require.NoError(t, err)
+		require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, []string{req.ID}))
+	}
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 1280)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "?modify=1"))
+	b.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' &&
+		document.querySelectorAll('#agent-connection-requests [data-connection-request]').length === 2`)
+	b.run(chromedp.Click(chromedp.CSS("#modify-conversation-open")))
+	b.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
+	pauseDismissal(b, "#agent-connection-requests")
+	b.run(chromedp.Click(chromedp.CSS("#modify-conversation-close")))
+	b.wait(`document.querySelector('#modify-mode').dataset.intent === 'use'`)
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(`document.querySelectorAll('#access-review[open] [data-connection-request]').length === 2`)
+	b.eval(`window.complete()`)
+	b.wait(`document.querySelectorAll('#agent-connection-requests [data-connection-request]').length === 1`)
+	b.check(`document.querySelectorAll('#access-review[open] [data-connection-request]').length === 1 &&
+		document.querySelector('#access-review [data-connection-request]').dataset.connectionRequest !== window.originalRow.dataset.connectionRequest`)
+}
+
 // The first dismissal refreshes the directory. Its response can already
 // contain the second suggestion when a subsequent request loses access.
 func TestConnectionDirectoryRefusalBrowser(t *testing.T) {
@@ -494,12 +580,16 @@ func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 	app := serveInferenceBrowser(t, ro, 0)
 	b := newModalBrowser(t, 390)
 	_, err = chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
-		Source: `if (top === self) Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});`,
+		Source: `if (top === self) {
+			Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+			` + observeHiddenSuggestions + `
+		}`,
 	})
 	require.NoError(t, err)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
-	b.wait(`!!document.querySelector('#live-artifact-frame[data-review-src]') && !!document.querySelector('#agent-connection-requests [data-unseen-request]')`)
-	b.check(`!document.querySelector('dialog[open]')`)
+	b.wait(`window.hiddenLoadFinished && !!document.querySelector('#live-artifact-frame[data-review-src]')`)
+	b.check(`document.querySelector('#agent-connection-requests').hidden &&
+		!document.querySelector('#agent-connection-requests [data-connection-request], dialog[open]')`)
 	pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.Equal(t, []store.ArtifactConnectionRequest{*request}, pending)
