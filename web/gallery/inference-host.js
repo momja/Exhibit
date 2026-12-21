@@ -39,7 +39,7 @@ const REFUSED = {
 export function connectInferenceHost({ artifactId, title }) {
   const dialog = document.getElementById('ai-modal');
   const banner = document.getElementById('ai-banner');
-  const states = new Map(); // viewer/artifact channel -> { source, pending }
+  let states = new WeakMap(); // frame -> { channel, source, pending }
   const decisions = new Map(); // fetched state -> Promise<boolean> while asking
   const bannered = new Set();
   // "Not now" holds for this page load: a tool that calls again at once, or in
@@ -47,26 +47,27 @@ export function connectInferenceHost({ artifactId, title }) {
   // or allowing it under Edit → Permissions or Settings, asks afresh.
   const declined = new Set();
 
-  function stateFor(id, channel, headers, fresh = false) {
-    // An in-place edit keeps the channel but changes the source to which
-    // the server bound the prompt revision. Keep only the latest lookup.
+  function stateFor(id, frame, headers, fresh = false) {
+    // Each historical preview has a new frame but can reuse the channel.
+    // A live edit can reuse both the frame and channel with new source.
+    const channel = headers['X-Exhibit-Inference-Channel'];
     const source = headers['X-Exhibit-Source-Revision'];
-    const cached = states.get(channel);
-    if (fresh || !cached || cached.source !== source) {
+    const cached = states.get(frame);
+    if (fresh || !cached || cached.channel !== channel || cached.source !== source) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
         .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Exhibit-Prompt-Revision') } : {})
         .catch(() => ({}))
         .then(state => {
           // The first request can hit a worker that failed to start. Let the
           // next request retry without disturbing a newer refresh.
-          if ((!state.enabled || state.reason === 'unavailable') && states.get(channel)?.pending === pending) {
-            states.delete(channel);
+          if ((!state.enabled || state.reason === 'unavailable') && states.get(frame)?.pending === pending) {
+            states.delete(frame);
           }
           return state;
         });
-      states.set(channel, { source, pending });
+      states.set(frame, { channel, source, pending });
     }
-    return states.get(channel).pending;
+    return states.get(frame).pending;
   }
 
   function frameFor(source) {
@@ -165,9 +166,9 @@ export function connectInferenceHost({ artifactId, title }) {
     if (frame.dataset.sourceRevision) headers['X-Exhibit-Source-Revision'] = frame.dataset.sourceRevision;
     // Skip the lookup for a declined or deferred request. Otherwise check
     // consent before suppressing a prompt: the review may open mid-lookup.
-    const st = reviewCovers(frame, 'ai') ? null : await currentPermission(() => stateFor(id, channel, headers));
+    const st = reviewCovers(frame, 'ai') ? null : await currentPermission(() => stateFor(id, frame, headers));
     const needsReview = st?.owner && !st.approved && st.review_required;
-    if (!st || needsReview || (!st.consented && reviewBlocks(frame, 'ai'))) {
+    if (!st || frame.isConnected === false || needsReview || (!st.consented && reviewBlocks(frame, 'ai'))) {
       if (needsReview) showReviewHint(frame);
       if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
       else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
@@ -234,7 +235,7 @@ export function connectInferenceHost({ artifactId, title }) {
     const err = body.error && typeof body.error === 'object' ? body.error : { code: 'provider_error' };
     if (err.code === 'limit_reached') showBanner('limit', err.message || msg('inference.limitReached'));
     if (err.code === 'no_key') showBanner('no_key', msg('inference.noKeyBanner'), true);
-    if (err.code === 'not_approved') stateFor(id, channel, headers, true); // a decision changed elsewhere
+    if (err.code === 'not_approved') stateFor(id, frame, headers, true); // a decision changed elsewhere
     fail(err.code || 'provider_error', err.message);
   }
 
@@ -280,7 +281,7 @@ export function connectInferenceHost({ artifactId, title }) {
   document.addEventListener('load', onFrameLoad, true);
   // A setup-only edit can change who prompts without changing the source.
   // Recheck it just like a permission change made on another page.
-  const refresh = () => states.clear();
+  const refresh = () => { states = new WeakMap(); };
   document.addEventListener('visibilitychange', refresh);
   document.addEventListener('exhibit:setup-changed', refresh);
   document.body.addEventListener('exhibit:capabilities-changed', refresh);

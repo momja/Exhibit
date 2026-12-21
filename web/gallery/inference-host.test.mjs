@@ -20,7 +20,7 @@ const availableState = { enabled: true, owner: true, approved: true, consented: 
 
 function page(send, getState = () => availableState) {
   const listeners = {};
-  const frame = { dataset: { artifactChannel: 'chan' }, contentWindow: { postMessage() {} }, hasAttribute: () => true };
+  let frame = { dataset: { artifactChannel: 'chan' }, contentWindow: { postMessage() {} }, hasAttribute: () => true };
   const element = () => ({ hidden: false, textContent: '', dataset: {}, addEventListener() {}, removeEventListener() {}, querySelector: () => null });
   globalThis.document = {
     body: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
@@ -41,7 +41,11 @@ function page(send, getState = () => availableState) {
     return send(url, options);
   };
   return {
-    frame,
+    get frame() { return frame; },
+    reopenPreview() {
+      frame.isConnected = false;
+      frame = { ...frame, isConnected: true, contentWindow: { postMessage() {} } };
+    },
     // Posts one call and resolves with every reply it got, once its port closed.
     call(payload, op = 'complete', artifactId = 'a1', channel = 'chan') {
       return new Promise(resolve => {
@@ -243,6 +247,25 @@ test('a historical preview leaves declared AI to the current owner review', asyn
     assert.equal(Boolean(dialog.open), false);
     assert.equal(notes.length, 1);
     assert.match(notes[0].textContent, /More actions.*Review access/);
+  } finally {
+    stop();
+  }
+});
+
+test('a reopened preview with the same channel checks the current AI decision', async () => {
+  let reads = 0;
+  const p = page(null, () => ({
+    ...availableState, approved: false, consented: false, review_required: ++reads > 1,
+  }));
+  const { dialog } = approvalDialog();
+  const stop = connectInferenceHost({ artifactId: () => 'a1' });
+  try {
+    assert.equal((await p.call(null, 'available'))[0].value.complete, true);
+    p.reopenPreview();
+    assert.equal((await p.call(null, 'available'))[0].value.complete, false);
+    assert.equal((await p.call({ prompt: 'Summarize' }))[0].error.code, 'not_approved');
+    assert.equal(reads, 2, 'one lookup per preview document');
+    assert.ok(!dialog.open);
   } finally {
     stop();
   }
