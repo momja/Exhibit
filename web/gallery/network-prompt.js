@@ -77,8 +77,9 @@ export const networkPrompt = {
     function showNext() {
       if (reviewActive(review)) { pending = null; return; }
       pending = queue.shift() || null;
-      // Reports from a removed agent preview no longer describe the tool.
-      while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId())) pending = queue.shift() || null;
+      // The review or its setup can change while a report waits in line.
+      while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId() ||
+          reviewCovers(pending.frame, 'site', pending.origin))) pending = queue.shift() || null;
       if (!pending) { if (modal.open) close(); return; }
       document.getElementById('net-origin').textContent = pending.origin;
       document.getElementById('net-directive').textContent = pending.directive ? msg('networkPrompt.blockedBy', { directive: pending.directive }) : '';
@@ -162,7 +163,6 @@ export const networkPrompt = {
         explain(String(d.origin || ''), String(d.directive || ''));
         return;
       }
-      if (reviewCovers(f, 'site', String(d.origin || ''))) return;
       queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id,
         sourceRevision: f.dataset.sourceRevision, setupID: document.body.dataset.accessReviewSetupValue });
       if (!pending && queue.length === 1) showNext();

@@ -13,9 +13,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The running artifact can request undeclared capabilities while the owner
-// is opening Review access. Control both response orders without sleeps.
-func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
+// The briefing initially declares neither AI nor a connection. The owner
+// keeps the same document while a later edit adds both requests.
+func openUndeclaredBriefing(t *testing.T) (modalBrowser, *fakeInferenceRuntime, func()) {
+	t.Helper()
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
 	ro.cfg.Relay.GateFactory = egress.NewForTests
@@ -24,22 +25,42 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("server request reached the provider without consent")
 	}))
-	defer upstream.Close()
+	t.Cleanup(upstream.Close)
 	body := fmt.Sprintf(`<p>Briefing</p><script>function meetings() { return fetch(%q) }</script>`, upstream.URL+"/events")
-	saved := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", libraryGrantForSave(t, ro), map[string]any{
+	token := libraryGrantForSave(t, ro)
+	first := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{
 		"title": "Briefing", "body": body,
 	}), http.StatusCreated)
-	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, saved.Artifact.ID, upstream.URL, store.DecisionAllow, "user"))
+	id := first.Artifact.ID
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, id, upstream.URL, store.DecisionAllow, "user"))
 	b := newModalBrowser(t, 390)
-	b.run(chromedp.Navigate(saved.URL))
+	b.run(chromedp.Navigate(first.URL))
 	waitInArtifactFrame(t, b.ctx, `typeof meetings === 'function'`)
+	declare := func() {
+		t.Helper()
+		readLibrarySave(t, doWithToken(t, ro, "PATCH", "/api/artifacts/"+id, token, map[string]any{
+			"body": body, "expected_source_revision": first.Artifact.SourceRevision,
+			"expected_setup_revision": readSavedSetup(t, ro, id).DeclarationRevision(),
+			"setup": map[string]any{
+				"ai":          map[string]string{"reason": "Summarize."},
+				"connections": []map[string]string{{"provider": "team-calendar", "reason": "Show meetings."}},
+			},
+		}), http.StatusOK)
+	}
+	return b, ai, declare
+}
+
+// The running artifact can request undeclared capabilities while the owner
+// is opening Review access. Control both response orders without sleeps.
+func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
+	b, ai, _ := openUndeclaredBriefing(t)
 	frame := chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))
 	b.eval(`{
 		const fetch = window.fetch;
-		let review;
+		let review, grant;
 		window.fetch = async (url, options) => {
 			const response = await fetch(url, options);
-			if (String(url).endsWith('/relay-grant')) await new Promise(r => window.releaseGrant = r);
+			if (String(url).endsWith('/relay-grant')) await (grant ??= new Promise(r => window.releaseGrant = r));
 			if (String(url).endsWith('/setup?check=1')) await (review ??= new Promise(r => window.releaseReview = r));
 			return response;
 		};
@@ -177,4 +198,51 @@ func TestMCPStaleRuntimeApprovalBrowser(t *testing.T) {
 			require.EqualValues(t, 1, hits.Load())
 		}
 	}
+}
+
+// Delay both first-use permission reads until a setup-only edit has reached
+// this page. Keep the working document, but discard the old prompt choices.
+func TestMCPSetupChangeDuringLookupBrowser(t *testing.T) {
+	b, ai, declare := openUndeclaredBriefing(t)
+	frame := chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))
+	b.eval(`{
+		const fetch = window.fetch;
+		const delayed = new Promise(resolve => window.releaseReads = resolve);
+		window.fetch = async (url, options) => {
+			const response = await fetch(url, options);
+			if (String(url).endsWith('/relay-grant') && !window.relayPending) { window.relayPending = true; await delayed; }
+			if (String(url).endsWith('/inference') && !window.aiPending) { window.aiPending = true; await delayed; }
+			return response;
+		};
+		window.addEventListener('message', e => {
+			if (e.data?.__avNetwork) window.lastReport = e.data.origin;
+		});
+	}`)
+	b.run(chromedp.Poll[chromedp.Void](`(
+		meetings().catch(() => window.relayRefused = true),
+		window.exhibit.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code),
+		true)`, frame))
+	b.wait(`window.relayPending && window.aiPending`)
+	// Queue a second site behind the first, then report a third after the
+	// update notice. Neither can be saved against the old setup.
+	report := func(origin string) {
+		t.Helper()
+		b.run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`((new Image()).src=%q, true)`, origin+"/icon"), frame))
+		b.wait(fmt.Sprintf(`window.lastReport === %q`, origin))
+	}
+	report("https://first.example.test")
+	b.wait(`document.getElementById('net-modal').open`)
+	report("https://queued.example.test")
+	declare()
+	b.wait(`document.querySelector('[data-access-review-target=notice]:not([hidden])')`)
+	b.run(chromedp.Click(chromedp.CSS("#net-once")))
+	b.wait(`!document.getElementById('net-modal').open`)
+	report("https://new.example.test")
+	b.run(chromedp.Poll[chromedp.Void](`(window.exhibit.ai.available().then(v => window.unavailable = !v.complete), true)`, frame))
+	waitInArtifactFrame(t, b.ctx, `window.unavailable`)
+	b.check(`!document.getElementById('net-modal').open`)
+	b.eval(`window.releaseReads()`)
+	waitInArtifactFrame(t, b.ctx, `window.relayRefused && window.aiError === 'not_approved'`)
+	b.check(`!document.querySelector('dialog[open]')`)
+	require.Zero(t, ai.calls())
 }

@@ -1,4 +1,5 @@
 import { apiFetch } from './api-module.js';
+import { checkPageSetup } from './reviewed-access.js';
 import { applyPageTheme } from './page-theme.js';
 
 // The host CSP pins the render origin and document path. A code edit changes
@@ -42,7 +43,7 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace) {
     if (held && preview.source_revision !== frame.dataset.sourceRevision) return 'new-tab-required';
     // Setup rows and first-use prompts belong to the surrounding owner
     // page. Never mount new code under a different or retired review.
-    if ((preview.setup_id || '') !== (document.body.dataset.accessReviewSetupValue || '')) return 'new-tab-required';
+    if (!checkPageSetup(frame, preview.setup_id)) return 'new-tab-required';
     const current = new URL(held || frame.dataset.relaySrc || frame.src);
     const next = new URL(preview.url);
     if (next.origin !== current.origin || next.pathname !== current.pathname) return 'new-tab-required';

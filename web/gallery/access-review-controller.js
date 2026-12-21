@@ -4,7 +4,7 @@ import { eventScope } from './event-scope.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
 import { refreshPreview } from './preview-refresh.js';
-import { removeReview, reviewActive } from './reviewed-access.js';
+import { checkPageSetup, removeReview, reviewActive } from './reviewed-access.js';
 
 // Do not follow a login redirect as if it were a review fragment.
 function lostViewer(response) {
@@ -266,7 +266,7 @@ export default class extends Controller {
       this.forgetReview();
       return false;
     }
-    if (root.dataset.setupId !== this.setupValue || (expectedRevision && root.dataset.revision !== expectedRevision)) {
+    if (!checkPageSetup(this.frame, root.dataset.setupId) || (expectedRevision && root.dataset.revision !== expectedRevision)) {
       this.outdated();
       return false;
     }
@@ -304,7 +304,7 @@ export default class extends Controller {
       if (latest() && !this.request && revision === this.revision) {
         if (refreshAccounts && current !== null) {
           if (this.replaceItems(current, revision) && this.dialog.open) this.arrange();
-        } else if ((current?.id || '') !== this.setupValue || (revision && current?.revision !== revision)) {
+        } else if (!checkPageSetup(this.frame, current?.id) || (revision && current?.revision !== revision)) {
           this.outdated();
         }
       }

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
 
-const script = fileURLToPath(new URL('../../internal/api/assets/gallery/access-review-controller.js', import.meta.url));
+const script = name => fileURLToPath(new URL('../../internal/api/assets/gallery/' + name + '.js', import.meta.url));
 
 // Account labels can change without the consent revision changing. Control
 // response order here. The browser journey covers the actual fragment swap.
 async function review(apiFetch) {
   const page = loadPageScript([], { apiFetch, AbortController, AbortSignal });
   page.document.visibilityState = 'visible';
-  const { default: Review } = await page.loadModule(script);
+  const { default: Review } = await page.loadModule(script('access-review-controller'));
   const controller = Object.create(Review.prototype);
   const retry = page.document.createElement('a');
   retry.dataset.retryLabel = 'Try again';
@@ -107,8 +107,7 @@ test('a refusal from a previous visit does not remove a newly verified review', 
 
 test('removing a private review preserves only its runtime prompt decisions for this frame', async () => {
   const { document, frame, loadModule } = loadPageScript([]);
-  const { removeReview, reviewBlocks } = await loadModule(fileURLToPath(
-    new URL('../../internal/api/assets/gallery/reviewed-access.js', import.meta.url)));
+  const { removeReview, reviewBlocks } = await loadModule(script('reviewed-access'));
   const dialog = document.body.appendChild(document.createElement('dialog'));
   document.getElementById = () => dialog.parent && dialog;
   dialog.querySelectorAll = () => dialog.children;
@@ -124,4 +123,18 @@ test('removing a private review preserves only its runtime prompt decisions for 
   // prompt reaches this check, for example after revocation in another tab.
   assert.equal(reviewBlocks(frame, 'relay'), true);
   assert.equal(reviewBlocks({ id: frame.id }, 'ai'), false);
+});
+
+test('a reconnect refreshes a pending lookup once, even if the stream keeps changing', async () => {
+  const { document, loadModule } = loadPageScript([]);
+  const { currentPermission } = await loadModule(script('reviewed-access'));
+  for (const changes of [0, 1, 2]) {
+    let reads = 0;
+    const result = await currentPermission(async () => {
+      if (++reads <= changes) await document.dispatchEvent({ type: 'exhibit:setup-changed' });
+      return reads;
+    });
+    assert.equal(reads, changes ? 2 : 1);
+    assert.equal(result, changes === 2 ? null : reads);
+  }
 });
