@@ -1,6 +1,6 @@
 ---
 id: Exh-qfns
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-21T05:58:13Z
@@ -20,4 +20,3 @@ When an owner leaves Exhibit during a build or edit, the built-in agent can keep
 - Respect dismissal and linked accounts. Keep unresolved requests discoverable and require explicit confirmation before linking.
 - Only the signed-in owner can see or acknowledge requests. Prefetches, hidden tabs, shared recipients and exports must not consume them.
 - Exercise the flow in the browser and verify the existing MCP review still works.
-
