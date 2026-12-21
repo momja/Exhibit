@@ -739,12 +739,19 @@ function pressStateReload(offer, at) {
 }
 
 function wireStateReload(button) {
-  // When the mouse, pen or touch press on this button began, until its click.
-  let pressBegunAt = null;
-  button.addEventListener('mousedown', e => { if (e.button === 0) pressBegunAt = e.timeStamp; });
-  button.addEventListener('touchstart', e => { pressBegunAt = e.timeStamp; }, { passive: true });
+  // When the touches on this button began, and when its mouse or pen presses
+  // awaiting their click began: the first of each, so a later finger or
+  // pointer cannot make an earlier press new. Each input keeps its own.
+  let touchBegunAt = null;
+  let mouseBegunAt = null;
+  button.addEventListener('touchstart', e => {
+    if (e.targetTouches.length === e.changedTouches.length) touchBegunAt = e.timeStamp;
+  }, { passive: true });
   button.addEventListener('touchend', e => {
-    if (button !== stateReload || pressBegunAt < stateReloadOfferedAt) e.preventDefault();
+    if (button !== stateReload || touchBegunAt < stateReloadOfferedAt) e.preventDefault();
+  });
+  button.addEventListener('mousedown', e => {
+    if (e.button === 0) mouseBegunAt = Math.min(mouseBegunAt ?? Infinity, e.timeStamp);
   });
   button.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -764,13 +771,16 @@ function wireStateReload(button) {
     if (button === stateReload) stateReloadSpacePress = null;
   });
   button.addEventListener('click', e => {
-    const begunAt = pressBegunAt;
-    pressBegunAt = null;
+    // A click from a press (detail counts them) dates from that press, and
+    // ends it; one without, as from assistive technology, from itself.
+    let at = e.timeStamp;
+    if (e.detail) {
+      at = mouseBegunAt ?? at;
+      mouseBegunAt = null;
+    }
     if (button !== stateReload) return;
     if (stateReloadSpacePress && stateReloadSpacePress.offer !== stateReloadOffer) return;
-    // A click from a press (detail counts them) dates from that press; one
-    // without, as from assistive technology, from itself.
-    return pressStateReload(stateReloadOffer, e.detail && begunAt !== null ? begunAt : e.timeStamp);
+    return pressStateReload(stateReloadOffer, at);
   });
 }
 if (stateReload) wireStateReload(stateReload);

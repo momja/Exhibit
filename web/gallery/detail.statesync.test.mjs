@@ -927,6 +927,12 @@ async function press(button, type, key, init = {}) {
   return prevented;
 }
 
+// A finger put down on the button, the first on it unless others are given.
+function touchStart(button, init = {}, others = []) {
+  const finger = {};
+  return button.dispatchEvent({ type: "touchstart", targetTouches: [...others, finger], changedTouches: [finger], ...init });
+}
+
 // Whether the button cancels the click of a touch lifting from it.
 async function cancelsTouch(button) {
   let prevented = false;
@@ -968,12 +974,12 @@ test("a touch begun before the offer cancels its click", async () => {
   const { button, refuseSecond, advance } = await heldConflict();
   await advance(100);
   const old = button();
-  await old.dispatchEvent({ type: "touchstart" });
+  await touchStart(old);
   await refuseSecond();
   assert.equal(await cancelsTouch(old), true, "begun on a button since replaced");
-  await button().dispatchEvent({ type: "touchstart", timeStamp: 50 });
+  await touchStart(button(), { timeStamp: 50 });
   assert.equal(await cancelsTouch(button()), true, "begun before the offer, though delivered after it");
-  await button().dispatchEvent({ type: "touchstart" });
+  await touchStart(button());
   assert.equal(await cancelsTouch(button()), false);
 });
 
@@ -1016,6 +1022,55 @@ for (const [then, next] of [
     assert.equal(replaced(), true);
   });
 }
+
+// Each input keeps the time its own press began: another that comes and goes
+// meanwhile, or a click turned away, does not make it new.
+test("a touch begun before the offer cancels its click, though a mouse press or another finger comes meanwhile", async () => {
+  const { button, refuseSecond, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  await touchStart(button(), { timeStamp: 50 });
+  await button().dispatchEvent({ type: "mousedown", button: 0 });
+  await touchStart(button(), {}, [{}]);
+  assert.equal(await cancelsTouch(button()), true);
+});
+
+test("a mouse press begun before the offer does nothing, though a pen press begins meanwhile", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+  await button().dispatchEvent({ type: "mousedown", button: 0 });
+  await button().dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(replaced(), false);
+});
+
+test("a mouse press begun before the offer does nothing, though a touch comes and goes meanwhile", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+  await touchStart(button());
+  await button().dispatchEvent({ type: "touchcancel" });
+  await button().dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(replaced(), false);
+});
+
+test("a mouse press begun before the offer does nothing, though a click turned away comes meanwhile", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  button().focus();
+  await press(button(), "keydown", " ");
+  await advance(100);
+  await refuseSecond();
+  await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+  await assistiveClick(button());
+  await press(button(), "keyup", " ");
+  await button().dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(replaced(), false);
+});
 
 test("focus follows to the new button, its name and state already set", async () => {
   const { button, document, refuseSecond, advance } = await heldConflict();
