@@ -942,6 +942,11 @@ async function cancelsTouch(button, finger) {
   return prevented;
 }
 
+// Whether the button cancels the click of a fresh tap on it.
+async function cancelsTap(button) {
+  return cancelsTouch(button, await touchStart(button));
+}
+
 for (const answers of [false, true]) {
   test(`a press begun before another document's refusal ${answers ? "is placed" : "awaits the frame"} stays with the button it began on`, async () => {
     const { button, calls, refuseSecond, replaced } = await heldConflict();
@@ -981,7 +986,7 @@ test("a touch begun before the offer cancels its click", async () => {
   assert.equal(await cancelsTouch(old, onOld), true, "begun on a button since replaced");
   const late = await touchStart(button(), { timeStamp: 50 });
   assert.equal(await cancelsTouch(button(), late), true, "begun before the offer, though delivered after it");
-  assert.equal(await cancelsTouch(button(), await touchStart(button())), false);
+  assert.equal(await cancelsTap(button()), false);
 });
 
 test("a press made before the offer does nothing, even when the browser delivers it after", async () => {
@@ -1037,7 +1042,7 @@ test("a touch begun before the offer cancels its click, though a mouse press or 
   const fresh = await touchStart(button());
   assert.equal(await cancelsTouch(button(), fresh), true, "a later finger lifts while the late one is down");
   assert.equal(await cancelsTouch(button(), late), true);
-  assert.equal(await cancelsTouch(button(), await touchStart(button())), false, "once it has lifted");
+  assert.equal(await cancelsTap(button()), false, "once it has lifted");
 });
 
 test("a touch begun before the offer and cancelled holds back no later tap", async () => {
@@ -1046,7 +1051,7 @@ test("a touch begun before the offer and cancelled holds back no later tap", asy
   await refuseSecond();
   const late = await touchStart(button(), { timeStamp: 50 });
   await button().dispatchEvent({ type: "touchcancel", changedTouches: [late] });
-  assert.equal(await cancelsTouch(button(), await touchStart(button())), false);
+  assert.equal(await cancelsTap(button()), false);
 });
 
 // Browsers give the two presses one click between them.
