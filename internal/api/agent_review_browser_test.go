@@ -203,6 +203,62 @@ func testAgentReviewRefusal(t *testing.T, method string) {
 		window.beforeReview === document.querySelector('#live-artifact-frame').contentWindow`)
 }
 
+// Pause the request while the tab is in the background. Tests can
+// complete it before or after the new foreground copy reaches the DOM.
+func dismissWhileAway(b modalBrowser, container string) {
+	b.t.Helper()
+	b.eval(`{
+		const send = window.originalFetch ??= window.fetch;
+		delete window.complete;
+		window.fetch = (url, opts) => {
+			if (opts?.method === 'DELETE') return new Promise(resolve => {
+				window.complete = () => resolve(window.expired ? new Response('', {status:403}) : send(url, opts));
+			});
+			if (window.expired) {
+				window.rechecked = true;
+				return Promise.resolve(new Response('', {status:window.expired}));
+			}
+			return send(url, opts);
+		};
+		window.originalRow = document.querySelector('` + container + ` [data-connection-request]');
+		window.originalRow.querySelector('[data-dismiss-connection]').click();
+	}`)
+	b.wait(`!!window.complete`)
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));`)
+}
+
+const returnToSuggestions = `delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`
+
+func TestRefreshedReviewDismissalBrowser(t *testing.T) {
+	ro, _ := managedSignInFixture(t)
+	id := createOwnArtifact(t, ro)
+	requests := ro.cfg.Connections.Requests()
+	for _, service := range []string{"team-calendar", "team"} {
+		_, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, service, "Show today's updates.")
+		require.NoError(t, err)
+	}
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.wait(`document.querySelectorAll('#access-review[open] [data-connection-request]').length === 2`)
+	for _, remaining := range []int{1, 0} {
+		dismissWhileAway(b, "#access-review")
+		b.eval(returnToSuggestions)
+		b.wait(`!window.originalRow.isConnected && document.querySelector('#access-review[open]:not([inert]) [data-connection-request]')?.dataset.connectionRequest === window.originalRow.dataset.connectionRequest`)
+		b.eval(`window.complete()`)
+		if remaining > 0 {
+			b.wait(`document.querySelectorAll('#access-review[open] [data-connection-request]').length === 1 &&
+				document.querySelector('#access-review [data-connection-request]').dataset.connectionRequest !== window.originalRow.dataset.connectionRequest`)
+		} else {
+			b.wait(`!document.querySelector('#access-review[open]') && !!document.querySelector('#live-artifact-frame[src]')`)
+		}
+		pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+		require.NoError(t, err)
+		require.Len(t, pending, remaining)
+	}
+}
+
 // Delay a real dismissal past a tab switch. A successful delete is final
 // even when the foreground check finished first. A refused directory
 // refresh must not redisplay the previous owner's account labels.
@@ -212,38 +268,24 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 	saveCalendarAccount(t, ro, "private-account", "Private planner")
 	requests := ro.cfg.Connections.Requests()
 	app := serveInferenceBrowser(t, ro, 0)
-	for _, surface := range []string{"Modify", "Connections", "Replacement", "Expired"} {
+	for _, surface := range []string{"Modify", "Connections", "Replacement", "Expired", "OfflineModify"} {
 		t.Run(surface, func(t *testing.T) {
 			id := createOwnArtifact(t, ro)
 			request, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Private meetings.")
 			require.NoError(t, err)
 			require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, []string{request.ID}))
 			path := "/connections?artifact=" + id
-			if surface == "Modify" {
+			if surface == "Modify" || surface == "OfflineModify" {
 				path = "/artifacts/" + id + "?modify=1"
 			}
 			b := newModalBrowser(t, 390)
 			b.run(chromedp.Navigate(app.URL + path))
 			b.wait(`!!document.querySelector('[data-dismiss-connection]')`)
-			b.eval(`{
-				const send = window.fetch;
-				window.fetch = (url, opts) => {
-					if (opts?.method === 'DELETE') return new Promise(resolve => {
-						window.complete = () => resolve(window.expired ? new Response('', {status:403}) : send(url, opts));
-					});
-					if (window.expired) {
-						window.rechecked = true;
-						return Promise.resolve(new Response('', {status:403}));
-					}
-					return send(url, opts);
-				};
-				document.querySelector('[data-dismiss-connection]').click();
-			}`)
-			b.wait(`!!window.complete`)
-			b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
-				document.dispatchEvent(new Event('visibilitychange'));`)
+			dismissWhileAway(b, "")
 			if surface == "Expired" {
-				b.eval(`window.expired = true; window.complete()`)
+				b.eval(`window.expired = 403; window.complete()`)
+			} else if surface == "OfflineModify" {
+				b.eval(`window.expired = 503; window.complete()`)
 			}
 			if surface == "Replacement" {
 				require.NoError(t, requests.DeleteArtifactConnectionRequest(t.Context(), defaultOwnerID, id, request.ID))
@@ -251,7 +293,11 @@ func TestAgentDismissalOnReturnBrowser(t *testing.T) {
 				require.NoError(t, err)
 				require.NotEqual(t, request.ID, next.ID)
 			}
-			b.eval(`delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
+			b.eval(returnToSuggestions)
+			if surface == "OfflineModify" {
+				b.wait(`window.rechecked && !document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.')`)
+				return
+			}
 			if surface == "Expired" {
 				b.wait(`window.rechecked && !document.body.textContent.includes('Private planner') && !document.body.textContent.includes('Private meetings.') &&
 					document.querySelector('#connection-workspace').innerText.includes('Couldn’t verify your account.')`)

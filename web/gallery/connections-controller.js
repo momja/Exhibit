@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { connectionRequests, refreshConnections } from './connection-requests.js';
+import { connectionRequests } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -22,8 +22,8 @@ export default class extends Controller {
 
   get requests() {
     if (this.observer) return this.observer;
-    const directory = this.element.querySelector('#connection-workspace');
-    this.observer = connectionRequests(this.artifactIdValue, directory, () => {
+    const panel = this.element.querySelector('#connection-workspace, #agent-connection-requests');
+    this.observer = connectionRequests(this.artifactIdValue, panel, () => {
       for (const row of this.element.querySelectorAll('[data-connection-request]')) row.remove();
       this.dispatch('refused');
     });
@@ -146,7 +146,7 @@ export default class extends Controller {
   changed(message) {
     this.feedbackTarget.textContent = message;
     this.feedbackTarget.classList.remove('is-error');
-    refreshConnections();
+    document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed', { bubbles: true }));
   }
 
   async action(event, work) {
@@ -378,10 +378,12 @@ export default class extends Controller {
 
   dismissRequest(event) {
     this.action(event, async () => {
-      const row = event.currentTarget.closest('[data-connection-request]');
-      if (!await this.requests.dismiss(row.dataset.connectionRequest, this.lifetime.signal)) return;
-      // The delete is final even if the following htmx refresh fails.
-      if (row.isConnected) {
+      const id = event.currentTarget.closest('[data-connection-request]').dataset.connectionRequest;
+      if (!await this.requests.dismiss(id, this.lifetime.signal)) return;
+      // Returning to the tab can replace the list during the delete.
+      // Remove only that exact request from the current copy.
+      const row = this.element.querySelector(`[data-connection-request="${CSS.escape(id)}"]`);
+      if (row) {
         const list = row.parentElement;
         row.remove();
         this.dispatch('dismissed', { target: list });

@@ -12,14 +12,10 @@ export function visibleSuggestion(heading) {
   return heading.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
 }
 
-export function refreshConnections() {
-  document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed', { bubbles: true }));
-}
-
 // Modify, Connections and Review access all observe the same service
 // heading. A tab switch or an overlapping dialog can change its visibility
 // without moving the heading, so ask the observer to sample again.
-export function connectionRequests(artifact, directory, refused) {
+export function connectionRequests(artifact, panel, refused) {
   const path = '/api/artifacts/' + encodeURIComponent(artifact) + '/connection-requests/';
   const events = eventScope();
   const headings = new Set();
@@ -37,7 +33,7 @@ export function connectionRequests(artifact, directory, refused) {
     if (response.status === 204) return options.method === 'DELETE' ? !options.signal.aborted : current === visit;
     if (current !== visit) return false;
     if (lostViewer(response)) {
-      if (directory) directory.textContent = msg('accessReview.unverified');
+      if (panel) panel.textContent = msg('accessReview.unverified');
       refused();
       return false;
     }
@@ -61,25 +57,27 @@ export function connectionRequests(artifact, directory, refused) {
 
   function suspend() {
     visit = null;
-    // The artifact checks its viewer on return. A standalone directory
-    // needs to refresh its own copy, including the saved account labels.
-    if (directory) directory.hidden = true;
+    // The modal checks its own viewer. Modify and Connections each
+    // need a fresh, owner-verified partial before revealing saved labels.
+    if (panel) panel.hidden = true;
   }
   function recheck() {
     if (document.visibilityState !== 'visible') return;
-    if (!visit && directory?.hidden) {
-      directory.replaceChildren();
-      directory.hidden = false;
-      refreshConnections();
+    if (!visit && panel?.hidden) {
+      panel.replaceChildren();
+      panel.hidden = false;
+      panel.dispatchEvent(new Event('connections:resume'));
     }
     visit ??= {};
     observer.disconnect();
     for (const heading of headings) observer.observe(heading);
   }
-  if (directory) {
-    // On a failed refresh there may be no fragment to swap in.
-    events.on(directory, 'htmx:finally:request', () => {
-      if (!directory.childElementCount) directory.textContent = msg('accessReview.unverified');
+  if (panel) {
+    // A successful Modify refresh can legitimately return an empty list.
+    events.on(panel, 'htmx:finally:request', event => {
+      if (!event.detail.ctx.response?.raw.ok && !panel.childElementCount) {
+        panel.textContent = msg('accessReview.unverified');
+      }
     });
     if (document.visibilityState !== 'visible') suspend();
   }
