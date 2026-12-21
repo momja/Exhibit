@@ -80,6 +80,7 @@ type connectionPageView struct {
 	Requests         []accessRequest
 	ReviewRequest    *store.ArtifactConnectionRequest
 	ArtifactReview   *artifactConnectionReview
+	ReviewURL        string
 	ReplacementKey   string
 	ExpiredRequest   bool
 	Warnings         []scanner.Warning
@@ -256,6 +257,9 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		err = ro.prepareReplacement(r, &v)
 		return v, err
 	}
+	if v.IsOwner && q.Get("handoff") == connectors.ReviewHandoff {
+		v.returnToReview("connections")
+	}
 	// Older Review links may have a return marker but no service binding.
 	fromChat := q.Get("handoff") != "" && v.Setup != nil && !v.SetupFailed && v.Reconnect == nil
 	if id := q.Get("request"); id != "" || fromChat {
@@ -277,7 +281,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	} else if q.Get("connected") != "" && v.Preview != nil && !v.Preview.RecoveryRequired {
 		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.connected")
 	}
-	if v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced {
+	if v.ReviewURL == "" && (v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced) {
 		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.back")}
 	}
 	err = ro.prepareReplacement(r, &v)

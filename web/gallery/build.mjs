@@ -32,7 +32,7 @@ const files = [
   "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "library-look-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "action-settings-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
   "event-scope.js", "request-id.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
-  "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connections.css", "connections-picker.css",
+  "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connection-requests.js", "connections.css", "connections-picker.css",
   "index.css", "index.js", "gallery.js", "gallery-return.js", "gallery-widgets.js", "duplicate.js",
   "themes.css", "page-theme.js",
   "theme-picker.css",

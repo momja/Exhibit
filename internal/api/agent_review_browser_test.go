@@ -1,0 +1,235 @@
+package api
+
+import (
+	"net/http"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/chromedp"
+	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/require"
+)
+
+// Leave the app after sending the brief, before the model calls any tools.
+// Exercise both entry points and wait for the real Pi turn to finish without
+// an event stream or a browser to receive its suggestion.
+func TestBackgroundAgentReviewBrowser(t *testing.T) {
+	for _, mode := range []string{"build", "edit"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newPiHarness(t)
+			ro := h.router
+			enableCalendarConnections(ro)
+			departed := make(chan struct{})
+			release := sync.OnceFunc(func() { close(departed) })
+			defer release()
+			scriptCalendarSuggestion(h, departed)
+			app := serveInferenceBrowser(t, ro, 0)
+			b := newModalBrowser(t, 1280)
+			if mode == "build" {
+				b.run(chromedp.Navigate(app.URL+"/new"),
+					chromedp.SendKeys(chromedp.CSS("#agent-title"), "Planner"),
+					chromedp.SendKeys(chromedp.CSS("#agent-description"), "Show my meetings"))
+				followConnectionStep(t, b.ctx, "#agent-panel button[type=submit]")
+			} else {
+				id := createArtifact(t, ro, map[string]any{"title": "Planner", "body": "<h1>My week</h1>"})
+				b.run(chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"),
+					chromedp.SendKeys(chromedp.CSS("#modify-request"), "Add my meetings"),
+					chromedp.Click(chromedp.CSS("#modify-send")))
+			}
+			b.wait(`new URLSearchParams(location.search).has('saved_session')`)
+			id, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('#modify-mode').dataset.artifactId`))
+			require.NoError(t, err)
+			session, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`new URLSearchParams(location.search).get('saved_session')`))
+			require.NoError(t, err)
+			defer ro.cfg.Agent.Close(defaultOwnerID, session)
+			require.Eventually(t, func() bool { return len(h.llm.declaredToolSets()) > 0 }, 15*time.Second, 50*time.Millisecond)
+			b.run(chromedp.Navigate("about:blank"))
+			release()
+			require.Eventually(t, func() bool {
+				return slices.Contains(h.llm.toolCallNames(), "request_connection") && len(ro.cfg.Agent.RunningSessions(defaultOwnerID)) == 0
+			}, 15*time.Second, 50*time.Millisecond)
+			require.Contains(t, artifactBody(t, ro, id), "Upcoming meetings")
+			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+			b.wait(`document.querySelector('#access-review[open] [data-connection-request]')?.innerText.includes('Show your upcoming meetings')`)
+			b.check(`document.querySelector('#live-artifact-frame[data-review-src]:not([src])') !== null`)
+			b.wait(`!document.querySelector('#access-review [data-unseen-request]')`)
+			b.run(chromedp.Click(chromedp.CSS("[data-access-review-target=later]")))
+			waitInArtifactFrame(t, b.ctx, `document.body?.innerText.includes('Upcoming meetings')`)
+			b.run(chromedp.Reload())
+			b.wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]')`)
+			b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+			b.wait(`!!document.querySelector('#access-review[open] [data-connection-request]')`)
+			b.run(chromedp.Click(chromedp.CSS("#access-review [data-dismiss-connection]")))
+			b.wait(`!document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+			pending, err := ro.cfg.Connections.Requests().ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+			require.NoError(t, err)
+			require.Empty(t, pending)
+		})
+	}
+}
+
+// Exercise a browser coming back to an already running artifact and one
+// reopening it from scratch. Neither the delivery record nor reviewing a
+// saved account confers access.
+func TestAgentReviewOnReturnBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	id := createArtifact(t, ro, map[string]any{"title": "Weekly planner", "body": "<input placeholder=Notes>"})
+	saveCalendarAccount(t, ro, "calendar-personal", "Personal")
+	saveCalendarAccount(t, ro, "calendar-work", "Work")
+	grant, err := ro.cfg.AgentCredentials.Issue(defaultOwnerID, id, "")
+	require.NoError(t, err)
+	suggest := func() {
+		t.Helper()
+		w := doWithToken(t, ro, http.MethodPost, "/api/artifacts/"+id+"/agent-connections", grant.Token(), map[string]string{
+			"provider": "team-calendar", "reason": "Show your upcoming meetings alongside your tasks.",
+		})
+		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	}
+	app := serveInferenceBrowser(t, ro, 0)
+	url := app.URL + "/artifacts/" + id
+	b := newModalBrowser(t, 1280)
+	journey := connectionBrowser{t, b.ctx}
+	b.run(chromedp.Navigate(url))
+	waitInArtifactFrame(t, b.ctx, `!!document.querySelector('input') && !!(document.querySelector('input').value = 'Keep my draft')`)
+	b.eval(`window.beforeReview = document.querySelector('#live-artifact-frame').contentWindow;
+		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));`)
+	suggest()
+	b.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'))`)
+	b.wait(`!!document.querySelector('#agent-connection-requests [data-unseen-request]')`)
+	b.check(`!document.querySelector('dialog[open]')`)
+	b.eval(`delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
+	b.wait(`document.querySelectorAll('#access-review[open] .connection-choice').length === 2 &&
+		!document.querySelector('#access-review [data-unseen-request]')`)
+	b.run(chromedp.Click(chromedp.CSS("#access-review [data-dismiss-connection]")))
+	b.wait(`!document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+	b.wait(`!document.querySelector('#agent-connection-requests [data-connection-request]')`)
+	b.check(`window.beforeReview === document.querySelector('#live-artifact-frame').contentWindow`)
+	waitInArtifactFrame(t, b.ctx, `document.querySelector('input')?.value === 'Keep my draft'`)
+
+	b.run(chromedp.Navigate("about:blank"))
+	suggest()
+	b.run(chromedp.Navigate(url))
+	b.wait(`document.querySelector('#access-review[open] [aria-label="Review Work"]') &&
+		document.querySelector('#access-review img')?.naturalWidth > 0 && !document.querySelector('#access-review [data-unseen-request]')`)
+	for _, width := range []int64{320, 390, 1280} {
+		journey.viewport(width)
+		b.wait(`!document.activeViewTransition && !document.getAnimations().some(a => a.playState === 'running' && a.effect?.getTiming().iterations !== Infinity)`)
+		b.check(`[...document.querySelectorAll('#access-review[open] .access-request :is(a,button)')].every(el => {
+			const box = el.getBoundingClientRect();
+			return box.left >= 0 && box.right <= innerWidth && box.height >= 44;
+		})`)
+		journey.capture("background-review", width)
+	}
+	follow := func(selector string) { t.Helper(); followConnectionStep(t, b.ctx, selector) }
+	reviewWork := `#access-review [aria-label="Review Work"]`
+	follow(reviewWork)
+	b.run(chromedp.WaitVisible(chromedp.CSS(`.grant-form [data-connections-target=cancel]`)))
+	b.check(`document.querySelector('.grant-form input[name=connection]')?.value === 'calendar-work'`)
+	follow(".grant-form [data-connections-target=cancel]")
+	b.wait(`document.querySelectorAll('#access-review[open] .connection-choice').length === 2`)
+	grants, err := ro.cfg.Connections.Grants(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+	follow(reviewWork)
+	follow(".grant-form button")
+	b.run(chromedp.WaitVisible(chromedp.CSS("#live-artifact-frame")))
+	b.wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+	grants, err = ro.cfg.Connections.Grants(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.Equal(t, "calendar-work", grants[0].Connection.ID)
+}
+
+func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
+	ro := newResumeRefusalRouter(t)
+	enableCalendarConnections(ro)
+	id := createOwnArtifact(t, ro)
+	requests := ro.cfg.Connections.Requests()
+	request, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Show upcoming meetings.")
+	require.NoError(t, err)
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	_, err = chromedp.Call(b.ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self) Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});`,
+	})
+	require.NoError(t, err)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.wait(`!!document.querySelector('#live-artifact-frame[data-review-src]') && !!document.querySelector('#agent-connection-requests [data-unseen-request]')`)
+	b.check(`!document.querySelector('dialog[open]')`)
+	pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Equal(t, []store.ArtifactConnectionRequest{*request}, pending)
+
+	// A foreground visit in another tab acknowledged this exact suggestion.
+	// Release the held frame without showing it again. Keep manual review.
+	require.NoError(t, requests.MarkConnectionRequestsSeen(t.Context(), defaultOwnerID, id, []string{request.ID}))
+	const resume = `delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`
+	b.eval(resume)
+	b.wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]')`)
+	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	b.wait(`!!document.querySelector('#access-review[open] [data-connection-request]')`)
+	// Dismissal elsewhere also retires the open dialog and menu entry.
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));`)
+	require.NoError(t, requests.DeleteArtifactConnectionRequest(t.Context(), defaultOwnerID, id, request.ID))
+	b.eval(resume)
+	b.wait(`!document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+}
+
+// A shared service keeps its MCP confirmation flow. A different suggestion
+// can use managed sign-in without rewriting any of the owner's decisions.
+func TestMixedAgentReviewBrowser(t *testing.T) {
+	ro, opened := managedSignInFixture(t)
+	setup := artifactAccountSetup(t, ro, "team-calendar")
+	id := setup.ArtifactID
+	requests := ro.cfg.Connections.Requests()
+	for _, provider := range []string{"team-calendar", "team"} {
+		_, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, provider, "Show today's updates.")
+		require.NoError(t, err)
+	}
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	b.wait(`document.querySelectorAll('#access-review[open] [data-kind=connection]').length === 2 &&
+		!document.querySelector('#access-review [data-new], #access-review button:disabled')`)
+	b.check(`document.querySelectorAll('#access-review [data-connection-request]').length === 1 &&
+		!!document.querySelector('#access-review [aria-label="Review Google Calendar"][href*="setup="]') &&
+		!!document.querySelector('#access-review [aria-label="Review Slack"][href*="request="]')`)
+	pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, pending, 2)
+	for _, request := range pending {
+		require.True(t, request.Seen)
+	}
+	v := ownerReview(t, ro, id)
+	require.Equal(t, setup.ID, v.Setup.ID)
+	require.Len(t, v.Setup.Connections, 1)
+	require.Equal(t, 400, submitReview(t, ro, v, pending[0].ID, "allow").Code)
+
+	// Start from the same Review link that Modify uses. The simulated
+	// provider completes sign-in while the link still awaits confirmation.
+	follow := func(selector string) { t.Helper(); followConnectionStep(t, b.ctx, selector) }
+	follow(`#access-review [aria-label="Review Slack"]`)
+	b.run(chromedp.WaitVisible(chromedp.CSS("#connection-name")))
+	opened.Store(1) // This fixture succeeds on the second sign-in.
+	b.eval(`window.open = () => ({closed: false, close() {}, location: {replace() {}}})`)
+	follow(".connect-submit")
+	b.run(chromedp.WaitVisible(chromedp.CSS(".grant-form")))
+	b.check(`document.querySelector('.grant-form [data-connections-target=cancel]').href.includes('review_access=connections')`)
+	grants, err := ro.cfg.Connections.Grants(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+	follow(".grant-form button")
+	b.wait(`!!document.querySelector('#access-review[open] [aria-label="Review Google Calendar"]') &&
+		!document.querySelector('#access-review [data-connection-request]')`)
+	require.Equal(t, v.Setup.Decisions, ownerReview(t, ro, id).Setup.Decisions)
+	pending, err = requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, "team-calendar", pending[0].Provider)
+}

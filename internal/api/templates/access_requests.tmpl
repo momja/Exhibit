@@ -9,10 +9,12 @@
 {{define "accessRequests"}}
 {{range $index, $request := .}}
   {{$service := or .Name (msg "templates.accessReview.connection")}}
-  {{$label := printf "access-label-%d" $index}}{{with .Suggestion}}{{$label = printf "suggestion-%s" .ID}}{{end}}
+  {{$label := printf "access-label-%d" $index}}{{if and .Suggestion (not .Key)}}{{$label = printf "suggestion-%s" .Suggestion.ID}}{{else if .Suggestion}}{{$label = printf "review-suggestion-%s" .Suggestion.ID}}{{end}}
   <section class="access-request text-action-row" aria-labelledby="{{$label}}"
+    {{if .UnseenID}}data-unseen-request="{{.UnseenID}}"{{if not .Key}} data-connections-target="suggestion"{{end}}{{end}}
     {{if .Suggestion}}data-connection-request="{{.Suggestion.ID}}" data-search="{{$service}}{{range .Accounts}} {{.Name}}{{end}}"{{if ne .Status "unavailable"}} data-provider="{{.Provider}}"{{end}}
-    {{else}}data-kind="{{.Kind}}" data-key="{{.Key}}" data-status="{{.Status}}"{{if .New}} data-new{{end}}{{if .Unanswered}} data-unanswered{{end}}{{if .Origin}} data-origin="{{.Origin}}"{{end}}{{end}}>
+    {{end}}
+    {{if .Key}}data-kind="{{.Kind}}" data-key="{{.Key}}" data-status="{{.Status}}"{{if .New}} data-new{{end}}{{if .Unanswered}} data-unanswered{{end}}{{if .Origin}} data-origin="{{.Origin}}"{{end}}{{end}}>
     <div class="request-copy">
       {{if eq .Kind "connection"}}{{template "connectionIcon" .Icon}}
       {{else}}<i class="ph {{if eq .Kind "site"}}ph-globe{{else if eq .Kind "relay"}}ph-hard-drives{{else}}ph-sparkle{{end}}" aria-hidden="true"></i>{{end}}

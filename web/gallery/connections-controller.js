@@ -1,4 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
+import { markRequestsSeen } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -8,19 +9,46 @@ export default class extends Controller {
     artifactId: String, returnUrl: String, requestId: String,
     reviewId: String, reviewProvider: String, reviewRevision: String, reviewUrl: String,
   };
-  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
+  static targets = ['suggestion', 'provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
-  connect() { this.lifetime = new AbortController(); }
+  connect() {
+    this.lifetime = new AbortController();
+    const { signal } = this.lifetime;
+    // A row can stay in the viewport while the tab or another modal hides it.
+    const recheck = () => {
+      if (!this.observer || document.visibilityState !== 'visible') return;
+      this.observer.disconnect();
+      for (const row of this.suggestionTargets) this.observer.observe(row);
+    };
+    document.addEventListener('visibilitychange', recheck, { signal });
+    document.addEventListener('modal:closed', recheck, { signal });
+  }
 
   disconnect() {
     this.lifetime.abort();
+    this.observer?.disconnect();
     this.clearCreateWarning();
   }
+
+  // Modify loads suggestions even when the conversation is folded away.
+  // An HTML fetch, background stream or offscreen row is not a presentation.
+  suggestionTargetConnected(row) {
+    this.observer ??= new IntersectionObserver(entries => {
+      if (document.querySelector('dialog[open], #live-artifact-frame[data-review-src]')) return;
+      const visible = entries.filter(entry => entry.isIntersecting && entry.intersectionRect.height > 0)
+        .map(entry => entry.target).filter(row => row.isConnected && !row.closest('[hidden], [inert]') &&
+          !row.closest('#modify-mode:not([data-surface="conversation"])'));
+      markRequestsSeen(this.artifactIdValue, visible);
+    });
+    this.observer.observe(row);
+  }
+
+  suggestionTargetDisconnected(row) { this.observer?.unobserve(row); }
 
   // Only carry the current suggestion through setup and approval. Leaving
   // through the normal directory links deliberately ends this handoff.
   get handoff() {
-    if (this.reviewUrlValue) return undefined;
+    if (this.reviewIdValue) return undefined;
     return new URL(window.location.href).searchParams.get('handoff') || undefined;
   }
 

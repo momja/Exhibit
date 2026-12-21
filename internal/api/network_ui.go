@@ -109,29 +109,10 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		fragmentNotFound(w, r)
 		return
 	}
-	pending, err := requests.ListArtifactConnectionRequests(r.Context(), ownerIDFromCtx(r.Context()), artifactID)
+	rows, err := ro.agentSuggestions(r.Context(), requestLocale(r), artifact.OwnerID, artifact.ID, false)
 	if err != nil {
-		fragmentServerError(w, r, "load connection requests", err)
+		fragmentServerError(w, r, "load connection suggestions", err)
 		return
 	}
-	if len(pending) == 0 {
-		writeNetworkFragment(w, r, "agentConnectionRequests", view)
-		return
-	}
-
-	// Modify needs only the saved accounts and this artifact's grants. Avoid
-	// loading the full Connections page (usage, activity, schedules and source).
-	viewer := ownerIDFromCtx(r.Context())
-	accounts, err := ro.cfg.Connections.List(r.Context(), viewer)
-	if err != nil {
-		fragmentServerError(w, r, "load connection request accounts", err)
-		return
-	}
-	grants, err := ro.cfg.Connections.Grants(r.Context(), viewer, artifactID)
-	if err != nil {
-		fragmentServerError(w, r, "load connection request grants", err)
-		return
-	}
-	rows := ro.connectionDirectory().suggestions(requestLocale(r), pending, connectionCards(accounts), grants)
 	writeNetworkFragment(w, r, "agentConnectionRequests", rows)
 }

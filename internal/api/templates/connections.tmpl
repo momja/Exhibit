@@ -6,7 +6,7 @@
 <script src="{{asset "htmx/htmx.min.js"}}"></script></head><body>
 {{template "appHeader" .Header}}
 <main class="connect-page" data-controller="connections" data-connections-artifact-id-value="{{if .Artifact}}{{.Artifact.ID}}{{end}}" data-connections-return-url-value="{{.BaseURL}}"{{with .ReviewRequest}} data-connections-request-id-value="{{.ID}}"{{end}}
-  {{with .ArtifactReview}}data-connections-review-url-value="{{.ReturnURL}}" data-connections-review-id-value="{{.ID}}" data-connections-review-provider-value="{{.Provider}}" data-connections-review-revision-value="{{.Revision}}"{{end}}>
+  {{with .ReviewURL}}data-connections-review-url-value="{{.}}"{{end}}{{with .ArtifactReview}} data-connections-review-id-value="{{.ID}}" data-connections-review-provider-value="{{.Provider}}" data-connections-review-revision-value="{{.Revision}}"{{end}}>
   <p class="connect-feedback{{if .SetupFailed}} is-error{{end}}" role="status" aria-live="polite" data-connections-target="feedback">{{.Notice}}</p>
   {{if and .Advanced .Enabled (not .ExpiredRequest) (not .Reconnect) (not .Preview) (not .Setup)}}{{template "connectionAdvancedSetup" .}}{{end}}
   <section id="connection-workspace"{{if not .ArtifactReview}} hx-get="{{.WorkspaceURL}}" hx-trigger="exhibit:connections-changed from:body" hx-swap="innerHTML"{{end}}>{{template "connectionsBody" .}}</section>
@@ -16,7 +16,7 @@
 </body></html>{{end}}
 
 {{define "connectionsBody"}}
-  {{if and .ArtifactReview .ExpiredRequest}}
+  {{if and .ReviewURL .ExpiredRequest}}
     <div class="lede">
       <h2 class="font-headline">{{msg "templates.connections.expiredTitle"}}</h2>
       <p>{{msg "templates.connections.reviewChanged"}}</p>
@@ -210,12 +210,12 @@
       </div>
     {{end}}
     {{template "connectionOwner" .}}
-    {{if and .ArtifactReview $c.Linked}}
+    {{if and .ReviewURL $c.Linked}}
       <a class="btn" href="{{.CancelURL}}">{{msg "templates.connections.openArtifact"}}</a>
     {{else if $c.Conflict}}
       <p>{{msgHTML "templates.connections.conflict" "account" (tag "strong" $c.Conflict)}}</p>
       <a class="btn btn-sec" href="/connections?artifact={{.Artifact.ID}}">{{msg "templates.connections.reviewLinked"}}</a>
-      {{if .ArtifactReview}}<a class="connect-text" href="{{.CancelURL}}">{{msg "templates.connections.openArtifact"}}</a>{{end}}
+      {{if .ReviewURL}}<a class="connect-text" href="{{.CancelURL}}">{{msg "templates.connections.openArtifact"}}</a>{{end}}
     {{else}}
       {{if not $c.Linked}}
         {{template "agentSuggestion" .SuggestionReason}}
@@ -383,7 +383,7 @@
     <h3>{{msg "templates.connections.addCustomHeading"}}</h3>
     {{with .ReviewRequest}}
       {{template "agentSuggestion" .Reason}}
-      <a class="connect-text" data-connections-target="cancel" data-provider="{{.Provider}}" href="{{$.BaseURL}}">{{msg "templates.connections.cancel"}}</a>
+      <a class="connect-text" data-connections-target="cancel" data-provider="{{.Provider}}" href="{{$.CancelURL}}">{{msg "templates.connections.cancel"}}</a>
     {{end}}
 <form method="post" class="connect-form" data-connections-target="createForm" data-action="submit->connections#create input->connections#formEdited change->connections#formEdited">
 <label for="connection-kind">{{msg "templates.connections.connectionType"}}</label><select id="connection-kind" name="recipe" data-action="change->connections#providerChanged" data-connections-target="provider">{{range .Directory.Custom}}<option value="{{.ID}}"{{if eq $.SelectedProvider .ID}} selected{{end}}>{{.Name}}</option>{{end}}</select>

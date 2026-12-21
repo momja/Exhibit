@@ -76,7 +76,9 @@ gallery navigation.
   icons and Review or Reconnect links also appear on the Connections steps.
   Build choices in [connection_choices.go](../internal/api/connection_choices.go).
   Keep the return destination on the enclosing page. Dismiss removes an
-  agent suggestion. Decline records an owner decision.
+  agent suggestion. Decline records an owner decision. Only a foreground
+  presentation should [mark a suggestion as seen](../web/gallery/connection-requests.js).
+  Hidden conversation fragments can load before the owner sees them.
 - Use a labelled native `<dialog class="modal-dialog" data-controller="modal">`
   with `autofocus` and `data-modal-dismiss`. Call
   [modalFor(dialog)](../web/gallery/modal.js) to get the handle.

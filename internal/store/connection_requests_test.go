@@ -35,6 +35,39 @@ func TestConnectionRequestsAreScopedAndIdempotent(t *testing.T) {
 	assert.Empty(t, current)
 }
 
+func TestConnectionRequestPresentation(t *testing.T) {
+	s := newTestStore(t)
+	ctx := t.Context()
+	putVersioned(t, s, "app")
+	putVersioned(t, s, "other")
+	request, err := s.RequestArtifactConnection(ctx, 1, "app", "calendar", "Read the schedule")
+	require.NoError(t, err)
+	other, err := s.RequestArtifactConnection(ctx, 1, "app", "tasks", "Read the tasks")
+	require.NoError(t, err)
+	ids := []string{request.ID}
+	require.NoError(t, s.MarkConnectionRequestsSeen(ctx, 2, "app", ids))
+	require.NoError(t, s.MarkConnectionRequestsSeen(ctx, 1, "other", ids))
+	check := func(seen bool) {
+		t.Helper()
+		current, err := s.ListArtifactConnectionRequests(ctx, 1, "app")
+		require.NoError(t, err)
+		require.Len(t, current, 2)
+		for _, r := range current {
+			require.Equal(t, r.ID == request.ID && seen, r.Seen)
+		}
+	}
+	check(false)
+	for range 2 {
+		require.NoError(t, s.MarkConnectionRequestsSeen(ctx, 1, "app", ids))
+		check(true)
+	}
+	require.NoError(t, s.MarkConnectionRequestsSeen(ctx, 1, "app", []string{request.ID, other.ID}))
+	retry, err := s.RequestArtifactConnection(ctx, 1, "app", "tasks", "Read tasks again")
+	require.NoError(t, err)
+	require.True(t, retry.Seen)
+	require.Equal(t, other.ID, retry.ID)
+}
+
 func TestConnectionRequestsAreBoundedAndCascade(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()

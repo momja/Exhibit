@@ -31,6 +31,7 @@ type accessRequest struct {
 	Payer      string
 	NoKey      bool
 	AIShared   bool                             `json:"-"`
+	UnseenID   string                           `json:"-"`
 	Suggestion *store.ArtifactConnectionRequest `json:"-"`
 	Accounts   []connectionReview               `json:"-"`
 	AddURL     string                           `json:"-"`
@@ -59,10 +60,32 @@ type accessReview struct {
 	Shared, SharedData, AnySite bool
 	Items                       []accessRequest
 	Revision                    string
+	// Built-in suggestions are delivery-only. They never enter an agent's
+	// setup declaration, the consent revision or runtime permissions.
+	Suggestions []accessRequest
+}
+
+// InitialItems keeps the runtime prompt decisions on the page. Fetch the
+// suggestion rows and personal account choices only when opening the dialog.
+func (v accessReview) InitialItems() accessReview {
+	v.Suggestions = nil
+	return v
+}
+
+func (v *accessReview) HasItems() bool {
+	return v != nil && (len(v.Items) != 0 || len(v.Suggestions) != 0)
+}
+
+func (v *accessReview) MissedSuggestions() bool {
+	return slices.ContainsFunc(v.Suggestions, func(row accessRequest) bool { return row.UnseenID != "" })
+}
+
+func (v *accessReview) resume(id string) bool {
+	return id != "" && v.HasItems() && (id == v.Setup.ID || id == "connections")
 }
 
 func (v *accessReview) NeedsReview() bool {
-	return slices.ContainsFunc(v.Items, func(item accessRequest) bool { return item.New })
+	return v.MissedSuggestions() || slices.ContainsFunc(v.Items, func(item accessRequest) bool { return item.New })
 }
 
 // A declared capability stays in Review access after dismissal, denial
@@ -135,14 +158,18 @@ func (ro *Router) loadReview(ctx context.Context, a *store.Artifact, setup *stor
 	return ro.assessSetup(ctx, a, setup, access, providers)
 }
 
+func newAccessReview(a *store.Artifact, setup *store.ArtifactSetup) *accessReview {
+	return &accessReview{
+		Setup: setup, Title: a.Title, Shared: a.SharePublicLink || a.ShareGrantCount != 0,
+		SharedData: a.ShareStateMode == store.ShareStateShared, AnySite: a.NetworkUnrestricted,
+	}
+}
+
 func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup, access linkedAccess, providers requestProviders) (*accessReview, error) {
 	if a.ID != setup.ArtifactID || store.ContentRevision(a.SourceBlobID) != setup.SourceRevision {
 		return nil, store.ErrSetupConflict
 	}
-	v := &accessReview{
-		Setup: setup, Title: a.Title, Shared: a.SharePublicLink || a.ShareGrantCount != 0,
-		SharedData: a.ShareStateMode == store.ShareStateShared, AnySite: a.NetworkUnrestricted,
-	}
+	v := newAccessReview(a, setup)
 	// A site shared by multiple services and the source scan is one choice.
 	// Any site covers direct browsing only. Relay checks the explicit list.
 	sites := map[string]siteNeed{}

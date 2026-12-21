@@ -958,6 +958,7 @@ DELETE /api/artifacts/:id/relay-schedules/:id    Remove a refresh
 GET    /api/artifacts/:id/relay-bundle           Download an owner-scoped runnable ZIP
 GET    /api/artifacts/:id/agent-connections     Agent-safe connection metadata
 POST   /api/artifacts/:id/agent-connections     Ask the person to connect a provider
+PUT    /api/artifacts/:id/connection-requests/seen         Record suggestions shown to the owner
 DELETE /api/artifacts/:id/connection-requests/:requestID   Dismiss a suggestion in the app
 POST   /api/artifacts/:id/agent-api-proposals   Propose public advanced API setup metadata
 ```
@@ -1149,6 +1150,13 @@ Connections passes the optional `request_id` with the reviewed grant.
 This resolves that suggestion only for the matching person, artifact and
 provider. Linking an unrelated account with the same authentication method
 leaves the suggestion pending.
+
+The owner’s app sends `{"requests":["<request ID>"]}` to
+`PUT /api/artifacts/:id/connection-requests/seen` after presenting one to
+eight suggestions. The request is idempotent and returns 204. It only
+affects whether those suggestions open automatically on the next visit.
+Reading a page or listing suggestions leaves that state unchanged. Neither
+the artifact agent nor a library agent can record delivery.
 
 Treat request IDs as opaque. Each new request records which service the
 provider ID referred to, including its sign-in method, engine, toolkit and

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -29,6 +30,7 @@ type ArtifactConnectionRequest struct {
 	Provider   string    `json:"provider"`
 	Reason     string    `json:"reason"`
 	CreatedAt  time.Time `json:"created_at"`
+	Seen       bool      `json:"-"`
 }
 
 // ConnectionRequestStore is separate from Store so existing optional database
@@ -36,6 +38,7 @@ type ArtifactConnectionRequest struct {
 type ConnectionRequestStore interface {
 	RequestArtifactConnection(context.Context, int64, string, string, string) (*ArtifactConnectionRequest, error)
 	ListArtifactConnectionRequests(context.Context, int64, string) ([]ArtifactConnectionRequest, error)
+	MarkConnectionRequestsSeen(context.Context, int64, string, []string) error
 	DeleteArtifactConnectionRequest(context.Context, int64, string, string) error
 }
 
@@ -177,7 +180,7 @@ func (s connectionRequests) RequestArtifactConnection(ctx context.Context, owner
 func scanConnectionRequest(row interface{ Scan(...any) error }) (*ArtifactConnectionRequest, error) {
 	var request ArtifactConnectionRequest
 	var createdAt any
-	if err := row.Scan(&request.ID, &request.OwnerID, &request.ArtifactID, &request.Provider, &request.Reason, &createdAt); err != nil {
+	if err := row.Scan(&request.ID, &request.OwnerID, &request.ArtifactID, &request.Provider, &request.Reason, &createdAt, &request.Seen); err != nil {
 		return nil, err
 	}
 	request.CreatedAt = anyToTime(createdAt)
@@ -211,7 +214,7 @@ func (s connectionRequests) ListArtifactConnectionRequests(ctx context.Context, 
 // at creation. An alias alone (older rows) cannot identify the intended app.
 // Retire unbound or reassigned requests before display, retry or quota checks.
 func (s connectionRequests) pending(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string) ([]ArtifactConnectionRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.owner_id,r.artifact_id,r.provider,r.reason,r.created_at
+	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.owner_id,r.artifact_id,r.provider,r.reason,r.created_at,r.seen
 		FROM artifact_connection_requests r JOIN artifacts a ON a.id=r.artifact_id AND a.owner_id=r.owner_id
 		WHERE r.owner_id=? AND r.artifact_id=? ORDER BY r.created_at,r.id`, ownerID, artifactID)
 	if err != nil {
@@ -244,6 +247,20 @@ func (s connectionRequests) pending(ctx context.Context, tx *sql.Tx, ownerID int
 		}
 	}
 	return requests, nil
+}
+
+// The same suggestion can be shown in a conversation, the account directory,
+// or the first-open review. Only acknowledge the exact rows presented there.
+// A delayed response must not hide a later request for the same service.
+func (s *SQLiteStore) MarkConnectionRequestsSeen(ctx context.Context, ownerID int64, artifactID string, ids []string) error {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE artifact_connection_requests SET seen=1
+		WHERE owner_id=? AND artifact_id=? AND seen=0 AND id IN (SELECT value FROM json_each(?))
+		AND EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, ownerID, artifactID, string(data), artifactID, ownerID)
+	return err
 }
 
 func (s *SQLiteStore) DeleteArtifactConnectionRequest(ctx context.Context, ownerID int64, artifactID, requestID string) error {

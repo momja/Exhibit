@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
+import { markRequestsSeen } from './connection-requests.js';
 import { eventScope } from './event-scope.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
@@ -31,6 +32,10 @@ export default class extends Controller {
       else this.suspend();
     });
     if (!this.dialog) return;
+    this.button = this.element.querySelector('#review-access-open');
+    this.suggestions = this.dialog.hasAttribute('data-suggestions');
+    this.events.on(document.body, 'exhibit:connections-changed', () => this.check());
+    this.events.on(document.body, 'exhibit:connection-requested', () => this.check());
     this.modal = modalFor(this.dialog);
     this.events.on(this.dialog, 'modal:before-close', event => this.beforeClose(event));
     this.events.on(this.dialog, 'modal:closed', () => this.finish());
@@ -60,7 +65,7 @@ export default class extends Controller {
 
   resume() {
     if (this.held && !this.dialog.open) this.present();
-    else this.check();
+    else this.check({ returning: true });
   }
 
   get held() { return Boolean(this.frame.dataset.reviewSrc); }
@@ -70,15 +75,34 @@ export default class extends Controller {
   get headers() { return { 'X-Exhibit-State-Channel': this.frame.dataset.artifactChannel }; }
 
   get canPresent() {
-    return this.held && !this.dialog.open && !this.stale && !document.prerendering && document.visibilityState === 'visible';
+    return !reviewActive(this.dialog) && !this.stale && !document.prerendering &&
+      document.visibilityState === 'visible' && (this.held || !document.querySelector('dialog[open]'));
   }
 
-  async present() {
-    if (!this.canPresent) return;
+  newRequests() {
+    const keys = new Set(this.rows
+      .filter(row => row.matches('[data-new], [data-connection-request][data-unseen-request]'))
+      .map(row => row.dataset.key));
+    // On return, the live conversation may have received a subset of these.
+    // An older inline row must not hide a different suggestion.
+    if (!this.held) {
+      const chat = document.querySelector('#modify-mode[data-surface="conversation"] #modify-current-conversation:not([inert])');
+      for (const row of chat?.querySelectorAll('[data-connection-request]') ?? []) keys.delete(row.dataset.connectionRequest);
+    }
+    return keys;
+  }
+
+  async present(returning = false) {
+    if ((!this.held && !returning) || !this.canPresent) return;
     // A background tab may still hold the requests another tab answered.
     // Check before opening, then recheck visibility before recording seen.
     if (!await this.check({ opening: true }) || !this.canPresent) return;
-    this.original = this.resumeValue ? null : new Set(this.rows.filter(row => row.hasAttribute('data-new')).map(row => row.dataset.key));
+    this.original = this.held && this.resumeValue ? null : this.newRequests();
+    if (!this.rows.length || this.original?.size === 0) {
+      if (this.held) this.finish();
+      return;
+    }
+    if (returning) this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
     this.show();
     // Only a foreground dialog counts as seen. Remember that even if the
     // tab is closed without answering. This grants no permissions.
@@ -94,7 +118,7 @@ export default class extends Controller {
     // verify the viewer. Keep the review private until the check returns.
     dialog.dataset.opening = 'true';
     try {
-      if (!await this.check({ opening: true }) || document.querySelector('dialog[open]')) return;
+      if (!await this.check({ opening: true }) || document.querySelector('dialog[open]') || !this.rows.length) return;
       this.original = null;
       this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
       this.show();
@@ -107,13 +131,31 @@ export default class extends Controller {
 
   show() {
     this.arrange();
-    this.modal.show(document.getElementById('pip-more'));
+    if (this.modal.show(document.getElementById('pip-more'))) this.recordSuggestions();
   }
 
   showAll() {
     this.original = null;
     this.arrange();
+    this.recordSuggestions();
     this.dialog.querySelector('h3')?.focus();
+  }
+
+  recordSuggestions() {
+    if (!this.stale) markRequestsSeen(this.idValue, this.rows.filter(row => !row.hidden));
+  }
+
+  updateSuggestions(pending) {
+    this.suggestions = Boolean(pending);
+    if (this.button) this.button.hidden = !pending && !this.dialog.querySelector('[data-kind]:not([data-connection-request])');
+  }
+
+  dismissed() {
+    this.updateSuggestions(this.content.querySelector('[data-connection-request]'));
+    this.arrange();
+    const next = this.rows.find(row => !row.hidden);
+    if (!next) this.modal.close();
+    else next.querySelector('h3')?.focus();
   }
 
   arrange() {
@@ -123,7 +165,8 @@ export default class extends Controller {
       hidden ||= row.hidden;
     }
     this.allTarget.hidden = !hidden;
-    this.laterTarget.hidden = Boolean(this.changed || !this.held || !this.content.querySelector('[data-unanswered]'));
+    const pending = this.content.querySelector('[data-unanswered]:not([hidden]), [data-connection-request]:not([hidden])');
+    this.laterTarget.hidden = this.changed || !pending || (!this.held && !this.original);
     this.doneTarget.hidden = !this.laterTarget.hidden;
   }
 
@@ -131,6 +174,11 @@ export default class extends Controller {
     const link = event.target.closest('[data-kind="connection"] a');
     if (!link) return;
     if (this.modal.pending || this.stale) { event.preventDefault(); return; }
+    if (link.closest('[data-connection-request]')) {
+      const url = new URL(link.href);
+      url.searchParams.set('handoff', 'review');
+      link.href = url.href;
+    }
     // Back from sign-in must reopen this same review. A working frame
     // stays in place if the person started setup from the menu.
     if (this.held) {
@@ -143,7 +191,7 @@ export default class extends Controller {
 
   reviewURL() {
     const url = new URL(location.href);
-    url.searchParams.set('review_access', this.setupValue);
+    url.searchParams.set('review_access', this.setupValue || 'connections');
     return url.href;
   }
 
@@ -190,7 +238,7 @@ export default class extends Controller {
 
   async beforeClose(event) {
     if (this.dialog.inert || this.denied) { event.preventDefault(); return; }
-    if (this.stale || this.failed || !this.content.querySelector('[data-unanswered]')) return;
+    if (this.stale || this.failed || !this.content.querySelector('[data-unanswered]:not([hidden])')) return;
     event.preventDefault();
     const saved = await this.modal.run(() => this.save('defer', ''));
     if (this.events && saved) this.modal.close();
@@ -271,14 +319,15 @@ export default class extends Controller {
       return false;
     }
     window.htmx.swap({ sourceElement: this.dialog, target: this.itemsTarget, text, swap: 'innerHTML settle:0' });
+    this.updateSuggestions(root.querySelector('[data-connection-request]'));
     return true;
   }
 
-  async check({ opening = false, retry = true } = {}) {
+  async check({ opening = false, returning = false, retry = true } = {}) {
     if (!this.frame || this.denied || document.visibilityState !== 'visible') return false;
     const presenting = opening || this.dialog?.inert;
     if (presenting && this.request) return false; // save() resumes the check.
-    const refreshAccounts = presenting && !!this.dialog?.querySelector('[data-kind="connection"] a');
+    const refreshAccounts = presenting && (this.suggestions || !!this.dialog?.querySelector('[data-kind="connection"] a'));
     const contentType = refreshAccounts ? 'text/html' : 'application/json';
     const revision = this.revision;
     const events = this.events;
@@ -306,9 +355,22 @@ export default class extends Controller {
         // that replaces the setup wins even while a save is in flight.
         const unchanged = !this.request && revision === this.revision;
         if (refreshAccounts && current !== null) {
-          if (unchanged && this.replaceItems(current, revision) && this.dialog.open) this.arrange();
+          if (unchanged && this.replaceItems(current, revision) && this.dialog.open) {
+            if (this.original) for (const key of this.newRequests()) this.original.add(key);
+            this.arrange();
+          }
         } else if (!checkPageSetup(this.frame, current?.id) || (unchanged && revision && current?.revision !== revision)) {
           this.outdated();
+        } else if (this.dialog && unchanged) {
+          this.updateSuggestions(current?.suggestions);
+          if (!current) {
+            for (const row of this.rows) row.remove();
+          } else if (returning && current.missed) {
+            // Fetch the actual rows before revealing a suspended dialog or
+            // presenting over a running artifact. Leave its frame intact.
+            if (this.dialog.inert) return this.check();
+            if (!this.dialog.open) return this.present(true);
+          }
         }
       }
     } catch {
@@ -323,6 +385,10 @@ export default class extends Controller {
     if (this.dialog?.inert) {
       this.dialog.style.removeProperty('display');
       this.dialog.inert = false;
+      if (this.content) {
+        if (this.rows.some(row => !row.hidden)) this.recordSuggestions();
+        else this.modal.close();
+      }
     }
     return true;
   }

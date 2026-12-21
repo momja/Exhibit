@@ -156,6 +156,35 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// Presentation is a receipt for specific suggestions, never a grant or
+// dismissal. Loading the artifact or a hidden conversation is not a receipt.
+func (ro *Router) seeConnectionRequests(w http.ResponseWriter, r *http.Request) {
+	if !ro.mayManageAgentGrants(r) || !ro.fromAppPage(r) {
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
+		return
+	}
+	requests := ro.connectionRequestStore(w, r)
+	if requests == nil {
+		return
+	}
+	var in struct {
+		Requests []string `json:"requests"`
+	}
+	if !decodeStrictJSON(w, r, &in) {
+		return
+	}
+	if len(in.Requests) == 0 || len(in.Requests) > store.MaxConnectionRequests {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.accessReview.invalid"))
+		return
+	}
+	err := requests.MarkConnectionRequestsSeen(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), in.Requests)
+	if err != nil {
+		serverError(w, r, "record connection suggestions shown", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Dismissal belongs to the app UI, never the agent credential's allowlist.
 func (ro *Router) dismissConnectionRequest(w http.ResponseWriter, r *http.Request) {
 	requests := ro.connectionRequestStore(w, r)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -13,6 +14,101 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestAgentConnectionPresentation(t *testing.T) {
+	ro, registry := newScopedTestRouter(t)
+	enableCalendarConnections(ro)
+	id, other := createOwnArtifact(t, ro), createOwnArtifact(t, ro)
+	grant, err := registry.Issue(1, id, "")
+	require.NoError(t, err)
+	path := "/api/artifacts/" + id
+	suggest := func() string {
+		t.Helper()
+		w := doWithToken(t, ro, http.MethodPost, path+"/agent-connections", grant.Token(), map[string]string{
+			"provider": "team-calendar", "reason": "Show tomorrow's meetings.",
+		})
+		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+		var result struct {
+			Request store.ArtifactConnectionRequest
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		return result.Request.ID
+	}
+	open := func(held bool) {
+		t.Helper()
+		w := doJSON(t, ro, "GET", "/artifacts/"+id, nil)
+		require.Equal(t, 200, w.Code)
+		require.Equal(t, held, strings.Contains(w.Body.String(), "data-review-src="))
+		require.Contains(t, w.Body.String(), "review-access-open")
+	}
+	request := suggest()
+	open(true)
+	// Browser prefetch, hidden chat, and directory reads cannot count as seen.
+	for _, url := range []string{"/partials/agent-connection-requests?artifact=" + id, "/connections?artifact=" + id} {
+		w := doJSON(t, ro, "GET", url, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Contains(t, w.Body.String(), request)
+	}
+	seen := map[string]any{"requests": []string{request}}
+	for _, ids := range [][]string{nil, make([]string, store.MaxConnectionRequests+1)} {
+		w := doJSON(t, ro, "PUT", path+"/connection-requests/seen", map[string]any{"requests": ids})
+		require.Equal(t, http.StatusBadRequest, w.Code)
+	}
+	w := doWithToken(t, ro, "PUT", path+"/connection-requests/seen", grant.Token(), seen)
+	require.Equal(t, http.StatusForbidden, w.Code)
+	w = doJSON(t, ro, "PUT", "/api/artifacts/"+other+"/connection-requests/seen", seen)
+	require.Equal(t, http.StatusNoContent, w.Code)
+	open(true)
+	for range 2 {
+		w = doJSON(t, ro, "PUT", path+"/connection-requests/seen", seen)
+		require.Equal(t, http.StatusNoContent, w.Code)
+	}
+	require.Equal(t, request, suggest(), "a tool retry keeps the same request")
+	open(false)
+	requests, err := ro.cfg.Connections.Requests().ListArtifactConnectionRequests(t.Context(), 1, id)
+	require.NoError(t, err)
+	require.Len(t, requests, 1, "presentation does not resolve the suggestion")
+	grants, err := ro.cfg.Connections.Grants(t.Context(), 1, id)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+	setup, err := ro.cfg.Store.GetArtifactSetup(t.Context(), 1, id)
+	require.NoError(t, err)
+	require.Nil(t, setup, "the agent must not change an MCP declaration")
+	require.Equal(t, 204, doJSON(t, ro, "DELETE", path+"/connection-requests/"+request, nil).Code)
+	require.NotEqual(t, request, suggest())
+	require.Equal(t, 204, doJSON(t, ro, "PUT", path+"/connection-requests/seen", seen).Code)
+	open(true) // A late response for the dismissed request cannot hide its replacement.
+}
+
+func TestAgentConnectionPresentationPrivate(t *testing.T) {
+	in := newGrantedInstance(t)
+	ro, id := in.ro, in.granted
+	enableCalendarConnections(ro)
+	requests := ro.cfg.Connections.Requests()
+	request, err := requests.RequestArtifactConnection(t.Context(), in.ownerOne, id, "team-calendar", "My private agenda")
+	require.NoError(t, err)
+	path := "/artifacts/" + id
+	share, err := ro.cfg.Store.CreateAnonymousLink(t.Context(), in.ownerOne, id)
+	require.NoError(t, err)
+	for _, res := range []*httptest.ResponseRecorder{
+		in.get(t, path+"?review_access=connections", in.cookieTwo),
+		renderGet(t, ro, ro.shareURL(share.ID)),
+		doWithCookie(t, ro, "GET", "/api"+path+"/export", in.cookieOne, nil),
+	} {
+		require.Equal(t, http.StatusOK, res.Code)
+		for _, private := range []string{request.ID, request.Reason, `id="access-review"`, `id="review-access-open"`, "data-review-src="} {
+			require.NotContains(t, res.Body.String(), private)
+		}
+	}
+	seen := map[string]any{"requests": []string{request.ID}}
+	w := doWithCookie(t, ro, "PUT", "/api"+path+"/connection-requests/seen", in.cookieTwo, seen)
+	require.Equal(t, 204, w.Code, "an idempotent receipt reveals nothing to another viewer")
+	owner := in.get(t, path, in.cookieOne)
+	require.Contains(t, owner.Body.String(), "data-review-src=")
+	pending, err := requests.ListArtifactConnectionRequests(t.Context(), in.ownerOne, id)
+	require.NoError(t, err)
+	require.Contains(t, pending, *request, "the recipient cannot consume the owner's suggestion")
+}
 
 func TestAgentConnectionToolsExposeMetadataAndQueueOnly(t *testing.T) {
 	ro, registry := newScopedTestRouter(t)

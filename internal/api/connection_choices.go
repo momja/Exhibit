@@ -15,7 +15,7 @@ type connectionReview struct {
 	Reconnect bool
 }
 
-// Both the directory and Modify show the agent's unresolved suggestions.
+// Modify, Connections and first open all resolve the same suggestions.
 func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.ArtifactConnectionRequest, cards []connectionCard, grants []connectors.Grant) []accessRequest {
 	var rows []accessRequest
 	for _, request := range requests {
@@ -26,6 +26,9 @@ func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.A
 		}
 		row.Suggestion = &request
 		if service.Enabled {
+			if !request.Seen {
+				row.UnseenID = request.ID
+			}
 			row.URL = service.setupURL(request)
 			if row.Custom() {
 				row.Name = messages.Text(loc, "server.api.connectionsPage.customConnection")
@@ -35,6 +38,32 @@ func (d connectionDirectory) suggestions(loc messages.Locale, requests []store.A
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// Account labels belong only in the owner's UI. The foreground check
+// only needs to know which services are still available.
+func (ro *Router) agentSuggestions(ctx context.Context, loc messages.Locale, owner int64, id string, checkOnly bool) ([]accessRequest, error) {
+	requests := ro.cfg.Connections.Requests()
+	if requests == nil || !ro.cfg.Relay.Enabled {
+		return nil, nil
+	}
+	pending, err := requests.ListArtifactConnectionRequests(ctx, owner, id)
+	if err != nil || len(pending) == 0 {
+		return nil, err
+	}
+	d := ro.connectionDirectory()
+	if checkOnly {
+		return d.suggestions(loc, pending, nil, nil), nil
+	}
+	accounts, err := ro.cfg.Connections.List(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := ro.cfg.Connections.Grants(ctx, owner, id)
+	if err != nil {
+		return nil, err
+	}
+	return d.suggestions(loc, pending, connectionCards(accounts), grants), nil
 }
 
 // Only the owner's rendered HTML needs personal account labels. Avoid
