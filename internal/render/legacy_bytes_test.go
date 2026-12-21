@@ -50,6 +50,8 @@ import (
 // Only the shared artifact changed when its link preview began calling the
 // shared item an artifact (Exh-62nw).
 //
+// The phone scroll reporter changed only the artifact and version (Exh-vv0w).
+//
 // All five moved when the storage shim began naming its document on every
 // write, on its resync reply and to the host when asked (Exh-3qkq), and
 // nothing else.
@@ -68,11 +70,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "3dceb0d4176db2735c05820833edbaa307dcedea375558892893ce3e58551c8e",
+		"artifact-and-direct-open": "0fefd5fcfbe3f7d8bd941a1f0075b1a32f46f25c5892427e5dbea4266d54399b",
 		"widget":                   "9bf58444aeb5b3d307a5fb11c5b8a1bf42127cb4ae5a03899712b6d65a31cbd8",
 		"share-widget":             "a099e789ccd3b2a239bc2e51d04a07cd79e52a73bcdb4d608313ed8002d078d9",
 		"share":                    "f8907f2b6d29f29c287ee10132d1eeeb9a6248f1b96ab18a7999b8d03378eb9f",
-		"version":                  "e2a04d4d5cf154fb070d246834d70cf2de504a355b9fd4e29d2d6989315f76ff",
+		"version":                  "d55b31ea0a5e0b65f2c55a2b807d9aa6d3ace26d1b679f7738f878d1235a3d24",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)
