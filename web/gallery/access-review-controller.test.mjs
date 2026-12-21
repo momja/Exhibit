@@ -23,8 +23,8 @@ async function review(apiFetch) {
     path: '/api/artifacts/briefing/setup', events: {}, frame: { dataset: {} },
     dialog, noticeTarget: { hidden: true, querySelector: () => retry }, updateTarget: {}, refreshTarget: {},
     reviewURL: () => '/artifacts/briefing?review_access=setup',
-    errorTarget: {}, arrange() {},
-    replaceItems(text) { this.account = text; return true; },
+    errorTarget: { hidden: true }, itemsTarget: {}, arrange() {},
+    replaceItems(text) { this.renderedAccount = text; return true; },
   });
   return controller;
 }
@@ -40,10 +40,10 @@ test('a late foreground response cannot undo a newer account refresh', async () 
   controller.suspend();
   const slow = controller.check();
   await controller.check();
-  assert.equal(controller.account, 'Work');
+  assert.equal(controller.renderedAccount, 'Work');
   first.resolve(choices('Personal'));
   await slow;
-  assert.equal(controller.account, 'Work');
+  assert.equal(controller.renderedAccount, 'Work');
 });
 
 test('returning during a save refreshes accounts after the decision settles', async () => {
@@ -55,8 +55,24 @@ test('returning during a save refreshes accounts after the decision settles', as
   assert.equal(controller.dialog.inert, true);
   decision.resolve(choices('Personal'));
   assert.equal(await saving, true);
-  assert.equal(controller.account, 'Work');
+  assert.equal(controller.renderedAccount, 'Work');
   assert.equal(controller.dialog.inert, false);
+});
+
+test('a new setup takes precedence over a pending decision, even without a tab switch', async () => {
+  for (const response of [choices('Old account'), new Response(null, { status: 409 })]) {
+    const decision = Promise.withResolvers();
+    const controller = await review((_, options) => options.method === 'PUT'
+      ? decision.promise : Response.json({ id: 'replacement', revision: 'new' }));
+    const saving = controller.save('seen', '');
+    await controller.check();
+    decision.resolve(response);
+    assert.equal(await saving, false);
+    assert.equal(controller.noticeTarget.hidden, false);
+    assert.equal(controller.errorTarget.hidden, false);
+    assert.equal(controller.itemsTarget.inert, true);
+    assert.equal(controller.renderedAccount, undefined);
+  }
 });
 
 test('a viewer refusal still removes the private review when a newer check goes offline', async () => {
@@ -102,7 +118,7 @@ test('a refusal from a previous visit does not remove a newly verified review', 
   await first;
   assert.equal(controller.dialog.parent, controller.element);
   assert.equal(controller.dialog.inert, false);
-  assert.equal(controller.account, 'Work');
+  assert.equal(controller.renderedAccount, 'Work');
 });
 
 test('removing a private review preserves only its runtime prompt decisions for this frame', async () => {

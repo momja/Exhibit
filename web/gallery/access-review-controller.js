@@ -210,7 +210,7 @@ export default class extends Controller {
       if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) throw new Error();
       const text = await response.text();
       if (!this.events || request !== this.request) return false;
-      if (!this.replaceItems(text)) return false;
+      if (this.stale || !this.replaceItems(text)) return false;
       this.changed ||= decision === 'allow' || decision === 'decline';
       this.granted ||= decision === 'allow';
       this.failed = false;
@@ -219,7 +219,7 @@ export default class extends Controller {
       this.arrange();
       return true;
     } catch {
-      if (this.events && this.request === request) {
+      if (this.events && this.request === request && !this.stale) {
         this.failed = true;
         this.errorTarget.hidden = false;
         this.errorTarget.querySelector('span').textContent = msg('accessReview.failed');
@@ -301,10 +301,13 @@ export default class extends Controller {
       }
       if (!response.ok) throw new Error();
       const current = response.status === 204 ? null : await (refreshAccounts ? response.text() : response.json());
-      if (latest() && !this.request && revision === this.revision) {
+      if (latest()) {
+        // A decision may change the revision, never the setup ID. An edit
+        // that replaces the setup wins even while a save is in flight.
+        const unchanged = !this.request && revision === this.revision;
         if (refreshAccounts && current !== null) {
-          if (this.replaceItems(current, revision) && this.dialog.open) this.arrange();
-        } else if (!checkPageSetup(this.frame, current?.id) || (revision && current?.revision !== revision)) {
+          if (unchanged && this.replaceItems(current, revision) && this.dialog.open) this.arrange();
+        } else if (!checkPageSetup(this.frame, current?.id) || (unchanged && revision && current?.revision !== revision)) {
           this.outdated();
         }
       }

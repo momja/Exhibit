@@ -174,6 +174,35 @@ func TestInferenceIsUnavailableWhenOff(t *testing.T) {
 	assert.Equal(t, "unavailable/", inferenceCode(t, w))
 }
 
+// A live frame pins its source. Reject stale permission lookups before
+// issuing a prompt, just as we reject calls from the same old document.
+func TestInferenceRejectsPreviousLiveSource(t *testing.T) {
+	in := newGrantedInstance(t)
+	rt := withPlatformInference(t, in.ro)
+	path := "/api/artifacts/" + in.granted + "/inference"
+	for _, step := range []struct {
+		method, url, data string
+		viewer            int64
+		cookie            *http.Cookie
+	}{
+		{http.MethodGet, path, "", in.ownerOne, in.cookieOne},
+		{http.MethodPost, path, `{"kind":"complete","payload":{"prompt":"Summarize"}}`, in.ownerOne, in.cookieOne},
+		{http.MethodGet, path, "", in.ownerTwo, in.cookieTwo},
+		{http.MethodPut, path + "/consent", "", in.ownerTwo, in.cookieTwo},
+	} {
+		req := httptest.NewRequest(step.method, step.url, strings.NewReader(step.data))
+		req.AddCookie(step.cookie)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(inferenceChannelHeader, in.ro.tokens.ArtifactChannel(in.granted, step.viewer))
+		req.Header.Set("X-Exhibit-Source-Revision", "previous")
+		w := httptest.NewRecorder()
+		in.ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusConflict, w.Code, "%s %s: %s", step.method, step.url, w.Body.String())
+		require.Empty(t, w.Header().Get(promptRevisionHeader))
+	}
+	require.Zero(t, rt.calls())
+}
+
 func TestInferencePreviewDefersToCurrentOwnerReview(t *testing.T) {
 	in := newGrantedInstance(t)
 	ro := in.ro
