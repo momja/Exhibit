@@ -130,6 +130,9 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
       else answer();
     }
   };
+  // The banner's markup: its reload button, holding its label.
+  page.byId("state-changed-banner").append(page.byId("state-changed-reload"));
+  page.byId("state-changed-reload").append(page.byId("state-changed-reload-label"));
   await page.loadModule(path.join(ASSETS, 'detail.js'));
   await settle();
   // A document the frame navigated to itself, whose load event may not have
@@ -952,10 +955,9 @@ for (const answers of [false, true]) {
 // Firefox clicks a label a mouse press began on even after it has moved into
 // another button.
 test("the new button shares nothing a press on the old one could have begun on", async () => {
-  const { button, document, refuseSecond } = await heldConflict();
+  const { button, refuseSecond } = await heldConflict();
   const old = button();
-  const label = document.createElement("span");
-  old.append(label);
+  const label = old.children[0];
   await refuseSecond();
   assert.equal(button().children.length, 1);
   assert.notEqual(button().children[0], label);
@@ -991,16 +993,58 @@ test("a press made before the offer does nothing, even when the browser delivers
   assert.equal(replaced(), true);
 });
 
+// A mouse press made while the page was busy reaches the button that replaced
+// the one it was made on, dated before that button's offer; its click comes
+// after. A chorded press's other button does not make it new. What follows is
+// a press of its own.
+for (const [then, next] of [
+  ["a fresh press acts", [{ type: "mousedown", button: 0 }, { type: "click", detail: 1 }]],
+  ["a click with no press of its own acts", [{ type: "click", detail: 1 }]],
+  ["an assistive click acts", [{ type: "mousedown", button: 0, timeStamp: 50 }, { type: "click", detail: 0 }]]
+]) {
+  test(`a mouse press made before the offer does nothing, even when the browser delivers it after; ${then}`, async () => {
+    const { button, refuseSecond, replaced, advance } = await heldConflict();
+    await advance(100);
+    await refuseSecond();
+    await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+    await button().dispatchEvent({ type: "mousedown", button: 2 });
+    await button().dispatchEvent({ type: "click", detail: 1 });
+    await settle();
+    assert.equal(replaced(), false);
+    for (const event of next) await button().dispatchEvent(event);
+    await settle();
+    assert.equal(replaced(), true);
+  });
+}
+
 test("focus follows to the new button, its name and state already set", async () => {
-  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
-  const { byId, document } = page;
-  byId("state-changed-reload").focus();
+  const { button, document, refuseSecond, advance } = await heldConflict();
+  button().focus();
   const focused = [];
-  document.addEventListener("focusin", ({ target }) =>
-    focused.push([target.getAttribute("aria-disabled"), byId("state-changed-reload-label").textContent]));
-  await timedOutRefusal(page);
-  assert.equal(document.activeElement, byId("state-changed-reload"));
+  document.addEventListener("focusin", ({ target }) => focused.push([target.getAttribute("aria-disabled"),
+    target.children.find((child) => child.id === "state-changed-reload-label").textContent]));
+  await refuseSecond(false);
+  await advance(15000);
+  assert.equal(document.activeElement, button());
   assert.deepEqual(focused, [["true", ""], ["false", msg("detail.state.reloadPage")]]);
+});
+
+// Focus cannot follow into a hidden banner, so the key's release goes
+// elsewhere.
+test("a Space press ends when the banner hides, and holds back no later click", async () => {
+  const refused = { ok: false, status: 409 };
+  const { button, byId, answerCheck, loadDocument, postFromFrame, replaced } = await heldConflict([refused, stateResponse({}), refused]);
+  button().focus();
+  await press(button(), "keydown", " ");
+  await loadDocument("second");
+  await answerCheck();
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await postFromFrame(counted("9", "3", "second"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false);
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
 });
 
 test("a refusal while nothing is offered keeps the button, and focus where it is", async () => {

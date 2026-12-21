@@ -695,14 +695,17 @@ function offerReload(status, message) {
 }
 
 // The button acts on the offer it shows, and a new offer comes with a new
-// button. A press acts only on the button it began on, and only if it was
-// made after that button's offer:
+// button. A press acts only on the button it began on, and only if it began
+// after that button's offer:
 // - The browser sends a mouse press begun on the old button, or on its icon or
 //   label, to the old one. The new button is a deep copy, sharing none of them.
 // - A touch's click goes to whatever is under the finger when it lifts, but
 //   the touch itself stays with the button it began on. That button cancels
 //   the click if it has been replaced, or if the touch began before its offer.
-// - A press the browser delivers late still carries the time it was made.
+//   A click the browser creates only after the offer changed, once the touch
+//   had ended, still reaches the new button (Exh-adsx).
+// - A press the browser delivers late still carries the time it was made, and
+//   a mouse's click is dated from its press, not its release.
 // Focus follows to the new button, its name and state already set. Its keys
 // are handled here rather than by the browser, which would click on a Space
 // released after focus left and came back: Enter acts at once, Space on its
@@ -722,6 +725,8 @@ function replaceStateReload() {
   document.getElementById('state-changed-reload-label').textContent =
     stateReloadOffer?.page ? msg('detail.state.reloadPage') : stateReloadText;
   if (focused) stateReload.focus();
+  // A Space press goes with focus, which cannot follow into a hidden banner.
+  if (document.activeElement !== stateReload) stateReloadSpacePress = null;
 }
 
 function pressStateReload(offer, at) {
@@ -734,10 +739,12 @@ function pressStateReload(offer, at) {
 }
 
 function wireStateReload(button) {
-  let touchBegunAt = 0;
-  button.addEventListener('touchstart', e => { touchBegunAt = e.timeStamp; }, { passive: true });
+  // When the mouse, pen or touch press on this button began, until its click.
+  let pressBegunAt = null;
+  button.addEventListener('mousedown', e => { if (e.button === 0) pressBegunAt = e.timeStamp; });
+  button.addEventListener('touchstart', e => { pressBegunAt = e.timeStamp; }, { passive: true });
   button.addEventListener('touchend', e => {
-    if (button !== stateReload || touchBegunAt < stateReloadOfferedAt) e.preventDefault();
+    if (button !== stateReload || pressBegunAt < stateReloadOfferedAt) e.preventDefault();
   });
   button.addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -757,9 +764,13 @@ function wireStateReload(button) {
     if (button === stateReload) stateReloadSpacePress = null;
   });
   button.addEventListener('click', e => {
+    const begunAt = pressBegunAt;
+    pressBegunAt = null;
     if (button !== stateReload) return;
     if (stateReloadSpacePress && stateReloadSpacePress.offer !== stateReloadOffer) return;
-    return pressStateReload(stateReloadOffer, e.timeStamp);
+    // A click from a press (detail counts them) dates from that press; one
+    // without, as from assistive technology, from itself.
+    return pressStateReload(stateReloadOffer, e.detail && begunAt !== null ? begunAt : e.timeStamp);
   });
 }
 if (stateReload) wireStateReload(stateReload);

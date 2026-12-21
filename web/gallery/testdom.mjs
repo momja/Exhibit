@@ -68,7 +68,12 @@ function makeElement(id, page = {}, nodeType = 1) {
     click(target) {
       return el.dispatchEvent({ type: "click", target: target || el, id: el.id });
     },
-    focus() { el.focused = true; page.focused?.(el); },
+    // Nothing in a hidden subtree takes focus.
+    focus() {
+      for (let node = el; node; node = node.parent) if (node.hidden) return;
+      el.focused = true;
+      page.focused?.(el);
+    },
     select() { el.selected = true; },
     setAttribute(name, value) { attributes[name] = String(value); },
     removeAttribute(name) { delete attributes[name]; },
@@ -81,7 +86,10 @@ function makeElement(id, page = {}, nodeType = 1) {
       for (const [name, value] of Object.entries(attributes)) copy.setAttribute(name, value);
       copy.className = el.className;
       copy.hidden = el.hidden;
-      if (deep) copy.append(...el.children.map((child) => child.cloneNode ? child.cloneNode(true) : { ...child }));
+      if (deep) {
+        copy.append(...el.children.map((child) => child.cloneNode ? child.cloneNode(true) : { ...child }));
+        copy.textContent = el.textContent;
+      }
       return copy;
     },
     replaceWith(node) {
@@ -143,15 +151,19 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}, document
       activeElement = element;
       document.dispatchEvent({ type: "focusin", target: element });
     },
-    // One element replacing another takes its place under its id, as in a
-    // document. Focus leaves with the old one, and Chromium says so (blur) as
-    // it goes.
+    // One element replacing another takes its place, and its descendants
+    // their namesakes' places, under their ids, as in a document. Focus leaves
+    // with the old one, and Chromium says so (blur) as it goes.
     replaced(old, node) {
       if (activeElement === old) {
         activeElement = null;
         old.dispatchEvent({ type: "blur" });
       }
-      if (elements.get(old.id) === old) elements.set(old.id, node);
+      const register = (element) => {
+        if (elements.has(element.id)) elements.set(element.id, element);
+        element.children?.forEach(register);
+      };
+      register(node);
     },
     now: () => clock.now()
   };
