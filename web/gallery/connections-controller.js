@@ -372,6 +372,10 @@ export default class extends Controller {
         if (!list.childElementCount) list.remove();
       }
       this.changed(msg('connections.requestDismissed'));
+      // Remove only this confirmation. A later action may already have
+      // replaced its text node with another message or an error.
+      const confirmation = this.feedbackTarget.firstChild;
+      setTimeout(() => confirmation?.remove(), 2500);
     });
   }
 

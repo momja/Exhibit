@@ -278,10 +278,6 @@
     "message": "include a reason of at most 1000 characters, without credentials",
     "description": "Error returned to the agent when it proposes a connection without a reason, or with one over 1000 characters."
   },
-  "server.api.agentconnections.thisApp": {
-    "message": "This app",
-    "description": "Name shown on an AI agent’s connection suggestion for a service this instance does not recognise."
-  },
   "server.api.agentgrants.agentCredentialRequired": {
     "message": "an agent credential is required",
     "description": "API error when a request that only connected agents may make comes without an agent credential."

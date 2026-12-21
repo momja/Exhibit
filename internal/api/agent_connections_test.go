@@ -230,7 +230,9 @@ func TestAgentConnectionSuggestionLifecycle(t *testing.T) {
 	suggest(http.StatusBadRequest)
 	html = notice()
 	assert.Contains(t, html, "Unavailable here.")
-	assert.Contains(t, html, "Dismiss")
+	assert.Contains(t, html, `<bdi>Connection</bdi>`)
+	assert.Contains(t, html, `data-search="Connection"`)
+	assert.Contains(t, html, `aria-label="Dismiss Connection"`)
 	assert.NotContains(t, html, "href=")
 	assert.NotContains(t, html, "team-calendar")
 }

@@ -126,6 +126,8 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		})()`),
 		chromedp.SendKeys(chromedp.CSS("[data-dismiss-connection]"), "\r"))
 	wait(`!document.querySelector('[data-connection-request]') && document.querySelector('#modify-reply-text').value === 'Keep my draft'`)
+	wait(`document.querySelector('.modify-notices [role=status]').textContent === 'Request dismissed.'`)
+	wait(`document.querySelector('.modify-notices [role=status]').textContent === ''`)
 	s := ro.cfg.Store.(*store.SQLiteStore)
 	pending, err := s.ListArtifactConnectionRequests(ctx, 1, id)
 	require.NoError(t, err)

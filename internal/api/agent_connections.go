@@ -179,7 +179,7 @@ func (providers requestProviders) find(id string) agentConnectionProvider {
 			return p
 		}
 	}
-	return agentConnectionProvider{Name: messages.Text(messages.EnglishUS, "server.api.agentconnections.thisApp")}
+	return agentConnectionProvider{}
 }
 
 func (p agentConnectionProvider) setupURL(request store.ArtifactConnectionRequest) string {
