@@ -936,7 +936,7 @@ policy; the artifact bridge supplies it without exposing it to artifact code.
 ```text
 GET    /api/connections                         Safe connection metadata and providers
 POST   /api/connections                         Acquire a native connection in app chrome
-POST   /api/connections/:connectionID/reconnect Repair a native connection in place
+POST   /api/connections/:connectionID/reconnect Repair a native credential or decide a sign-in replacement
 DELETE /api/connections/:connectionID           Revoke a connection
 POST   /api/connections/oauth/github/begin      Begin bound GitHub consent
 GET    /api/connections/oauth/github/callback   Complete one-shot bound consent
@@ -1011,21 +1011,32 @@ Equivalent `Cache-Control` directives apply to direct requests. Responses with
 per-connection and instance storage limits documented in
 [relay-connectors.md](relay-connectors.md).
 
-`POST /api/connections/:connectionID/reconnect` accepts only replacement
-`secret`, `username`, `password` or `access_url` fields, according to the existing
-native recipe. It requires custom setup to be enabled and returns `200` with the
-same connection ID. Name, origin, header, Basic base path and limits cannot change
-through repair; a supplied Basic credential URL must match the saved origin and
-base path. Existing tool grants, schedules and spent request quota are retained.
-Response caches and stand-ins are invalidated after replacement.
+For a native repair, `POST /api/connections/:connectionID/reconnect` accepts
+replacement `secret`, `username`, `password` or `access_url` fields according to
+the saved recipe. It requires custom setup to be enabled and returns `200` with
+the same connection ID. Name, origin, header, Basic base path and limits cannot
+change through repair. A Basic credential URL must match the saved origin and
+base path. Successful repairs preserve grants, schedules and spent request
+quota and invalidate response caches and stand-ins.
 
-GitHub OAuth begins with `{name, artifact_id?, connection_id?}`; `connection_id`
-selects an existing owned OAuth connection to repair. Server-side one-shot state
-binds both IDs to the authenticated browser. Completion redirects to
-`/connections?artifact=...&connection=...&connected=github`; cancellation or a
-known-flow failure returns to that context with `connection_error=cancelled` or
-`failed`. The server generates the local return path rather than accepting an
-arbitrary redirect URL. Tool readability and connection ownership are rechecked.
+GitHub OAuth begins with `{name, artifact_id?, connection_id?}`. A
+`connection_id` selects an existing owned account to repair. One-shot state
+binds the flow to the authenticated browser. A new sign-in redirects to
+`/connections?artifact=...&connection=...&connected=github`. For a repair,
+GitHub's callback redirects to a replacement review. Exhibit exchanges the
+code only after confirmation. A verified flow can return a
+`connection_error` of `cancelled`, `failed` or `stale`. The server generates
+the local return path and rechecks tool readability and connection ownership.
+
+Both GitHub and managed OAuth repairs require an explicit decision in the
+same browser. The review shows which linked artifacts and scheduled requests
+would use the new sign-in. Send `{replacement, confirm}` to
+`POST /api/connections/:connectionID/reconnect`, using the opaque `replace`
+value from the review URL and no credential fields. With `confirm: true`,
+success returns `200` and `{status: "connected", return_url}`. With
+`confirm: false`, it returns `200` and `{status: "cancelled"}` and leaves the
+saved account and grants unchanged. The short-lived decision is bound to the
+browser, owner, account and sign-in attempt.
 
 Connections and relay consent do not distinguish reads from writes (Exh-cxzb).
 An HTTP method says nothing reliable about what a request does: a GET can change
@@ -1084,18 +1095,29 @@ When signing in from an agent suggestion, the UI also sends the opaque
 showing sign-in and again before contacting a provider. A stale request
 at sign-in returns 409 and leaves accounts and grants unchanged.
 
+When starting sign-in from **Review access**, the owner UI sends `artifact_id`
+and `review: {id, provider, revision}` for the displayed setup. Exhibit checks
+that the request still belongs to this owner, artifact and service before
+using it. Signing in alone does not link a new account to the artifact.
+
 Managed OAuth begins with `{provider, artifact_id?, connection_id?}` and returns
-`{session_id,url,expires_at}`. Open the provider URL, then submit `{session_id,name}`
-to `vendor/complete`. It returns 202 while pending or 201 with connected metadata
-and a generated `return_url` preserving the originating tool. The server verifies
-the browser binding, provider, owner, target connection and exact flow tags before
-accepting a vendor connection; frontend messages cannot establish that authority.
-An optional `connection_id` repairs that existing account in place, preserving
-grants, schedules and quota while invalidating response caches and stand-ins.
-Repair retains the pinned engine and reviewed policy, including its API origins;
-it does not silently adopt a new provider configuration. The original engine must
-remain configured. Failure to retire the previous remote account leaves the
-repair flow retryable; failure to save a replacement queues its cleanup.
+`{session_id,url,expires_at}`. Open the provider URL, then submit
+`{session_id,name}` to `vendor/complete`. The server verifies the browser binding,
+provider, owner, target connection and flow tags. Polling returns one of these
+successful responses.
+
+- `202` with `{status: "pending"}` while sign-in is incomplete.
+- `201` with `{status: "connected", connection, return_url}` after saving an account.
+- `200` with `{status: "review_replacement", return_url}` when a repair needs a
+  decision. Stop polling and follow the generated URL to the replacement
+  review described above. The saved account remains unchanged.
+
+Repair keeps the original engine, reviewed policy and API origins. That
+engine must remain configured. When replacing a managed authorization, Exhibit
+saves the new credential and queues retirement of the previous authorization
+in one transaction. If the provider fails to retire it, the repair stays in
+effect and Exhibit retries cleanup across restarts. If the owner cancels or
+the save fails, Exhibit cleans up the unused replacement instead.
 
 Configured managed services appear by name in the trusted connection UI.
 Advanced API setup uses `POST /api/artifacts/:id/agent-api-proposals` with
