@@ -76,8 +76,15 @@ func (v *accessReview) HasItems() bool {
 	return v != nil && (len(v.Items) != 0 || len(v.Suggestions) != 0)
 }
 
+// A single service can belong to both agents. In that case its receipt
+// lives on the manifest row, independently of the dialog's seen decision.
 func (v *accessReview) MissedSuggestions() bool {
-	return slices.ContainsFunc(v.Suggestions, func(row accessRequest) bool { return row.UnseenID != "" })
+	unseen := func(row accessRequest) bool { return row.UnseenID != "" }
+	return slices.ContainsFunc(v.Suggestions, unseen) || slices.ContainsFunc(v.Items, unseen)
+}
+
+func (v *accessReview) HasSuggestions() bool {
+	return len(v.Suggestions) != 0 || v.MissedSuggestions()
 }
 
 func (v *accessReview) resume(id string) bool {

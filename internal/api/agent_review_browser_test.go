@@ -150,10 +150,15 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 	require.Equal(t, "calendar-work", grants[0].Connection.ID)
 }
 
-// Lose the viewer after the review fragment was checked, while recording
-// the first visible row. Preserve the running document and remove the
-// private UI. A late refusal from a previous visit must be ignored.
+// A refusal while recording or dismissing a row retires private UI
+// without restarting the running document. Ignore an older visit's refusal.
 func TestAgentReviewRefusalBrowser(t *testing.T) {
+	for _, method := range []string{"PUT", "DELETE"} {
+		t.Run(method, func(t *testing.T) { testAgentReviewRefusal(t, method) })
+	}
+}
+
+func testAgentReviewRefusal(t *testing.T, method string) {
 	ro := newResumeRefusalRouter(t)
 	enableCalendarConnections(ro)
 	id := createOwnArtifact(t, ro)
@@ -168,18 +173,28 @@ func TestAgentReviewRefusalBrowser(t *testing.T) {
 		window.beforeReview = document.querySelector('#live-artifact-frame').contentWindow;
 		const realFetch = window.fetch;
 		window.refusals = [];
-		window.fetch = (url, opts) => String(url).endsWith('/connection-requests/seen')
+		window.fetch = (url, opts) => opts?.method === '` + method + `' && String(url).includes('/connection-requests/')
 			? new Promise(resolve => window.refusals.push(() => resolve(new Response('', {status:403}))))
 			: realFetch(url, opts);
 		document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'));
 	}`)
 	b.wait(`!document.querySelector('#review-access-open').hidden && !!document.querySelector('#agent-connection-requests [data-connection-request]')`)
 	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
-	b.wait(`window.refusals.length === 1 && document.querySelector('#access-review[open]').innerText.includes('Private planner')`)
+	attempt := func() {
+		t.Helper()
+		b.wait(`document.querySelector('#access-review[open]:not([inert])')?.innerText.includes('Private planner')`)
+		if method == "DELETE" {
+			b.wait(`!document.querySelector('#access-review [data-unseen-request]')`)
+			b.run(chromedp.Click(chromedp.CSS("#access-review [data-dismiss-connection]")))
+		}
+	}
+	attempt()
+	b.wait(`window.refusals.length === 1`)
 	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
 		document.dispatchEvent(new Event('visibilitychange'));
 		delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'));`)
-	b.wait(`window.refusals.length >= 2 && !document.querySelector('#access-review').inert`)
+	attempt()
+	b.wait(`window.refusals.length >= 2`)
 	b.eval(`window.refusals[0]()`)
 	b.check(`!!document.querySelector('#access-review[open]')`)
 	b.eval(`window.refusals.at(-1)()`)
@@ -222,6 +237,34 @@ func TestAgentReviewBackgroundTabBrowser(t *testing.T) {
 	require.NoError(t, requests.DeleteArtifactConnectionRequest(t.Context(), defaultOwnerID, id, request.ID))
 	b.eval(resume)
 	b.wait(`!document.querySelector('dialog[open]') && document.querySelector('#review-access-open').hidden`)
+}
+
+// MCP acknowledges the dialog as a whole. With a second, built-in
+// request for the same service, that row still has to come into view.
+func TestMissedSharedServiceBrowser(t *testing.T) {
+	ro, _ := managedSignInFixture(t)
+	setup := artifactAccountSetup(t, ro, "team-calendar", "team")
+	id := setup.ArtifactID
+	requests := ro.cfg.Connections.Requests()
+	suggestion, err := requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, setup.Connections[1].Provider, "Show today's updates.")
+	require.NoError(t, err)
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.EmulateViewport(390, 440), chromedp.Navigate(app.URL+"/artifacts/"+id))
+	b.wait(`document.querySelectorAll('#access-review[open] [data-kind=connection]').length === 2 &&
+		!document.querySelector('#access-review [data-new], #access-review button:disabled')`)
+	b.check(`!!document.querySelector('#access-review [data-kind=connection][data-unseen-request]')`)
+	b.run(chromedp.Reload())
+	b.wait(`!!document.querySelector('#access-review[open] [data-kind=connection]:not([hidden]):not([data-unseen-request])')`)
+	b.check(`document.querySelectorAll('#access-review [data-kind]:not([hidden])').length === 1 &&
+		!document.querySelector('#access-review [data-connection-request]')`)
+	pending, err := requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, suggestion.ID, pending[0].ID)
+	require.True(t, pending[0].Seen)
+	b.run(chromedp.Reload())
+	b.wait(`!!document.querySelector('#live-artifact-frame[src]') && !document.querySelector('dialog[open]')`)
 }
 
 // A shared service keeps its MCP confirmation flow. A different suggestion

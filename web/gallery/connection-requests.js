@@ -1,5 +1,6 @@
 import { apiFetch, lostViewer } from './api-module.js';
 import { eventScope } from './event-scope.js';
+import { msg } from './messages.js';
 
 // Use the service name as the visibility target. A long list of saved
 // accounts may be taller than the scroll area on a phone.
@@ -14,11 +15,24 @@ export function visibleSuggestion(heading) {
 // Modify, Connections and Review access all observe the same service
 // heading. A tab switch or an overlapping dialog can change its visibility
 // without moving the heading, so ask the observer to sample again.
-export function observeSuggestions(artifact, refused) {
+export function connectionRequests(artifact, refused) {
+  const path = '/api/artifacts/' + encodeURIComponent(artifact) + '/connection-requests/';
   const events = eventScope();
   const headings = new Set();
   const observer = new IntersectionObserver(record, { threshold: 0.5 });
   let visit = {};
+
+  // Receipts and dismissals must both retire private details if the
+  // viewer changed. A refusal from an older visit is no longer relevant.
+  async function write(suffix, options) {
+    const current = visit;
+    if (!current) return false;
+    const response = await apiFetch(path + suffix, { ...options, redirect: 'manual' });
+    if (current !== visit) return false;
+    if (lostViewer(response)) { refused(); return false; }
+    if (response.status !== 204) throw new Error(msg('connections.saveFailed'));
+    return true;
+  }
 
   async function record(entries) {
     const current = visit;
@@ -30,15 +44,8 @@ export function observeSuggestions(artifact, refused) {
     if (!rows.length) return;
     const requests = rows.map(row => row.dataset.unseenRequest);
     try {
-      const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) + '/connection-requests/seen', {
-        method: 'PUT', body: JSON.stringify({ requests }), keepalive: true, redirect: 'manual',
-      });
-      // Never retire a newly verified session for an older visit's refusal.
-      if (current !== visit) return;
-      if (lostViewer(response)) refused();
-      else if (response.status === 204) {
-        for (const row of rows) delete row.dataset.unseenRequest;
-      }
+      if (!await write('seen', { method: 'PUT', body: JSON.stringify({ requests }), keepalive: true })) return;
+      for (const row of rows) delete row.dataset.unseenRequest;
     } catch { /* Keep an unconfirmed suggestion eligible on the next open. */ }
   }
 
@@ -55,6 +62,7 @@ export function observeSuggestions(artifact, refused) {
   events.on(document, 'close', recheck, true);
 
   return {
+    dismiss(id, signal) { return write(encodeURIComponent(id), { method: 'DELETE', signal }); },
     observe(heading) { headings.add(heading); observer.observe(heading); },
     unobserve(heading) { headings.delete(heading); observer.unobserve(heading); },
     disconnect() {

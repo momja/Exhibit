@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { observeSuggestions } from './connection-requests.js';
+import { connectionRequests } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -20,14 +20,14 @@ export default class extends Controller {
     this.clearCreateWarning();
   }
 
-  suggestionTargetConnected(heading) {
-    this.observer ??= observeSuggestions(this.artifactIdValue, () => {
+  get requests() {
+    return this.observer ??= connectionRequests(this.artifactIdValue, () => {
       for (const row of this.element.querySelectorAll('[data-connection-request]')) row.remove();
       this.dispatch('refused');
     });
-    this.observer.observe(heading);
   }
 
+  suggestionTargetConnected(heading) { this.requests.observe(heading); }
   suggestionTargetDisconnected(heading) { this.observer?.unobserve(heading); }
 
   // Only carry the current suggestion through setup and approval. Leaving
@@ -376,7 +376,7 @@ export default class extends Controller {
   dismissRequest(event) {
     this.action(event, async () => {
       const row = event.currentTarget.closest('[data-connection-request]');
-      await this.request(this.artifactPath('/connection-requests/' + encodeURIComponent(row.dataset.connectionRequest)), { method: 'DELETE' });
+      if (!await this.requests.dismiss(row.dataset.connectionRequest, this.lifetime.signal)) return;
       // The delete is final even if the following htmx refresh fails.
       if (row.isConnected) {
         const list = row.parentElement;

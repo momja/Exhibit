@@ -80,6 +80,33 @@ func TestAgentConnectionPresentation(t *testing.T) {
 	open(true) // A late response for the dismissed request cannot hide its replacement.
 }
 
+func TestSharedServiceDecisions(t *testing.T) {
+	ro, _ := managedSignInFixture(t)
+	for _, decision := range []string{"defer", "decline"} {
+		t.Run(decision, func(t *testing.T) {
+			setup := artifactAccountSetup(t, ro, "team-calendar")
+			id := setup.ArtifactID
+			require.Equal(t, http.StatusOK, submitReview(t, ro, ownerReview(t, ro, id), "", "seen").Code)
+			_, err := ro.cfg.Connections.Requests().RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team-calendar", "Plan the week.")
+			require.NoError(t, err)
+			open := func() string {
+				t.Helper()
+				w := doJSON(t, ro, http.MethodGet, "/artifacts/"+id, nil)
+				require.Equal(t, http.StatusOK, w.Code)
+				return w.Body.String()
+			}
+			require.Contains(t, open(), "data-review-src=", "seeing the MCP dialog alone didn't present this request")
+			v := ownerReview(t, ro, id)
+			key := ""
+			if decision == "decline" {
+				key = v.Items[0].Key
+			}
+			require.Equal(t, http.StatusOK, submitReview(t, ro, v, key, decision).Code)
+			require.NotContains(t, open(), "data-review-src=", "a suggestion cannot override an explicit choice")
+		})
+	}
+}
+
 func TestAgentConnectionPresentationPrivate(t *testing.T) {
 	in := newGrantedInstance(t)
 	ro, id := in.ro, in.granted
@@ -103,6 +130,8 @@ func TestAgentConnectionPresentationPrivate(t *testing.T) {
 	seen := map[string]any{"requests": []string{request.ID}}
 	w := doWithCookie(t, ro, "PUT", "/api"+path+"/connection-requests/seen", in.cookieTwo, seen)
 	require.Equal(t, http.StatusNotFound, w.Code, "another viewer must retire the owner's private review")
+	w = doWithCookie(t, ro, "DELETE", "/api"+path+"/connection-requests/"+request.ID, in.cookieTwo, nil)
+	require.Equal(t, http.StatusNotFound, w.Code, "a changed session must also retire the review on dismissal")
 	owner := in.get(t, path, in.cookieOne)
 	require.Contains(t, owner.Body.String(), "data-review-src=")
 	pending, err := requests.ListArtifactConnectionRequests(t.Context(), in.ownerOne, id)

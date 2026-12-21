@@ -85,17 +85,17 @@ export default class extends Controller {
   }
 
   newRequests() {
-    const keys = new Set(this.rows
-      .filter(row => row.matches('[data-new], [data-connection-request][data-unseen-request]'))
-      .map(row => row.dataset.key));
-    // On return, the live conversation may have received a subset of these.
-    // An older inline row must not hide a different suggestion.
+    // A live conversation can cover an Exhibit suggestion, including one
+    // on a manifest row. It cannot answer a new manifest decision.
+    const shown = new Set();
     if (!this.held) {
       for (const row of document.querySelectorAll('#agent-connection-requests [data-connection-request]')) {
-        if (visibleSuggestion(row.querySelector('h3'))) keys.delete(row.dataset.connectionRequest);
+        if (visibleSuggestion(row.querySelector('h3'))) shown.add(row.dataset.connectionRequest);
       }
     }
-    return keys;
+    return new Set(this.rows
+      .filter(row => row.hasAttribute('data-new') || (row.dataset.unseenRequest && !shown.has(row.dataset.unseenRequest)))
+      .map(row => row.dataset.key));
   }
 
   async present(returning = false) {
@@ -328,7 +328,7 @@ export default class extends Controller {
       return false;
     }
     window.htmx.swap({ sourceElement: this.dialog, target: this.itemsTarget, text, swap: 'innerHTML settle:0' });
-    this.updateSuggestions(root.querySelector('[data-connection-request]'));
+    this.updateSuggestions(root.querySelector('[data-connection-request], [data-unseen-request]'));
     return true;
   }
 

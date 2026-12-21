@@ -1,6 +1,6 @@
 {{/* Outside the swap: the dialog, focus owner and live artifact never move. */}}
 {{define "accessReview"}}
-<dialog class="modal-dialog modal-sheet access-review" id="access-review" data-controller="modal"{{if .Suggestions}} data-suggestions{{end}} aria-labelledby="access-title" aria-describedby="access-intro">
+<dialog class="modal-dialog modal-sheet access-review" id="access-review" data-controller="modal"{{if .HasSuggestions}} data-suggestions{{end}} aria-labelledby="access-title" aria-describedby="access-intro">
   <div class="modal-header">
     <div>
       <bdi class="access-artifact">{{.Title}}</bdi>

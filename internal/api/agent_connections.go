@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -42,43 +41,42 @@ func (ro *Router) connectionRequestStore(w http.ResponseWriter, r *http.Request)
 	return requests
 }
 
-// Both tools require ownership, even when an artifact is otherwise readable.
-// A grant can outlive a working credential, so keep linkage separate from status.
-func (ro *Router) agentConnectionGrants(w http.ResponseWriter, r *http.Request) ([]connectors.Grant, bool) {
-	artifactID := urlParamID(r, "artifactID")
-	ownerID := ownerIDFromCtx(r.Context())
-	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, artifactID)
+// Reading a shared artifact doesn't make its suggestions visible. Check
+// ownership again on writes so a changed session can retire private UI.
+func (ro *Router) ownedConnectionRequests(w http.ResponseWriter, r *http.Request) store.ConnectionRequestStore {
+	requests := ro.connectionRequestStore(w, r)
+	if requests == nil {
+		return nil
+	}
+	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"))
 	if err != nil {
 		serverError(w, r, "load connection request artifact", err)
-		return nil, false
+		return nil
 	}
 	if artifact == nil {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
-		return nil, false
+		return nil
 	}
-	grants, err := ro.cfg.Connections.Grants(r.Context(), ownerID, artifactID)
-	if err != nil {
-		serverError(w, r, "load artifact connection grants", err)
-		return nil, false
-	}
-	return grants, true
+	return requests
 }
 
 func (ro *Router) agentConnections(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w, r)
+	requests := ro.ownedConnectionRequests(w, r)
 	if requests == nil {
 		return
 	}
-	grants, ok := ro.agentConnectionGrants(w, r)
-	if !ok {
+	artifactID := urlParamID(r, "artifactID")
+	ownerID := ownerIDFromCtx(r.Context())
+	grants, err := ro.cfg.Connections.Grants(r.Context(), ownerID, artifactID)
+	if err != nil {
+		serverError(w, r, "load artifact connection grants", err)
 		return
 	}
+	// A grant can outlive a working credential. Keep linkage separate from status.
 	linked := make(map[string]bool, len(grants))
 	for _, grant := range grants {
 		linked[grant.Connection.ID] = true
 	}
-	artifactID := urlParamID(r, "artifactID")
-	ownerID := ownerIDFromCtx(r.Context())
 	connections, err := ro.cfg.Connections.List(r.Context(), ownerID)
 	if err != nil {
 		serverError(w, r, "list agent connection metadata", err)
@@ -156,14 +154,19 @@ func (ro *Router) agentRequestConnection(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+// Only the owner's app can acknowledge or dismiss suggestions.
+func (ro *Router) browserConnectionRequests(w http.ResponseWriter, r *http.Request) store.ConnectionRequestStore {
+	if !ro.mayManageAgentGrants(r) || !ro.fromAppPage(r) {
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
+		return nil
+	}
+	return ro.ownedConnectionRequests(w, r)
+}
+
 // Presentation is a receipt for specific suggestions, never a grant or
 // dismissal. Loading the artifact or a hidden conversation is not a receipt.
 func (ro *Router) seeConnectionRequests(w http.ResponseWriter, r *http.Request) {
-	if !ro.mayManageAgentGrants(r) || !ro.fromAppPage(r) {
-		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
-		return
-	}
-	requests := ro.connectionRequestStore(w, r)
+	requests := ro.browserConnectionRequests(w, r)
 	if requests == nil {
 		return
 	}
@@ -178,18 +181,7 @@ func (ro *Router) seeConnectionRequests(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	owner, id := ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID")
-	// The session may have switched between rendering the account labels
-	// and acknowledging the row. Tell that page to retire its private UI.
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), owner, id)
-	if err != nil {
-		serverError(w, r, "check connection request owner", err)
-		return
-	}
-	if a == nil {
-		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
-		return
-	}
-	err = requests.MarkConnectionRequestsSeen(r.Context(), owner, id, in.Requests)
+	err := requests.MarkConnectionRequestsSeen(r.Context(), owner, id, in.Requests)
 	if err != nil {
 		serverError(w, r, "record connection suggestions shown", err)
 		return
@@ -197,9 +189,8 @@ func (ro *Router) seeConnectionRequests(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Dismissal belongs to the app UI, never the agent credential's allowlist.
 func (ro *Router) dismissConnectionRequest(w http.ResponseWriter, r *http.Request) {
-	requests := ro.connectionRequestStore(w, r)
+	requests := ro.browserConnectionRequests(w, r)
 	if requests == nil {
 		return
 	}

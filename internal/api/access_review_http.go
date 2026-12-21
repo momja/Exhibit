@@ -96,7 +96,10 @@ func (ro *Router) browserReview(r *http.Request, a *store.Artifact, checkOnly bo
 		for i := range v.Items {
 			item := &v.Items[i]
 			if item.Kind == "connection" && item.Provider == row.Provider && item.Status != "unavailable" {
-				item.UnseenID = row.UnseenID
+				// Don't reopen a choice the owner already made.
+				if item.Unanswered {
+					item.UnseenID = row.UnseenID
+				}
 				covered = true
 				break
 			}
@@ -179,7 +182,7 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 	case checkOnly:
 		// Catch up after a dropped event stream without sending the review.
 		writeJSON(w, http.StatusOK, map[string]any{
-			"id": v.Setup.ID, "revision": v.Revision, "suggestions": len(v.Suggestions) != 0,
+			"id": v.Setup.ID, "revision": v.Revision, "suggestions": v.HasSuggestions(),
 			"missed": v.MissedSuggestions(),
 		})
 	default:
