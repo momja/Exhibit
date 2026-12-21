@@ -211,7 +211,12 @@ export default class extends Controller {
       return false;
     } finally {
       clearTimeout(timer);
-      if (this.request === request) this.request = null;
+      if (this.request === request) {
+        this.request = null;
+        // The tab may have returned while this write was still in flight.
+        // Check against the saved revision before showing the dialog again.
+        if (this.events && this.dialog?.inert) await this.check();
+      }
     }
   }
 
@@ -255,10 +260,12 @@ export default class extends Controller {
 
   async check({ opening = false } = {}) {
     if (!this.frame || this.denied || document.visibilityState !== 'visible') return false;
-    // Adding or renaming an unlinked account doesn't change the consent
-    // revision. Refresh the choices before showing or restoring the dialog.
-    // Background checks only need the revision.
-    const refreshAccounts = (opening || this.dialog?.inert) && !!this.dialog?.querySelector('[data-kind="connection"] a');
+    const presenting = opening || this.dialog?.inert;
+    if (presenting && this.request) return false; // save() resumes the check.
+    // Two foreground checks can have the same revision but different
+    // account lists. Only the latest can restore the dialog.
+    if (presenting) this.visit = {};
+    const refreshAccounts = presenting && !!this.dialog?.querySelector('[data-kind="connection"] a');
     const contentType = refreshAccounts ? 'text/html' : 'application/json';
     const revision = this.revision;
     const events = this.events;
