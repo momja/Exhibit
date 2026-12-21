@@ -13,7 +13,9 @@ export default class extends Controller {
 
   connect() {
     this.lifetime = new AbortController();
-    this.fetch = this.requestIdValue
+    // Repairing a linked account can resolve its suggestion before
+    // sign-in returns. Its review still belongs to the artifact owner.
+    this.fetch = this.requestIdValue || this.reviewUrlValue
       ? requestFormFetch(this.element, this.artifactIdValue, this.requestIdValue, this.lifetime)
       : viewerFetch;
   }
@@ -48,6 +50,13 @@ export default class extends Controller {
   get review() {
     if (!this.reviewIdValue) return undefined;
     return { id: this.reviewIdValue, provider: this.reviewProviderValue, revision: this.reviewRevisionValue };
+  }
+
+  get signInContext() {
+    return {
+      artifact_id: this.artifactIdValue, review: this.review,
+      request_id: this.requestIdValue || undefined,
+    };
   }
 
   accountURL(id) {
@@ -191,12 +200,7 @@ export default class extends Controller {
       if (vendorWindow) vendorWindow.opener = null;
       try {
         if (data.recipe === 'github') {
-          const result = await this.request('/api/connections/oauth/github/begin', {
-            method: 'POST',
-            body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue,
-              review: this.review, handoff: this.handoff, request_id: this.requestIdValue || undefined }),
-          });
-          window.location.assign(result.url);
+          await this.beginGitHub(data.name);
           return;
         }
         if (data.recipe === 'vendor') {
@@ -257,15 +261,19 @@ export default class extends Controller {
     });
   }
 
+  async beginGitHub(name, connectionID) {
+    const result = await this.request('/api/connections/oauth/github/begin', {
+      method: 'POST',
+      body: JSON.stringify({ ...this.signInContext, name, connection_id: connectionID, handoff: this.handoff }),
+    });
+    window.location.assign(result.url);
+  }
+
   reconnect(event) {
     this.action(event, async () => {
       const { connectionId, connectionKind, provider, connectionName } = event.currentTarget.dataset;
-      const context = { artifact_id: this.artifactIdValue, connection_id: connectionId, review: this.review };
       if (connectionKind === 'oauth') {
-        const result = await this.request('/api/connections/oauth/github/begin', {
-          method: 'POST', body: JSON.stringify({ ...context, name: connectionName, handoff: this.handoff }),
-        });
-        window.location.assign(result.url);
+        await this.beginGitHub(connectionName, connectionId);
       } else if (connectionKind === 'vendor') {
         const popup = window.open('about:blank', '_blank');
         if (!popup) throw new Error(msg('connections.popupReconnect'));
@@ -406,8 +414,7 @@ export default class extends Controller {
     const { signal } = this.lifetime;
     const result = await this.request('/api/connections/vendor/begin', {
       method: 'POST',
-      body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue,
-        connection_id: data.connection_id, review: this.review, request_id: this.requestIdValue || undefined,
+      body: JSON.stringify({ ...this.signInContext, provider: data.vendor_provider, connection_id: data.connection_id,
         handoff: data.connection_id ? this.handoff : undefined }),
     });
     popup.location.replace(result.url);

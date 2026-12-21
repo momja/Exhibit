@@ -595,4 +595,45 @@ func TestMixedAgentReviewBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	require.Equal(t, "team-calendar", pending[0].Provider)
+
+	// Repairing a linked account resolves its suggestion before the
+	// provider returns. The review still has to verify the same owner.
+	st := ro.cfg.Store.(*store.SQLiteStore)
+	linked, err := st.ListConnectionGrants(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, linked, 1)
+	require.NoError(t, st.MarkVendorConnectionReconnect(t.Context(), defaultOwnerID, linked[0].ConnectionID))
+	_, err = requests.RequestArtifactConnection(t.Context(), defaultOwnerID, id, "team", "Restore updates.")
+	require.NoError(t, err)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
+	follow(`#access-review [data-connection-request] a[href*="reconnect="]`)
+	b.run(chromedp.WaitVisible(chromedp.CSS("#connection-setup h2")))
+	b.check(`document.querySelector('#connection-setup h2').innerText.includes('Work Slack')`)
+	b.check(`location.search.includes('handoff=review') && !location.search.includes('request=')`)
+	b.eval(`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'));`)
+	b.check(`!document.querySelector('#connection-setup').getClientRects().length`)
+	b.eval(returnToSuggestions)
+	b.wait(`document.querySelector('#connection-setup')?.getClientRects().length > 0`)
+	const popup = `window.open = () => ({closed:false, close() {}, location:{replace() {}}});`
+	b.eval(popup + `window.fetch = async () => new Response('', {status:401});
+		document.querySelector('[data-action="connections#reconnect"]').click();`)
+	b.wait(`!document.body.textContent.includes('Work Slack') && document.body.innerText.includes('Couldn’t verify your account.')`)
+	require.Equal(t, int32(2), opened.Load())
+
+	b.run(chromedp.Reload())
+	b.run(chromedp.WaitVisible(chromedp.CSS("#connection-setup")))
+	b.eval(popup)
+	follow(`[data-action="connections#reconnect"]`)
+	follow("#connection-replacement button")
+	b.run(chromedp.WaitVisible(chromedp.CSS("#connection-access h2")))
+	b.check(`document.querySelector('#connection-access h2').innerText.includes('Work Slack') &&
+		!!document.querySelector('#connection-access a[href*="review_access=connections"]') && !document.querySelector('.grant-form')`)
+	repaired, err := st.GetGrantedConnection(t.Context(), defaultOwnerID, id, linked[0].ConnectionID)
+	require.NoError(t, err)
+	require.Equal(t, "active", repaired.Status)
+	pending, err = requests.ListArtifactConnectionRequests(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, pending, 1)
+	require.Equal(t, "team-calendar", pending[0].Provider)
 }

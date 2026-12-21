@@ -336,6 +336,39 @@ func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
 	followConnectionStep(t, ctx, "#connection-replacement button")
 	b.wait(`location.search.includes("connected=1") && !location.search.includes("replace=")`)
 	require.Equal(t, int32(3), exchanges.Load())
+
+	// This account is still unlinked on the owner's other artifact. A
+	// suggestion must survive GitHub's redirects and a replacement decision
+	// without granting access. A dismissed suggestion cannot start sign-in.
+	requests := ro.cfg.Connections.Requests()
+	openRepair := func() string {
+		t.Helper()
+		suggestion, err := requests.RequestArtifactConnection(ctx, in.ownerOne, in.artifactOne, "github", "Check new issues.")
+		require.NoError(t, err)
+		require.NotNil(t, suggestion)
+		b.run(chromedp.Navigate(app.URL + "/connections?artifact=" + in.artifactOne + "&reconnect=" + grants[0].ConnectionID +
+			"&handoff=review&request=" + suggestion.ID))
+		b.wait(`document.querySelector('#connection-setup')?.innerText.includes('Check new issues.')`)
+		return suggestion.ID
+	}
+	stale := openRepair()
+	require.NoError(t, requests.DeleteArtifactConnectionRequest(ctx, in.ownerOne, in.artifactOne, stale))
+	b.wait(`!document.activeViewTransition && !document.getAnimations().length`)
+	b.run(chromedp.Click(chromedp.CSS(`[data-action="connections#reconnect"]`)))
+	b.wait(`document.querySelector('.connect-feedback')?.innerText.includes('This suggestion has expired')`)
+	live := openRepair()
+	bound := fmt.Sprintf(`new URLSearchParams(location.search).get('request') === %q && location.search.includes('handoff=review')`, live)
+	followConnectionStep(t, ctx, `[data-action="connections#reconnect"]`)
+	followConnectionStep(t, ctx, "#cancel")
+	b.wait(bound + ` && location.search.includes('connection_error=cancelled')`)
+	followConnectionStep(t, ctx, `[data-action="connections#reconnect"]`)
+	followConnectionStep(t, ctx, "#allow")
+	b.wait(bound + ` && !!document.querySelector('#connection-replacement')`)
+	followConnectionStep(t, ctx, "#connection-replacement button")
+	b.wait(bound + ` && !!document.querySelector('.grant-form') && document.querySelector('#connection-access')?.innerText.includes('Check new issues.')`)
+	unlinked, err := st.ListConnectionGrants(ctx, in.ownerOne, in.artifactOne)
+	require.NoError(t, err)
+	require.Empty(t, unlinked)
 	require.NoError(t, ro.cfg.Connections.Revoke(ctx, in.ownerOne, grants[0].ConnectionID))
 	current, err := st.GetArtifactSetup(ctx, in.ownerOne, id)
 	require.NoError(t, err)

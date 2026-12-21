@@ -35,7 +35,7 @@ export function requestFormFetch(form, artifact, id, lifetime) {
       if (!response.ok || lostViewer(response)) { retire(current); return; }
       const data = await response.json();
       if (current !== visit) return;
-      if (!data.pending_requests?.some(request => request.id === id)) {
+      if (id && !data.pending_requests?.some(request => request.id === id)) {
         // Let the server show its expired-request state at this same URL.
         window.location.reload();
         return;
