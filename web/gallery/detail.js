@@ -160,7 +160,7 @@ let nextStateDocumentCheck = 0;
 // answered, so it may be the one held, until the next answer says. The frame
 // has STATE_DOCUMENT_ANSWER_MS from the first such refusal to answer.
 let stateRefusalUnplaced = false;
-let stateRefusalUnanswered = false;
+let stateRefusalTimedOut = false;
 let stateRefusalTimer = null;
 // Each refused document, and whether only reloading the page lifts its hold.
 const refusedStateDocuments = new Map();
@@ -173,11 +173,15 @@ const stateReloadLabel = document.getElementById('state-changed-reload-label');
 const stateReloadText = stateReloadLabel?.textContent;
 // What a click on the banner's button does: null while a refusal awaits the
 // frame's answer, { page: true } to reload the page, or { doc } to replace the
-// frame, discarding that document's held edits (none when doc is undefined).
-// Replaced whenever the held edits change, so a press that began before the
-// change is not honored and the person has to press again.
-let stateReloadOffer = { doc: undefined };
-let stateReloadPress;
+// frame, discarding that document's held edits (none when doc is undefined);
+// `held` counts the refused documents. Kept while that stays the same and
+// replaced when it changes, so a press that began before the change is not
+// honored and the person has to press again.
+let stateReloadOffer = { doc: undefined, held: 0 };
+// The offer when the pointer press, or the Enter or Space press, under way
+// began.
+let stateReloadPointerPress;
+let stateReloadKeyPress;
 let stateReloadAfterSaves = null;
 
 function stateDocumentName(value) {
@@ -194,7 +198,7 @@ function holdLocalEdits(doc, signedOut = false) {
   if (!stateRefusalUnplaced) {
     stateRefusalUnplaced = true;
     stateRefusalTimer = setTimeout(() => {
-      stateRefusalUnanswered = true;
+      stateRefusalTimedOut = true;
       showHeldEdits();
     }, STATE_DOCUMENT_ANSWER_MS);
   }
@@ -203,7 +207,7 @@ function holdLocalEdits(doc, signedOut = false) {
 
 function placeStateRefusals() {
   stateRefusalUnplaced = false;
-  stateRefusalUnanswered = false;
+  stateRefusalTimedOut = false;
   clearTimeout(stateRefusalTimer);
   offerStateReload();
 }
@@ -219,9 +223,15 @@ function heldEditsNeedPageReload() {
 // awaits the frame's answer it is aria-disabled rather than disabled, so a
 // press that begins then is still seen, and not honored once it is enabled.
 function offerStateReload() {
-  if (stateRefusalUnplaced && !stateRefusalUnanswered) stateReloadOffer = null;
-  else if (stateWriteBlocked && heldEditsNeedPageReload()) stateReloadOffer = { page: true };
-  else stateReloadOffer = { doc: stateWriteBlocked ? liveStateDocument : undefined };
+  const held = refusedStateDocuments.size;
+  let offer = null;
+  if (!stateRefusalUnplaced || stateRefusalTimedOut) {
+    offer = stateWriteBlocked && heldEditsNeedPageReload() ? { page: true, held }
+      : { doc: stateWriteBlocked ? liveStateDocument : undefined, held };
+  }
+  const same = offer && stateReloadOffer && offer.page === stateReloadOffer.page &&
+    offer.doc === stateReloadOffer.doc && offer.held === stateReloadOffer.held;
+  if (!same) stateReloadOffer = offer;
   if (!stateReload || !stateReloadLabel) return;
   stateReload.setAttribute('aria-disabled', String(!stateReloadOffer));
   stateReloadLabel.textContent = stateReloadOffer?.page ? msg('detail.state.reloadPage') : stateReloadText;
@@ -687,15 +697,22 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-// A press begins on pointerdown, or on the key that clicks; a click with
-// neither, as from assistive technology, is its own press.
-stateReload?.addEventListener('pointerdown', () => { stateReloadPress = stateReloadOffer; });
+// A press begins on pointerdown, or on Enter or Space; a held key's repeats
+// begin nothing, and Enter's do not click again. A pointer's click counts its
+// clicks in `detail`; a key's, or one from assistive technology, counts none,
+// and a click with no press of its kind under way is a press of its own.
+stateReload?.addEventListener('pointerdown', () => { stateReloadPointerPress = stateReloadOffer; });
+stateReload?.addEventListener('pointercancel', () => { stateReloadPointerPress = undefined; });
 stateReload?.addEventListener('keydown', e => {
-  if (e.key === 'Enter' || e.key === ' ') stateReloadPress = stateReloadOffer;
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  if (!e.repeat) stateReloadKeyPress = stateReloadOffer;
+  else if (e.key === 'Enter') e.preventDefault();
 });
-stateReload?.addEventListener('click', () => {
-  const offer = stateReloadPress === undefined ? stateReloadOffer : stateReloadPress;
-  stateReloadPress = undefined;
+stateReload?.addEventListener('blur', () => { stateReloadKeyPress = undefined; });
+stateReload?.addEventListener('click', e => {
+  const press = e.detail > 0 ? stateReloadPointerPress : stateReloadKeyPress;
+  stateReloadPointerPress = stateReloadKeyPress = undefined;
+  const offer = press === undefined ? stateReloadOffer : press;
   if (!offer || offer !== stateReloadOffer) return;
   if (!offer.page) return reloadArtifact({ discarding: offer.doc });
   // Reloading the page discards every edit in it, so it waits for the saves
