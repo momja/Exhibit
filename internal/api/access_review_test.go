@@ -289,6 +289,19 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	}
 	_, err := ro.cfg.Store.CreateGrant(t.Context(), in.ownerOne, id, in.ownerTwo)
 	require.NoError(t, err)
+	// The recipient can make an independent relay decision. Even the
+	// presence of an owner's request stays out of their prompt lookup.
+	policy, err := ro.relayPolicy(t.Context(), in.ownerTwo, result.Artifact)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, "/api"+path+"/relay-grant", nil)
+	req.AddCookie(in.cookieTwo)
+	req.Header.Set("X-Exhibit-Relay-Policy", policy)
+	grant := httptest.NewRecorder()
+	ro.ServeHTTP(grant, req)
+	require.Equal(t, http.StatusOK, grant.Code)
+	require.JSONEq(t, `{"allowed":false}`, grant.Body.String())
+	require.NotEmpty(t, grant.Header().Get(promptRevisionHeader))
+
 	share, err := ro.cfg.Store.CreateAnonymousLink(t.Context(), in.ownerOne, id)
 	require.NoError(t, err)
 	owner := func(r *http.Request) { r.Header.Del("Authorization"); r.AddCookie(in.cookieOne) }

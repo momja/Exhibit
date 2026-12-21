@@ -65,6 +65,12 @@ func (v *accessReview) NeedsReview() bool {
 	return slices.ContainsFunc(v.Items, func(item accessRequest) bool { return item.New })
 }
 
+// A declared capability stays in Review access after dismissal, denial
+// or revocation. Only capabilities outside it can prompt at first use.
+func (v *accessReview) covers(kind string) bool {
+	return v != nil && slices.ContainsFunc(v.Items, func(item accessRequest) bool { return item.Kind == kind })
+}
+
 func (v *accessReview) status() *mcpapi.SetupStatus {
 	status := &mcpapi.SetupStatus{NeedsReview: v.NeedsReview(), Items: []mcpapi.AccessItem{}}
 	for _, item := range v.Items {

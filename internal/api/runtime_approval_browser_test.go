@@ -161,6 +161,15 @@ func TestMCPStaleRuntimeApprovalBrowser(t *testing.T) {
 		require.Zero(t, ai.calls())
 		require.Zero(t, hits.Load())
 		if item.kind == "relay" {
+			// This document did not originally have a relay row. A new call
+			// after the setup-only edit must not open another stale prompt.
+			b.run(chromedp.Click(chromedp.CSS(`[data-action="relay-host#decline"]`)))
+			b.run(chromedp.Poll[chromedp.Void](`(`+item.action+`.catch(() => window.relayRefused = true), true)`,
+				chromedp.WithPollingInFrame(liveArtifactFrame(t, b.ctx))))
+			waitInArtifactFrame(t, b.ctx, `window.relayRefused`)
+			b.check(`!document.querySelector('dialog[open]')`)
+			require.Zero(t, hits.Load())
+
 			save(map[string]any{})
 			open()
 			b.run(chromedp.Click(chromedp.CSS(item.button)))

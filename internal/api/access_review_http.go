@@ -58,10 +58,8 @@ func (ro *Router) commitRuntimePrompt(ctx context.Context, viewer int64, id, kin
 		if err != nil {
 			return err
 		}
-		for _, item := range review.Items {
-			if item.Kind == kind {
-				return store.ErrSetupConflict
-			}
+		if review.covers(kind) {
+			return store.ErrSetupConflict
 		}
 	}
 	return ro.cfg.Store.ApproveRuntimePrompt(ctx, viewer, id, kind, revision, setup.DeclarationRevision())

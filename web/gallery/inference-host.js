@@ -278,15 +278,17 @@ export function connectInferenceHost({ artifactId, title }) {
   const onFrameLoad = e => { if (e.target?.tagName === 'IFRAME' && e.target.hasAttribute?.('data-ai-frame')) announce(e.target); };
   document.querySelectorAll('iframe[data-ai-frame]').forEach(announce);
   document.addEventListener('load', onFrameLoad, true);
-  // A decision made on another page (Edit → Permissions, Settings) must not
-  // be outlived by this page's cached copy.
+  // A setup-only edit can change who prompts without changing the source.
+  // Recheck it just like a permission change made on another page.
   const refresh = () => states.clear();
   document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('exhibit:setup-changed', refresh);
   document.body.addEventListener('exhibit:capabilities-changed', refresh);
   return () => {
     window.removeEventListener('message', onMessage);
     document.removeEventListener('load', onFrameLoad, true);
     document.removeEventListener('visibilitychange', refresh);
+    document.removeEventListener('exhibit:setup-changed', refresh);
     document.body.removeEventListener('exhibit:capabilities-changed', refresh);
   };
 }

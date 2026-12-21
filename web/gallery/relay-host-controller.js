@@ -171,7 +171,7 @@ export default class extends Controller {
     if (!this.active || signal.aborted) return false;
     if (grant.allowed) return true;
     // Review access may have opened while this request waited for its turn.
-    if (!this.hasConsentTarget || reviewBlocks(this.frame, 'relay')) return false;
+    if (grant.review_required || !this.hasConsentTarget || reviewBlocks(this.frame, 'relay')) return false;
     this.promptRevision = response.headers.get('X-Exhibit-Prompt-Revision');
     this.allowTarget.disabled = false;
     this.destinationTarget.textContent = new URL(input.url).origin;

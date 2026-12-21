@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,14 +47,19 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 				ro.ServeHTTP(w, r)
 				return w
 			}
-			inspect := func() string {
+			inspect := func(wantReview bool) string {
 				t.Helper()
 				w := call("GET", view, "", "")
 				require.Equal(t, 200, w.Code, w.Body.String())
+				var state struct {
+					ReviewRequired bool `json:"review_required"`
+				}
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &state))
+				require.Equal(t, wantReview, state.ReviewRequired, w.Body.String())
 				return w.Header().Get("X-Exhibit-Prompt-Revision")
 			}
 			approve := func(rev string) int { return call(method, save, payload, rev).Code }
-			original := inspect()
+			original := inspect(false)
 			declare := func(setup map[string]any) {
 				t.Helper()
 				readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
@@ -62,7 +68,7 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 				}), 200)
 			}
 			declare(map[string]any{"ai": map[string]any{"reason": "Summarize."}, "connections": []map[string]string{{"provider": "team-calendar", "reason": "Show meetings."}}})
-			beforeDecision := inspect()
+			beforeDecision := inspect(true)
 			// A fresh browser snapshot cannot authorize a write based on the
 			// API's earlier assessment of a different declaration.
 			require.ErrorIs(t, ro.cfg.Store.ApproveRuntimePrompt(t.Context(), a.OwnerID, a.ID, kind,
@@ -73,7 +79,7 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 			require.NotEmpty(t, beforeDecision)
 			require.NotEqual(t, original, beforeDecision)
 			require.Equal(t, 409, approve(beforeDecision))
-			require.Equal(t, 409, approve(inspect()), "even a fresh prompt must respect a declined review item")
+			require.Equal(t, 409, approve(inspect(true)), "even a fresh prompt must respect a declined review item")
 			require.Equal(t, 409, approve(""))
 			require.Equal(t, "denied", ownerReview(t, ro, a.ID).Setup.Decisions[kind])
 			current, err := ro.cfg.Store.GetArtifact(t.Context(), a.OwnerID, a.ID)
@@ -88,7 +94,7 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 			// for an undeclared feature then works on the current snapshot.
 			declare(map[string]any{})
 			require.Equal(t, 409, approve(original))
-			require.Equal(t, 200, approve(inspect()))
+			require.Equal(t, 200, approve(inspect(false)))
 		})
 	}
 }
@@ -132,11 +138,13 @@ func TestRuntimeRelayWithUnavailableOptionalConnection(t *testing.T) {
 	}
 	prompt := call(http.MethodGet, "")
 	require.Equal(t, 200, prompt.Code)
+	require.JSONEq(t, `{"allowed":false}`, prompt.Body.String())
 	revision := prompt.Header().Get(promptRevisionHeader)
 	require.NotEmpty(t, revision)
 	// Configuration can change independently of the source and declaration.
 	// A currently reviewable relay request must still use the owner's review.
 	ro.cfg.Connections = calendar
+	require.JSONEq(t, `{"allowed":false,"review_required":true}`, call(http.MethodGet, "").Body.String())
 	require.Equal(t, 409, call(http.MethodPut, revision).Code)
 	ro.cfg.Connections = nil
 	approved := call(http.MethodPut, revision)

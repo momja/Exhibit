@@ -134,6 +134,23 @@ test('reviewing other access keeps previously approved AI available to the runni
   }
 });
 
+test('a setup-only edit invalidates the AI availability check on a running page', async () => {
+  let requested = false;
+  const p = page(null, () => ({ ...availableState, approved: false, consented: false, review_required: requested }));
+  const events = new EventTarget();
+  document.addEventListener = events.addEventListener.bind(events);
+  document.removeEventListener = events.removeEventListener.bind(events);
+  const stop = connectInferenceHost({ artifactId: () => 'a1' });
+  try {
+    assert.equal((await p.call(null, 'available'))[0].value.complete, true);
+    requested = true;
+    events.dispatchEvent(new Event('exhibit:setup-changed'));
+    assert.equal((await p.call(null, 'available'))[0].value.complete, false);
+  } finally {
+    stop();
+  }
+});
+
 test('a first-use AI prompt cannot overlap a review opened during the consent lookup', async () => {
   const sent = [];
   const p = page(async (_, { method }) => sent.push(method),
