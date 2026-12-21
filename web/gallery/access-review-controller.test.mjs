@@ -120,6 +120,8 @@ test('removing a private review preserves only its runtime prompt decisions for 
   removeReview(frame, dialog);
   assert.equal(dialog.children.length, 0);
   assert.equal(reviewBlocks(frame, 'ai'), true);
-  assert.equal(reviewBlocks(frame, 'relay'), false);
+  // An approved relay call already passed the server. Only a new consent
+  // prompt reaches this check, for example after revocation in another tab.
+  assert.equal(reviewBlocks(frame, 'relay'), true);
   assert.equal(reviewBlocks({ id: frame.id }, 'ai'), false);
 });

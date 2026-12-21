@@ -8,13 +8,14 @@ export function reviewActive(dialog) {
   return Boolean(dialog?.open || dialog?.dataset?.opening);
 }
 
-// A running frame keeps its old CSP even after approval, so all declared
-// sites belong to the review. Approved AI and relay can still be used.
+// A running frame keeps its old CSP. Relay checks here only when the
+// server asks for consent, even if the page still shows a prior approval.
+// AI checks before making a call, so an approved request must pass through.
 function coveredPrompts(review) {
   const keys = new Set();
   for (const { dataset: { kind, origin, status } } of review.querySelectorAll('[data-kind]')) {
     if (kind === 'site') keys.add(origin);
-    else if ((kind === 'ai' || kind === 'relay') && status !== 'approved') keys.add(kind);
+    else if (kind === 'relay' || (kind === 'ai' && status !== 'approved')) keys.add(kind);
   }
   return keys;
 }

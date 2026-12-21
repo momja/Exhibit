@@ -357,6 +357,19 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	})`), chromedp.Poll[chromedp.Void](`((new Image()).src='https://tasks.example.test/icon', true)`,
 		chromedp.WithPollingInFrame(liveArtifactFrame(t, ctx))))
 	wait(`window.tasksBlocked && !document.querySelector('dialog[open]') && !document.querySelector('[data-access-review-target=refresh]').hidden`)
+
+	// Revoking server requests elsewhere leaves an approved row on this
+	// page. Only Review access can ask again for that declared permission.
+	b.run(chromedp.Navigate(result.URL))
+	waitMeeting()
+	wait(`!!document.querySelector('#access-review [data-kind=relay][data-status=approved]') && !document.querySelector('dialog[open]')`)
+	calls := f.meetings.Load()
+	require.NoError(t, f.ro.cfg.Store.(store.RelayStore).SetRelayGrant(ctx, defaultOwnerID, result.ID, store.RelayGrant{}))
+	b.run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`(fetch(%q).catch(() => window.relayRefused = true), true)`, f.origin+"/events"),
+		chromedp.WithPollingInFrame(liveArtifactFrame(t, ctx))))
+	waitInArtifactFrame(t, ctx, `window.relayRefused`)
+	wait(`!document.querySelector('dialog[open]')`)
+	require.Equal(t, calls, f.meetings.Load())
 }
 
 func liveArtifactFrame(t *testing.T, ctx context.Context) *chromedp.Node {
