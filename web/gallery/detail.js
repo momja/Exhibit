@@ -178,10 +178,9 @@ const stateReloadText = stateReloadLabel?.textContent;
 // replaced when it changes, so a press that began before the change is not
 // honored and the person has to press again.
 let stateReloadOffer = { doc: undefined, held: 0 };
-// The offer when the pointer press, or the Enter or Space press, under way
-// began.
+// The offer when the pointer press, or the Space press, under way began.
 let stateReloadPointerPress;
-let stateReloadKeyPress;
+let stateReloadSpacePress;
 let stateReloadAfterSaves = null;
 
 function stateDocumentName(value) {
@@ -697,28 +696,45 @@ function offerReload(status, message) {
   status.appendChild(reload);
 }
 
-// A press begins on pointerdown, or on Enter or Space; a held key's repeats
-// begin nothing, and Enter's do not click again. A pointer's click counts its
-// clicks in `detail`; a key's, or one from assistive technology, counts none,
-// and a click with no press of its kind under way is a press of its own.
-stateReload?.addEventListener('pointerdown', () => { stateReloadPointerPress = stateReloadOffer; });
-stateReload?.addEventListener('pointercancel', () => { stateReloadPointerPress = undefined; });
-stateReload?.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' && e.key !== ' ') return;
-  if (!e.repeat) stateReloadKeyPress = stateReloadOffer;
-  else if (e.key === 'Enter') e.preventDefault();
-});
-stateReload?.addEventListener('blur', () => { stateReloadKeyPress = undefined; });
-stateReload?.addEventListener('click', e => {
-  const press = e.detail > 0 ? stateReloadPointerPress : stateReloadKeyPress;
-  stateReloadPointerPress = stateReloadKeyPress = undefined;
-  const offer = press === undefined ? stateReloadOffer : press;
+// The button acts on the offer its press began under, if that is still the
+// one on offer. Its keys are handled here rather than by the browser, which
+// would click on a Space released after focus left and came back: Enter acts
+// at once, Space on its release, and a held key's repeats do nothing. A
+// pointer's click (one that counts clicks in `detail`) is held to its own
+// pointerdown; any other click, as from assistive technology, is a press of
+// its own. Each input consumes only its own press.
+function pressStateReload(offer) {
   if (!offer || offer !== stateReloadOffer) return;
   if (!offer.page) return reloadArtifact({ discarding: offer.doc });
   // Reloading the page discards every edit in it, so it waits for the saves
   // under way, and is dropped if one of them is refused.
   if (pendingStateWrites) stateReloadAfterSaves = offer;
   else window.location.reload();
+}
+stateReload?.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (e.key === 'Enter') return pressStateReload(stateReloadOffer);
+  stateReloadSpacePress = stateReloadOffer;
+});
+stateReload?.addEventListener('keyup', e => {
+  if (e.key !== ' ') return;
+  e.preventDefault();
+  const press = stateReloadSpacePress;
+  stateReloadSpacePress = undefined;
+  if (press !== undefined) return pressStateReload(press);
+});
+stateReload?.addEventListener('blur', () => { stateReloadSpacePress = undefined; });
+stateReload?.addEventListener('pointerdown', () => { stateReloadPointerPress = stateReloadOffer; });
+stateReload?.addEventListener('pointercancel', () => { stateReloadPointerPress = undefined; });
+stateReload?.addEventListener('click', e => {
+  let press = stateReloadOffer;
+  if (e.detail > 0 && stateReloadPointerPress !== undefined) {
+    press = stateReloadPointerPress;
+    stateReloadPointerPress = undefined;
+  }
+  return pressStateReload(press);
 });
 
 // A state-only change resyncs without losing unsaved input in the artifact.

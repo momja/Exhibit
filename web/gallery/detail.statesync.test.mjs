@@ -930,6 +930,24 @@ for (const answers of [false, true]) {
   });
 }
 
+// The button's keys, as the browser would deliver them to it; returns how
+// many asked for the browser's own handling to be skipped.
+async function press(button, type, key, repeat = false) {
+  let prevented = 0;
+  await button.dispatchEvent({ type, key, repeat, preventDefault() { prevented++; } });
+  return prevented;
+}
+
+// A refusal for a document the frame navigated to itself, which the frame
+// never names, held once its 15 s are up.
+async function timedOutRefusal({ postFromFrame, answerCheck, showDocument, advance }) {
+  await answerCheck();
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  await advance(15000);
+}
+
 test("a press on the page reload is not honored once another refusal arrives, even one offering the same", async () => {
   const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 401 }, { ok: false, status: 409 }] });
   let reloads = 0;
@@ -939,15 +957,16 @@ test("a press on the page reload is not honored once another refusal arrives, ev
   await postFromFrame(counted("4", "3"));
   await settle();
   const reload = byId("state-changed-reload");
-  await reload.dispatchEvent({ type: "keydown", key: "Enter" });
+  await press(reload, "keydown", " ");
   showDocument("second");
   await postFromFrame(counted("9", "3", "second"));
   await settle();
   await advance(15000);
   assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
-  await reload.click();
+  await press(reload, "keyup", " ");
   assert.equal(reloads, 0);
-  await reload.click();
+  await press(reload, "keydown", " ");
+  await press(reload, "keyup", " ");
   assert.equal(reloads, 1);
 });
 
@@ -963,44 +982,93 @@ for (const unavailable of [false, true]) {
     mockPreview(page);
     const original = frame.contentWindow;
     const reload = byId("state-changed-reload");
-    const space = (repeat) => reload.dispatchEvent({ type: "keydown", key: " ", repeat, preventDefault() {} });
     if (!unavailable) {
       await postFromFrame(counted("4", "3"));
       await settle();
-      await space(false);
+      await press(reload, "keydown", " ");
     }
     showDocument("second");
     await postFromFrame(counted("9", "3", "second"));
     await settle();
     if (unavailable) {
-      await space(false);
+      await press(reload, "keydown", " ");
       await advance(15000);
     } else await answerCheck();
-    await space(true);
-    await reload.click();
+    await press(reload, "keydown", " ", true);
+    await press(reload, "keyup", " ");
     await settle();
     assert.equal(frame.contentWindow, original);
     assert.equal(reloads, 0);
   });
 }
 
-test("a held Enter does not click the reload again", async () => {
-  const { byId } = await loadDetail();
-  let prevented = 0;
-  const enter = (repeat) => byId("state-changed-reload").dispatchEvent({ type: "keydown", key: "Enter", repeat, preventDefault() { prevented++; } });
-  await enter(false);
-  assert.equal(prevented, 0);
-  await enter(true);
-  assert.equal(prevented, 1);
+for (const changed of [false, true]) {
+  test(`a Space released after focus left the button and came back does nothing${changed ? ", nor after the offer changed" : ""}`, async () => {
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+    const { frame, postFromFrame, byId, answerCheck, showDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame(counted("4", "3"));
+    await settle();
+    const reload = byId("state-changed-reload");
+    assert.equal(await press(reload, "keydown", " "), 1, "the browser's own Space activation is skipped");
+    await reload.dispatchEvent({ type: "blur" });
+    if (changed) {
+      showDocument("second");
+      await postFromFrame(counted("9", "3", "second"));
+      await settle();
+      await answerCheck();
+    }
+    assert.equal(await press(reload, "keydown", " ", true), 1);
+    assert.equal(await press(reload, "keyup", " "), 1);
+    await settle();
+    assert.equal(frame.contentWindow, original);
+  });
+}
+
+test("Enter acts on its keydown, and a held Enter does not act again", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 401 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  await page.postFromFrame(counted("4", "3"));
+  await settle();
+  const reload = page.byId("state-changed-reload");
+  assert.equal(await press(reload, "keydown", "Enter", true), 1);
+  assert.equal(reloads, 0);
+  assert.equal(await press(reload, "keydown", "Enter"), 1, "the browser's own Enter click is skipped");
+  assert.equal(reloads, 1);
 });
 
-// A touch that became a scroll leaves no press behind; nor, for a click from a
-// key or assistive technology, does a mouse released off the button or a key
-// press on a button that has since lost focus.
+test("a key pressed during a pointer press leaves the pointer held to its own press", async () => {
+  const refused = { ok: false, status: 409 };
+  const page = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+  const { frame, postFromFrame, byId, answerCheck, showDocument } = page;
+  await answerCheck();
+  mockPreview(page);
+  const original = frame.contentWindow;
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  const reload = byId("state-changed-reload");
+  await reload.dispatchEvent({ type: "pointerdown" });
+  showDocument("second");
+  await postFromFrame(counted("9", "3", "second"));
+  await settle();
+  await press(reload, "keydown", "Enter");
+  await answerCheck();
+  await reload.dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(frame.contentWindow, original);
+});
+
+// A touch that became a scroll leaves no press behind; nor, for a click from
+// assistive technology, does a mouse released off the button or a Space press
+// on a button that has since lost focus.
 for (const [name, interrupt, click] of [
   ["a cancelled pointer press leaves nothing to hold a later click to", ["pointerdown", "pointercancel"], 1],
   ["a pointer press released elsewhere does not stop a later assistive click", ["pointerdown"], 0],
-  ["a key press on a button that lost focus does not stop a later assistive click", ["keydown", "blur"], 0]
+  ["a Space press on a button that lost focus does not stop a later assistive click", ["keydown", "blur"], 0]
 ]) {
   test(name, async () => {
     const refused = { ok: false, status: 409 };
@@ -1012,7 +1080,7 @@ for (const [name, interrupt, click] of [
     await postFromFrame(counted("4", "3"));
     await settle();
     const reload = byId("state-changed-reload");
-    for (const type of interrupt) await reload.dispatchEvent({ type, key: " " });
+    for (const type of interrupt) await press(reload, type, " ");
     showDocument("second");
     await postFromFrame(counted("9", "3", "second"));
     await settle();
@@ -1023,50 +1091,32 @@ for (const [name, interrupt, click] of [
   });
 }
 
-test("a page reload waiting for saves survives an answer naming the same refused document", async () => {
-  const pending = deferred();
-  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 401 }, pending.promise] });
-  let reloads = 0;
-  page.window.location.reload = () => { reloads++; };
-  const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
-  await answerCheck();
-  showDocument("second");
-  await postFromFrame(counted("4", "3", "second"));
-  await settle();
-  await advance(15000);
-  await postFromFrame(counted("5", "3"));
-  await settle();
-
-  await byId("state-changed-reload").click();
-  await answerCheck();
-  assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
-  assert.equal(reloads, 0, "a save is under way");
-  pending.resolve({ ok: true, status: 200, json: async () => ({}) });
-  await settle();
-  assert.equal(reloads, 1);
-});
-
-for (const saved of [true, false]) {
-  test(`the page reload waits for saves under way, ${saved ? "and reloads once they are saved" : "and is dropped when one is refused"}`, async () => {
+// Reload page, offered once a refusal's 15 s are up, with a save under way
+// from another document: "first", still on the host's books, or "third", a
+// further page the frame moved to.
+for (const [name, status, writer, answers, outcome, reloadsAfter] of [
+  ["reloads once the save is saved", 409, "third", false, { ok: true, status: 200 }, 1],
+  ["is dropped when the save is refused", 409, "third", false, { ok: false, status: 409 }, 0],
+  ["survives an answer naming the same refused document", 401, "first", true, { ok: true, status: 200 }, 1]
+]) {
+  test(`a page reload waiting for saves ${name}`, async () => {
     const pending = deferred();
-    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }, pending.promise] });
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status }, pending.promise] });
     let reloads = 0;
     page.window.location.reload = () => { reloads++; };
-    const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
-    await answerCheck();
-    showDocument("second");
-    await postFromFrame(counted("4", "3", "second"));
-    await settle();
-    await advance(15000);
-    showDocument("third");
-    await postFromFrame(counted("5", "3", "third"));
+    const { byId, postFromFrame, answerCheck, showDocument } = page;
+    await timedOutRefusal(page);
+    if (writer !== "first") showDocument(writer);
+    await postFromFrame(counted("5", "3", writer === "first" ? undefined : writer));
     await settle();
 
     await byId("state-changed-reload").click();
+    if (answers) await answerCheck();
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
     assert.equal(reloads, 0, "a save is under way");
-    pending.resolve(saved ? { ok: true, status: 200, json: async () => ({}) } : { ok: false, status: 409 });
+    pending.resolve({ ...outcome, json: async () => ({}) });
     await settle();
-    assert.equal(reloads, saved ? 1 : 0);
+    assert.equal(reloads, reloadsAfter);
   });
 }
 
