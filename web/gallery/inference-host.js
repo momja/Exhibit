@@ -39,7 +39,7 @@ const REFUSED = {
 export function connectInferenceHost({ artifactId, title }) {
   const dialog = document.getElementById('ai-modal');
   const banner = document.getElementById('ai-banner');
-  let states = new WeakMap(); // frame -> { channel, source, pending }
+  let states = new WeakMap(); // sending window -> { channel, source, pending }
   const decisions = new Map(); // fetched state -> Promise<boolean> while asking
   const bannered = new Set();
   // "Not now" holds for this page load: a tool that calls again at once, or in
@@ -47,12 +47,12 @@ export function connectInferenceHost({ artifactId, title }) {
   // or allowing it under Edit → Permissions or Settings, asks afresh.
   const declined = new Set();
 
-  function stateFor(id, frame, headers, fresh = false) {
-    // Each historical preview has a new frame but can reuse the channel.
-    // A live edit can reuse both the frame and channel with new source.
+  function stateFor(id, sender, headers, fresh = false) {
+    // A preview can reuse the channel. A live edit can also reuse the
+    // iframe element, with a new window or a different source revision.
     const channel = headers['X-Exhibit-Inference-Channel'];
     const source = headers['X-Exhibit-Source-Revision'];
-    const cached = states.get(frame);
+    const cached = states.get(sender);
     if (fresh || !cached || cached.channel !== channel || cached.source !== source) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
         .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Exhibit-Prompt-Revision') } : {})
@@ -60,14 +60,14 @@ export function connectInferenceHost({ artifactId, title }) {
         .then(state => {
           // The first request can hit a worker that failed to start. Let the
           // next request retry without disturbing a newer refresh.
-          if ((!state.enabled || state.reason === 'unavailable') && states.get(frame)?.pending === pending) {
-            states.delete(frame);
+          if ((!state.enabled || state.reason === 'unavailable') && states.get(sender)?.pending === pending) {
+            states.delete(sender);
           }
           return state;
         });
-      states.set(frame, { channel, source, pending });
+      states.set(sender, { channel, source, pending });
     }
-    return states.get(frame).pending;
+    return states.get(sender).pending;
   }
 
   function frameFor(source) {
@@ -162,14 +162,18 @@ export function connectInferenceHost({ artifactId, title }) {
     const { artifactId: id, channel } = d;
     // Recheck the page-load viewer on the server, even when the browser has
     // since switched accounts and now sends a different session cookie.
+    const sender = frame.contentWindow;
+    const source = frame.dataset.sourceRevision;
     const headers = { 'X-Exhibit-Inference-Channel': channel };
-    if (frame.dataset.sourceRevision) headers['X-Exhibit-Source-Revision'] = frame.dataset.sourceRevision;
+    if (source) headers['X-Exhibit-Source-Revision'] = source;
     // Skip the lookup for a declined or deferred request. Otherwise check
     // consent before suppressing a prompt: the review may open mid-lookup.
-    const st = reviewCovers(frame, 'ai') ? null : await currentPermission(() => stateFor(id, frame, headers));
+    const st = reviewCovers(frame, 'ai') ? null : await currentPermission(() => stateFor(id, sender, headers));
+    const current = frame.isConnected !== false && frame.contentWindow === sender &&
+      frame.dataset.artifactChannel === channel && frame.dataset.sourceRevision === source;
     const needsReview = st?.owner && !st.approved && st.review_required;
-    if (!st || frame.isConnected === false || needsReview || (!st.consented && reviewBlocks(frame, 'ai'))) {
-      if (needsReview) showReviewHint(frame);
+    if (!st || !current || needsReview || (!st.consented && reviewBlocks(frame, 'ai'))) {
+      if (current && needsReview) showReviewHint(frame);
       if (d.op === 'available') reply({ ok: true, value: { complete: false, decide: false, images: false } });
       else reply({ ok: false, error: { code: 'not_approved', message: msg('inference.notAllowed') } });
       return;
@@ -235,7 +239,7 @@ export function connectInferenceHost({ artifactId, title }) {
     const err = body.error && typeof body.error === 'object' ? body.error : { code: 'provider_error' };
     if (err.code === 'limit_reached') showBanner('limit', err.message || msg('inference.limitReached'));
     if (err.code === 'no_key') showBanner('no_key', msg('inference.noKeyBanner'), true);
-    if (err.code === 'not_approved') stateFor(id, frame, headers, true); // a decision changed elsewhere
+    if (err.code === 'not_approved') stateFor(id, sender, headers, true); // a decision changed elsewhere
     fail(err.code || 'provider_error', err.message);
   }
 

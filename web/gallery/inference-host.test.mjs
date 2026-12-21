@@ -35,7 +35,7 @@ function page(send, getState = () => availableState) {
   };
   globalThis.fetch = async (url, options = {}) => {
     if ((options.method ?? 'GET') === 'GET') {
-      const state = getState(options.headers);
+      const state = await getState(options.headers);
       return state instanceof Response ? state : Response.json(state);
     }
     return send(url, options);
@@ -221,6 +221,38 @@ test('an in-place edit refreshes AI availability and cannot inherit a pending ap
     assert.deepEqual(sent, ['B', 'B']);
   } finally {
     stop();
+  }
+});
+
+test('a delayed AI lookup belongs to the document that asked for it', async () => {
+  for (const change of ['window', 'source']) {
+    const read = Promise.withResolvers();
+    const state = { ...availableState, approved: false, consented: false };
+    let lookups = 0;
+    const p = page(null, () => ++lookups === 1 ? read.promise : state);
+    p.frame.dataset.sourceRevision = 'A';
+    const { dialog } = approvalDialog();
+    const stop = connectInferenceHost({ artifactId: () => 'a1' });
+    try {
+      const previous = p.call({ prompt: 'Old request' });
+      await new Promise(setImmediate);
+      // Modify reuses the iframe element. Even a reload of the same
+      // source can give that element a different browsing context.
+      if (change === 'window') p.frame.contentWindow = { postMessage() {} };
+      else p.frame.dataset.sourceRevision = 'B';
+      read.resolve(state);
+      await new Promise(setImmediate);
+      assert.ok(!dialog.open, change);
+      assert.equal((await previous)[0].error.code, 'not_approved');
+      const current = p.call({ prompt: 'New request' });
+      await new Promise(setImmediate);
+      assert.equal(lookups, 2);
+      assert.equal(dialog.open, true);
+      dialog.dispatchEvent(new Event('modal:closed'));
+      assert.equal((await current)[0].error.code, 'not_approved');
+    } finally {
+      stop();
+    }
   }
 });
 
