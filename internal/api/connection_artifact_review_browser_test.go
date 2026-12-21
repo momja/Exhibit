@@ -69,7 +69,36 @@ func TestArtifactConnectionReviewBrowser(t *testing.T) {
 	follow(".grant-form [data-connections-target=cancel]")
 	wait(back)
 	links(0)
+
+	// Saving another account in Connections leaves the artifact's grants
+	// unchanged. Reopening the review must still offer the new account.
+	wait(`document.querySelector('#access-review[open] [aria-label="Review Personal"]') &&
+		!document.querySelector('#access-review [data-new], #access-review button:disabled') && !document.activeViewTransition`)
+	run(chromedp.Click(chromedp.CSS("[data-access-review-target=later]")))
+	wait(`!document.querySelector('dialog[open]') && !!document.querySelector('#live-artifact-frame[src]')`)
+	run(chromedp.Evaluate[chromedp.Void](`window.beforeReview = document.querySelector('#live-artifact-frame').contentWindow`))
 	saveCalendarAccount(t, ro, "work-account", "Work")
+	run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
+	wait(`document.querySelectorAll('#access-review[open] .connection-choice').length === 2 &&
+		!!document.querySelector('#access-review [aria-label="Review Work"]') &&
+		window.beforeReview === document.querySelector('#live-artifact-frame').contentWindow`)
+	links(0)
+
+	// Switching to another tab with the dialog still open follows the
+	// same path, including when an unlinked account has been removed.
+	run(chromedp.Evaluate[chromedp.Void](`Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
+		document.dispatchEvent(new Event('visibilitychange'))`))
+	wait(`document.querySelector('#access-review').inert`)
+	require.NoError(t, st.DeleteConnection(ctx, defaultOwnerID, "personal-account"))
+	run(chromedp.Evaluate[chromedp.Void](`delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'))`))
+	wait(`!document.querySelector('#access-review').inert &&
+		!document.querySelector('#access-review [aria-label="Review Personal"]') &&
+		!!document.querySelector('#access-review[open] [aria-label="Review Work"]')`)
+	links(0)
+	run(chromedp.Click(chromedp.CSS("[data-access-review-target=done]")))
+	wait(`!document.querySelector('dialog[open]')`)
+	saveCalendarAccount(t, ro, "personal-account", "Personal")
+
 	for _, width := range []int64{1280, 390, 320} {
 		b.viewport(width)
 		review("team-calendar")

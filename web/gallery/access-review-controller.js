@@ -65,6 +65,7 @@ export default class extends Controller {
 
   get held() { return Boolean(this.frame.dataset.reviewSrc); }
   get content() { return this.itemsTarget.firstElementChild; }
+  get revision() { return this.dialog?.querySelector('[data-revision]')?.dataset.revision; }
   get rows() { return [...this.content.querySelectorAll('[data-kind]')]; }
   get headers() { return { 'X-Exhibit-State-Channel': this.frame.dataset.artifactChannel }; }
 
@@ -76,7 +77,7 @@ export default class extends Controller {
     if (!this.canPresent) return;
     // A background tab may still hold the requests another tab answered.
     // Check before opening, then recheck visibility before recording seen.
-    if (!await this.check() || !this.canPresent) return;
+    if (!await this.check({ opening: true }) || !this.canPresent) return;
     this.original = this.resumeValue ? null : new Set(this.rows.filter(row => row.hasAttribute('data-new')).map(row => row.dataset.key));
     this.show();
     // Only a foreground dialog counts as seen. Remember that even if the
@@ -93,7 +94,7 @@ export default class extends Controller {
     // verify the viewer. Keep the review private until the check returns.
     dialog.dataset.opening = 'true';
     try {
-      if (!await this.check() || document.querySelector('dialog[open]')) return;
+      if (!await this.check({ opening: true }) || document.querySelector('dialog[open]')) return;
       this.original = null;
       this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
       this.show();
@@ -185,7 +186,7 @@ export default class extends Controller {
     try {
       const response = await apiFetch(this.path, {
         method: 'PUT', headers: this.headers, signal: request.signal, redirect: 'manual',
-        body: JSON.stringify({ decision, item, revision: this.content.dataset.revision }),
+        body: JSON.stringify({ decision, item, revision: this.revision }),
       });
       if (!this.events || request !== this.request) return false;
       if (lostViewer(response)) { this.forgetReview(); return false; }
@@ -193,13 +194,7 @@ export default class extends Controller {
       if (!response.ok || !response.headers.get('Content-Type')?.startsWith('text/html')) throw new Error();
       const text = await response.text();
       if (!this.events || request !== this.request) return false;
-      const fragment = new DOMParser().parseFromString(text, 'text/html');
-      if (!fragment.body.firstElementChild?.matches('[data-setup-id][data-revision]')) {
-        this.forgetReview();
-        return false;
-      }
-      window.htmx.swap({ sourceElement: this.dialog, target: this.itemsTarget, text, swap: 'innerHTML settle:0' });
-      if (this.content.dataset.setupId !== this.setupValue) { this.outdated(); return false; }
+      if (!this.replaceItems(text)) return false;
       this.changed ||= decision === 'allow' || decision === 'decline';
       this.granted ||= decision === 'allow';
       this.failed = false;
@@ -241,26 +236,53 @@ export default class extends Controller {
     else this.offerUpdate(false);
   }
 
-  async check() {
+  // Saves may advance consent. A read may only refresh presentation for
+  // the same version of the artifact and the same access decisions.
+  replaceItems(text, expectedRevision) {
+    const fragment = new DOMParser().parseFromString(text, 'text/html');
+    const root = fragment.body.firstElementChild;
+    if (!root?.matches('[data-setup-id][data-revision]')) {
+      this.forgetReview();
+      return false;
+    }
+    if (root.dataset.setupId !== this.setupValue || (expectedRevision && root.dataset.revision !== expectedRevision)) {
+      this.outdated();
+      return false;
+    }
+    window.htmx.swap({ sourceElement: this.dialog, target: this.itemsTarget, text, swap: 'innerHTML settle:0' });
+    return true;
+  }
+
+  async check({ opening = false } = {}) {
     if (!this.frame || this.denied || document.visibilityState !== 'visible') return false;
-    const revision = this.dialog?.querySelector('[data-revision]')?.dataset.revision;
+    // Adding or renaming an unlinked account doesn't change the consent
+    // revision. Refresh the choices before showing or restoring the dialog.
+    // Background checks only need the revision.
+    const refreshAccounts = (opening || this.dialog?.inert) && !!this.dialog?.querySelector('[data-kind="connection"] a');
+    const contentType = refreshAccounts ? 'text/html' : 'application/json';
+    const revision = this.revision;
     const events = this.events;
     const visit = this.visit ??= {};
     const active = () => events && events === this.events && visit === this.visit && !this.denied;
     try {
-      const response = await apiFetch(this.path + '?check=1', {
+      const response = await apiFetch(refreshAccounts ? this.path : this.path + '?check=1', {
         headers: this.headers, signal: AbortSignal.timeout(5000), redirect: 'manual',
       });
       if (!active()) return false;
       if (lostViewer(response) || (response.ok && response.status !== 204 &&
-          !response.headers.get('Content-Type')?.startsWith('application/json'))) {
+          !response.headers.get('Content-Type')?.startsWith(contentType))) {
         this.forgetReview();
         return false;
       }
       if (response.ok) {
-        const current = response.status === 204 ? null : await response.json();
-        if (active() && !this.request && revision === this.dialog?.querySelector('[data-revision]')?.dataset.revision &&
-            ((current?.id || '') !== this.setupValue || (revision && current?.revision !== revision))) this.outdated();
+        const current = response.status === 204 ? null : await (refreshAccounts ? response.text() : response.json());
+        if (active() && !this.request && revision === this.revision) {
+          if (refreshAccounts && current !== null) {
+            if (this.replaceItems(current, revision) && this.dialog.open) this.arrange();
+          } else if ((current?.id || '') !== this.setupValue || (revision && current?.revision !== revision)) {
+            this.outdated();
+          }
+        }
       }
     } catch { /* An offline check grants nothing. Writes always revalidate. */ }
     if (!active()) return false;
