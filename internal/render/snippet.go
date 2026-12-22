@@ -286,7 +286,22 @@ const modifyCaptureTemplate = `
     var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
     if (!(x >= 0) || !(y >= 0) || !(x < vw) || !(y < vh)) return null;
     var node = document.elementFromPoint(x, y);
+    if (isTransparent(node)) node = visibleUnder(x, y);
     return isSurface(node) ? null : node;
+  }
+
+  var MAX_TRANSPARENT_LAYERS = 8;
+  function visibleUnder(x, y) {
+    var layers = document.elementsFromPoint(x, y);
+    for (var i = 1; i < layers.length && i <= MAX_TRANSPARENT_LAYERS; i++) {
+      if (!isTransparent(layers[i])) return layers[i];
+    }
+    return null;
+  }
+
+  // A fully transparent element takes the pointer, but a person sees past it.
+  function isTransparent(node) {
+    return !!node && typeof node.checkVisibility === 'function' && !node.checkVisibility({ opacityProperty: true, checkOpacity: true });
   }
 
   // coverage is how much of the element's own box the queried box covers: 1 for
@@ -417,10 +432,18 @@ const modifyCaptureTemplate = `
   }
 
   function outlineBounds(polygon) {
-    var xs = polygon.map(function(p) { return p.x; });
-    var ys = polygon.map(function(p) { return p.y; });
-    var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
-    return { x: x, y: y, width: Math.max.apply(null, xs) - x, height: Math.max.apply(null, ys) - y };
+    return unionBoxes(polygon.map(function(p) { return { x: p.x, y: p.y, width: 0, height: 0 }; }));
+  }
+
+  function unionBoxes(boxes) {
+    var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    boxes.forEach(function(box) {
+      left = Math.min(left, box.x);
+      top = Math.min(top, box.y);
+      right = Math.max(right, box.x + box.width);
+      bottom = Math.max(bottom, box.y + box.height);
+    });
+    return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
   var LASSO_PROBE_STEPS = 13;
@@ -431,22 +454,42 @@ const modifyCaptureTemplate = `
   var LASSO_MIN_COVERAGE = 0.60;
   var LASSO_SMALL_TARGET_PX = 28;
   var LASSO_SMALL_MIN_COVERAGE = 0.54;
-  // An oval can leave off the corners of a whole row, card or grid.
-  var LASSO_CONTAINER_COVERAGE = 0.80;
-  // Propagate through large structural wrappers such as a tbody. A clipped
-  // label within a single row should not disqualify a whole list.
-  var LASSO_OMITTED_WRAPPER_SHARE = 0.50;
-  var LASSO_CORNER_START = 0.125;
-  var LASSO_CORNER_RADIUS_SQUARED = 0.85;
-  var MAX_LASSO_CHILD_CHECKS = 384;
-  // A corner badge can straddle a card's edge while belonging to the card.
-  var LASSO_OVERFLOW_PX = 16;
   // A word-sized ring can overhang a line box. Ignore incidental touches,
   // such as a line barely crossing its edge.
   var LASSO_FALLBACK_PROBE_SHARE = 0.25;
   // Root boxes can start below collapsed margins or small sticky headers.
   var LASSO_VIEWPORT_SIZE = 0.90;
   var LASSO_VIEWPORT_MIN_FALLBACK_COVERAGE = 0.10;
+
+  // A person rings what they see, leaving a little space around it. Fit is the
+  // sum of how far each side strays from that space. Ink that cuts into a thing
+  // is stronger evidence against it than ink that runs wide of it. Both
+  // tolerances grow with the ring, since a longer stroke wanders further.
+  var FIT_MARGIN_PX = 8;
+  var FIT_CUT_PX = 5;
+  var FIT_WIDE_PX = 16;
+  var FIT_SIZE_SHARE = 0.05;
+  // One thing explains a ring better than several that fit about as well.
+  var FIT_SEVERAL = 0.7;
+  // Taking an enclosed group apart to name its pieces is a last resort.
+  var FIT_PIECES = 2.5;
+  // Squared distance from the ring's middle, where 1 touches the oval that fills
+  // its bounds. An oval holds what is nearer than this unless it was drawn
+  // around it, while the corners beyond are easy to clip by accident. A tilted
+  // or shaky ring clips small things nearer in too.
+  var LEFT_OUT_REACH = 0.85;
+  var LEFT_OUT_SMALL_REACH = 0.60;
+  var LEFT_OUT_SMALL_SHARE = 0.10;
+  // Limits on the work one ring can ask of an artifact, however large or deep.
+  // Past them a subtree is taken as its box, and an element with children not
+  // looked at is not taken to be complete. Hit tests are the slow part: one can
+  // take over a millisecond on a large page.
+  var MAX_LASSO_LIT = 800;
+  var MAX_LASSO_MEASURED = 1500;
+  var MAX_LASSO_CHILD_CHECKS = 384;
+  var MAX_LASSO_CHILD_PROBES = 32;
+  var MAX_LASSO_DEPTH = 200;
+  var MAX_OUTLINE_MEASURED = 500;
 
   function lassoThreshold(rect, polygon) {
     var small = Math.max(rect.width, rect.height) <= LASSO_SMALL_TARGET_PX &&
@@ -495,7 +538,49 @@ const modifyCaptureTemplate = `
       }
     }
     if (!counts.size) return [];
-    var hits = [], probeHits = [], containingHits = [];
+    var choices = enclosedChoices(litNodes(counts), polygon, bounds);
+    if (choices.length) return bestFit(choices, bounds);
+    return crossedHits(counts, insideCount, polygon, bounds);
+  }
+
+  // litNodes orders what the probes saw, and everything around it, from the
+  // deepest up. Hidden and covered elements never appear. Small things are
+  // measured before a large page can use up the budget.
+  function litNodes(counts) {
+    var depths = new Map();
+    counts.forEach(function(count, node) {
+      var path = [];
+      for (; node && node !== document.documentElement && !depths.has(node); node = node.parentElement) path.push(node);
+      var depth = node ? depths.get(node) || 0 : 0;
+      while (path.length) depths.set(path.pop(), ++depth);
+    });
+    var deepest = Array.from(depths).sort(function(a, b) { return b[1] - a[1]; }).slice(0, MAX_LASSO_LIT);
+    return new Set(deepest.map(function(entry) { return entry[0]; }));
+  }
+
+  function enclosedChoices(lit, polygon, bounds) {
+    var enclosure = enclosures(lit, polygon, bounds), choices = [];
+    var controls = Array.from(lit).filter(function(node) { return isControl(node) && enclosure(node).whole; });
+    lit.forEach(function(node) {
+      // An enclosed button is one thing, whatever it is made of.
+      if (controls.some(function(control) { return control !== node && control.contains(node); })) return;
+      var held = enclosure(node);
+      if (held.whole) choices.push({ hits: [held.whole], cost: 0 });
+      if (controls.indexOf(node) >= 0) return;
+      if (held.parts.length) choices.push({ hits: held.parts, cost: held.parts.length > 1 ? FIT_SEVERAL : 0 });
+      if (held.pieces.length > held.parts.length) choices.push({ hits: held.pieces, cost: FIT_PIECES });
+    });
+    return choices;
+  }
+
+  function isControl(node) {
+    return /^(BUTTON|A|SUMMARY|SELECT)$/.test(node.tagName);
+  }
+
+  // crossedHits answers for a ring that encloses nothing: a word in a line, or
+  // part of a chart.
+  function crossedHits(counts, insideCount, polygon, bounds) {
+    var probeHits = [], containingHits = [], extentOf = visibleExtents(MAX_LASSO_MEASURED);
     lassoCandidates(counts).forEach(function(count, node) {
       var visible = clipRect(node.getBoundingClientRect());
       if (!visible) return;
@@ -504,14 +589,12 @@ const modifyCaptureTemplate = `
       if (!overlap) return;
       var containsRing = boxContains(visible, bounds);
       var enoughProbes = count >= LASSO_FALLBACK_PROBE_SHARE * insideCount;
-      var threshold = lassoThreshold(visible, polygon);
-      if (!containsRing && !enoughProbes && areaOf(overlap) < threshold * area) return;
+      if (!containsRing && !enoughProbes) return;
+      // The empty width beside a heading is not the heading.
+      var seen = extentOf(node);
+      if (seen && !intersectBoxes(seen, bounds)) return;
       var fraction = outlineAreaInBox(overlap, polygon) / area;
       var hit = { node: node, count: count, rect: visible, area: area, coverage: fraction };
-      if (fraction >= threshold) {
-        hits.push(hit);
-        return;
-      }
       // Blank space in an app root is useful as a region without a page picture.
       if (fraction < LASSO_VIEWPORT_MIN_FALLBACK_COVERAGE &&
           visible.width >= LASSO_VIEWPORT_SIZE * window.innerWidth &&
@@ -519,7 +602,6 @@ const modifyCaptureTemplate = `
       if (enoughProbes) probeHits.push(hit);
       if (containsRing) containingHits.push(hit);
     });
-    if (hits.length) return rankLassoHits(hits, bounds, polygon);
     if (probeHits.length) return rankHits(probeHits);
     return rankHits(containingHits).slice(0, 1);
   }
@@ -538,79 +620,170 @@ const modifyCaptureTemplate = `
     return areaOf(rect) * inside / (LASSO_COVERAGE_STEPS * LASSO_COVERAGE_STEPS);
   }
 
-  function isLassoCornerClip(child, container, bounds, polygon) {
-    var midX = container.x + container.width / 2;
-    var midY = container.y + container.height / 2;
-    var x = child.x + child.width / 2;
-    var y = child.y + child.height / 2;
-    // An oval can miss a corner even when it spans both sides. A deep notch
-    // inside an oval with the same bounds still counts as an omitted child.
-    var dx = (2 * (x - bounds.x) / bounds.width) - 1;
-    var dy = (2 * (y - bounds.y) / bounds.height) - 1;
-    return Math.abs(x - midX) > LASSO_CORNER_START * container.width &&
-      Math.abs(y - midY) > LASSO_CORNER_START * container.height &&
-      dx * dx + dy * dy >= LASSO_CORNER_RADIUS_SQUARED &&
-      insideOutline(x, midY, polygon) && insideOutline(midX, y, polygon);
+  function paintsItsBox(node, style) {
+    if (/^(path|rect|circle|ellipse|line|polyline|polygon|use|image)$/.test(node.tagName)) return style.fill !== 'none' || style.stroke !== 'none';
+    return /^(IMG|CANVAS|VIDEO|IFRAME|INPUT|SELECT|TEXTAREA|PROGRESS|METER|HR)$/i.test(node.tagName) ||
+      !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) || style.backgroundImage !== 'none' ||
+      style.boxShadow !== 'none' || (parseFloat(style.borderLeftWidth) > 0 && parseFloat(style.borderRightWidth) > 0);
   }
 
-  function omitsVisibleChild(hit, enclosed, bounds, polygon, budget) {
-    var children = hit.node.children;
-    for (var i = 0; children && i < children.length && budget.remaining > 0; i++) {
-      budget.remaining--;
-      var child = children[i];
-      if (enclosed.has(child)) continue;
-      var rect = child.getBoundingClientRect();
-      var visible = intersectBoxes(hit.rect, rect);
-      if (!visible || areaOf(visible) < areaOf(rect) / 2) continue;
-      if (isLassoCornerClip(visible, hit.rect, bounds, polygon)) continue;
-      var overlap = intersectBoxes(bounds, visible);
-      if (overlap && outlineAreaInBox(overlap, polygon) >= lassoThreshold(visible, polygon) * areaOf(visible)) continue;
-      var style = getComputedStyle(child);
-      if (style.visibility === 'visible' && Number(style.opacity) !== 0) return true;
+  // visibleExtents returns a lookup for the box an element's visible content
+  // fills, or null when it shows nothing. A heading's box runs the width of its
+  // column, but only its words are there to be ringed. Extents run past the
+  // viewport, so a long list is not mistaken for the rows on screen.
+  function visibleExtents(budget) {
+    var known = new Map(), depth = 0;
+    function measure(node) {
+      var own = cleanRect(node.getBoundingClientRect());
+      if (node.childNodes.length > budget || depth > MAX_LASSO_DEPTH) return own;
+      budget -= node.childNodes.length;
+      var style = getComputedStyle(node);
+      if (style.display === 'none' || Number(style.opacity) === 0) return null;
+      var shown = style.visibility === 'visible';
+      if (shown && own && paintsItsBox(node, style)) return own;
+      var boxes = [];
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var child = node.childNodes[i], box = null;
+        if (child.nodeType === 1) box = extentOf(child);
+        else if (shown && isWords(child)) {
+          var range = document.createRange();
+          range.selectNodeContents(child);
+          box = cleanRect(range.getBoundingClientRect());
+        }
+        if (box) boxes.push(box);
+      }
+      if (!boxes.length) return shown && hasGeneratedContent(node) ? own : null;
+      var extent = unionBoxes(boxes);
+      return style.overflow === 'visible' || !own ? extent : intersectBoxes(extent, own);
     }
-    // Exhaustion is not evidence of omission. Otherwise a dense list always
-    // loses to a few of its sampled rows, even when the ring covers it all.
-    return false;
+    function extentOf(node) {
+      if (!known.has(node)) {
+        depth++;
+        known.set(node, measure(node));
+        depth--;
+      }
+      return known.get(node);
+    }
+    return extentOf;
   }
 
-  function rankLassoHits(hits, bounds, polygon) {
-    var enclosed = new Set(hits.map(function(hit) { return hit.node; }));
-    var budget = { remaining: MAX_LASSO_CHILD_CHECKS };
-    var omitted = new Set();
-    // Ancestors have strictly more enclosed descendants. Check the deepest
-    // hits first so a second wrapper cannot hide an omission inside the first.
-    var nested = hits.map(function(hit) {
-      return {
-        hit: hit,
-        descendants: hits.filter(function(other) { return other !== hit && hit.node.contains(other.node); })
-      };
-    }).sort(function(a, b) { return a.descendants.length - b.descendants.length; });
-    var selected = [];
-    nested.forEach(function(entry) {
-      var hit = entry.hit, descendants = entry.descendants;
-      if (descendants.some(function(other) {
-        return omitted.has(other.node) && other.area >= LASSO_OMITTED_WRAPPER_SHARE * hit.area;
-      })) {
-        omitted.add(hit.node);
-        return;
-      }
-      if (!descendants.length || /^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(hit.node.tagName)) {
-        selected.push(hit);
-        return;
-      }
-      if (omitsVisibleChild(hit, enclosed, bounds, polygon, budget)) {
-        omitted.add(hit.node);
-        return;
-      }
-      if (hit.coverage < LASSO_CONTAINER_COVERAGE) return;
-      var pad = LASSO_OVERFLOW_PX, rect = hit.rect;
-      var outer = { x: rect.x - pad, y: rect.y - pad, width: rect.width + 2 * pad, height: rect.height + 2 * pad };
-      if (descendants.every(function(other) { return boxContains(outer, other.rect); })) selected.push(hit);
+  function hasGeneratedContent(node) {
+    return ['::before', '::after'].some(function(part) {
+      var content = getComputedStyle(node, part).content;
+      return !!content && !/^(none|normal)$/.test(content);
     });
-    return selected.filter(function(hit) {
-      return !selected.some(function(other) { return other !== hit && other.node.contains(hit.node); });
-    }).sort(function(a, b) {
-      return b.coverage - a.coverage || b.count - a.count || a.area - b.area;
+  }
+
+  function isWords(node) {
+    return node.nodeType === 3 && node.data.trim() !== '';
+  }
+
+  function isLeftOut(extent, bounds) {
+    var dx = 2 * (extent.x + extent.width / 2 - bounds.x) / bounds.width - 1;
+    var dy = 2 * (extent.y + extent.height / 2 - bounds.y) / bounds.height - 1;
+    var small = areaOf(extent) < LEFT_OUT_SMALL_SHARE * areaOf(bounds);
+    return dx * dx + dy * dy < (small ? LEFT_OUT_SMALL_REACH : LEFT_OUT_REACH);
+  }
+
+  // enclosures returns a lookup for what the ring holds of an element: the
+  // element itself when it is enclosed, and otherwise as few of its descendants
+  // as name what is, whole children before the pieces of those it cuts.
+  // pieces goes one level finer, for a ring that cuts a group's padding while
+  // holding what is in it and a single thing beside it. Rows that all have
+  // parts stay rows. held says that nothing the element shows was left outside.
+  function enclosures(lit, polygon, bounds) {
+    var extentOf = visibleExtents(MAX_LASSO_MEASURED), known = new Map();
+    var checks = MAX_LASSO_CHILD_CHECKS, probes = MAX_LASSO_CHILD_PROBES, depth = 0;
+    var litChildren = new Map();
+    lit.forEach(function(node) {
+      var siblings = litChildren.get(node.parentElement);
+      if (siblings) siblings.push(node);
+      else litChildren.set(node.parentElement, [node]);
+    });
+    function isShowing(child, overlap) {
+      var node = hitAt(overlap.x + overlap.width / 2, overlap.y + overlap.height / 2);
+      return !!node && child.contains(node);
+    }
+    function inspect(node) {
+      var extent = extentOf(node), visible = extent && clipRect(extent);
+      var overlap = visible && intersectBoxes(visible, bounds);
+      var coverage = overlap ? outlineAreaInBox(overlap, polygon) / areaOf(extent) : 0;
+      var parts = [], pieces = [], besideOne = false, omits = false, leavesOut = false;
+      function include(child) {
+        var inside = enclosure(child), seen = extentOf(child);
+        if (!inside.held) {
+          omits = true;
+          leavesOut = leavesOut || inside.leavesOut || (!!seen && isLeftOut(seen, bounds));
+        }
+        var named = inside.whole ? [inside.whole] : inside.parts;
+        named.forEach(function(part) { parts.push(part); });
+        var isGroup = inside.parts.length > 0 && !isControl(child);
+        besideOne = besideOne || (!!inside.whole && !isGroup);
+        (isGroup ? inside.parts : named).forEach(function(piece) { pieces.push(piece); });
+      }
+      if (depth <= MAX_LASSO_DEPTH) (litChildren.get(node) || []).forEach(include);
+      // A child between the probes still counts if it is what shows at its middle.
+      var children = node.children, i = 0;
+      for (; i < children.length && checks > 0 && depth <= MAX_LASSO_DEPTH; i++) {
+        if (lit.has(children[i])) continue;
+        checks--;
+        var seen = extentOf(children[i]), inRing = seen && intersectBoxes(seen, bounds);
+        if (!seen) continue;
+        if (!inRing || probes <= 0) omits = true;
+        else {
+          probes--;
+          if (isShowing(children[i], inRing)) include(children[i]);
+        }
+      }
+      if (i < children.length) omits = true;
+      var covered = !!extent && !leavesOut && coverage >= lassoThreshold(extent, polygon);
+      // An oval can cut the empty ends off a row and still hold all of it.
+      var complete = parts.length > 1 && !omits && !Array.prototype.some.call(node.childNodes, isWords);
+      // The page is not a target, and an element without a box cannot show one.
+      var nameable = !!overlap && !isSurface(node) && !!cleanRect(node.getBoundingClientRect());
+      return {
+        whole: nameable && (covered || complete) ? { node: node, rect: visible, coverage: coverage } : null,
+        parts: parts,
+        pieces: besideOne ? pieces : [],
+        held: covered || complete,
+        leavesOut: leavesOut
+      };
+    }
+    function enclosure(node) {
+      if (!known.has(node)) {
+        depth++;
+        known.set(node, inspect(node));
+        depth--;
+      }
+      return known.get(node);
+    }
+    return enclosure;
+  }
+
+  function misfit(ring, box) {
+    var across = FIT_SIZE_SHARE * ring.width, down = FIT_SIZE_SHARE * ring.height;
+    function side(margin, slack) {
+      var stray = margin - FIT_MARGIN_PX;
+      var strays = Math.abs(stray) / ((stray < 0 ? FIT_CUT_PX : FIT_WIDE_PX) + slack);
+      // Past its tolerance a side counts in proportion, so a ring that is loose
+      // one way can still be decided by the other.
+      return strays <= 1 ? strays * strays : 2 * strays - 1;
+    }
+    return side(box.x - ring.x, across) + side(ring.x + ring.width - box.x - box.width, across) +
+      side(box.y - ring.y, down) + side(ring.y + ring.height - box.y - box.height, down);
+  }
+
+  function bestFit(choices, ring) {
+    var best = null;
+    choices.forEach(function(choice) {
+      var hits = choice.hits;
+      var stray = misfit(ring, unionBoxes(hits.map(function(hit) { return hit.rect; }))) + choice.cost;
+      // Of elements that look the same, the outermost comes with all its parts.
+      var wraps = best && hits.length === 1 && Math.abs(stray - best.stray) < 0.001 && hits[0].node.contains(best.hits[0].node);
+      if (!best || stray < best.stray || wraps) best = { hits: hits, stray: stray };
+    });
+    return best.hits.sort(function(a, b) {
+      return b.coverage - a.coverage || areaOf(b.rect) - areaOf(a.rect);
     }).slice(0, MAX_ELEMENTS);
   }
 
@@ -824,17 +997,18 @@ const modifyCaptureTemplate = `
   }
 
   // syncOutlines follows the live nodes, so an outline never describes stale
-  // geometry after a scroll or a reflow.
+  // geometry after a scroll or a reflow. They show what was
+  // ringed rather than the empty width beside it.
   function syncOutlines() {
-    var height = window.innerHeight || 0;
+    var height = window.innerHeight || 0, extentOf = visibleExtents(MAX_OUTLINE_MEASURED);
     for (var i = 0; i < outlinePairs.length; i++) {
       var pair = outlinePairs[i], box = pair.box;
       if (!pair.node || !pair.node.isConnected) { box.style.display = 'none'; continue; }
-      var r = pair.node.getBoundingClientRect();
-      if (!(r.width > 0) || !(r.height > 0) || r.bottom < 0 || r.top > height) { box.style.display = 'none'; continue; }
+      var r = extentOf(pair.node) || cleanRect(pair.node.getBoundingClientRect());
+      if (!r || r.y + r.height < 0 || r.y > height) { box.style.display = 'none'; continue; }
       box.style.display = 'block';
-      box.style.left = r.left + 'px';
-      box.style.top = r.top + 'px';
+      box.style.left = r.x + 'px';
+      box.style.top = r.y + 'px';
       box.style.width = r.width + 'px';
       box.style.height = r.height + 'px';
     }

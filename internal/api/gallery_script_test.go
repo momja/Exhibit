@@ -60,6 +60,9 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		// the session and the outcome, History and the build handoff from /new.
 		"modify-shell.test.mjs",
 		"modify-marks.test.mjs",
+		"modify-gestures.test.mjs",
+		// Runs the frame's half of the pen, lifted out of snippet.go.
+		"modify-capture.test.mjs",
 		"modify-composer.test.mjs",
 		"modify-session.test.mjs",
 		"modify-outcome.test.mjs",
