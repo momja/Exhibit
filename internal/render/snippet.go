@@ -286,8 +286,17 @@ const modifyCaptureTemplate = `
     var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
     if (!(x >= 0) || !(y >= 0) || !(x < vw) || !(y < vh)) return null;
     var node = document.elementFromPoint(x, y);
-    if (isTransparent(node)) node = document.elementsFromPoint(x, y).filter(function(under) { return !isTransparent(under); })[0];
+    if (isTransparent(node)) node = visibleUnder(x, y);
     return isSurface(node) ? null : node;
+  }
+
+  var MAX_TRANSPARENT_LAYERS = 8;
+  function visibleUnder(x, y) {
+    var layers = document.elementsFromPoint(x, y);
+    for (var i = 1; i < layers.length && i <= MAX_TRANSPARENT_LAYERS; i++) {
+      if (!isTransparent(layers[i])) return layers[i];
+    }
+    return null;
   }
 
   // A fully transparent element takes the pointer, but a person sees past it.
@@ -552,7 +561,7 @@ const modifyCaptureTemplate = `
     lit.forEach(function(node) {
       var held = enclosure(node);
       if (held.whole) choices.push([held.whole]);
-      if (held.parts.length > 1) choices.push(held.parts);
+      if (held.parts.length) choices.push(held.parts);
     });
     return choices;
   }
@@ -560,7 +569,7 @@ const modifyCaptureTemplate = `
   // crossedHits answers for a ring that encloses nothing: a word in a line, or
   // part of a chart.
   function crossedHits(counts, insideCount, polygon, bounds) {
-    var probeHits = [], containingHits = [];
+    var probeHits = [], containingHits = [], extentOf = visibleExtents(MAX_LASSO_MEASURED);
     lassoCandidates(counts).forEach(function(count, node) {
       var visible = clipRect(node.getBoundingClientRect());
       if (!visible) return;
@@ -570,6 +579,9 @@ const modifyCaptureTemplate = `
       var containsRing = boxContains(visible, bounds);
       var enoughProbes = count >= LASSO_FALLBACK_PROBE_SHARE * insideCount;
       if (!containsRing && !enoughProbes) return;
+      // The empty width beside a heading is not the heading.
+      var seen = extentOf(node);
+      if (seen && !intersectBoxes(seen, bounds)) return;
       var fraction = outlineAreaInBox(overlap, polygon) / area;
       var hit = { node: node, count: count, rect: visible, area: area, coverage: fraction };
       // Blank space in an app root is useful as a region without a page picture.
@@ -714,7 +726,8 @@ const modifyCaptureTemplate = `
       var nameable = !!overlap && !isSurface(node) && !!cleanRect(node.getBoundingClientRect());
       return {
         whole: nameable && (covered || complete) ? { node: node, rect: visible, coverage: coverage } : null,
-        parts: nameable && covered && complete ? [] : parts,
+        // A button is one thing, whatever it is made of.
+        parts: nameable && covered && /^(BUTTON|A|SUMMARY|SELECT)$/.test(node.tagName) ? [] : parts,
         held: covered || complete,
         leavesOut: leavesOut
       };

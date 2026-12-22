@@ -69,7 +69,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "c468a617437ae4f6397dd5aaaaf9402719242b3a1a6815b0bae6c652a7852412",
+		"artifact-and-direct-open": "0f94d56e2419a6d59bf71bad19dffaa24a53a5328c9cb81b632756b66dead990",
 		"widget":                   "58fbdde9235406b6d5ee1b82c2a39dcb056d1fa45c106c06c136e3d5afbdd7fb",
 		"share-widget":             "b8d9a409a0bffbd4609a1eee092633705664a5b167f7f6e3409348b9958b7e70",
 		"share":                    "bdd55cf604728c84e93feb1fe3ce8426d260055ceb95a8c968f594648c759bed",

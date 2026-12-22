@@ -34,6 +34,23 @@ test('a ring around two buttons beside loose text names both buttons', async ({ 
   expect(ids).toEqual(['one', 'two']);
 });
 
+test('a ring around everything in a roomy container names the things, not one of them', async ({ page }) => {
+  const toolbar = await ring(page, `<div id="bar" ${at(60, 100, 220, 40, 'background:#eee;display:flex;justify-content:space-evenly')}>
+    <button id="one" style="width:70px;height:40px">One</button><button id="two" style="width:70px;height:40px">Two</button></div>`,
+    { x: 87, y: 100, width: 167, height: 40 });
+  expect(toolbar.ids).toEqual(['one', 'two']);
+  const list = await ring(page, `<div id="list" ${at(40, 100, 288, 80, 'background:#eee;padding:16px')}>
+    <div id="one" style="height:40px;background:#ccc">One</div><div id="two" style="height:40px;background:#ddd">Two</div></div>`,
+    { x: 56, y: 116, width: 288, height: 80 });
+  expect(list.ids).toEqual(['one', 'two']);
+});
+
+test('a ring over the empty space beside a heading does not name it', async ({ page }) => {
+  const { ids } = await ring(page, '<h1 id="title" style="margin:100px 0 0;font-size:20px;line-height:60px">Short</h1>',
+    { x: 220, y: 105, width: 100, height: 50 });
+  expect(ids).toEqual([]);
+});
+
 test('a ring over a dialog never names what is behind it', async ({ page }) => {
   const { ids } = await ring(page, `<p id="behind-1" ${at(100, 200, 150, 30, 'background:#ccc')}>One</p><p id="behind-2" ${at(100, 240, 150, 30, 'background:#ccc')}>Two</p>
     <div id="dialog" style="position:fixed;inset:0;background:white"><h1 id="title">Dialog</h1></div>`,
@@ -103,7 +120,7 @@ async function outlines(frame: any): Promise<Box[]> {
 test('dense rows do not turn a ring around two of them into the whole list', async ({ page }) => {
   const cells = '<i style="float:left;width:4px;height:4px;background:#999"></i>'.repeat(300);
   const rows = Array.from({ length: 20 }, (_, i) => `<div id="row-${i}" style="height:40px;overflow:hidden;background:#eee">${i < 2 ? cells : 'Row'}</div>`).join('');
-  const { ids } = await ring(page, `<div id="list" style="padding-top:608px">${rows}</div>`, { x: 8, y: 616, width: 384, height: 68 });
+  const { ids } = await ring(page, `<div id="list" style="padding-top:620px">${rows}</div>`, { x: 8, y: 628, width: 384, height: 64 });
   expect(ids).not.toContain('list');
   expect(ids).toContain('row-0');
 });
@@ -112,6 +129,12 @@ test('a ring sees past fully transparent elements', async ({ page }) => {
   const box = { x: 100, y: 100, width: 100, height: 40 };
   const covered = await ring(page, `<b id="target" ${at(100, 100, 100, 40, 'background:#ccc')}>Target</b><div id="overlay" style="position:fixed;inset:0;opacity:0;background:red"></div>`, box);
   expect(covered.ids).toEqual(['target']);
+  const stacked = `<div style="position:fixed;inset:0"></div>`.repeat(5000);
+  const deep = await ring(page, `${stacked}<b id="target" ${at(100, 100, 100, 40, 'background:#ccc')}>Target</b><div style="position:fixed;inset:0;opacity:0"></div>
+    <script>window.checks = 0; const check = Element.prototype.checkVisibility;
+    Element.prototype.checkVisibility = function (options) { checks++; return check.call(this, options); };</script>`, box);
+  expect(deep.ids).toEqual(['target']);
+  expect(await deep.frame.evaluate(() => (window as any).checks)).toBeLessThan(2000);
   const hidden = await ring(page, `<div id="parent" style="opacity:0"><button id="ghost" ${at(100, 100, 100, 40)}>Ghost</button></div>`, box);
   expect(hidden.ids).toEqual([]);
 });

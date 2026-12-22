@@ -165,13 +165,13 @@ function installTruth() {
     targets() {
       scan();
       const found = new Map();
-      const add = (kind, nodes, box) => {
+      const add = (kind, nodes, box, all = false) => {
         if (!box || !inView(box) || box.width < 12 || box.height < 10) return;
         if (box.width * box.height > 0.75 * innerWidth * innerHeight) return;
         const expected = idsIn(nodes);
-        const key = kind === 'word' ? 'word' + expected : expected.join();
+        const key = kind === 'word' ? 'word' + expected : nodes.length > 1 ? 'group' + expected : expected.join();
         // The outermost element that shows exactly these things owns the target.
-        if (expected.length && !found.has(key)) found.set(key, { kind, box, expected, count: nodes.length, name: nodes.map(name).join(' + ') });
+        if (expected.length && !found.has(key)) found.set(key, { kind, box, expected, all, count: nodes.length, name: nodes.map(name).join(' + ') });
       };
       for (const node of document.body.querySelectorAll('*')) {
         if (!atomsIn(node).length || node.parentElement.closest('svg, ' + CONTROL)) continue;
@@ -186,15 +186,18 @@ function installTruth() {
       for (const parent of document.body.querySelectorAll('*:not(svg, svg *)')) {
         const kids = [...parent.children].filter(kid => atomsIn(kid).length);
         for (const size of [2, 3]) {
-          for (let i = 0; i + size <= kids.length && kids.length > size; i++) {
+          for (let i = 0; i + size <= kids.length; i++) {
             const run = kids.slice(i, i + size);
             if (run.some(kid => kid.tagName !== run[0].tagName || kid.classList[0] !== run[0].classList[0])) continue;
             const boxes = run.map(seen);
             if (!boxes.every(Boolean)) continue;
             // Two of a grid's corners cannot be ringed without the others.
             const box = union(boxes);
+            // All of a parent's children are only distinct from it with room to spare.
+            const around = seen(parent);
+            if (kids.length === size && !(around && (around.width - box.width > 24 || around.height - box.height > 24))) continue;
             if (kids.some(kid => !run.includes(kid) && centerIn(seen(kid), box))) continue;
-            add('group', run, box);
+            add(kids.length === size ? 'all children' : 'group', run, box, kids.length === size);
           }
         }
       }
@@ -258,7 +261,7 @@ function judge(entry, answer) {
   return {
     ...entry, answer: answer.names, extra, missed,
     // Naming a card by listing the pieces in it still floods the selection.
-    exact: !extra && !missed && answer.names.length <= entry.count,
+    exact: !extra && !missed && answer.names.length <= entry.count && (!entry.all || answer.names.length === entry.count),
     spill: extra / expected.size,
   };
 }
