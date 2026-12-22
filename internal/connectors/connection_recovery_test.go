@@ -58,3 +58,35 @@ func TestOfflineRecoveryPreservesReadableAccountsAndConcurrentRepairs(t *testing
 	require.NoError(t, db.MarkVendorConnectionReconnect(ctx, 1, account.ID))
 	require.ErrorIs(t, ForgetUnreadableConnection(ctx, db, s.cfg.Box, 1, account.ID), ErrInvalid)
 }
+
+func TestOwnerRemovalNeverContactsProviderOrRemovesVerifiedAccounts(t *testing.T) {
+	s, _ := testService(t)
+	f := newComposioFixture(t, s, "https://api.example.test")
+	ctx := t.Context()
+	db := s.cfg.Store
+	limit := Limits{Vendor: 1}
+	account, err := s.saveVendor(ctx, 1, "Notes", "notes-cloud", "tenant:exhibit:1", "ca_saved", s.cfg.Vendor.Providers["notes-cloud"], limit)
+	require.NoError(t, err)
+	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: account.ID})
+	require.NoError(t, err)
+	handle, err := s.Standin(ctx, 1, "app", account.ID)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.RemoveUnavailable(ctx, 1, account.ID), ErrInvalid)
+	require.NoError(t, db.UpdateConnectionSecret(ctx, 1, account.ID, credentialFormat+"unreadable"))
+	require.ErrorIs(t, s.RemoveUnavailable(ctx, 2, account.ID), store.ErrNotFound)
+	require.Contains(t, s.standins, handle.Value)
+	require.NoError(t, s.RemoveUnavailable(ctx, 1, account.ID))
+	require.NotContains(t, s.standins, handle.Value)
+	f.mu.Lock()
+	operations := len(f.operations)
+	f.mu.Unlock()
+	require.Zero(t, operations)
+	// Removing the broken account releases its slot. An expired sign-in is
+	// still verifiable and must go through normal provider revocation.
+	replacement, err := s.saveVendor(ctx, 1, "Notes", "notes-cloud", "tenant:exhibit:1", "ca_new", s.cfg.Vendor.Providers["notes-cloud"], limit)
+	require.NoError(t, err)
+	require.NoError(t, db.MarkVendorConnectionReconnect(ctx, 1, replacement.ID))
+	require.ErrorIs(t, s.RemoveUnavailable(ctx, 1, replacement.ID), ErrInvalid)
+	_, err = db.GetConnection(ctx, 1, replacement.ID)
+	require.NoError(t, err)
+}

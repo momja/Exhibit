@@ -202,6 +202,7 @@ func TestLibraryGrantRefusesOtherRouteFamilies(t *testing.T) {
 		// Library access does not delegate personal connected accounts, relay
 		// authority, schedules, or the Pi-only connection request workflow.
 		{"GET", "/api/connections"}, {"POST", "/api/connections"}, {"DELETE", "/api/connections/missing"},
+		{"POST", "/api/connections/missing/remove-unavailable"},
 		{"POST", "/api/connections/missing/reconnect"}, {"POST", "/api/connections/oauth/github/begin"},
 		{"POST", "/api/connections/vendor/begin"}, {"POST", "/api/connections/vendor/complete"},
 		{"GET", "/api/artifacts/" + id + "/connections"}, {"POST", "/api/artifacts/" + id + "/connections"},

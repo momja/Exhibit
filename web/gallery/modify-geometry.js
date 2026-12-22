@@ -204,6 +204,9 @@ const MAX_WEAK_NORMALIZED_GAP_TO_INK = 0.22;
 const MIN_LOOP_AREA_SHARE = 0.46;
 const MIN_LOOP_THICKNESS_PX = 5;
 const MIN_LOOP_ASPECT = 0.055;
+// A ring along a full-width row is flatter than that and still taller than a
+// line drawn by hand.
+const CLEAR_LOOP_THICKNESS_PX = 24;
 
 function enclosureOutline(points) {
   const outline = sampleStroke(points, 64);
@@ -227,7 +230,7 @@ function encloses(points) {
   const normal = { x: -axis.y, y: axis.x };
   const aligned = points.map(p => ({ x: along(p, center, axis), y: along(p, center, normal) }));
   const { width, height } = boundsOf(aligned);
-  if (height < Math.max(MIN_LOOP_THICKNESS_PX, width * MIN_LOOP_ASPECT)) return false;
+  if (height < Math.max(MIN_LOOP_THICKNESS_PX, Math.min(CLEAR_LOOP_THICKNESS_PX, width * MIN_LOOP_ASPECT))) return false;
 
   // Measure in a unit box so a ring around a short row is judged like a round
   // one. Simplify after scaling to discount jitter without erasing its thin side.

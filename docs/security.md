@@ -1949,6 +1949,13 @@ These checks cannot detect restoration of an entire older valid record or
 protect an already compromised server process. See
 [upgrading saved connections](relay-connectors.md#upgrading-saved-connections).
 
+When saved settings cannot be verified, the owner can explicitly
+[remove the connection locally](relay-connectors.md#recovering-an-unreadable-account).
+Exhibit rechecks ownership and verification under the connection lock and
+deletes only the unchanged row and its dependent records. It never uses
+unverified settings to contact a provider. Remote authorization may remain.
+A failed disconnect or an expired sign-in alone never triggers local removal.
+
 The shared HTTPS gate checks each redirect, rejects non-public DNS answers and
 dials a checked literal, applies a guest header allowlist, caps decoded bytes
 and time, and never inherits an environment proxy. First-party injection runs
