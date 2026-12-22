@@ -55,7 +55,22 @@ let freezeMessage = null;
 const AREA_ALIASES = { state: 'state-panel' };
 
 export function editorSaveStatus() {
-  return { saving: !!saving, issue: issue?.message || '', notice: notice?.message || '', locked: saveLocks > 0, frozen: freezeLocks > 0, pending: !!issue?.pending };
+  // One priority, decided here: while the page is frozen the freeze's
+  // running message speaks (it is progress, not a warning), over any
+  // older kept issue; the issue returns when the freeze releases.
+  // Otherwise the kept issue, then a page-level notice.
+  const shown = freezeLocks > 0 && freezeMessage ? freezeMessage : issue?.message || notice?.message || '';
+  return { saving: !!saving, issue: issue?.message || '', notice: notice?.message || '', shown, locked: saveLocks > 0, frozen: freezeLocks > 0, pending: !!issue?.pending };
+}
+
+// Withdraw a page-level notice (optionally only the one carrying this
+// exact text, so a newer notice is never cleared by an older one's
+// cleanup).
+export function clearEditorNotice(message) {
+  if (notice && (!message || notice.message === message)) {
+    notice = null;
+    document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  }
 }
 
 // A page-level result no single section can show beside its controls
@@ -296,12 +311,17 @@ function normalize(name, section, outcome) {
     kind: outcome.kind || (section.saveLast ? 'actions' : null),
     message: outcome.message || msg('editorSession.unsavedAttention'),
     focus: outcome.focus || null,
+    standalone: !!outcome.standalone,
     area,
     sectionId: sectionOf(area, name) || (AREA_ALIASES[name] && document.getElementById(AREA_ALIASES[name]) ? AREA_ALIASES[name] : null),
   };
 }
 
 function compose(report, savedLabels) {
+  // A section whose plain reason is already the whole sentence (a
+  // failed block reset names its origin) stands alone: no
+  // "Couldn't save <section>:" wrapper around it.
+  if (report.standalone) return report.message;
   const saved = savedLabels.length ? formatList(savedLabels) : '';
   if (report.pending && report.kind === 'actions') {
     return saved

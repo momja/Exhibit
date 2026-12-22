@@ -55,8 +55,17 @@ function hasRects(el) {
 }
 
 function usable(el) {
-  return !!el && el.isConnected !== false && typeof el.focus === 'function' &&
-    !el.disabled && !el.hidden && hasRects(el);
+  if (!el || el.isConnected === false || typeof el.focus !== 'function' ||
+      el.disabled || el.hidden || !hasRects(el)) return false;
+  // A control inside a disabled fieldset cannot take focus either
+  // (its own `disabled` property stays false), except in the
+  // fieldset's first legend.
+  const fieldset = typeof el.closest === 'function' ? el.closest('fieldset[disabled]') : null;
+  if (fieldset) {
+    const legend = [...(fieldset.children || [])].find(child => child.tagName === 'LEGEND');
+    if (!legend || !legend.contains?.(el)) return false;
+  }
+  return true;
 }
 
 function landed(target) {
@@ -98,10 +107,36 @@ export function headerOffset() {
   return header + (message ? message.getBoundingClientRect().height : 0) + 12;
 }
 
+// May a finishing operation move focus at all? Only when nobody real
+// holds it: the keyboard is on <body> (the control that had it was
+// disabled or removed mid-flight), on the control that started the
+// operation, or on something inside that control. A person typing
+// anywhere else through the end of a generation keeps their place —
+// stealing their focus to a button makes the next Space press that
+// button again.
+export function mayRecoverFocus(starter) {
+  if (typeof document === 'undefined') return true;
+  const active = document.activeElement;
+  if (!active || active === document.body) return true;
+  if (starter) {
+    if (active === starter || (typeof starter.contains === 'function' && starter.contains(active))) return true;
+    return false;
+  }
+  return false;
+}
+
 // Put focus on `el` now that an operation has settled, or on `fallback`
 // when the operation hid or disabled the element that had it (a Save
-// button that just saved clean, a Discard that hid itself).
-export function recoverFocus(el, fallback) {
-  const usableEl = usable(el) ? el : usable(fallback) ? fallback : null;
-  return usableEl ? focusAndReveal(usableEl) : false;
+// button that just saved clean, a Discard that hid itself) — subject
+// to mayRecoverFocus for the control that started the operation
+// (`starter`, defaulting to `el`): a finishing operation never takes
+// focus from a person working somewhere else.
+export function recoverFocus(el, fallback, starter, alsoVisible) {
+  if (!mayRecoverFocus(starter ?? el)) return false;
+  // The target itself or the visible editor mounted over it — never
+  // focusAndReveal's heading fallback behind the caller's back: the
+  // caller's own `fallback` is the only other landing allowed.
+  const direct = usable(el) ? el : visibleEditor(el);
+  if (direct && focusAndReveal(direct, alsoVisible)) return true;
+  return fallback ? focusAndReveal(fallback, alsoVisible) : false;
 }

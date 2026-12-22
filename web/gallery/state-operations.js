@@ -12,7 +12,7 @@ export function waitForStateOperation() {
   return currentOperation || Promise.resolve();
 }
 
-export async function withStateOperation(operation) {
+export async function withStateOperation(operation, recoverTo = null) {
   if (busy) return;
   busy = true;
   const controls = document.getElementById('state-controls');
@@ -32,7 +32,7 @@ export async function withStateOperation(operation) {
     busy = false;
     currentOperation = null;
     const status = document.getElementById('state-status');
-    recoverFocus(active, status?.textContent ? status : document.getElementById('state-panel-title'));
+    recoverFocus(recoverTo ?? active, status?.textContent ? status : document.getElementById('state-panel-title'), active ?? recoverTo);
   }
 }
 

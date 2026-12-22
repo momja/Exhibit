@@ -39,7 +39,7 @@ export default class UnsavedChangesController extends Controller {
 
   refresh() {
     const dirty = hasEditorChanges();
-    const { saving, issue, notice, locked } = editorSaveStatus();
+    const { saving, issue, shown, frozen, locked } = editorSaveStatus();
     this.statusTarget.dataset.state = saving ? 'saving' : dirty ? (issue ? 'attention' : 'dirty') : 'saved';
     this.statusTarget.textContent = saving ? msg('unsaved.saving') : dirty ? (issue ? msg('unsaved.review') : msg('unsaved.unsaved')) : msg('unsaved.saved');
     const button = this.saveButtonTarget;
@@ -47,14 +47,16 @@ export default class UnsavedChangesController extends Controller {
     button.disabled = saving || locked || !dirty;
     this.measureSaveMessage();
     button.setAttribute('aria-busy', String(saving));
-    // The session's report is already the whole sentence (section plus
-    // reason); a page-level notice (no section left to show it in)
-    // rides the same live message. The shared notice supplies its own
-    // icon. A notice shows even on a clean page: dropping the choices
-    // is exactly what made it clean.
-    const shown = issue || notice;
+    // The session decides which one message shows (its `shown`):
+    // the freeze's running message over an older issue, then the
+    // issue, then a page-level notice. A notice shows even on a
+    // clean page: dropping the choices is exactly what made it clean.
     this.saveMessageTextTarget.textContent = !saving && shown ? shown : '';
     this.saveMessageTarget.hidden = saving || !shown;
+    // A freeze's running message is progress, not a warning: the busy
+    // hourglass replaces the warning triangle while it speaks.
+    const icon = this.saveMessageTarget.querySelector('i');
+    if (icon) { icon.classList.toggle('ph-warning', !frozen); icon.classList.toggle('ph-hourglass', !!frozen); }
     this.measureSaveMessage();
   }
 
@@ -66,7 +68,7 @@ export default class UnsavedChangesController extends Controller {
     if (!hasEditorChanges() && (document.activeElement === document.body || document.activeElement === this.saveButtonTarget)) {
       const section = document.body.dataset.currentSettingsSection
         ? document.getElementById(document.body.dataset.currentSettingsSection) : null;
-      recoverFocus(section?.querySelector('h2'), document.getElementById('title'));
+      recoverFocus(section?.querySelector('h2'), document.getElementById('title'), this.saveButtonTarget);
     }
   }
 
@@ -122,7 +124,7 @@ export default class UnsavedChangesController extends Controller {
       // refuse inside the dialog, with the reason where the user is,
       // instead of closing as if the save had failed.
       if (this.hasLeaveStatusTarget) {
-        this.leaveStatusTarget.textContent = msg('unsaved.leaveLocked');
+        this.leaveStatusTarget.textContent = msg(editorSaveStatus().frozen ? 'unsaved.leaveFrozen' : 'unsaved.leaveLocked');
         this.leaveStatusTarget.hidden = false;
       }
     } else {
