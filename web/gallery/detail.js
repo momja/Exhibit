@@ -157,11 +157,12 @@ let stateWriteBlocked = false;
 let liveStateDocument = null;
 let pendingStateDocumentCheck = 0;
 let nextStateDocumentCheck = 0;
-// A refusal for a document the host has not confirmed is on screen. The
-// frame may have navigated itself to that document since the last check
-// answered, so it may be the one held, until the next answer says. The frame
-// has STATE_DOCUMENT_ANSWER_MS from the first such refusal to answer. A load
-// while edits are held is the same: the document held may be gone.
+// A refusal for a document the host has not confirmed is on screen, or not
+// since the frame last loaded. The frame may have navigated itself since the
+// last check answered, so the document may be the one held, until the next
+// answer says. The frame has STATE_DOCUMENT_ANSWER_MS from the first such
+// refusal to answer. A load while edits are held is the same: the document
+// held may be gone.
 let stateRefusalUnplaced = false;
 let stateRefusalTimedOut = false;
 let stateRefusalTimer = null;
@@ -191,7 +192,7 @@ function stateDocumentName(value) {
 
 function holdLocalEdits(doc, signedOut = false) {
   if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
-  if (doc === liveStateDocument) return showHeldEdits();
+  if (doc === liveStateDocument && !pendingStateDocumentCheck) return showHeldEdits();
   if (!stateRefusalTimedOut) return awaitStateDocument();
   // The frame had its time to answer, so the page reload stays offered.
   checkStateDocument();

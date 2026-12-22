@@ -921,6 +921,29 @@ test("a refusal the frame never places is held after a while, and the page reloa
   assert.equal(byId("state-changed-banner").hidden, true, "a late answer naming another document lifts it");
 });
 
+for (const by of ["load", "start"]) {
+  test(`a refusal that arrives after an unanswered ${by} waits for the frame, then offers the page reload`, async () => {
+    const answer = deferred();
+    const page = await loadDetail({ slowCheck: true, responses: [answer.promise] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { frame, byId, postFromFrame, answerCheck, startDocument, advance } = page;
+    await answerCheck();
+    await postFromFrame(counted("4", "3"));
+    if (by === "load") await frame.dispatchEvent({ type: "load" });
+    else await startDocument("second");
+    answer.resolve({ ok: false, status: 409 });
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, true, "the refused document may be gone");
+
+    await advance(15000);
+    assert.equal(byId("state-changed-banner").hidden, false);
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+    await assistiveClick(byId("state-changed-reload"));
+    assert.equal(reloads, 1);
+  });
+}
+
 test("later refusals keep the first one's deadline for the frame to answer", async () => {
   const refused = { ok: false, status: 409 };
   const { byId, postFromFrame, answerCheck, showDocument, advance } = await loadDetail({ slowCheck: true, responses: [refused, refused] });
