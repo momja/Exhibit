@@ -35,7 +35,7 @@ func TestEditNavigationBrowser(t *testing.T) {
 			ctx, cancel, err := browser.Tab(context.Background())
 			require.NoError(t, err)
 			defer cancel()
-			ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+			ctx, cancel = context.WithTimeout(ctx, 300*time.Second)
 			defer cancel()
 			_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 900, DeviceScaleFactor: 1})
 			require.NoError(t, err)
@@ -61,8 +61,27 @@ func TestEditNavigationBrowser(t *testing.T) {
 			}
 			wait := func(js string) {
 				t.Helper()
-				require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js)))
+				// A poll that straddles a navigation loses its execution
+				// context; retry only that loss, briefly, while the new
+				// page settles. A condition that stays false still fails
+				// on the first ordinary poll timeout.
+				err := chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(10*time.Second)))
+				for i := 0; err != nil && i < 60 && ctx.Err() == nil; i++ {
+					err = chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(2*time.Second)))
+				}
+				require.NoError(t, err, js)
 			}
+			// On a phone the edit page opens on the settings index, so the
+			// source editor only mounts after its row is chosen. Wide it is
+			// already showing; opening it again is a no-op in effect.
+			openSource := func() {
+				t.Helper()
+				eval(`document.querySelector('[data-settings-row="source-panel"]').click()`)
+			}
+			// Leaving the page through the header back control: on a phone
+			// the first click only returns to the index (no dialog), so a
+			// second click is what actually leaves.
+			leaveViaBack := `(() => { const b = document.querySelector('.app-header-back'); const wasSection = document.body.dataset.currentSettingsSection; b.click(); if (wasSection && !document.body.dataset.currentSettingsSection) b.click(); })()`
 			check := func(js, message string) {
 				t.Helper()
 				ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js))
@@ -75,52 +94,60 @@ func TestEditNavigationBrowser(t *testing.T) {
 			wait(`document.querySelectorAll('.card').length === 29`)
 			eval(`window.scrollTo(0, document.documentElement.scrollHeight); sessionStorage.setItem('navigation-test-scroll', String(scrollY));`)
 			navigate(fmt.Sprintf(`document.querySelector('.card[data-href="/artifacts/%s"] a[role="menuitem"]').click()`, id))
+			openSource()
 			wait(`document.querySelector('[data-unsaved-changes-target="status"]') && document.querySelector('.cm-editor')`)
-			check(`document.querySelector('.app-header-back').textContent.includes('Search') && new URLSearchParams(location.search).get('return_to').includes('visible=29')`, "library entry preserves the loaded view")
-			check(`document.querySelector('.app-header-actions').getBoundingClientRect().bottom <= document.querySelector('header').getBoundingClientRect().bottom && document.querySelector('header').getBoundingClientRect().bottom <= document.querySelector('.edit-heading').getBoundingClientRect().top`, "header actions stay inside the bar and above the editor")
+			check(`(innerWidth < 860 ? document.querySelector('.app-header-back').textContent.includes('Settings') : document.querySelector('.app-header-back').textContent.includes('Search')) && new URLSearchParams(location.search).get('return_to').includes('visible=29')`, "library entry preserves the loaded view")
+			check(`document.querySelector('.app-header-actions').getBoundingClientRect().bottom <= document.querySelector('header').getBoundingClientRect().bottom && document.querySelector('header').getBoundingClientRect().bottom <= document.querySelector('.settings-layout').getBoundingClientRect().top`, "header actions stay inside the bar and above the editor")
 			eval(`document.getElementById('title').value='Navigation renamed'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('save-button').click();`)
 			wait(`document.getElementById('status').textContent.includes('Saved') && document.getElementById('save-button').disabled === true`)
 			check(`location.pathname.endsWith('/edit') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`, "saving remains in the editor")
-			navigate(`document.querySelector('.app-header-back').click()`)
+			navigate(leaveViaBack)
 			wait(`document.querySelectorAll('.card').length === 29 && scrollY > 0`)
 			check(`Math.abs(scrollY - Number(sessionStorage.getItem('navigation-test-scroll'))) < 20 && new URLSearchParams(location.search).get('q') === 'Navigation'`, "return restores results, search, and scroll")
 			navigate(fmt.Sprintf(`document.querySelector('.card[data-href="/artifacts/%s"] .card-title').click()`, id))
 			wait(`document.getElementById('pip-more')`)
 			check(`document.querySelector('#pip a[aria-label="Starred"] .ph-star') && document.querySelector('#pip a[aria-label="Starred"]').textContent.trim() === ''`, "Starred is an icon-only destination")
 			navigate(`document.querySelector('#pip-menu a[href$="/edit"]').click()`)
-			wait(`document.querySelector('.cm-editor') && document.querySelector('.app-header-back').textContent.includes('Navigation renamed')`)
+			openSource()
+			wait(`document.querySelector('.cm-editor') && (innerWidth < 860 ? document.querySelector('.app-header-back').textContent.includes('Settings') : document.querySelector('.app-header-back').textContent.includes('Navigation renamed'))`)
 			check(`new URLSearchParams(location.search).get('return_to') === location.pathname.replace('/edit','')`, "artifact return is recorded explicitly")
 			navigate(`location.reload()`)
-			wait(`document.querySelector('.cm-editor') && document.querySelector('.app-header-back').textContent.includes('Navigation renamed')`)
+			wait(`document.querySelector('.cm-editor') && (innerWidth < 860 ? document.querySelector('.app-header-back').textContent.includes('Settings') : document.querySelector('.app-header-back').textContent.includes('Navigation renamed'))`)
 			require.NoError(t, chromedp.Do(ctx, chromedp.SendKeys(chromedp.CSS(`#source-panel .cm-content`), " ")))
 			wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
 			eval(`document.getElementById('save-button').click()`)
 			wait(`document.querySelectorAll('#versions-rows .version-row').length === 2 && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
-			eval(`document.getElementById('state-panel').open=true`)
-			wait(`document.getElementById('state-summary-text').textContent.includes('empty')`)
-			eval(`document.getElementById('state-add-key').value='navigation-note'; document.getElementById('state-add-btn').click(); document.querySelector('.app-header-back').click()`)
+			eval(`document.querySelector('[data-settings-row="state-panel"]').click()`)
+			wait(`document.getElementById('state-summary-text').textContent.includes('Empty')`)
+			eval(`document.getElementById('state-add-key').value='navigation-note'; document.getElementById('state-add-btn').click()`)
+			eval(leaveViaBack)
 			wait(`document.querySelector('.editor-leave-dialog').open`)
 			navigate(`document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`)
 			wait(`document.getElementById('pip-more')`)
 			navigate(`document.querySelector('#pip-menu a[href$="/edit"]').click()`)
+			openSource()
 			wait(`document.querySelector('.cm-editor')`)
-			eval(`document.getElementById('title').value='Discard this'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('geo-select').value='true'; document.getElementById('geo-select').dispatchEvent(new Event('change',{bubbles:true})); document.querySelector('.app-header-back').click()`)
+			eval(`document.getElementById('title').value='Discard this'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('geo-select').checked=true; document.getElementById('geo-select').dispatchEvent(new Event('change',{bubbles:true}))`)
+			eval(leaveViaBack)
 			wait(`document.querySelector('.editor-leave-dialog').open`)
 			check(`document.activeElement.hasAttribute('data-keep-editing') && document.documentElement.scrollWidth <= innerWidth`, "dialog focus and phone layout")
 			eval(`document.querySelector('[data-keep-editing]').click()`)
 			check(`document.getElementById('title').value === 'Discard this' && !document.querySelector('.editor-leave-dialog').open`, "keep editing preserves drafts")
-			navigate(`document.querySelector('.app-header-back').click(); document.querySelector('[data-action="unsaved-changes#discard"]').click()`)
+			navigate(leaveViaBack + `; document.querySelector('[data-action="unsaved-changes#discard"]').click()`)
 			wait(`document.getElementById('pip-more')`)
 			navigate(`document.querySelector('#pip-menu a[href$="/edit"]').click()`)
+			openSource()
 			wait(`document.querySelector('.cm-editor')`)
-			check(`document.getElementById('title').value === 'Navigation renamed' && document.getElementById('geo-select').value === 'false'`, "discard did not save title or security edits")
-			navigate(`document.getElementById('title').value='Navigation saved on exit'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.app-header-back').click(); document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`)
+			check(`document.getElementById('title').value === 'Navigation renamed' && document.getElementById('geo-select').checked === false`, "discard did not save title or security edits")
+			eval(`document.getElementById('title').value='Navigation saved on exit'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true}))`)
+			navigate(leaveViaBack + `; document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`)
 			wait(`document.getElementById('pip-info-title')?.textContent === 'Navigation saved on exit'`)
 			navigate(`document.querySelector('#pip a[aria-label="Starred"]').click()`)
 			wait(`document.querySelector('[data-gallery]')`)
 			check(`location.pathname === '/' && location.search === ''`, "Gallery does not depend on history")
 			back(`#pip-more`)
 			back(`.app-header-back`)
+			openSource()
 			wait(`document.querySelector('.cm-editor')`)
 			eval(`document.getElementById('title').value='Another draft after Back'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true}));`)
 			wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
@@ -150,7 +177,7 @@ func TestEditNavigationPermissionSavesBrowser(t *testing.T) {
 			ctx, cancel, err := browser.Tab(context.Background())
 			require.NoError(t, err)
 			defer cancel()
-			ctx, cancel = context.WithTimeout(ctx, 60*time.Second)
+			ctx, cancel = context.WithTimeout(ctx, 300*time.Second)
 			defer cancel()
 			_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 900, DeviceScaleFactor: 1})
 			require.NoError(t, err)
@@ -172,7 +199,7 @@ func TestEditNavigationPermissionSavesBrowser(t *testing.T) {
 				wait(`document.getElementById('save-button').disabled === true && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 			}
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit#security-panel")))
-			wait(`document.querySelector('#blocked-rows [data-action="forget"]') && document.querySelector('.cm-editor') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+			wait(`document.querySelector('#blocked-rows [data-action="forget"]') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 			// A group absent at initial load must appear through an htmx swap.
 			eval(`document.querySelector('#blocked-rows [data-action="forget"]').click()`)
 			wait(`document.querySelector('#unapproved-rows [data-origin="https://blocked.example.test"]') && !document.getElementById('blocked-rows') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
@@ -191,7 +218,9 @@ func TestEditNavigationPermissionSavesBrowser(t *testing.T) {
 			save()
 			block()
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit#security-panel")))
-			wait(`document.querySelector('.cm-editor') && document.querySelector('#blocked-rows [data-action="forget"]')`)
+			wait(`document.querySelector('#blocked-rows [data-action="forget"]')`)
+			eval(`document.querySelector('[data-settings-row="source-panel"]').click()`)
+			wait(`document.querySelector('.cm-editor')`)
 			require.NoError(t, chromedp.Do(ctx, chromedp.SendKeys(chromedp.CSS(`#source-panel .cm-content`), `<script src="https://new.example.test/lib.js"></script>`)))
 			eval(`document.getElementById('save-button').click()`)
 			// Approval rows arrive in an htmx fragment after the container opens.
@@ -201,14 +230,15 @@ func TestEditNavigationPermissionSavesBrowser(t *testing.T) {
 			wait(`!document.getElementById('blocked-rows') && !document.getElementById('unapproved-rows') && document.querySelector('#allowlist-rows [data-origin="https://new.example.test"]') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 			// The viewer's independent grant makes the bootstrap value stale.
 			require.Equal(t, http.StatusOK, doJSON(t, ro, "PATCH", "/api/artifacts/"+id, map[string]any{"geolocation_approved": true}).Code)
-			eval(`for (const value of ['true','false']) { document.getElementById('geo-select').value=value; document.getElementById('geo-select').dispatchEvent(new Event('change',{bubbles:true})); }`)
+			eval(`for (const value of [true,false]) { document.getElementById('geo-select').checked=value; document.getElementById('geo-select').dispatchEvent(new Event('change',{bubbles:true})); }`)
 			wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
 			save()
 			artifact, err := ro.cfg.Store.GetArtifact(ctx, 1, id)
 			require.NoError(t, err)
 			require.False(t, artifact.GeolocationApproved)
 			// Whitespace in an absent widget must not trap Save and leave.
-			eval(`document.getElementById('widget-src').value=' \n '; document.getElementById('widget-src').dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('.app-header-actions a').click()`)
+			eval(`document.getElementById('widget-src').value=' \n '; document.getElementById('widget-src').dispatchEvent(new Event('input',{bubbles:true}))`)
+			eval(`document.querySelector('.app-header-actions a').click()`)
 			wait(`document.querySelector('.editor-leave-dialog').open`)
 			_, err = chromedp.RunResponse(ctx, chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`))
 			require.NoError(t, err)

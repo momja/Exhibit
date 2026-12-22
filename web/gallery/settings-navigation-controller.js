@@ -17,7 +17,7 @@ import { formatList, msg } from './messages.js';
 //     exhibit:section-shown from the section element. That event replaces
 //     every details-toggle dependency (editor mounting, the saved-data
 //     load, the Home Screen refresh): consumers listen for it, and on
-//     connect they also read document.body.dataset.settingsSection, which
+//     connect they also read document.body.dataset.currentSettingsSection, which
 //     is set before the event fires, so load order cannot strand them.
 //   - Unsaved edits survive moving around: sections are only hidden, never
 //     re-rendered, so no editor loses its buffer.
@@ -72,7 +72,7 @@ export default class SettingsNavigationController extends Controller {
   disconnect() {
     this.abort?.abort();
     this.wide?.removeEventListener?.('change', this.onBreakpoint);
-    document.body.dataset.settingsSection = '';
+    document.body.dataset.currentSettingsSection = '';
   }
 
   sectionFromURL() {
@@ -142,7 +142,7 @@ export default class SettingsNavigationController extends Controller {
       if (link.dataset.settingsSection === shown) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
     }
-    document.body.dataset.settingsSection = shown || '';
+    document.body.dataset.currentSettingsSection = shown || '';
     this.applyHeader(shown);
     if (shown) {
       const section = this.sections.find(candidate => candidate.id === shown);

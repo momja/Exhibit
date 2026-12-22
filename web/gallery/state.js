@@ -661,8 +661,8 @@ import { msg } from './messages.js';
   document.body.addEventListener('exhibit:section-shown', event => {
     if (event.detail?.id === 'state-panel' && !loaded) loadState();
   });
-  if (document.body.dataset.settingsSection === 'state-panel' ||
-      (!document.body.dataset.settingsSection && location.hash === '#state-panel')) loadState();
+  if (document.body.dataset.currentSettingsSection === 'state-panel' ||
+      (!document.body.dataset.currentSettingsSection && location.hash === '#state-panel')) loadState();
   registerEditorSection('state', {
     isDirty: () => entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry)),
     save: async () => {

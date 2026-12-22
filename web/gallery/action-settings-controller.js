@@ -16,7 +16,7 @@ export default class extends Controller {
       if (this.hasStatusTarget) this.statusTarget.textContent = this.confirmation;
       // Return focus to the section heading, the stable landmark the swap
       // does not replace, when this section is the one showing.
-      if (document.body.dataset.settingsSection === 'actions-panel') {
+      if (document.body.dataset.currentSettingsSection === 'actions-panel') {
         this.element.closest('section')?.querySelector('h2')?.focus({ preventScroll: true });
       }
       this.confirmation = '';

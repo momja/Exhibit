@@ -14,7 +14,7 @@
 {{end}}
 
 {{define "editOriginLists"}}
-<div data-artifact-id="{{.ID}}">
+<div id="allowed-blocked-block" data-artifact-id="{{.ID}}">
   <h3>{{msg "templates.editOrigins.allowed"}}</h3>
   <div id="allowlist-rows">
     {{range .Allowlist}}<div class="allowlist-row text-action-row" data-origin="{{.}}">

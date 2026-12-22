@@ -112,9 +112,8 @@ func TestTagModalBrowser(t *testing.T) {
 			defer app.Close()
 			ro.cfg.AppOrigin = app.URL
 			b := newModalBrowser(t, width)
-			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit"))
-			b.wait(`document.querySelector('#tags-panel [data-action="edit-tag"]') && document.querySelector('.cm-editor')`)
-			b.eval(`document.getElementById('tags-panel').open=true`)
+			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#tags-panel"))
+			b.wait(`document.querySelector('#tags-panel [data-action="edit-tag"]')`)
 			open := `document.querySelector('#tags-panel [data-action="edit-tag"]').click()`
 			b.dialogCycle("#tag-edit-modal", open, "#tag-edit-name")
 			b.check(`document.activeElement.matches('[data-action="edit-tag"]')`)
@@ -302,9 +301,13 @@ func TestEditorLeaveModalBrowser(t *testing.T) {
 			defer app.Close()
 			ro.cfg.AppOrigin = app.URL
 			b := newModalBrowser(t, width)
-			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit"))
+			b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#source-panel"))
 			b.wait(`document.querySelector('.cm-editor')`)
-			b.eval(`document.getElementById('title').value='Draft';document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.app-header-back').click()`)
+			// On a phone the first back click only returns to the index;
+			// the second is the one that tries to leave the page.
+			leaveBack := `(() => { const b = document.querySelector('.app-header-back'); const was = document.body.dataset.currentSettingsSection; b.click(); if (was && !document.body.dataset.currentSettingsSection) b.click(); })()`
+			b.eval(`document.getElementById('title').value='Draft';document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true}))`)
+			b.eval(leaveBack)
 			b.wait(`document.querySelector('.editor-leave-dialog').open`)
 			checkModalVisuals(t, b.ctx, ".editor-leave-dialog")
 			b.capture("Exh-yrgf", width)
@@ -326,11 +329,11 @@ func TestEditorLeaveModalBrowser(t *testing.T) {
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.wait(`!document.querySelector('.editor-leave-dialog').open`)
 			b.check(`document.activeElement.matches('.app-header-back') && document.getElementById('title').value==='Draft'`)
-			b.eval(`document.querySelector('.app-header-back').click();window.editorDialog=document.querySelector('.editor-leave-dialog');window.editorDialogParent=editorDialog.parentElement;editorDialog.remove()`)
+			b.eval(leaveBack + `;window.editorDialog=document.querySelector('.editor-leave-dialog');window.editorDialogParent=editorDialog.parentElement;editorDialog.remove()`)
 			b.wait(`!editorDialog.open`)
 			b.eval(`editorDialogParent.append(editorDialog)`)
 			b.run(chromedp.Sleep(30 * time.Millisecond))
-			b.eval(`document.querySelector('.app-header-back').click()`)
+			b.eval(leaveBack)
 			b.wait(`editorDialog.open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.wait(`!editorDialog.open`)

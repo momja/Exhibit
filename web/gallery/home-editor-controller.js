@@ -52,7 +52,7 @@ export default class extends Controller {
     document.body.addEventListener('exhibit:section-shown', event => {
       if (event.detail?.id === this.element.id) this.open();
     }, { signal: this.lifetime.signal });
-    if (document.body.dataset.settingsSection === this.element.id) this.open();
+    if (document.body.dataset.currentSettingsSection === this.element.id) this.open();
   }
 
   disconnect() {

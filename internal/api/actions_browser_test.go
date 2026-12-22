@@ -51,7 +51,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 	page := app.URL + "/artifacts/" + id
 	editor := browserTab(t, browser)
 	require.NoError(t, chromedp.Do(editor, chromedp.Navigate(page+"/edit"),
-		chromedp.Click(chromedp.CSS("#actions-panel summary")),
+		chromedp.Click(chromedp.CSS(`[data-settings-row="actions-panel"]`)),
 		chromedp.Click(chromedp.CSS("#actions-panel input[name=modify]")),
 		chromedp.Click(chromedp.CSS(`#actions-panel input[name=grant][value="`+issued.Grant.ID+`"]`))))
 	for _, grant := range []store.AgentGrant{issued.Grant, other.Grant} {
@@ -77,9 +77,9 @@ func TestHostedActionsBrowser(t *testing.T) {
 		}
 	}
 	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel button")), chromedp.KeyEvent(kb.Enter),
-		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && document.querySelector('#actions-panel').open &&
+		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && !document.querySelector('#actions-panel').hidden &&
 			document.querySelector('#actions-panel [role=status]').textContent === 'Actions approved.' &&
-			document.activeElement === document.querySelector('#actions-panel summary')`, chromedp.WithPollingTimeout(5*time.Second))))
+			document.activeElement === document.querySelector('#actions-panel h2')`, chromedp.WithPollingTimeout(5*time.Second))))
 	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, p.Modify)
@@ -115,8 +115,8 @@ func TestHostedActionsBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(".r-del"), inFrame)))
 	waitRuns(t, tab, frame, 1, "the app-only removal works from the form")
 	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel .btn-sec")), chromedp.KeyEvent(kb.Enter),
-		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel summary').textContent.includes('Paused') &&
-			document.querySelector('#actions-panel').open && document.querySelector('#actions-panel [role=status]').textContent === 'Actions paused.'`, chromedp.WithPollingTimeout(5*time.Second))))
+		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel .action-status-text').textContent.includes('Paused') &&
+			!document.querySelector('#actions-panel').hidden && document.querySelector('#actions-panel [role=status]').textContent === 'Actions paused.'`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Contains(t, doWithToken(t, r, "GET", path, pi.Token(), nil).Body.String(), "approval_required")
 }
 
@@ -186,7 +186,7 @@ func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
 				window.failRead = () => resolve(new Response('', {status: 503, statusText: 'Test outage'}));
 			});
 		};
-	})()`), chromedp.Click(chromedp.CSS("#state-summary")),
+	})()`), chromedp.Click(chromedp.CSS(`[data-settings-row="state-panel"]`)),
 		chromedp.Poll[chromedp.Void](`!!window.failRead`, chromedp.WithPollingTimeout(5*time.Second))))
 	status := func() string {
 		t.Helper()

@@ -127,7 +127,7 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	b.wait(visible)
 	b.check(`document.querySelector('#appearance input:checked').value === 'nightshade'`)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit"))
-	b.run(chromedp.Click(chromedp.CSS("#presentation-summary")))
+	b.run(chromedp.Click(chromedp.CSS(`[data-settings-row="presentation-panel"]`)))
 	b.wait(visible)
 	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
 	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices(messages.EnglishUS))))
@@ -181,7 +181,7 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 	saveSource(`<main>Reading timer</main>`)
 	// The new controls can be visible before htmx:after:swap updates the summary and page theme.
 	b.wait(`document.querySelector('[data-theme-update-target=button]') && !document.getElementById('artifact-themes') &&
-		!document.getElementById('presentation-summary-text').textContent && document.documentElement.dataset.galleryTheme === 'grove'`)
+		document.getElementById('presentation-summary-text').textContent.includes('Not supported') && document.documentElement.dataset.galleryTheme === 'grove'`)
 	b.check(`document.querySelector('meta[name="theme-color"][media*="light"]').content === document.getElementById('artifact-theme-result').dataset.chromeLight`)
 	saveSource(`<main class="exhibit-ui-v1">Reading timer</main>`)
 	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked') && document.documentElement.dataset.galleryTheme === 'iris'`)

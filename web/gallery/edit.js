@@ -61,10 +61,13 @@ function mountEditorWhenOpen(panelID, textareaID) {
   // measures a laid-out editor. The dataset check covers a section shown
   // before this script loaded (a deep link), in any load order.
   document.body.addEventListener('exhibit:section-shown', event => {
-    if (event.detail?.id === panelID) requestAnimationFrame(mount);
+    // No rAF deferral: the navigation controller forces a layout read
+    // before dispatching, so the editor measures true dimensions now —
+    // and a backgrounded page that never paints must still mount.
+    if (event.detail?.id === panelID) mount();
   });
-  if (document.body.dataset.settingsSection === panelID ||
-      (!document.body.dataset.settingsSection && location.hash === '#' + panelID)) mount();
+  if (document.body.dataset.currentSettingsSection === panelID ||
+      (!document.body.dataset.currentSettingsSection && location.hash === '#' + panelID)) mount();
 }
 
 // Replaces a field's contents from code. The textarea alone is not enough once
