@@ -1425,7 +1425,7 @@
     "description": "In the duplicate dialog. Submit button after an error."
   },
   "assets.deleteConfirm": {
-    "message": "Delete {sourceUrl}?\n\nThis cannot be undone. If the artifact still loads that file, it will stop working.",
+    "message": "Delete {sourceUrl}?\n\nThis cannot be undone. If the artifact still loads that file, it will stop working. Shared and downloaded copies lose it too.",
     "description": "Browser confirmation before deleting a stored file on the edit page. {sourceUrl} is the file's original address. Keep the blank line."
   },
   "assets.deleting": {

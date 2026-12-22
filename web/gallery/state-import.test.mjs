@@ -237,3 +237,15 @@ test('records with duplicate titles get distinct identities and positioned names
   assert.match(toggles[0].getAttribute('aria-label') || '', /Same \(1\)/);
   assert.match(toggles[1].getAttribute('aria-label') || '', /Same \(2\)/);
 });
+
+test('the routine unsaved status is marked live-only; real results are not', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({});
+    return new Response(null, { status: 204 });
+  });
+  await page.add('a');
+  assert.equal(page.byId('state-status').dataset.routine, 'true');
+  await page.byId('state-save').click();
+  await settle();
+  assert.equal(page.byId('state-status').dataset.routine, 'false');
+});

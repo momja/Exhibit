@@ -2065,8 +2065,8 @@
     "description": "On a tool's edit page. Heading of the tags section."
   },
   "templates.edit.themeHelp": {
-    "message": "Applies to shared and downloaded copies.",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Help under the theme choices."
+    "message": "Shared and downloaded copies too.",
+    "description": "One line under the theme picker in artifact settings. The artifact's chosen theme also applies to copies of the artifact that were shared with other people or downloaded."
   },
   "templates.edit.themeLabel": {
     "message": "Theme for this artifact",
@@ -4179,10 +4179,6 @@
     "message": "Saved data syncs across your devices.",
     "description": "One line at the top of the saved data section of a tool's edit page."
   },
-  "templates.edit.assetsCopies": {
-    "message": "Shared and downloaded copies too.",
-    "description": "One line in the stored files section of artifact settings, after the list of stored files. It warns that deleting a stored file also affects copies of the artifact that were shared or downloaded."
-  },
   "templates.actionSettings.agentAccessNoteApproved": {
     "message": "Use Save access to apply changes.",
     "description": "Help under the Agent access heading in the App actions panel, once the actions are approved. The button is named Save access."
@@ -4198,5 +4194,9 @@
   "templates.partials.firstTagHelp": {
     "message": "Tags help you find this artifact again.",
     "description": "One line in the Tags section of artifact settings when the artifact has no tags yet, under the empty-tags line."
+  },
+  "templates.edit.discardShort": {
+    "message": "Discard",
+    "description": "Visible label of the button in the saved-data dirty bar that throws unsaved saved-data edits away. Its accessible name is the fuller Discard data edits."
   }
 }

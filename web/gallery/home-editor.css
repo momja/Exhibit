@@ -10,7 +10,7 @@
 .home-editor .form-help,.home-editor .muted{color:var(--color-ink-mid);line-height:1.5}
 .home-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
 .home-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-6)}
-.home-source,.home-preview{display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.home-source,.home-preview{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
 .home-source textarea{min-height:260px;height:100%;tab-size:2;line-height:1.5}
 .home-preview select{align-self:start}
 .home-preview .btn{align-self:flex-start}
@@ -65,3 +65,9 @@
 .home-back-row{margin-bottom:var(--space-4)}
 .home-generation{flex:1 1 100%}
 .home-generation [data-home-editor-target="generationStatus"]:empty{display:none}
+
+.home-back-btn{background:transparent;border-color:transparent;color:var(--brand-blue);padding-inline:0;width:auto}
+.home-back-btn:hover{background:transparent;border-color:transparent;text-decoration:underline}
+.home-actions.home-back-row>*{width:auto}
+.home-starter label{display:flex;flex-direction:column;gap:var(--space-2);flex:1 1 12rem}
+#home-status{margin:0}

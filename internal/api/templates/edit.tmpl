@@ -215,7 +215,7 @@
            buttons appear only while edits are unsaved. */}}
       <div class="state-savebar" id="state-savebar">
         <span id="state-status" class="text-sm muted" role="status"></span>
-        <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x"></i> <span class="state-savebar-label">{{msg "templates.edit.discardData"}}</span></button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x"></i> <span class="state-savebar-label">{{msg "templates.edit.discardShort"}}</span></button>
         <button type="button" class="btn btn-sm btn-sec" id="state-save" hidden aria-label="{{msg "templates.edit.saveData"}}"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.saveData"}}</span></button>
       </div>
       <div class="state-transfers">
@@ -243,7 +243,6 @@
     <h2 id="assets-panel-title" tabindex="-1">{{msg "templates.edit.storedAssets"}}</h2>
     <div class="panel-body">
       <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
-      <p class="form-help">{{msg "templates.edit.assetsCopies"}}</p>
       <div class="assets-transfers">
         <div class="btn-row assets-transfer-buttons">
           <button type="button" class="btn btn-sm btn-sec" id="assets-export"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export"}}</button>

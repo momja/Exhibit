@@ -219,6 +219,10 @@ import { msg } from './messages.js';
 
   function setStatus(text) {
     statusEl.textContent = text;
+    // The routine dirty message duplicates the header status; phone CSS
+    // keeps it live-only so the dirty bar stays one row. Real messages
+    // (errors, results) stay visible, on a row of their own if needed.
+    statusEl.dataset.routine = text === msg('state.unsaved') ? 'true' : 'false';
     syncSaveBar();
     editorChanged();
   }
