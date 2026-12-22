@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
+import { RENDER, loadSubject, openArtifact, queryFor } from './modify-ring.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const { values: options } = parseArgs({ options: {
@@ -27,8 +28,6 @@ const { values: options } = parseArgs({ options: {
   json: { type: 'string' },
 } });
 
-const HOST = 'http://host.test';
-const RENDER = 'http://render.test';
 const VIEWS = [{ name: 'phone', width: 390, height: 720 }, { name: 'desktop', width: 1100, height: 760 }];
 const MAX_SCROLLS = 3;
 const TARGETS_PER_KIND = 6;
@@ -76,32 +75,6 @@ function drawRing(box, roll) {
     const y = reach * height / 2 * Math.sign(sin) * Math.abs(sin) ** (2 / power);
     return { x: cx + x - y * tilt, y: cy + y + x * tilt };
   });
-}
-
-// ------------------------------------------------------------- code under test
-async function loadSubject(root) {
-  const geometry = await import(path.resolve(root, 'web/gallery/modify-geometry.js'));
-  const go = readFileSync(path.join(root, 'internal/render/snippet.go'), 'utf8');
-  const template = name => go.match(new RegExp('const ' + name + ' = `([\\s\\S]*?)`'))[1];
-  const drawing = 'rasterizeMark(node, finishReply, expired);';
-  const capture = template('modifyCaptureTemplate').replace('%s', '1').replaceAll('%%', '%');
-  if (!capture.includes(drawing)) throw new Error('The mark picture call moved; update the benchmark');
-  // Pictures do not affect the choice and take most of each reply's time.
-  const script = template('snippetTemplate').replace('%q', JSON.stringify(HOST))
-    .replace('%s', () => capture.replace(drawing, 'reply.took = performance.now() - ringStarted; finishReply(null);').replace('function answerQuery(data) {', 'var ringStarted; function answerQuery(data) { ringStarted = performance.now();'));
-  return { geometry, script };
-}
-
-// The same query modify-marks.js sends for a finished stroke.
-function queryFor(geometry, points, view) {
-  const stroke = geometry.strokeOf(points);
-  const verdict = geometry.classifyStrokes([stroke]);
-  const rect = geometry.clampRectToViewport(geometry.padRect(stroke.box, 4), view);
-  if (!rect) return null;
-  const query = verdict.gesture === 'point' || verdict.gesture === 'arrow'
-    ? { kind: 'point', tip: verdict.tip, rect } : { kind: 'region', rect };
-  if (verdict.outline) query.outline = verdict.outline;
-  return { gesture: verdict.gesture, query };
 }
 
 // ------------------------------------------------------------------- the pages
@@ -235,20 +208,6 @@ function installTruth() {
   };
 }
 
-// The host half: post each query to the frame and collect the correlated replies.
-const HOST_PAGE = `<!doctype html><style>html,body{margin:0}iframe{border:0;width:100vw;height:100vh;display:block}</style>
-<iframe src="${RENDER}/"></iframe><script>
-window.ask = queries => new Promise(resolve => {
-  const replies = new Array(queries.length); let left = queries.length;
-  const take = event => {
-    if (!event.data || event.data.__exSnippet !== 'modify-result') return;
-    replies[event.data.requestId.slice(1)] = event.data;
-    if (!--left) { removeEventListener('message', take); resolve(replies.map(reply => ({ took: reply.took, selectors: (reply.elements || []).map(e => e.selector) }))); }
-  };
-  addEventListener('message', take);
-  queries.forEach((query, i) => frames[0].postMessage({ __exSnippet: 'modify-query', requestId: 'r' + i, query }, '*'));
-});</script>`;
-
 function pick(targets, roll) {
   const byKind = Map.groupBy(targets, target => target.kind);
   return [...byKind.values()].flatMap(list => {
@@ -265,16 +224,9 @@ async function measure(browser, subject, source, view) {
       if (location.host !== host) return;
       for (const [key, value] of Object.entries(state)) localStorage.setItem(key, JSON.stringify(value));
     }, { host: new URL(RENDER).host, state: source.state });
-    await context.route('**/*', route => {
-      const url = route.request().url();
-      if (url === `${HOST}/`) return route.fulfill({ contentType: 'text/html', body: HOST_PAGE });
-      if (url === `${RENDER}/`) return route.fulfill({ contentType: 'text/html', body: subject.script + source.html });
-      return route.abort();
-    });
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date('2026-06-15T12:00:00Z'));
-    await page.goto(`${HOST}/`);
-    const frame = page.frame({ url: `${RENDER}/` });
+    const frame = await openArtifact(page, subject, source.html);
     await frame.evaluate(installTruth);
     const results = [];
     for (let scroll = 0; scroll < MAX_SCROLLS; scroll++) {

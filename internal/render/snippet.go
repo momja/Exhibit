@@ -417,10 +417,18 @@ const modifyCaptureTemplate = `
   }
 
   function outlineBounds(polygon) {
-    var xs = polygon.map(function(p) { return p.x; });
-    var ys = polygon.map(function(p) { return p.y; });
-    var x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
-    return { x: x, y: y, width: Math.max.apply(null, xs) - x, height: Math.max.apply(null, ys) - y };
+    return unionBoxes(polygon.map(function(p) { return { x: p.x, y: p.y, width: 0, height: 0 }; }));
+  }
+
+  function unionBoxes(boxes) {
+    var left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    boxes.forEach(function(box) {
+      left = Math.min(left, box.x);
+      top = Math.min(top, box.y);
+      right = Math.max(right, box.x + box.width);
+      bottom = Math.max(bottom, box.y + box.height);
+    });
+    return { x: left, y: top, width: right - left, height: bottom - top };
   }
 
   var LASSO_PROBE_STEPS = 13;
@@ -455,8 +463,14 @@ const modifyCaptureTemplate = `
   var LEFT_OUT_REACH = 0.85;
   var LEFT_OUT_SMALL_REACH = 0.60;
   var LEFT_OUT_SMALL_SHARE = 0.10;
-  // Measuring what is visible stops here, and larger subtrees use their boxes.
+  // Limits on the work one ring can ask of an artifact, however large or deep.
+  // Past them a subtree is taken as its box, and children no probe found are
+  // not looked for.
+  var MAX_LASSO_LIT = 800;
   var MAX_LASSO_MEASURED = 1500;
+  var MAX_LASSO_CHILD_CHECKS = 384;
+  var MAX_LASSO_DEPTH = 200;
+  var MAX_OUTLINE_MEASURED = 500;
 
   function lassoThreshold(rect, polygon) {
     var small = Math.max(rect.width, rect.height) <= LASSO_SMALL_TARGET_PX &&
@@ -505,12 +519,41 @@ const modifyCaptureTemplate = `
       }
     }
     if (!counts.size) return [];
-    var choices = [], probeHits = [], containingHits = [];
-    var enclosure = enclosures(polygon, bounds);
-    lassoCandidates(counts).forEach(function(count, node) {
+    var choices = enclosedChoices(litNodes(counts), polygon, bounds);
+    if (choices.length) return bestFit(choices, bounds);
+    return crossedHits(counts, insideCount, polygon, bounds);
+  }
+
+  // litNodes orders what the probes saw, and everything around it, from the
+  // deepest up. Hidden and covered elements never appear. Small things are
+  // measured before a large page can use up the budget.
+  function litNodes(counts) {
+    var depths = new Map();
+    counts.forEach(function(count, node) {
+      var path = [];
+      for (; node && node !== document.documentElement && !depths.has(node); node = node.parentElement) path.push(node);
+      var depth = node ? depths.get(node) || 0 : 0;
+      while (path.length) depths.set(path.pop(), ++depth);
+    });
+    var deepest = Array.from(depths).sort(function(a, b) { return b[1] - a[1]; }).slice(0, MAX_LASSO_LIT);
+    return new Set(deepest.map(function(entry) { return entry[0]; }));
+  }
+
+  function enclosedChoices(lit, polygon, bounds) {
+    var enclosure = enclosures(lit, polygon, bounds), choices = [];
+    lit.forEach(function(node) {
       var held = enclosure(node);
       if (held.whole) choices.push([held.whole]);
       if (held.parts.length > 1) choices.push(held.parts);
+    });
+    return choices;
+  }
+
+  // crossedHits answers for a ring that encloses nothing: a word in a line, or
+  // part of a chart.
+  function crossedHits(counts, insideCount, polygon, bounds) {
+    var probeHits = [], containingHits = [];
+    lassoCandidates(counts).forEach(function(count, node) {
       var visible = clipRect(node.getBoundingClientRect());
       if (!visible) return;
       var area = areaOf(visible);
@@ -528,10 +571,6 @@ const modifyCaptureTemplate = `
       if (enoughProbes) probeHits.push(hit);
       if (containsRing) containingHits.push(hit);
     });
-    // The page itself is never a target, but a ring can hold several of its parts.
-    var pageParts = enclosure(document.body).parts;
-    if (pageParts.length > 1) choices.push(pageParts);
-    if (choices.length) return bestFit(choices, bounds);
     if (probeHits.length) return rankHits(probeHits);
     return rankHits(containingHits).slice(0, 1);
   }
@@ -550,14 +589,9 @@ const modifyCaptureTemplate = `
     return areaOf(rect) * inside / (LASSO_COVERAGE_STEPS * LASSO_COVERAGE_STEPS);
   }
 
-  function unionBoxes(boxes) {
-    return outlineBounds(boxes.reduce(function(corners, box) {
-      return corners.concat([{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y + box.height }]);
-    }, []));
-  }
-
   function paintsItsBox(node, style) {
-    return /^(IMG|CANVAS|VIDEO|IFRAME|SVG|INPUT|SELECT|TEXTAREA|PROGRESS|METER|HR)$/i.test(node.tagName) ||
+    if (/^(path|rect|circle|ellipse|line|polyline|polygon|use|image)$/.test(node.tagName)) return style.fill !== 'none' || style.stroke !== 'none';
+    return /^(IMG|CANVAS|VIDEO|IFRAME|INPUT|SELECT|TEXTAREA|PROGRESS|METER|HR)$/i.test(node.tagName) ||
       !/^(transparent|rgba\(.*, 0\))$/.test(style.backgroundColor) || style.backgroundImage !== 'none' ||
       style.boxShadow !== 'none' || (parseFloat(style.borderLeftWidth) > 0 && parseFloat(style.borderRightWidth) > 0);
   }
@@ -566,11 +600,12 @@ const modifyCaptureTemplate = `
   // fills, or null when it shows nothing. A heading's box runs the width of its
   // column, but only its words are there to be ringed. Extents run past the
   // viewport, so a long list is not mistaken for the rows on screen.
-  function visibleExtents() {
-    var known = new Map();
+  function visibleExtents(budget) {
+    var known = new Map(), depth = 0;
     function measure(node) {
       var own = cleanRect(node.getBoundingClientRect());
-      if (known.size > MAX_LASSO_MEASURED) return own;
+      if (node.childNodes.length > budget || depth > MAX_LASSO_DEPTH) return own;
+      budget -= node.childNodes.length;
       var style = getComputedStyle(node);
       if (style.display === 'none' || Number(style.opacity) === 0) return null;
       var shown = style.visibility === 'visible';
@@ -579,7 +614,7 @@ const modifyCaptureTemplate = `
       for (var i = 0; i < node.childNodes.length; i++) {
         var child = node.childNodes[i], box = null;
         if (child.nodeType === 1) box = extentOf(child);
-        else if (shown && child.nodeType === 3 && child.data.trim()) {
+        else if (shown && isWords(child)) {
           var range = document.createRange();
           range.selectNodeContents(child);
           box = cleanRect(range.getBoundingClientRect());
@@ -588,16 +623,21 @@ const modifyCaptureTemplate = `
       }
       if (!boxes.length) return null;
       var extent = unionBoxes(boxes);
-      return style.overflow === 'visible' ? extent : own && intersectBoxes(extent, own);
+      return style.overflow === 'visible' || !own ? extent : intersectBoxes(extent, own);
     }
     function extentOf(node) {
       if (!known.has(node)) {
-        known.set(node, null);
+        depth++;
         known.set(node, measure(node));
+        depth--;
       }
       return known.get(node);
     }
     return extentOf;
+  }
+
+  function isWords(node) {
+    return node.nodeType === 3 && node.data.trim() !== '';
   }
 
   function isLeftOut(extent, bounds) {
@@ -610,34 +650,57 @@ const modifyCaptureTemplate = `
   // enclosures returns a lookup for what the ring holds of an element: the
   // element itself when it is enclosed, and otherwise as few of its descendants
   // as name what is, whole children before the pieces of those it cuts.
-  function enclosures(polygon, bounds) {
-    var extentOf = visibleExtents(), known = new Map();
-    function hitOn(node, extent) {
-      var visible = clipRect(extent), overlap = visible && intersectBoxes(visible, bounds);
-      if (!overlap) return null;
-      return { node: node, rect: visible, coverage: outlineAreaInBox(overlap, polygon) / areaOf(extent) };
+  // held says that nothing the element shows was left outside.
+  function enclosures(lit, polygon, bounds) {
+    var extentOf = visibleExtents(MAX_LASSO_MEASURED), known = new Map();
+    var checks = MAX_LASSO_CHILD_CHECKS, depth = 0;
+    // A child between the probes still counts if it is what shows at its middle.
+    function isShowing(child, overlap) {
+      if (lit.has(child)) return true;
+      var node = hitAt(overlap.x + overlap.width / 2, overlap.y + overlap.height / 2);
+      return !!node && child.contains(node);
     }
     function inspect(node) {
-      var extent = extentOf(node), hit = extent && hitOn(node, extent);
-      if (!hit) return { whole: null, parts: [], leavesOut: false };
-      var parts = [], omitted = 0, leavesOut = false;
-      for (var i = 0; i < node.children.length; i++) {
-        var child = node.children[i];
-        if (!extentOf(child)) continue;
-        var held = enclosure(child);
-        if (!held.whole) {
-          omitted++;
-          leavesOut = leavesOut || held.leavesOut || isLeftOut(extentOf(child), bounds);
+      var extent = extentOf(node), visible = extent && clipRect(extent);
+      var overlap = visible && intersectBoxes(visible, bounds);
+      var coverage = overlap ? outlineAreaInBox(overlap, polygon) / areaOf(extent) : 0;
+      var parts = [], omits = false, leavesOut = false, children = depth > MAX_LASSO_DEPTH ? [] : node.children;
+      for (var i = 0; i < children.length; i++) {
+        var child = children[i];
+        if (!lit.has(child) && checks-- <= 0) continue;
+        var seen = extentOf(child);
+        if (!seen && !lit.has(child)) continue;
+        var inRing = seen && intersectBoxes(seen, bounds);
+        if (!lit.has(child) && !inRing) {
+          omits = true;
+          continue;
         }
-        parts = parts.concat(held.whole || held.parts);
+        if (inRing && !isShowing(child, inRing)) continue;
+        var inside = enclosure(child);
+        if (!inside.held) {
+          omits = true;
+          leavesOut = leavesOut || inside.leavesOut || (!!seen && isLeftOut(seen, bounds));
+        }
+        (inside.whole ? [inside.whole] : inside.parts).forEach(function(part) { parts.push(part); });
       }
+      var covered = !!extent && !leavesOut && coverage >= lassoThreshold(extent, polygon);
       // An oval can cut the empty ends off a row and still hold all of it.
-      var complete = parts.length > 1 && !omitted;
-      var enclosed = complete || (!leavesOut && hit.coverage >= lassoThreshold(extent, polygon));
-      return { whole: enclosed ? hit : null, parts: complete && !isSurface(node) ? [] : parts, leavesOut: leavesOut };
+      var complete = parts.length > 1 && !omits && !Array.prototype.some.call(node.childNodes, isWords);
+      // The page is not a target, and an element without a box cannot show one.
+      var nameable = !!overlap && !isSurface(node) && !!cleanRect(node.getBoundingClientRect());
+      return {
+        whole: nameable && (covered || complete) ? { node: node, rect: visible, coverage: coverage } : null,
+        parts: nameable && covered && complete ? [] : parts,
+        held: covered || complete,
+        leavesOut: leavesOut
+      };
     }
     function enclosure(node) {
-      if (!known.has(node)) known.set(node, inspect(node));
+      if (!known.has(node)) {
+        depth++;
+        known.set(node, inspect(node));
+        depth--;
+      }
       return known.get(node);
     }
     return enclosure;
@@ -662,7 +725,7 @@ const modifyCaptureTemplate = `
     choices.forEach(function(hits) {
       var stray = misfit(ring, unionBoxes(hits.map(function(hit) { return hit.rect; })), hits.length > 1);
       // Of elements that look the same, the outermost comes with all its parts.
-      var wraps = best && hits.length === 1 && stray === best.stray && hits[0].node.contains(best.hits[0].node);
+      var wraps = best && hits.length === 1 && Math.abs(stray - best.stray) < 0.001 && hits[0].node.contains(best.hits[0].node);
       if (!best || stray < best.stray || wraps) best = { hits: hits, stray: stray };
     });
     return best.hits.sort(function(a, b) {
@@ -879,30 +942,21 @@ const modifyCaptureTemplate = `
     return box;
   }
 
-  // seenInset is where an element's visible content sits in its box, so the
-  // outline shows what was ringed rather than the empty width beside it.
-  function seenInset(node, own) {
-    var seen = visibleExtents()(node) || { x: own.left, y: own.top, width: own.width, height: own.height };
-    return { x: seen.x - own.left, y: seen.y - own.top, width: seen.width, height: seen.height, ownWidth: own.width, ownHeight: own.height };
-  }
-
   // syncOutlines follows the live nodes, so an outline never describes stale
-  // geometry after a scroll or a reflow. Scrolling keeps an element's size, so
-  // its content is only measured again when that changes.
+  // geometry after a scroll or a reflow. They show what was
+  // ringed rather than the empty width beside it.
   function syncOutlines() {
-    var height = window.innerHeight || 0;
+    var height = window.innerHeight || 0, extentOf = visibleExtents(MAX_OUTLINE_MEASURED);
     for (var i = 0; i < outlinePairs.length; i++) {
       var pair = outlinePairs[i], box = pair.box;
       if (!pair.node || !pair.node.isConnected) { box.style.display = 'none'; continue; }
-      var r = pair.node.getBoundingClientRect();
-      if (!(r.width > 0) || !(r.height > 0) || r.bottom < 0 || r.top > height) { box.style.display = 'none'; continue; }
-      var inset = pair.inset;
-      if (!inset || inset.ownWidth !== r.width || inset.ownHeight !== r.height) inset = pair.inset = seenInset(pair.node, r);
+      var r = extentOf(pair.node);
+      if (!r || r.y + r.height < 0 || r.y > height) { box.style.display = 'none'; continue; }
       box.style.display = 'block';
-      box.style.left = r.left + inset.x + 'px';
-      box.style.top = r.top + inset.y + 'px';
-      box.style.width = inset.width + 'px';
-      box.style.height = inset.height + 'px';
+      box.style.left = r.x + 'px';
+      box.style.top = r.y + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
     }
   }
 
@@ -922,9 +976,8 @@ const modifyCaptureTemplate = `
     }
     while (outlinePairs.length > wanted.length) outlinePairs.pop().box.remove();
     for (var k = 0; k < wanted.length; k++) {
-      if (!outlinePairs[k]) outlinePairs.push({ node: null, inset: null, box: createOutline() });
+      if (!outlinePairs[k]) outlinePairs.push({ node: null, box: createOutline() });
       outlinePairs[k].node = wanted[k];
-      outlinePairs[k].inset = null;
     }
     syncOutlines();
   }

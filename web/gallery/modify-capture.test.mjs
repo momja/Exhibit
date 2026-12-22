@@ -90,7 +90,7 @@ function scene(populate, { width = 450, height = 400, devicePixelRatio = 1, pict
       const before = replies.length;
       hitTests = 0;
       for (const listener of handlers) listener(message);
-      assert.ok(hitTests <= 169, `bounded probe count: ${hitTests}`);
+      assert.ok(hitTests <= 169 + 384, `bounded probe count: ${hitTests}`);
       return replies[before];
     },
   };
