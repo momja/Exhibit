@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The permissions row value, most important first: awaiting sites, then
-// open access, then whatever is actually allowed, and "Asks first" only
+// The permissions row value, most important first: open access, then
+// awaiting sites, then whatever is actually allowed, and "Asks first" only
 // when nothing at all is allowed.
 func TestPermissionsValueComposesAllowedEverything(t *testing.T) {
 	loc := messages.EnglishUS
@@ -30,6 +30,7 @@ func TestPermissionsValueComposesAllowedEverything(t *testing.T) {
 		{"no sites but AI and features", false, 0, 0, 3, true, "AI · 3 features", false},
 		{"awaiting wins over everything", false, 1, 2, 1, true, "2 sites to review", true},
 		{"any site wins over allowed", true, 1, 0, 1, true, "Any site", true},
+		{"any site wins over awaiting sites", true, 1, 2, 1, true, "Any site", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

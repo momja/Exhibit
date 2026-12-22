@@ -271,10 +271,18 @@ originLists.addEventListener('htmx:config:request', function(e) {
 // block rows alone — so Save deletes these through the per-origin route.
 // Collected here and applied there, like every other edit on this page.
 let forgotten = [];
+let pendingOriginFocus = null;
 originLists.addEventListener('click', function(e) {
   const btn = e.target.closest('button[data-action]');
   if (!btn) return;
   const origin = btn.closest('.allowlist-row').dataset.origin;
+  // The lists re-render from the server draft after this click: remember
+  // where focus belonged so the swap can put it on the next Allow (or the
+  // heading) instead of dropping it on <body>.
+  if (btn.dataset.action === 'allow') {
+    const allows = [...document.querySelectorAll('[data-action="allow"]')];
+    pendingOriginFocus = { origin, index: Math.max(0, allows.indexOf(btn)) };
+  }
   switch (btn.dataset.action) {
     case 'remove': allowlist = allowlist.filter(o => o !== origin); break;
     case 'allow': if (!allowlist.includes(origin)) allowlist.push(origin); break;
@@ -282,6 +290,18 @@ originLists.addEventListener('click', function(e) {
     default: return;
   }
   renderSecurityPanel();
+});
+document.addEventListener('htmx:after:swap', function(e) {
+  if (!pendingOriginFocus || !e.target.closest?.('#security-panel')) return;
+  const allows = [...document.querySelectorAll('[data-action="allow"]')];
+  // Two regions refresh in parallel (awaiting sites, then the lists): only
+  // act once the clicked origin is actually gone, or the first swap would
+  // focus the stale button the second swap is about to replace.
+  if (allows.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
+  const next = allows[pendingOriginFocus.index] || allows[pendingOriginFocus.index - 1];
+  pendingOriginFocus = null;
+  if (next) next.focus({ preventScroll: true });
+  else document.getElementById('security-panel-title')?.focus({ preventScroll: true });
 });
 
 document.getElementById('al-add-btn').addEventListener('click', function() {
@@ -321,11 +341,13 @@ function renderSecurityPanel() {
   // One rule, mirrored from permissionsValue in settingsnav.go: awaiting
   // sites, then open access (both attention), then whatever is allowed.
   let attention = false;
-  if (unapproved.length > 0) {
-    summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length });
-    attention = true;
-  } else if (networkUnrestricted) {
+  // Unrestricted beats awaiting sites: with Any site on there is no review
+  // left to do, so counting one would be a false value.
+  if (networkUnrestricted) {
     summaryEl.textContent = msg('settingsNav.anySite');
+    attention = true;
+  } else if (unapproved.length > 0) {
+    summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length });
     attention = true;
   } else {
     const parts = [];
@@ -501,7 +523,6 @@ async function save() {
     showSection('widget-panel');
     return false;
   }
-  status.textContent = msg("edit.saved");
   // If the edited body changed the network footprint, the server re-ran the
   // scan and returned it. Re-run the explicit-approval flow so the user can
   // review/enable new origins — the same gate ingest uses. The allowlist is
@@ -828,12 +849,25 @@ renderSecurityPanel();
 if (document.body.dataset.editorReturnUrl && window.history?.replaceState) {
   const address = new URL(location.href);
   address.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
-  window.history.replaceState(window.history.state, '', address);
+  // Keep only the settings navigation's own state: copying history.state
+  // wholesale would carry a foreign owner's marker into our entries.
+  const { htmx, ...ownState } = window.history.state || {};
+  window.history.replaceState(ownState, '', address);
 }
 document.querySelector('[data-delete-artifact]')?.addEventListener('click', deleteArtifact);
-document.getElementById('title').addEventListener('input', () => {
-  document.getElementById('edit-title').textContent = document.getElementById('title').value || msg("edit.untitled");
+const titleField = document.getElementById('title');
+function autosizeTitle() {
+  // A long title stays readable: the field grows with its lines instead
+  // of scrolling a single line sideways.
+  titleField.style.height = 'auto';
+  titleField.style.height = titleField.scrollHeight + 'px';
+}
+titleField.addEventListener('input', () => {
+  document.getElementById('edit-title').textContent = titleField.value || msg("edit.untitled");
+  autosizeTitle();
+  editorChanged();
 });
+autosizeTitle();
 // Existing approval controls are rendered by the legacy footprint panel.
 Object.assign(window, {approveOrigins, finishEdit});
 

@@ -34,7 +34,6 @@
 </dialog>{{end}}
 
 {{define "editVersionRows"}}
-<p class="version-help">{{msg "templates.editVersionRows.count" "count" (len .Versions)}}</p>
 {{range .Versions}}<div class="version-row" data-seq="{{.Seq}}">
   <span class="version-seq">{{msg "templates.common.versionLabel" "version" .Seq}}</span>
   <span class="version-what"><strong>{{.Label}}</strong>{{if .Message}} <span class="muted">— {{.Message}}</span>{{end}}</span>

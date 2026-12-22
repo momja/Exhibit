@@ -58,13 +58,22 @@ export default class SettingsNavigationController extends Controller {
       if (this.available.has(id)) this.openSection(id, true);
     }, { signal });
     document.body.addEventListener('exhibit:editor-changed', () => this.markUnsaved(), { signal });
+    // Typing in an editor (source, glance) or the title fires input long
+    // before any control's editorChanged(): the index markers must follow
+    // keystrokes, not wait for a change elsewhere.
+    document.body.addEventListener('input', () => this.markUnsaved(), { signal });
     this.element.addEventListener('htmx:after:swap', event => this.syncRowValues(event), { signal });
     this.onBreakpoint = () => this.apply();
     this.wide.addEventListener?.('change', this.onBreakpoint);
 
     this.element.classList.add('settings-nav-on');
     this.current = this.sectionFromURL();
-    this.openedFromIndex = !this.current;
+    // This entry starts here: nothing this session pushed sits behind it,
+    // so its own state records that a section on it has no index behind.
+    // htmx history is off on this page (the edit template's htmx-config),
+    // so no foreign state is ours to preserve or to trip over.
+    this.atIndexEntry = !this.current;
+    history.replaceState({ exhibitSection: this.current, exhibitBehindIndex: false }, '', location.href);
     this.apply();
     if (this.current) this.alignSection();
     this.markUnsaved();
@@ -112,9 +121,19 @@ export default class SettingsNavigationController extends Controller {
   }
 
   openSection(id, focus) {
+    // Showing the section already showing must not push a duplicate entry:
+    // a failed save that jumps to the source you are already reading would
+    // otherwise leave a phantom entry for Back to land on.
+    if (this.current === id && location.hash === '#' + id) {
+      this.show(id, { focus });
+      return;
+    }
     const url = new URL(location.href);
     url.hash = id;
-    history.pushState(history.state, '', url);
+    // Our entries carry only our own state, and record whether the entry
+    // behind this one is the index, so the phone Settings control can
+    // tell a plain Back from a replace on any later resize.
+    history.pushState({ exhibitSection: id, exhibitBehindIndex: this.atIndexEntry }, '', url);
     this.show(id, { focus });
   }
 
@@ -122,15 +141,18 @@ export default class SettingsNavigationController extends Controller {
     if (this.wide.matches || !this.current || event.defaultPrevented ||
         event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (this.openedFromIndex) {
+    if (history.state?.exhibitBehindIndex) {
       // The index entry is right behind this section's; going back to it
       // keeps Forward able to reopen the section.
       history.back();
       return;
     }
+    // No index behind this entry (a deep link, a resize to a phone, a
+    // jump from a failed save): replace it with the index so Settings
+    // always lands there and never leaves the page.
     const url = new URL(location.href);
     url.hash = '';
-    history.replaceState(history.state, '', url);
+    history.replaceState({ exhibitSection: null, exhibitBehindIndex: false }, '', url);
     this.show(null, { focusRow: this.current });
   }
 
@@ -147,13 +169,13 @@ export default class SettingsNavigationController extends Controller {
 
   show(id, { focus = false, focusRow = null } = {}) {
     this.current = id;
+    this.atIndexEntry = !id;
     this.apply();
-    if (!this.effective(id) && !this.wide.matches) this.openedFromIndex = true;
     if (focusRow && this.wide.matches === false) {
       this.row(focusRow)?.focus({ preventScroll: true });
     } else if (focus) {
       this.heading(this.effective(id))?.focus({ preventScroll: true });
-      window.scrollTo(0, 0);
+      this.alignSection();
     }
   }
 
@@ -226,7 +248,11 @@ export default class SettingsNavigationController extends Controller {
       dirty.add(area === 'state' ? 'state-panel' : area === 'home-screen' ? 'home-screen' : area);
     }
     for (const marker of this.element.querySelectorAll('[data-settings-unsaved]')) {
-      marker.hidden = !dirty.has(marker.dataset.settingsUnsaved);
+      const area = marker.dataset.settingsUnsaved;
+      // Ticked-but-unapplied action choices are unsaved too; their own
+      // controller records that on the row between our recomputes.
+      const actionsPending = area === 'actions-panel' && this.row(area)?.dataset.pending === '1';
+      marker.hidden = !dirty.has(area) && !actionsPending;
     }
   }
 
@@ -256,8 +282,14 @@ export default class SettingsNavigationController extends Controller {
     if (!event || event.target.id === 'assets-rows') {
       const rows = document.querySelectorAll('#assets-rows .asset-row').length;
       const count = document.querySelector('#assets-rows .assets-count')?.textContent.trim();
+      const settled = document.querySelector('#assets-rows .assets-empty, #assets-rows .asset-row');
       const value = this.value('assets-panel');
-      if (value && count) value.textContent = rows ? count : msg('settingsNav.none');
+      if (value && settled) value.textContent = rows ? count : msg('settingsNav.none');
+    }
+    if (event?.target?.id === 'versions-rows' || (!event && document.querySelector('#versions-rows .version-row'))) {
+      const count = document.querySelectorAll('#versions-rows .version-row').length;
+      const value = this.value('versions-panel');
+      if (value) value.textContent = msg('settingsNav.versions', { count });
     }
     if (!event || event.target.closest?.('#actions-panel-body')) {
       const carrier = document.querySelector('#actions-panel-body [data-action-status]');

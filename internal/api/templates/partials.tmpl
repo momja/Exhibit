@@ -136,7 +136,7 @@
   <div class="version-viewer-bar" role="status">
     <i class="ph ph-eye" aria-hidden="true"></i>
     <div class="version-viewer-text">
-      <div class="version-viewer-what">{{msgHTML "templates.partials.viewing" "version" (tag "strong" (msg "templates.common.versionLabel" "version" .Seq))}} <span class="version-viewer-meta">· {{.Label}}{{if .Message}} — {{.Message}}{{end}} · <time datetime="{{.WhenISO}}">{{.When}}</time></span></div>
+      <div class="version-viewer-what" tabindex="-1">{{msgHTML "templates.partials.viewing" "version" (tag "strong" (msg "templates.common.versionLabel" "version" .Seq))}} <span class="version-viewer-meta">· {{.Label}}{{if .Message}} — {{.Message}}{{end}} · <time datetime="{{.WhenISO}}">{{.When}}</time></span></div>
       <div class="version-viewer-note">{{msg "templates.partials.previewNote"}}</div>
     </div>
     <div class="version-viewer-actions">
@@ -491,9 +491,8 @@
   {{if not .Loaded}}
     <p class="form-help">{{msg "templates.partials.loadingAssets"}}</p>
   {{else if .Assets}}
-    <p class="form-help">{{msg "templates.edit.assetsHelp"}} {{msg "templates.edit.assetsImmediate"}}</p>
+    <p class="form-help">{{msg "templates.edit.assetsHelp"}}</p>
     <p class="form-help assets-count">{{msg "templates.partials.assetsCount" "count" (len .Assets) "bytes" (number .TotalBytes)}}</p>
-    <p class="form-help">{{msg "templates.edit.assetsDeleteHelp"}}</p>
     {{range .Assets}}
       <div class="asset-row">
         <span class="asset-main">

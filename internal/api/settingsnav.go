@@ -41,17 +41,19 @@ type settingsNavRow struct {
 }
 
 // permissionsValue is the one rule for the Permissions row, most
-// important first: sites awaiting a decision, then open network access
+// important first: open network access, then sites awaiting a decision
 // (both attention), then whatever is actually allowed — sites, AI, and
 // the count of other allowed features — and only when nothing at all is
 // allowed, that it asks first. otherFeatures counts downloads, clipboard,
 // external links, camera, microphone and location (AI names itself).
 func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved bool) (string, bool) {
+	// Unrestricted beats awaiting sites: with Any site on there is no
+	// review left to do, so counting one would be a false value.
 	switch {
-	case unapproved > 0:
-		return messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), true
 	case networkUnrestricted:
 		return messages.Text(loc, "server.api.settingsNav.anySite"), true
+	case unapproved > 0:
+		return messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), true
 	}
 	parts := []string{}
 	if allowlist > 0 {

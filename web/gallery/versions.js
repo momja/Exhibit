@@ -47,8 +47,19 @@ import { msg } from './messages.js';
 
   // The slot's contents are swapped in by htmx, so an opened viewer may sit well
   // above the row whose View was pressed.
-  slot.addEventListener('htmx:after:swap', function () {
-    if (slot.scrollIntoView) slot.scrollIntoView({ block: 'nearest' });
+  function viewerShown() {
+    // Bring the preview itself into view (it swaps in above a long list)
+    // and land focus on what it is, so looking starts at the version.
+    if (slot.scrollIntoView) slot.scrollIntoView({ block: 'start' });
+    slot.querySelector('.version-viewer-what')?.focus({ preventScroll: true });
+  }
+  slot.addEventListener('htmx:after:swap', viewerShown);
+  // htmx 4 reports the swap on the triggering element, not the target:
+  // hear it at the panel too, or a View pressed far down the list would
+  // open its preview silently off-screen with focus left behind.
+  panel.addEventListener('htmx:after:swap', function (event) {
+    const target = event.detail?.target || event.detail?.ctx?.target;
+    if (event.target === slot || target === slot || slot.contains(event.target)) viewerShown();
   });
 
   let viewedSeq = null;
@@ -58,6 +69,7 @@ import { msg } from './messages.js';
     if (e.target.closest('[data-action="close-version-viewer"]')) {
       slot.innerHTML = '';
       const back = viewedSeq && panel.querySelector(`[data-action="view"][data-seq="${viewedSeq}"]`);
+      back?.scrollIntoView?.({ block: 'nearest' });
       (back || panel.querySelector('h2'))?.focus?.({ preventScroll: true });
       return;
     }
