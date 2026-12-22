@@ -25,7 +25,7 @@
 
 import { apiFetch } from './api-module.js';
 import { waitForStateOperation, withStateOperation } from './state-operations.js';
-import { registerEditorSection, editorChanged } from './editor-session.js';
+import { announceEditorNotice, registerEditorSection, editorChanged } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
@@ -606,8 +606,12 @@ import { msg } from './messages.js';
     items[b] = t;
   }
 
+  // Protection is monotonic for a page's life (a restore reloads):
+  // the server-rendered note usually carries it, and a successful
+  // approval PUT sets it at once via the event, before its refresh.
+  let protectedNow = false;
   function protectedData() {
-    return !!document.querySelector('#action-protected');
+    return protectedNow || !!document.querySelector('#action-protected');
   }
 
   // The serialization the server confirmed for an entry: what a
@@ -617,11 +621,17 @@ import { msg } from './messages.js';
     try { return JSON.parse(entry.saved); } catch { return entry.saved; }
   }
 
-  document.body.addEventListener('exhibit:protected-data', () => {
+  document.body.addEventListener('exhibit:protected-data', event => {
+    if (event.detail?.protected) protectedNow = true;
     if (!loaded) return;
+    const became = stateDirty() && !strandedDraft;
     if (stateDirty()) strandedDraft = true;
     render();
-    if (strandedDraft) setStatus(msg('state.protectedDraft'));
+    if (strandedDraft) {
+      // One message in both places: beside the rows and in the header.
+      setStatus(msg('state.protectedDraft'));
+      if (became) announceEditorNotice(msg('state.protectedDraft'));
+    }
   });
 
   function readOnlyView(value) {
@@ -659,11 +669,23 @@ import { msg } from './messages.js';
     badge.textContent = (node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge')) + (count ? ' · ' + count : '');
 
     if (protectedData()) {
-      head.append(key, badge);
-      // Only confirmed entries are rows under protection; a key added
-      // here was never saved, so showing it would dress a draft up as
-      // server data. Discard (kept visible) drops it.
+      // The confirmed server value is the row. A draft protection
+      // stranded is still shown — as read-only text labelled not
+      // saved, so the owner can copy what they typed before
+      // discarding it — never dressed as the saved value.
+      const draftStranded = strandedDraft && !entry.deleted &&
+        (entry.saved === null || serialize(entry) !== entry.saved);
+      if (entry.saved !== null || draftStranded) head.append(key, badge);
       if (entry.saved !== null) row.append(head, readOnlyView(shownValue));
+      if (draftStranded) {
+        const draft = el('div', 'state-draft-not-saved');
+        const label = el('div', 'text-sm muted');
+        label.textContent = msg('state.draftNotSaved');
+        const pre = document.createElement('pre');
+        pre.textContent = entry.json ? JSON.stringify(entry.value, null, 2) : String(entry.value);
+        draft.append(label, pre);
+        row.append(draft);
+      }
       return row;
     }
     if (entry.deleted) {
@@ -841,7 +863,7 @@ import { msg } from './messages.js';
     // can read without opening the section. Blank until the first load
     // says what is actually there.
     if (!loaded) { summaryEl.textContent = ''; return; }
-    if (document.querySelector('#action-protected')) { summaryEl.textContent = msg('settingsNav.protected'); return; }
+    if (protectedData()) { summaryEl.textContent = msg('settingsNav.protected'); return; }
     const live = entries.filter(e => !e.deleted).length;
     summaryEl.textContent = live
       ? msg('state.summary', { count: live })
@@ -1014,13 +1036,14 @@ import { msg } from './messages.js';
 
   document.getElementById('state-add-btn').addEventListener('click', addKey);
   document.getElementById('state-retry')?.addEventListener('click', async () => {
+    const retryButton = document.getElementById('state-retry');
     await loadState();
     // The Retry button hid itself when the read landed (or stays for
     // the next try): recover focus onto what replaced it.
     if (loaded) {
-      recoverFocus(document.getElementById('state-add-details')?.querySelector('summary'), document.getElementById('state-panel-title'));
+      recoverFocus(document.getElementById('state-add-details')?.querySelector('summary'), document.getElementById('state-panel-title'), retryButton);
     } else {
-      recoverFocus(document.getElementById('state-retry'), document.getElementById('state-panel-title'));
+      recoverFocus(document.getElementById('state-retry'), document.getElementById('state-panel-title'), retryButton);
     }
   });
   syncAddKeyControls();

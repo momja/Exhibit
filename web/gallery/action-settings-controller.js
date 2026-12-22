@@ -1,14 +1,18 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { announceEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { announceEditorNotice, clearEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
 
 export default class extends Controller {
-  static targets = ['summary', 'status', 'pending', 'access'];
+  static targets = ['summary', 'status', 'pending', 'access', 'retry', 'dropped'];
 
   connect() {
     this.element.addEventListener('change', () => this.syncPending());
+    // The dropped-choices notice belongs to the refresh that dropped
+    // them: the next navigation or edit withdraws it.
+    this.onSectionShown = () => this.clearDroppedNotice();
+    document.body.addEventListener('exhibit:section-shown', this.onSectionShown);
     // Unapplied choices are unsaved work for the leave check and header,
     // but header Save must not apply them silently: it opens this section
     // and says to use the button here. Discard reverts to confirmed.
@@ -38,16 +42,61 @@ export default class extends Controller {
       this.applyPending();
       this.announceDropped();
     });
-    // The approval lock is released when the refreshed summary lands;
-    // a failed refresh must release it too, or the page stays locked.
-    this.element.addEventListener('htmx:afterRequest', event => {
-      if (event.detail?.successful === false) this.releasePendingLock();
+    // htmx 4 names: after:request (detail.ctx.response), error for a
+    // transport failure, finally:request for every outcome. Only a
+    // successful policy response may replace these controls — a 503
+    // or 404 fragment carries no summary and would read as "the
+    // manifest is gone" — so a failed response never swaps (the
+    // HX-Refresh session-recovery path is left to htmx), and the
+    // finally handler releases the freeze and offers Retry, which
+    // re-reads only. Pending choices are untouched by construction:
+    // with no swap, no new summary connects to reinterpret them.
+    this.element.addEventListener('htmx:after:request', event => {
+      const ctx = event.detail?.ctx;
+      if ((ctx?.response?.status ?? 0) >= 400 && !ctx?.hx?.refresh) {
+        event.preventDefault();
+        this.refreshFailed = true;
+      }
     });
-    this.element.addEventListener('htmx:sendError', () => this.releasePendingLock());
+    this.element.addEventListener('htmx:error', () => { this.refreshFailed = true; });
+    this.element.addEventListener('htmx:finally:request', event => {
+      const ctx = event.detail?.ctx;
+      const failed = this.refreshFailed || String(ctx?.status || '').startsWith('error:') || (ctx?.response?.status ?? 0) >= 400;
+      this.refreshFailed = false;
+      if (failed && !ctx?.hx?.refresh) this.onRefreshFailed();
+    });
   }
 
   disconnect() {
+    if (this.onSectionShown) document.body.removeEventListener('exhibit:section-shown', this.onSectionShown);
     this.unregister?.();
+  }
+
+  onRefreshFailed() {
+    // Always release the freeze, keep every last-known control, and
+    // say so beside them. The message names what just succeeded
+    // (an approval, a pause, a save) when the refresh followed one.
+    this.releasePendingLock();
+    const message = this.refreshContext === 'approved' ? msg('actionSettings.refreshFailedApproved')
+      : this.refreshContext === 'paused' ? msg('actionSettings.refreshFailedPaused')
+      : this.refreshContext === 'saved' ? msg('actionSettings.refreshFailedSaved')
+      : msg('actionSettings.refreshFailed');
+    if (this.hasStatusTarget) this.statusTarget.textContent = message;
+    if (this.hasRetryTarget) {
+      this.retryTarget.hidden = false;
+      recoverFocus(this.retryTarget, this.hasStatusTarget ? this.statusTarget : null, this.retryTarget);
+    }
+  }
+
+  retryRefresh() {
+    if (this.hasRetryTarget) this.retryTarget.hidden = true;
+    document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
+  }
+
+  clearDroppedNotice() {
+    if (this.hasDroppedTarget) { this.droppedTarget.textContent = ''; this.droppedTarget.hidden = true; }
+    if (this.droppedMessage) clearEditorNotice(this.droppedMessage);
+    this.droppedMessage = null;
   }
 
   discardChoices() {
@@ -77,6 +126,7 @@ export default class extends Controller {
   }
 
   syncPending() {
+    this.clearDroppedNotice();
     const current = this.choices();
     this.pendingChoices = this.confirmed && !this.sameChoices(current, this.confirmed) ? current : null;
     // A fresh tick makes the previous confirmation stale: it must not
@@ -88,9 +138,12 @@ export default class extends Controller {
     this.applyPending();
   }
 
-  announceDropped() {
-    const text = msg('actionSettings.choicesDropped');
-    if (this.hasStatusTarget) { this.statusTarget.textContent = text; return; }
+  announceDropped(text = msg('actionSettings.choicesDropped')) {
+    this.droppedMessage = text;
+    // Beside the Actions heading, where the choice vanished — not at
+    // the foot of the panel. The section itself is gone only when no
+    // summary landed, and then the page-level message carries it.
+    if (this.hasDroppedTarget) { this.droppedTarget.textContent = text; this.droppedTarget.hidden = false; return; }
     // The Actions section itself is gone, so nowhere inside it can
     // carry the notice: the page-level live message does, and focus
     // lands where the user actually is once navigation has fallen
@@ -124,9 +177,16 @@ export default class extends Controller {
   // Each new summary carrier arrives with the source and approval
   // generation for its own set of controls after an htmx swap.
   summaryTargetConnected(summary) {
+    // A successful policy response: any refresh-failure offer is
+    // spent, and a fresh summary supersedes an older dropped notice.
+    this.refreshContext = null;
+    if (this.hasRetryTarget) this.retryTarget.hidden = true;
+    this.clearDroppedNotice();
     // What the server just rendered is the confirmed state.
     this.confirmed = this.choices();
     let dropped = false;
+    let droppedGrants = 0;
+    let modifyDropped = false;
     if (this.pendingChoices) {
       // Choices for grants (or a Modify switch) this refresh no longer
       // offers are dropped with the manifest change that removed them,
@@ -134,8 +194,9 @@ export default class extends Controller {
       const offered = new Set([...this.element.querySelectorAll('input[name=grant]')].map(box => box.value));
       const modifyOffered = !!this.element.querySelector('input[name=modify]');
       const kept = this.pendingChoices.grants.filter(grant => offered.has(grant));
-      dropped = kept.length !== this.pendingChoices.grants.length ||
-        (!modifyOffered && this.pendingChoices.modify !== null);
+      droppedGrants = this.pendingChoices.grants.length - kept.length;
+      modifyDropped = !modifyOffered && this.pendingChoices.modify !== null;
+      dropped = droppedGrants > 0 || modifyDropped;
       if (dropped) {
         this.pendingChoices = { modify: modifyOffered ? this.pendingChoices.modify : null, grants: kept };
       }
@@ -147,9 +208,12 @@ export default class extends Controller {
     }
     this.applyPending();
     if (summary.dataset.approval) {
-      document.body.dispatchEvent(new CustomEvent('exhibit:protected-data'));
+      document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
     }
-    if (dropped) this.announceDropped();
+    if (dropped) {
+      this.announceDropped(droppedGrants > 0 && !modifyDropped
+        ? msg('actionSettings.grantGone') : msg('actionSettings.choicesDropped'));
+    }
     // The policy refresh has landed: whatever held the page lock for
     // it (a first approval) can let go now, before focus is recovered.
     this.releasePendingLock();
@@ -190,7 +254,8 @@ export default class extends Controller {
     // that is about to protect it. Its running message rides the
     // header notice, since the frozen page's live regions are silenced.
     this.releasePendingLock();
-    this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.saving') });
+    this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.applying') });
+    const clicked = panel.querySelector(suspend ? '[data-action="action-settings#pause"]' : '[data-action="action-settings#save"]');
     const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
@@ -201,7 +266,7 @@ export default class extends Controller {
     const submitted = this.choices();
     const wasStatus = summary.dataset.actionStatus;
     let failed = false;
-    this.statusTarget.textContent = msg('actionSettings.saving');
+    this.statusTarget.textContent = msg('actionSettings.applying');
     try {
       const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) + '/actions/approval', {
         method: 'PUT',
@@ -232,6 +297,10 @@ export default class extends Controller {
       this.lastConfirmation = this.confirmation;
       this.statusTarget.textContent = this.confirmation;
       this.applyPending();
+      // A successful approval protects saved data at once, before any
+      // refresh: the server has applied it whatever the re-read does.
+      if (!suspend) document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
+      this.refreshContext = suspend ? 'paused' : wasStatus === 'approved' ? 'saved' : 'approved';
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
@@ -251,10 +320,8 @@ export default class extends Controller {
       // focus beside the confirmation when it connects.
       if (failed && summary.isConnected) {
         const applyButton = panel.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
-        recoverFocus(
-          applyButton,
-          panel.closest?.('section')?.querySelector?.('h2'));
-        if (applyButton && this.hasStatusTarget) focusAndReveal(applyButton, this.statusTarget);
+        recoverFocus(clicked || applyButton, panel.closest?.('section')?.querySelector?.('h2'), clicked || applyButton,
+          this.hasStatusTarget ? this.statusTarget : null);
       }
     }
   }

@@ -5,6 +5,7 @@
        without parsing text. */}}
   <p class="action-status-line"><span class="action-status-text" data-action-settings-target="summary" data-action-status="{{if not .Enabled}}disabled{{else if .Active}}approved{{else if .Protected}}paused{{else}}review{{end}}"
     data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></p>
+  <p class="form-help" role="status" data-action-settings-target="dropped" hidden></p>
   <div class="panel-body">
     {{if .Protected}}<p id="action-protected" class="form-help">{{msg "templates.actionSettings.protected"}}</p>{{end}}
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
@@ -42,6 +43,7 @@
         <span class="form-help action-pending" data-action-settings-target="pending" hidden>{{msg "templates.actionSettings.pending"}}</span>
         {{if .Manifest}}<button type="button" class="btn" data-action="action-settings#save">{{if .Active}}{{msg "templates.actionSettings.saveAccess"}}{{else}}{{msg "templates.actionSettings.approve"}}{{end}}</button>{{end}}
         {{if .CanPause}}<button type="button" class="btn btn-sec" data-action="action-settings#pause">{{msg "templates.actionSettings.pause"}}</button>{{end}}
+        <button type="button" class="btn btn-sec" data-action-settings-target="retry" data-action="action-settings#retryRefresh" hidden>{{msg "templates.home.retry"}}</button>
         <span class="form-help" role="status" data-action-settings-target="status"></span>
       </div>
     {{end}}
