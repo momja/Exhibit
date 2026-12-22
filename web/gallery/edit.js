@@ -435,7 +435,9 @@ async function save() {
       : msg("edit.saveFailed", { reason: data.error || resp.statusText });
     return false;
   }
-  if ('body' in payload) document.getElementById('body').dataset.revision = data.artifact?.source_revision;
+  // An answer that cannot be read names no revision; the last one known stays.
+  const savedRevision = data.artifact?.source_revision;
+  if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
   // PATCH overrides blocks only for submitted allow decisions. A queued Forget
   // remains an unsaved operation until its own DELETE succeeds below.
   const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
@@ -497,6 +499,10 @@ async function save() {
   if (!originsSaved) return false;
   if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty()) && !(await widgetPanel.save())) {
     status.textContent = msg("edit.widgetSavePartial", { reason: document.getElementById('widget-status').textContent });
+    return false;
+  }
+  if ('agent_state_private' in payload && !privacyConfirmed) {
+    status.textContent = msg("edit.agentPrivacyUnconfirmed");
     return false;
   }
   status.textContent = msg("edit.saved");

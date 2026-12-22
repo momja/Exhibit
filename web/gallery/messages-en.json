@@ -197,6 +197,10 @@
     "message": "Saved",
     "description": "On a tool's edit page, status text beside the buttons."
   },
+  "edit.agentPrivacyUnconfirmed": {
+    "message": "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.",
+    "description": "On a tool's edit page, status text beside the buttons. The save went through, but its answer didn't say whether the 'Saved data for agents' setting changed, so the change is still waiting to be saved."
+  },
   "edit.savedReviewNetworkAccessBeforeLeaving": {
     "message": "Saved. Review network access before leaving.",
     "description": "On a tool's edit page, status text beside the buttons. Saved, but the tool now uses new sites to review."

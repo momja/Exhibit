@@ -195,12 +195,17 @@ test("a save whose answer cannot be read leaves a touched Agents row to be saved
   const unreadable = { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } };
   const held = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool", agent_state_private: false } }) };
   const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, held] });
+  page.byId("body").dataset.revision = "rev-1";
   const select = page.byId("agent-state-select");
   select.value = "false";
   await select.dispatchEvent({ type: "change", target: select });
   assert.equal(await page.context.saveEditorChanges(), false, "nothing confirmed the change");
+  assert.equal(page.byId("status").textContent,
+    "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.");
   assert.equal(page.context.artifactDirty(), true);
+  assert.equal(page.byId("body").dataset.revision, "rev-1", "an answer naming no revision keeps the last one known");
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal(patches(page.api)[1].agent_state_private, false, "so the next save sends it again");
+  assert.equal(patches(page.api)[1].expected_source_revision, "rev-1");
   assert.equal(page.context.artifactDirty(), false);
 });
