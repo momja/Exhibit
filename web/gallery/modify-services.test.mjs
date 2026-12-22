@@ -266,7 +266,7 @@ test("private ending behind its explanation leaves focus where the person answer
   const focused = [];
   page.byId("modify-reply-text").focus = () => focused.push("reply");
   const query = page.root.querySelector;
-  page.root.querySelector = selector => selector.includes("[data-interaction-id]")
+  page.root.querySelector = selector => selector === '[data-interaction-id][data-pending="true"]'
     ? { focus: () => focused.push("question") } : query?.call(page.root, selector) ?? null;
   page.root.dataset.surface = "conversation";
   page.services.privacy.show(false, 1);
