@@ -709,6 +709,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   transition: none;
 }
 #modify-glow.modify-glow-tucked,
+#modify-mode.modify-pulling #modify-glow,
 #modify-mode.modify-float-dragging #modify-glow {
   opacity: 0;
 }

@@ -1047,6 +1047,7 @@ test('under reduced motion the light is drawn still, and follows the setting', a
   await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
   await page.byId('modify-conversation-open').fire('click');
   assert.equal(running(), 0, 'nothing animates');
+  assert.equal(page.byId('modify-glow').style.height, '700px', 'the light reaches the foot of the window');
   assert.equal(page.byId('modify-glow').classList.contains('modify-glow-settling'), false,
     'the light does not wait for a move that never happens');
   motion.matches = false;

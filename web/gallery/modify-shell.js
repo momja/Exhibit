@@ -329,6 +329,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return { left: stage?.offsetLeft || 0, top: stage?.offsetTop || 0, width: size.width, height: size.height };
   }
 
+  // The light's canvas runs from the stage's corner to the window's foot: the
+  // floating picture can sit lower than the stage's own area reaches.
+  function lightFrame() {
+    const frame = stageFrame();
+    return { ...frame, height: Math.max(frame.height, viewport().height - frame.top) };
+  }
+
   function fitInto(space, size) {
     const scale = Math.min(space.width / size.width, space.height / size.height);
     const width = size.width * scale;
@@ -725,7 +732,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     drawStage(box, size);
     reportBarCover(box, size);
     syncGlowSeen();
-    glow.surround(stageFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
+    glow.surround(lightFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     elements.glow?.classList?.toggle('modify-glow-tucked', isTucked());
     measureBar();
   }
@@ -806,11 +813,14 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // 120; the entrance, a pulse and a working agent get every frame.
     const IDLE_FRAME_MS = 30;
 
-    // The light's canvas covers the stage's area (frame, page coordinates) and
-    // draws around the artifact's box inside it (target, relative to frame).
+    // The light's canvas covers an area of the page and draws around the
+    // artifact's box (target, relative to the area's corner).
+    let extent = null;
+    const bounds = () => extent || stageSize();
     let target = null;
     let corner = 16;
     function surround(area, box, radius) {
+      extent = area;
       target = box;
       corner = radius;
       if (container?.style && area) {
@@ -819,10 +829,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         container.style.width = round(area.width) + 'px';
         container.style.height = round(area.height) + 'px';
       }
-      measure(area || stageSize());
+      measure();
     }
 
-    function measure(size = stageSize()) {
+    function measure() {
+      const size = bounds();
       if (!draws || !size.width) return;
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       canvases.forEach((canvas) => {
@@ -880,7 +891,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
 
     function draw(now) {
-      const size = stageSize();
+      const size = bounds();
       const box = target || { x: 0, y: 0, width: size.width, height: size.height };
       // The line runs just outside the artifact's edge, its corners following
       // the artifact's own.
@@ -941,7 +952,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
 
     function clear() {
-      const size = stageSize();
+      const size = bounds();
       contexts.forEach((context) => context?.clearRect?.(0, 0, size.width, size.height));
     }
 
