@@ -991,6 +991,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 
 @media (prefers-reduced-motion: reduce) {
   #modify-stage,
+  #modify-glow,
   .modify-float,
   .modify-grabber,
   .modify-pill-btn {
