@@ -25,7 +25,7 @@ export function revisionsDiffer(a, b) {
 export default class extends Controller {
   static values = { id: String, generate: Boolean };
   static targets = [
-    'summary', 'form', 'source', 'status', 'size', 'preview', 'save', 'remove', 'tile', 'dialog', 'deleteIssue',
+    'form', 'source', 'status', 'size', 'preview', 'save', 'remove', 'tile', 'dialog', 'deleteIssue',
     'loadIssue', 'loadMessage', 'starterRow', 'starter', 'generate', 'generateLabel', 'cancel', 'accessPanel', 'access',
     'conflict', 'difference', 'remote', 'compatibility', 'confirm',
     'versions', 'comparison', 'comparisonNote', 'current', 'earlier', 'reuse'
@@ -46,8 +46,13 @@ export default class extends Controller {
         if (!this.dirty() && !this.busy) this.refresh();
       }
     }, { signal: this.lifetime.signal });
-    this.navigate();
-    this.open();
+    // The settings navigation shows this section and announces it; that
+    // announcement (or the dataset it sets first) is the refresh trigger,
+    // in any script load order.
+    document.body.addEventListener('exhibit:section-shown', event => {
+      if (event.detail?.id === this.element.id) this.open();
+    }, { signal: this.lifetime.signal });
+    if (document.body.dataset.settingsSection === this.element.id) this.open();
   }
 
   disconnect() {
@@ -58,14 +63,8 @@ export default class extends Controller {
     editorChanged();
   }
 
-  navigate() {
-    if (location.hash !== '#' + this.element.id) return;
-    this.element.open = true;
-    this.element.scrollIntoView({ block: 'start' });
-  }
-
   open() {
-    if (this.element.open && !this.busy) this.refresh();
+    if (!this.busy) this.refresh();
   }
 
   dirty() {
@@ -195,7 +194,8 @@ export default class extends Controller {
     this.previous = null;
     this.comparisonTarget.hidden = true;
     this.confirmTarget.checked = false;
-    this.summaryTarget.textContent = current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
+    const summary = document.querySelector('[data-home-summary]');
+    if (summary) summary.textContent = current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
     this.generateLabelTarget.textContent = current.body ? msg('home.editor.fix') : msg('home.editor.generate');
     if (!keepText) this.sourceTarget.value = current.body;
     this.clearPreview();

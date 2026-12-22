@@ -32,9 +32,9 @@
 {{end}}{{end}}
 
 {{define "homeEditor"}}
-<details class="details-panel" id="home-screen" data-controller="home-editor" data-home-editor-id-value="{{.ID}}"
-  data-home-editor-generate-value="{{.ThemeControls.CanRunAgent}}" data-action="toggle->home-editor#open hashchange@window->home-editor#navigate">
-  <summary>{{template "panelCaret"}} {{msg "templates.home.editorTitle"}} · <span data-home-editor-target="summary">{{if .HasHome}}{{msg "templates.home.available"}}{{else}}{{msg "templates.home.noWidget"}}{{end}}</span></summary>
+<section class="settings-section" id="home-screen" data-controller="home-editor" data-home-editor-id-value="{{.ID}}"
+  data-home-editor-generate-value="{{.ThemeControls.CanRunAgent}}" aria-labelledby="home-screen-title">
+  <h2 id="home-screen-title" tabindex="-1">{{msg "templates.home.editorTitle"}}</h2>
   <div class="panel-body home-editor">
     <p>{{msg "templates.home.editorIntro"}}</p>
     <div class="home-actions">
@@ -117,5 +117,5 @@
       <button class="btn" type="button" data-action="home-editor#remove">{{msg "templates.home.deleteConfirm"}}</button></div>
     </dialog>
   </div>
-</details>
+</section>
 {{end}}

@@ -56,10 +56,9 @@
   <label class="field-label" for="{{.Prefix}}-color-hex">{{msg "templates.partials.customColor"}}</label>
   <div class="color-custom-row">
     <span class="color-input-wrap"><input type="color" id="{{.Prefix}}-color-picker" value="{{.DefaultColor}}" aria-label="{{msg "templates.partials.chooseCustomColor"}}" data-color-picker-target="picker" data-action="input->color-picker#input"><span class="color-empty" aria-hidden="true" data-color-picker-target="empty" hidden><i class="ph ph-minus"></i></span></span>
-    <input type="text" id="{{.Prefix}}-color-hex" class="field" value="{{.DefaultColor}}" placeholder="#rrggbb" maxlength="7" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{.Prefix}}-color-hint {{.Prefix}}-color-error" data-color-picker-target="hex" data-action="input->color-picker#input">
+    <input type="text" id="{{.Prefix}}-color-hex" class="field" value="{{.DefaultColor}}" placeholder="#rrggbb" maxlength="7" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{.Prefix}}-color-error" data-color-picker-target="hex" data-action="input->color-picker#input">
   </div>
   <div class="tag-field-feedback">
-    <div class="form-help" id="{{.Prefix}}-color-hint" data-color-picker-target="hint">{{msg "templates.partials.colorHint"}}</div>
     <div id="{{.Prefix}}-color-error" class="form-help tag-field-error" role="alert" data-color-picker-target="error" hidden></div>
   </div>
 </div>{{end}}
@@ -72,8 +71,8 @@
     <p id="tag-edit-scope" class="form-help tag-scope-note">{{msg "templates.partials.tagScope"}}</p>
     <div class="tag-name-field">
       <label for="tag-edit-name">{{msg "templates.partials.name"}}</label>
-      <input type="text" id="tag-edit-name" maxlength="60" required aria-describedby="tag-edit-name-hint tag-edit-name-error" autofocus>
-      <div class="tag-field-feedback"><div class="form-help" id="tag-edit-name-hint">{{msg "templates.partials.upTo60"}}</div><div id="tag-edit-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
+      <input type="text" id="tag-edit-name" maxlength="60" required aria-describedby="tag-edit-name-error" autofocus>
+      <div class="tag-field-feedback"><div id="tag-edit-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
     </div>
     {{template "tagColorFields" (tagColors "tag-edit" .)}}
     <div id="tag-edit-error" class="modal-error" role="alert" hidden></div>
@@ -174,19 +173,22 @@
     </select>
     <button type="button" class="btn btn-sec icon-btn" id="tag-add-confirm" aria-label="{{msg "templates.partials.addTag"}}" title="{{msg "templates.partials.addTag"}}" disabled><i class="ph ph-plus" aria-hidden="true"></i></button>
   </div>
-  {{else}}<p class="form-help tag-available-note">{{if .Tags}}{{msg "templates.partials.allTagsAdded"}}{{else}}{{msg "templates.partials.createFirst"}}{{end}}</p>{{end}}
+  {{else if .Tags}}<p class="form-help tag-available-note">{{msg "templates.partials.allTagsAdded"}}</p>{{end}}
   <div id="tag-add-error" class="text-sm tag-error" role="alert" hidden></div>
+  <details id="tag-create-details" class="tag-create-details">
+  <summary>{{template "panelCaret"}} {{msg "templates.partials.createNewTag"}}</summary>
   <fieldset id="tag-add-create-fields" class="tag-create" aria-labelledby="tag-create-heading">
-    <h3 id="tag-create-heading" class="tag-section-heading">{{msg "templates.partials.createNewTag"}}</h3>
+    <h3 id="tag-create-heading" class="tag-section-heading sr-only">{{msg "templates.partials.createNewTag"}}</h3>
     <div class="tag-name-field">
       <label for="tag-add-name" class="field-label">{{msg "templates.partials.name"}}</label>
-      <input type="text" id="tag-add-name" class="field" maxlength="60" required aria-describedby="tag-create-name-hint tag-create-name-error">
-      <div class="tag-field-feedback"><div class="form-help" id="tag-create-name-hint">{{msg "templates.partials.upTo60"}}</div><div id="tag-create-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
+      <input type="text" id="tag-add-name" class="field" maxlength="60" required aria-describedby="tag-create-name-error">
+      <div class="tag-field-feedback"><div id="tag-create-name-error" class="form-help tag-field-error" role="alert" hidden></div></div>
     </div>
     {{template "tagColorFields" (tagColors "tag-add" .Presets)}}
     <button type="button" class="btn" id="tag-create-confirm" disabled><i class="ph ph-plus" aria-hidden="true"></i> <span id="tag-create-label">{{msg "templates.partials.createAndAdd"}}</span></button>
     <div id="tag-create-error" class="text-sm tag-error" role="alert" hidden></div>
   </fieldset>
+  </details>
 </div>{{end}}
 
 {{/* capabilityCluster renders the gallery card's / viewer toolbar's neutral
@@ -490,10 +492,13 @@
     <p class="form-help">{{msg "templates.partials.loadingAssets"}}</p>
   {{else if .Assets}}
     <p class="form-help">{{msg "templates.partials.assetsCount" "count" (len .Assets) "bytes" (number .TotalBytes)}}</p>
+    <p class="form-help">{{msg "templates.edit.assetsDeleteHelp"}}</p>
     {{range .Assets}}
       <div class="asset-row">
-        <code class="asset-url">{{.SourceURL}}</code>
-        <span class="text-sm muted asset-meta">{{msg "templates.partials.assetMeta" "bytes" (number .SizeBytes) "type" .ContentType}}</span>
+        <span class="asset-main">
+          <code class="asset-url">{{.SourceURL}}</code>
+          <span class="text-sm muted asset-meta">{{msg "templates.partials.assetMeta" "bytes" (number .SizeBytes) "type" .ContentType}}</span>
+        </span>
         <button type="button" class="btn btn-sm btn-sec btn-danger-outline" data-delete-asset="{{.ID}}" data-source-url="{{.SourceURL}}" title="{{msg "templates.partials.deleteAssetTitle"}}" aria-label="{{msg "templates.partials.deleteAssetAria" "url" .SourceURL}}"><i class="ph ph-trash" aria-hidden="true"></i></button>
       </div>
     {{end}}

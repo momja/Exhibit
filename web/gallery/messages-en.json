@@ -171,16 +171,6 @@
     "message": "✗ Lost connection to the agent.",
     "description": "On an artifact’s edit page, status text beside the buttons. Glance generation failed. The ✗ is decorative."
   },
-  "edit.features": {
-    "one": "· {sites} · {count} feature allowed",
-    "other": "· {sites} · {count} features allowed",
-    "description": "Rest of the permissions summary on the edit page, after the section title. {sites} is a phrase like '3 sites' or 'any site'; {count} is the number of features allowed. Starts with a separator dot."
-  },
-  "edit.sites": {
-    "one": "{count} site",
-    "other": "{count} sites",
-    "description": "Inserted as {sites} in the permissions summary. {count} is the number of allowed sites."
-  },
   "edit.regenerate": {
     "message": "Regenerate",
     "description": "Button on the edit page that asks the agent to make the glance again."
@@ -2167,13 +2157,13 @@
     "description": "Saved data editor on a tool's edit page. Section heading before it loads."
   },
   "state.summary": {
-    "one": "Saved data · {count} key",
-    "other": "Saved data · {count} keys",
-    "description": "Saved data editor on a tool's edit page. Section heading. {count} is the number of entries ('keys')."
+    "one": "{count} key",
+    "other": "{count} keys",
+    "description": "Value in the artifact settings index counting saved-data keys. {count} is the number of entries."
   },
   "state.summaryEmpty": {
-    "message": "Saved data · empty",
-    "description": "Saved data editor on a tool's edit page. Section heading when there is no saved data."
+    "message": "Empty",
+    "description": "Value in the artifact settings index when the artifact has no saved data."
   },
   "state.loading": {
     "message": "Loading…",
@@ -2360,8 +2350,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when someone saved while the person was editing."
   },
   "home.editor.empty": {
-    "message": "Start with a layout, write the widget JSON, or ask the agent.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the tool has no widget yet. The agent is the AI assistant."
+    "message": "No widget yet.",
+    "description": "Status in the Home Screen section of artifact settings when the artifact has no Home Screen widget yet and nothing is being edited."
   },
   "home.editor.fix": {
     "message": "Fix with agent",
@@ -2710,5 +2700,72 @@
   "agentJob.startFailed": {
     "message": "The agent could not start. Try again.",
     "description": "Error when the server’s answer to starting a background AI agent job (such as adding theme support to a tool) is incomplete."
+  },
+  "settingsNav.none": {
+    "message": "None",
+    "description": "Value in the artifact settings index when a section holds nothing, such as no tags or no stored files."
+  },
+  "settingsNav.protected": {
+    "message": "Protected",
+    "description": "Value in the artifact settings index when saved data is protected by approved actions and cannot be edited here."
+  },
+  "settingsNav.sitesToReview": {
+    "one": "{count} site to review",
+    "other": "{count} sites to review",
+    "description": "Value in the artifact settings index for permissions when sites in the source await a decision. {count} is how many."
+  },
+  "settingsNav.site": {
+    "one": "{count} site",
+    "other": "{count} sites",
+    "description": "Value in the artifact settings index for permissions, how many sites the artifact may contact. {count} is the number."
+  },
+  "settingsNav.siteAI": {
+    "one": "{count} site · AI",
+    "other": "{count} sites · AI",
+    "description": "Value in the artifact settings index for permissions when sites are allowed and AI access is allowed too. {count} is the number of sites."
+  },
+  "settingsNav.anySite": {
+    "message": "Any site",
+    "description": "Value in the artifact settings index for permissions when the artifact may contact any website without asking."
+  },
+  "settingsNav.asksFirst": {
+    "message": "Asks first",
+    "description": "Value in the artifact settings index for permissions when no site is allowed yet and network access is not open."
+  },
+  "settingsNav.notSupported": {
+    "message": "Not supported",
+    "description": "Value in the artifact settings index when the artifact source does not support themes yet."
+  },
+  "settingsNav.tagMore": {
+    "message": "{first} +{count}",
+    "description": "Value in the artifact settings index for tags when more than two are attached. {first} is the first tag name; {count} is how many more there are."
+  },
+  "settingsNav.backToSettings": {
+    "message": "Settings",
+    "description": "Label of the phone header back control while a settings section is open; it returns to the settings index."
+  },
+  "settingsNav.reviewRequired": {
+    "message": "Review required",
+    "description": "Value in the artifact settings index for hosted actions that wait for the owner's approval."
+  },
+  "settingsNav.approved": {
+    "message": "Approved",
+    "description": "Value in the artifact settings index for hosted actions when the owner has approved the current code."
+  },
+  "settingsNav.paused": {
+    "message": "Paused",
+    "description": "Value in the artifact settings index for hosted actions when they are approved but suspended."
+  },
+  "settingsNav.disabled": {
+    "message": "Disabled",
+    "description": "Value in the artifact settings index for hosted actions when the server does not offer them."
+  },
+  "settingsNav.custom": {
+    "message": "Custom",
+    "description": "Value in the artifact settings index when the owner has customized the gallery glance, the read-only preview on the gallery card."
+  },
+  "settingsNav.defaultGlance": {
+    "message": "Default",
+    "description": "Value in the artifact settings index when no custom gallery glance is saved."
   }
 }

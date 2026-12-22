@@ -28,6 +28,14 @@ export function hasEditorChanges() {
   return !!saving || [...sections.values()].some(section => section.isDirty());
 }
 
+// The settings index marks the row of every section with unsaved edits, so
+// it asks which registered sections are dirty rather than only whether any
+// is. Names are the registerEditorSection names ('artifact', 'state',
+// 'home-screen').
+export function dirtyEditorSections() {
+  return [...sections.entries()].filter(([, section]) => section.isDirty()).map(([name]) => name);
+}
+
 export function waitForEditorSave() {
   return saving;
 }

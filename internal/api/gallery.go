@@ -1507,6 +1507,8 @@ type editPageData struct {
 	Presets  []string
 	// Versions is the artifact's history, newest first, for the Versions panel.
 	Versions []versionView
+	// SettingsNav is the grouped index linking to each section below.
+	SettingsNav settingsNavView
 }
 
 // versionView is one row of the Versions panel.
@@ -1606,6 +1608,15 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 	// a blocked origin is a decision already made and belongs in Blocked.
 	footprint := networkFootprint(src, urls.origin)
 	origins := newEditOriginsView(footprint, decisions)
+	tagPanel := newTagPanelView(a, library)
+	tagNames := make([]string, len(tagPanel.Tags))
+	for i, tag := range tagPanel.Tags {
+		tagNames[i] = tag.Name
+	}
+	controls := newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint)
+	showActions := inst.HostedActions || inst.ActionSettings != nil
+	navActions := inst.ActionSettings
+	hasHome := len(versions) > 0 && versions[0].Home.BlobID != ""
 	return renderPage(creds.locale(), "edit", editPageData{
 		Header:              editorHeader(a.ID, navigation),
 		Return:              navigation,
@@ -1623,9 +1634,10 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		NetworkFootprint:    footprint,
 		WidgetSrc:           widgetSrc,
 		Widget:              newWidgetView(a, urls),
-		HasHome:             len(versions) > 0 && versions[0].Home.BlobID != "",
-		ThemeControls:       newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint),
-		TagPanel:            newTagPanelView(a, library),
+		HasHome:             hasHome,
+		ThemeControls:       controls,
+		TagPanel:            tagPanel,
+		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), a.InferenceApproved, controls, tagNames, widgetSrc != "", hasHome, len(versions), showActions, navActions),
 		Versions:            newVersionViews(creds.locale(), versions),
 		Presets:             color.Presets,
 		DownloadsApproved:   a.DownloadsApproved,

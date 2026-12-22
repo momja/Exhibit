@@ -1,3 +1,28 @@
+{{/* settingsNav is the edit page's index: one link per section, grouped,
+     each row carrying the fact that makes opening it unnecessary (a count,
+     a status, a warning). Data: settingsNavView (settingsnav.go). The
+     value span keeps the ids the section summaries used to carry
+     (presentation-summary-text and friends), because page scripts still
+     write the live value there. */}}
+{{define "settingsNav"}}
+{{range .Groups}}<div class="settings-nav-group">
+<p class="settings-nav-group-title">{{.Title}}</p>
+{{range .Rows}}{{template "settingsNavRow" .}}{{end}}
+</div>{{end}}
+{{end}}
+
+{{define "settingsNavRow"}}
+<a class="settings-nav-row{{if .Attention}} is-attention{{end}}" href="#{{.Fragment}}" data-settings-section="{{.Fragment}}" data-settings-row="{{.Fragment}}">
+  <i class="ph {{.Icon}} settings-nav-icon" aria-hidden="true"></i>
+  <span class="settings-nav-text"><span class="settings-nav-label">{{template "settingsNavLabel" .Fragment}}</span><span class="settings-nav-value"{{if .ValueID}} id="{{.ValueID}}"{{end}}{{if eq .Fragment "home-screen"}} data-home-summary{{end}}>{{.Value}}</span></span>
+  <span class="settings-nav-unsaved" data-settings-unsaved="{{.Fragment}}" hidden>{{msg "templates.settingsNav.unsaved"}}</span>
+  <span class="settings-nav-attention" data-settings-attention="{{.Fragment}}"{{if not .Attention}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i></span>
+  <i class="ph ph-caret-right settings-nav-chevron" aria-hidden="true"></i>
+</a>
+{{end}}
+
+{{define "settingsNavLabel"}}{{if eq . "presentation-panel"}}{{msg "templates.edit.appearance"}}{{else if eq . "tags-panel"}}{{msg "templates.edit.tags"}}{{else if eq . "security-panel"}}{{msg "templates.edit.permissions"}}{{else if eq . "actions-panel"}}{{msg "templates.actionSettings.title"}}{{else if eq . "state-panel"}}{{msg "templates.edit.savedData"}}{{else if eq . "assets-panel"}}{{msg "templates.edit.storedAssets"}}{{else if eq . "widget-panel"}}{{msg "templates.edit.cardGlance"}}{{else if eq . "home-screen"}}{{msg "templates.home.editorTitle"}}{{else if eq . "source-panel"}}{{msg "templates.edit.artifactSource"}}{{else if eq . "versions-panel"}}{{msg "templates.edit.versions"}}{{end}}{{end}}
+
 {{define "editorLeaveDialog"}}<dialog class="modal-dialog modal-wide editor-leave-dialog" data-unsaved-changes-target="dialog" data-controller="modal" data-action="modal:before-close->unsaved-changes#beforeClose modal:closed->unsaved-changes#closed" aria-labelledby="editor-leave-title">
   <h2 id="editor-leave-title">{{msg "templates.editVersionRows.leaveTitle"}}</h2>
   <p>{{msg "templates.editVersionRows.leaveBody"}}</p>

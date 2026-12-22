@@ -1,4 +1,18 @@
 {{/* Network decision rows shared by the editor and its draft refresh. */}}
+{{define "editOriginAwaiting"}}
+<div id="unapproved-block" data-artifact-id="{{.ID}}">
+  {{if .Unapproved}}
+  <h3>{{msg "templates.editOrigins.found"}}</h3>
+  <div id="unapproved-rows">
+    {{range .Unapproved}}<div class="allowlist-row text-action-row" data-origin="{{.}}">
+      <code title="{{.}}">{{.}}</code>
+      <button type="button" class="btn btn-sec" data-action="allow" aria-label="{{msg "templates.editOrigins.allow" "origin" .}}">{{msg "templates.editOrigins.allowSite"}}</button>
+    </div>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+
 {{define "editOriginLists"}}
 <div data-artifact-id="{{.ID}}">
   <h3>{{msg "templates.editOrigins.allowed"}}</h3>
@@ -8,15 +22,6 @@
       <button type="button" class="btn btn-sec icon-btn" data-action="remove" aria-label="{{msg "templates.editOrigins.remove" "origin" .}}" title="{{msg "templates.editOrigins.removeSite"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
     </div>{{else}}<p class="form-help allowlist-empty">{{msg "templates.editOrigins.none"}}</p>{{end}}
   </div>
-  {{if .Unapproved}}
-  <h3>{{msg "templates.editOrigins.found"}}</h3>
-  <div id="unapproved-rows">
-    {{range .Unapproved}}<div class="allowlist-row text-action-row" data-origin="{{.}}">
-      <code title="{{.}}">{{.}}</code>
-      <button type="button" class="btn btn-sec icon-btn" data-action="allow" aria-label="{{msg "templates.editOrigins.allow" "origin" .}}" title="{{msg "templates.editOrigins.allowSite"}}"><i class="ph ph-check" aria-hidden="true"></i></button>
-    </div>{{end}}
-  </div>
-  {{end}}
   {{if .Blocked}}
   {{/* Origins with an explicit block decision (exhibit-x87). They never
        reach the CSP; they are listed so a "don't ask again" answer stays
@@ -40,3 +45,8 @@
   {{end}}
 </div>
 {{end}}
+
+{{/* The draft-refresh endpoint returns both blocks at once; each region on
+     the page hx-selects its own half, so the awaiting sites can sit above
+     the network access control while allowed and blocked sit below it. */}}
+{{define "editOriginAll"}}{{template "editOriginAwaiting" .}}{{template "editOriginLists" .}}{{end}}

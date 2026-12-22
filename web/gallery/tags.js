@@ -62,8 +62,10 @@ function connectTags(panel) {
   panel.addEventListener('htmx:before:request', event => {
     if (event.target !== fields) return;
     needsRefresh = true;
+    createOpen = !!byId('tag-create-details')?.open;
     setPanelPending(true);
   });
+  let createOpen = false;
   function refreshFailed() {
     needsRefresh = true;
     setPanelPending(false);
@@ -88,6 +90,7 @@ function connectTags(panel) {
       status('');
       return;
     }
+    if (createOpen) { const details = byId('tag-create-details'); if (details) details.open = true; }
     if (retried) status(msg('tags.refreshed'));
     for (const [id, message] of retainedErrors) setError(id, message);
     if (!focusTagID || modal.open) return;

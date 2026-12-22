@@ -67,6 +67,7 @@ ph-squares-four
 ph-timer
 ph-trash
 ph-tray-arrow-down
+ph-tag
 ph-user-circle
 ph-user-plus
 ph-users-three

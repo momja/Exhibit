@@ -71,7 +71,7 @@ func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 		view = newEditOriginsView(networkFootprint(string(body), ro.cfg.RenderOrigin), decisions)
 	}
 	view.ID = artifact.ID
-	page, err := renderPage(requestLocale(r), "editOriginLists", view)
+	page, err := renderPage(requestLocale(r), "editOriginAll", view)
 	if err != nil {
 		serverError(w, r, "edit origins render", err)
 		return

@@ -23,23 +23,27 @@
 <body data-controller="unsaved-changes" data-editor-return-url="{{.Return.URL}}" data-action="click->unsaved-changes#navigate input->unsaved-changes#refresh change->unsaved-changes#refresh exhibit:editor-changed->unsaved-changes#refresh exhibit:editor-exit->unsaved-changes#allowExit pageshow@window->unsaved-changes#restore beforeunload@window->unsaved-changes#beforeUnload">
 {{template "appHeader" .Header}}
 <main>
-<div class="edit-heading"><div><h1 id="edit-title" class="font-headline">{{.Title}}</h1></div></div>
-<div class="edit-card">
+<h1 id="edit-title" class="sr-only">{{.Title}}</h1>
+<div class="settings-layout" data-controller="settings-navigation">
+  <div class="settings-index" data-settings-index data-settings-navigation-target="index">
+    {{/* The title belongs to no section, so it sits above the index:
+         on a phone the index is the page's home; on wider screens the
+         same column stands beside the open section. */}}
+    <div class="settings-title">
+      <label class="field-label" for="title">{{msg "templates.edit.artifactTitle"}}</label>
+      <input type="text" id="title" value="{{.Title}}">
+    </div>
+    <nav class="settings-nav" aria-label="{{msg "templates.settingsNav.label"}}">{{template "settingsNav" .SettingsNav}}</nav>
+    <div class="settings-delete">
+      <button class="btn btn-sec editor-delete" type="button" data-delete-artifact><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.edit.delete"}}</button>
+    </div>
+  </div>
+  <div class="settings-sections">
 
-  {{/* The title is the one field that belongs to no section, so it stays
-       above them rather than being buried in one. */}}
-  <label class="field-label" for="title">{{msg "templates.edit.artifactTitle"}}</label>
-  <input type="text" id="title" value="{{.Title}}">
-
-  {{/* The page is peer sections — tags, security, state, artifact source,
-       gallery widget — each a .details-panel with the same caret and summary
-       shape.
-       Artifact source is the only one rendered open: it is what "Edit" means,
-       and the others are things you go looking for. */}}
   {{/* Tags (tags.js). Changes save immediately via the tag API, not the
        Save button; htmx re-renders the body on exhibit:tags-changed. */}}
-  <details class="details-panel" id="tags-panel" data-artifact-id="{{.ID}}">
-    <summary>{{template "panelCaret"}} {{msg "templates.edit.tags"}}</summary>
+  <section class="settings-section" id="tags-panel" data-artifact-id="{{.ID}}" aria-labelledby="tags-panel-title">
+    <h2 id="tags-panel-title" tabindex="-1">{{msg "templates.edit.tags"}}</h2>
     <div class="panel-body">
       <p id="tag-status" class="form-help tag-status" role="status" aria-live="polite" aria-atomic="true">{{msg "templates.edit.tagStatus"}}</p>
       <fieldset id="tags-body" class="tag-fields" aria-label="{{msg "templates.edit.tagControls"}}"
@@ -53,140 +57,107 @@
       </div>
       {{template "editTagModal" .Presets}}
     </div>
-  </details>
+  </section>
 
-  <details class="details-panel" id="security-panel">
-    <summary id="security-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.permissions"}} <span class="security-summary-note" id="security-summary-text"></span></span></summary>
+  <section class="settings-section" id="security-panel" aria-labelledby="security-panel-title">
+    <h2 id="security-panel-title" tabindex="-1">{{msg "templates.edit.permissions"}}</h2>
     <div class="panel-body security-body">
-      <div class="security-col">
-        {{/* Network access (Exh-rxbp): "Any site" switches the allowlist off
-             and the render CSP permits every network request. Widening it
-             asks first, in #network-unrestricted-modal; narrowing it does
-             not. The allow and block rows below are kept either way, so
-             switching back restores them. */}}
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.networkAccess"}}</span>
-          <span class="feature-select">
-            <select id="net-mode-select" class="select" aria-describedby="net-mode-hint">
-              <option value="false">{{msg "templates.edit.onlyAllowed"}}</option>
-              <option value="true">{{msg "templates.edit.anySite"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
-        </label>
-        <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> {{msg "templates.edit.networkUnrestrictedNote"}}</p>
-        {{/* While "Any site" is on the decisions below change nothing, so they
-             are not shown. They return, as they were, when approval is turned
-             back on. */}}
-        <div id="origin-decisions"{{if .NetworkUnrestricted}} hidden{{end}}>
-        <div id="origin-lists"
-             hx-get="/partials/edit-origins?artifact={{.ID}}"
-             hx-trigger="exhibit:origin-draft-changed from:body"
-             hx-sync="this:replace"
-             hx-swap="innerHTML">{{template "editOriginLists" .}}</div>
-        <div class="origin-add">
-          <label class="field-label" for="al-add-input">{{msg "templates.edit.siteToAllow"}}</label>
-          <div class="text-action-row origin-add-row">
-            <input type="text" id="al-add-input" class="field" placeholder="https://example.com">
-            <button type="button" class="btn btn-sec icon-btn" id="al-add-btn" aria-label="{{msg "templates.edit.addSite"}}" title="{{msg "templates.edit.addSite"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
-          </div>
-        </div>
+      {{/* Sites in the source with no decision yet come first: they are the
+           decision this section exists for. The two origin regions refresh
+           from the one draft partial (hx-select picks each region's half). */}}
+      <div id="origin-awaiting"{{if .NetworkUnrestricted}} hidden{{end}}
+           hx-get="/partials/edit-origins?artifact={{.ID}}"
+           hx-trigger="exhibit:origin-draft-changed from:body"
+           hx-select="#unapproved-block"
+           hx-sync="this:replace"
+           hx-swap="innerHTML">{{template "editOriginAwaiting" .}}</div>
+      {{/* Network access (Exh-rxbp): "Any site" switches the allowlist off
+           and the render CSP permits every network request. Widening it
+           asks first, in #network-unrestricted-modal; narrowing it does
+           not. The allow and block rows below are kept either way, so
+           switching back restores them. */}}
+      <label class="row">
+        <span class="spacer field-label">{{msg "templates.edit.networkAccess"}}</span>
+        <span class="feature-select">
+          <select id="net-mode-select" class="select" aria-describedby="net-mode-hint">
+            <option value="false">{{msg "templates.edit.onlyAllowed"}}</option>
+            <option value="true">{{msg "templates.edit.anySite"}}</option>
+          </select>
+          <i class="ph ph-caret-down" aria-hidden="true"></i>
+        </span>
+      </label>
+      <p class="form-help network-unrestricted-note" id="net-mode-hint"{{if not .NetworkUnrestricted}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i> {{msg "templates.edit.networkUnrestrictedNote"}}</p>
+      {{/* While "Any site" is on the decisions below change nothing, so they
+           are not shown. They return, as they were, when approval is turned
+           back on. */}}
+      <div id="origin-decisions"{{if .NetworkUnrestricted}} hidden{{end}}>
+      <div id="origin-lists"
+           hx-get="/partials/edit-origins?artifact={{.ID}}"
+           hx-trigger="exhibit:origin-draft-changed from:body"
+           hx-select="#allowed-blocked-block"
+           hx-sync="this:replace"
+           hx-swap="innerHTML">{{template "editOriginLists" .}}</div>
+      <div class="origin-add">
+        <label class="field-label" for="al-add-input">{{msg "templates.edit.siteToAllow"}}</label>
+        <div class="text-action-row origin-add-row">
+          <input type="text" id="al-add-input" class="field" placeholder="https://example.com">
+          <button type="button" class="btn btn-sec icon-btn" id="al-add-btn" aria-label="{{msg "templates.edit.addSite"}}" title="{{msg "templates.edit.addSite"}}"><i class="ph ph-plus" aria-hidden="true"></i></button>
         </div>
       </div>
-      <div class="security-col">
+      </div>
+      <div class="security-features">
         <h3>{{msg "templates.edit.features"}}</h3>
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.downloads"}}</span>
-          <span class="feature-select">
-            <select id="dl-select" class="select">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        <p class="form-help features-hint">{{msg "templates.edit.featuresHint"}}</p>
+        <label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.downloads"}}</span>
+          <input type="checkbox" id="dl-select" class="feature-switch" role="switch">
         </label>
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.clipboard"}}</span>
-          <span class="feature-select">
-            <select id="clip-select" class="select">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        <label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.clipboard"}}</span>
+          <input type="checkbox" id="clip-select" class="feature-switch" role="switch">
         </label>
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.externalLinks"}}</span>
-          <span class="feature-select">
-            <select id="link-select" class="select">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        <label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.externalLinks"}}</span>
+          <input type="checkbox" id="link-select" class="feature-switch" role="switch">
         </label>
-        {{/* Camera and microphone (av-mv3k) are two controls rather than one
+        {{/* Camera and microphone (av-mv3k) are two switches rather than one
              "media" row because they are two grants: an artifact that asked for
              a microphone was never approved for a camera. Unlike the three
              above, these also decide whether the artifact may reach the device
              when opened *directly* — they build the render document's
              Permissions-Policy header — which is what makes the grant
              per-artifact rather than per-render-origin. */}}
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.camera"}}</span>
-          <span class="feature-select">
-            <select id="cam-select" class="select">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        <label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.camera"}}</span>
+          <input type="checkbox" id="cam-select" class="feature-switch" role="switch">
         </label>
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.microphone"}}</span>
-          <span class="feature-select">
-            <select id="mic-select" class="select">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        <label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.microphone"}}</span>
+          <input type="checkbox" id="mic-select" class="feature-switch" role="switch">
         </label>
         {{/* Location (av-f446) is enforced the same way as the two devices:
              the render document's Permissions-Policy header. */}}
-        <label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.location"}}</span>
-          <span class="feature-select">
-            <select id="geo-select" class="select">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        <label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.location"}}</span>
+          <input type="checkbox" id="geo-select" class="feature-switch" role="switch">
         </label>
         {{/* AI (Exh-zue3): window.exhibit.ai. Shown only where the instance
              offers AI; "Allowed" is also the owner's consent to spend their
              own allowance. People it is shared with each agree to pay for
              their own use when they first meet it. */}}
-        {{if .InferenceEnabled}}<label class="row">
-          <span class="spacer field-label">{{msg "templates.edit.ai"}}</span>
-          <span class="feature-select">
-            <select id="ai-select" class="select" aria-describedby="ai-select-hint">
-              <option value="false">{{msg "templates.edit.askFirst"}}</option>
-              <option value="true">{{msg "templates.edit.alwaysAllow"}}</option>
-            </select>
-            <i class="ph ph-caret-down" aria-hidden="true"></i>
-          </span>
+        {{if .InferenceEnabled}}<label class="feature-row">
+          <span class="field-label">{{msg "templates.edit.ai"}}</span>
+          <input type="checkbox" id="ai-select" class="feature-switch" role="switch">
         </label>
         <p class="form-help" id="ai-select-hint">{{msg "templates.edit.aiHint"}}</p>{{end}}
       </div>
     </div>
-  </details>
+  </section>
 
   {{/* The editor saves its override with the rest of the draft. An empty
        choice follows the library even when the library theme changes. */}}
-  <details class="details-panel" id="presentation-panel">
-    <summary id="presentation-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.appearance"}} <span class="security-summary-note" id="presentation-summary-text">{{if .ThemeControls.SupportsThemes}}· {{themeName .ThemeControls.EffectiveLook}}{{end}}</span></span></summary>
+  <section class="settings-section" id="presentation-panel" aria-labelledby="presentation-panel-title">
+    <h2 id="presentation-panel-title" tabindex="-1">{{msg "templates.edit.appearance"}}</h2>
     <div class="panel-body">
       <div data-controller="theme-update" data-action="exhibit:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">
         <div id="theme-update-controls" hx-get="/artifacts/{{.ID}}/edit" hx-trigger="exhibit:source-changed from:body" hx-swap="innerHTML" hx-sync="this:replace"
@@ -194,22 +165,22 @@
         <p class="form-help" data-theme-update-target="status" role="status"></p>
       </div>
     </div>
-  </details>
+  </section>
 
   {{if or .HostedActions .ActionSettings}}
-    <details id="actions-panel" class="details-panel" data-controller="action-settings"
-      hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</details>
+  <section class="settings-section" id="actions-panel" aria-labelledby="actions-panel-title">
+    {{if .ActionSettings}}<h2 id="actions-panel-title" tabindex="-1">{{msg "templates.actionSettings.title"}}</h2>{{end}}
+    <div id="actions-panel-body" data-controller="action-settings"
+      hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</div>
+  </section>
   {{end}}
 
   {{/* State inspector (av-hg5f). The panel's shell renders server-side; its
        contents are fetched client-side on first open (state.js), since state
        is cold data no other part of this page needs. */}}
-  <details class="details-panel" id="state-panel">
-    <summary id="state-summary">{{template "panelCaret"}} <span id="state-summary-text">{{msg "templates.edit.savedData"}}</span></summary>
+  <section class="settings-section" id="state-panel" aria-labelledby="state-panel-title">
+    <h2 id="state-panel-title" tabindex="-1">{{msg "templates.edit.savedData"}}</h2>
     <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
-      <p class="form-help">
-        {{msg "templates.edit.savedDataSync"}}
-      </p>
       <div id="state-rows"></div>
       <div class="state-add" id="state-add">
         <input type="text" id="state-add-key" class="field" placeholder="{{msg "templates.edit.newKey"}}">
@@ -246,23 +217,20 @@
         <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning"></i> {{msg "templates.edit.eraseData"}}</button>
       </div>
     </fieldset>
-  </details>
+  </section>
 
   {{/* Out-of-line assets (av-20fk). The list is a server-rendered partial,
        refreshed by htmx after import and delete events. It is the only place these bytes are visible at
        all — they are deliberately not in the source below — so it is also the
        only place they can be reclaimed. */}}
-  <details class="details-panel" id="assets-panel">
-    <summary id="assets-summary">{{template "panelCaret"}} <span id="assets-summary-text">{{msg "templates.edit.storedAssets"}}</span></summary>
+  <section class="settings-section" id="assets-panel" aria-labelledby="assets-panel-title">
+    <h2 id="assets-panel-title" tabindex="-1">{{msg "templates.edit.storedAssets"}}</h2>
     <div class="panel-body">
       <p class="form-help">
-        {{msg "templates.edit.assetsHelp"}}
-      </p>
-      <p class="form-help">
-        {{msg "templates.edit.assetsDeleteHelp"}}
+        {{msg "templates.edit.assetsHelp"}} {{msg "templates.edit.assetsImmediate"}}
       </p>
       <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
-      <span id="assets-status" class="text-sm muted"></span>
+      <span id="assets-status" class="text-sm muted" role="status"></span>
       <div class="panel-transfer">
         <button type="button" class="btn btn-sm btn-sec" id="assets-export" aria-describedby="assets-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportAssets"}}</button>
         <div>
@@ -279,12 +247,12 @@
         </div>
       </div>
     </div>
-  </details>
+  </section>
 
   {{/* The artifact's own source. Saved by the page's Save button below,
        together with the title — one document, one button. */}}
-  <details class="details-panel" id="source-panel" open>
-    <summary>{{template "panelCaret"}} {{msg "templates.edit.artifactSource"}}</summary>
+  <section class="settings-section" id="source-panel" aria-labelledby="source-panel-title">
+    <h2 id="source-panel-title" tabindex="-1">{{msg "templates.edit.artifactSource"}}</h2>
     <div class="panel-body">
       <div id="source-network-warnings" hx-get="/partials/network-warnings?artifact={{.ID}}"
            hx-trigger="exhibit:network-warnings-changed from:body"
@@ -294,7 +262,7 @@
            hx-trigger="exhibit:network-approval-changed from:body"
            hx-swap="innerHTML" hx-sync="this:replace"></div>
     </div>
-  </details>
+  </section>
 
   {{/* Gallery widget panel (av-fafu). It saves through its own endpoint
        (PUT/DELETE /api/artifacts/:id/widget), not the artifact PATCH, so it
@@ -311,8 +279,8 @@
        look rides the artifact save, and the widget document carries the
        resolved look, so a look save must re-fetch the tile. Scoped to
        these two saves only, so unrelated settings never trigger a refresh. */}}
-  <details class="details-panel" id="widget-panel">
-    <summary>{{template "panelCaret"}} <span data-widget-summary="custom"{{if not .WidgetSrc}} hidden{{end}}>{{msg "templates.edit.cardWidgetCustom"}}</span><span data-widget-summary="default"{{if .WidgetSrc}} hidden{{end}}>{{msg "templates.edit.cardWidgetDefault"}}</span></summary>
+  <section class="settings-section" id="widget-panel" aria-labelledby="widget-panel-title">
+    <h2 id="widget-panel-title" tabindex="-1">{{msg "templates.edit.cardGlance"}}</h2>
     <div class="panel-body widget-body">
       <div class="widget-preview">
         <div id="widget-preview-slot"
@@ -333,11 +301,11 @@
         <div class="btn-row">
           <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} {{msg "templates.edit.enterWidgetManually"}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generateWidget"}}{{end}}</span></button>
           <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> {{msg "templates.edit.remove"}}</button>
-          <span id="widget-status" class="text-sm muted"></span>
+          <span id="widget-status" class="text-sm muted" role="status"></span>
         </div>
       </div>
     </div>
-  </details>
+  </section>
 
   {{template "homeEditor" .}}
 
@@ -348,8 +316,8 @@
        buttons' (versions.js). Viewing a version is an htmx swap into the slot
        below and writes nothing; restoring reloads the page, because the source
        editor above holds the old text. */}}
-  <details class="details-panel" id="versions-panel">
-    <summary>{{template "panelCaret"}} {{msg "templates.edit.versions"}}</summary>
+  <section class="settings-section" id="versions-panel" aria-labelledby="versions-panel-title">
+    <h2 id="versions-panel-title" tabindex="-1">{{msg "templates.edit.versions"}}</h2>
     <div class="panel-body">
       <p class="form-help">
         {{msg "templates.edit.versionsHelp"}}
@@ -361,17 +329,13 @@
            are looking. Empty until a version is viewed. */}}
       <div id="version-viewer-slot"></div>
       <div id="versions-rows" hx-get="/partials/edit-versions?artifact={{.ID}}" hx-trigger="exhibit:artifact-saved from:body, exhibit:widget-saved from:body, exhibit:home-widget-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "editVersionRows" .}}</div>
-      <span id="versions-status" class="text-sm muted"></span>
+      <span id="versions-status" class="text-sm muted" role="status"></span>
     </div>
-  </details>
+  </section>
 
-  <div class="btn-row editor-footer">
-    <a class="btn btn-sec" href="{{.Return.URL}}">{{msg "templates.edit.returnTo" "destination" .Return.Label}}</a>
-    <span id="status"></span>
-    <span class="spacer"></span>
-    <button class="btn btn-sec editor-delete" type="button" data-delete-artifact><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.edit.delete"}}</button>
   </div>
 </div>
+<div class="editor-status-line"><span id="status"></span></div>
 </main>
 {{template "editorLeaveDialog"}}
 {{/* Confirms switching the allowlist off (Exh-rxbp). Outside every htmx

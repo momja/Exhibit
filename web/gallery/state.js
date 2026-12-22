@@ -485,7 +485,11 @@ import { msg } from './messages.js';
   }
 
   function updateSummary() {
-    if (!loaded) { summaryEl.textContent = msg('state.savedData'); return; }
+    // The element is the settings index row's value now: a count a person
+    // can read without opening the section. Blank until the first load
+    // says what is actually there.
+    if (!loaded) { summaryEl.textContent = ''; return; }
+    if (protectedData()) { summaryEl.textContent = msg('settingsNav.protected'); return; }
     const live = entries.filter(e => !e.deleted).length;
     summaryEl.textContent = live
       ? msg('state.summary', { count: live })
@@ -651,13 +655,14 @@ import { msg } from './messages.js';
   });
 
   // State is cold data no other part of the edit page needs, so it is fetched
-  // on first open rather than inlined with the page.
-  panel.addEventListener('toggle', () => {
-    if (panel.open && !loaded) loadState();
+  // the first time this section shows rather than inlined with the page.
+  // The settings navigation announces each showing; the dataset check
+  // covers arriving on a #state-panel deep link before this script ran.
+  document.body.addEventListener('exhibit:section-shown', event => {
+    if (event.detail?.id === 'state-panel' && !loaded) loadState();
   });
-  // Arriving at #state-panel opens the panel before this script runs, which
-  // fires no toggle event.
-  if (panel.open) loadState();
+  if (document.body.dataset.settingsSection === 'state-panel' ||
+      (!document.body.dataset.settingsSection && location.hash === '#state-panel')) loadState();
   registerEditorSection('state', {
     isDirty: () => entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry)),
     save: async () => {

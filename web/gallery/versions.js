@@ -51,9 +51,14 @@ import { msg } from './messages.js';
     if (slot.scrollIntoView) slot.scrollIntoView({ block: 'nearest' });
   });
 
+  let viewedSeq = null;
   panel.addEventListener('click', function (e) {
+    const viewBtn = e.target.closest('[data-action="view"]');
+    if (viewBtn) viewedSeq = viewBtn.dataset.seq;
     if (e.target.closest('[data-action="close-version-viewer"]')) {
       slot.innerHTML = '';
+      const back = viewedSeq && panel.querySelector(`[data-action="view"][data-seq="${viewedSeq}"]`);
+      (back || panel.querySelector('h2'))?.focus?.({ preventScroll: true });
       return;
     }
 

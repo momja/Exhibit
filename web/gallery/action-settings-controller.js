@@ -6,15 +6,19 @@ import { msg } from './messages.js';
 export default class extends Controller {
   static targets = ['summary', 'status'];
 
-  // The details element stays open across swaps. Each new summary carries
-  // the source and approval generation for its own set of controls.
+  // Each new summary carrier arrives with the source and approval
+  // generation for its own set of controls after an htmx swap.
   summaryTargetConnected(summary) {
     if (summary.dataset.approval) {
       document.body.dispatchEvent(new CustomEvent('exhibit:protected-data'));
     }
     if (this.confirmation) {
       if (this.hasStatusTarget) this.statusTarget.textContent = this.confirmation;
-      if (this.element.open) summary.focus({ preventScroll: true });
+      // Return focus to the section heading, the stable landmark the swap
+      // does not replace, when this section is the one showing.
+      if (document.body.dataset.settingsSection === 'actions-panel') {
+        this.element.closest('section')?.querySelector('h2')?.focus({ preventScroll: true });
+      }
       this.confirmation = '';
     }
   }

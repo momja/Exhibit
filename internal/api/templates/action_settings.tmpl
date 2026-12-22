@@ -1,6 +1,10 @@
 {{define "actionSettings"}}{{with .}}
-  <summary data-action-settings-target="summary"
-    data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{template "panelCaret"}} {{msg "templates.actionSettings.title"}} <span class="text-sm muted">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></summary>
+  {{/* The status carrier is also the controller's summary target: it holds
+       the fresh revision/approval generation for the controls below, and
+       its data-action-status lets the settings index mirror the same word
+       without parsing text. */}}
+  <p class="action-status-line"><span class="action-status-text" data-action-settings-target="summary" data-action-status="{{if not .Enabled}}disabled{{else if .Active}}approved{{else if .Protected}}paused{{else}}review{{end}}"
+    data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></p>
   <div class="panel-body">
     {{if .Protected}}<p id="action-protected" class="form-help">{{msg "templates.actionSettings.protected"}}</p>{{end}}
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
@@ -14,9 +18,10 @@
             <div class="form-help">{{$definition.Description}}</div>
           </div>
         {{end}}
-        <details class="action-source"><summary>{{msg "templates.actionSettings.reviewCode"}}</summary><pre>{{.Manifest.Program}}</pre></details>
+        <details class="action-source"><summary>{{template "panelCaret"}} {{msg "templates.actionSettings.reviewCode"}}</summary><pre>{{.Manifest.Program}}</pre></details>
         {{if .HasAgentActions}}
           <div class="field-label">{{msg "templates.actionSettings.agentAccess"}}</div>
+          <p class="form-help">{{msg "templates.actionSettings.agentAccessNote"}}</p>
           <label class="row"><input type="checkbox" name="modify" {{if .Modify}}checked{{end}}> {{msg "templates.actionSettings.modify"}}</label>
           {{range .Grants}}
           <label class="row">

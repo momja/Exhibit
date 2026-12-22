@@ -53,11 +53,18 @@ function mountEditorWhenOpen(panelID, textareaID) {
   const textarea = document.getElementById(textareaID);
   if (!panel || !textarea || !window.ArtifactEditor) return;
   function mount() {
-    if (editors[textareaID] || !panel.open) return;
+    if (editors[textareaID]) return;
     editors[textareaID] = ArtifactEditor.mount(textarea);
   }
-  panel.addEventListener('toggle', mount);
-  mount(); // a panel rendered open (artifact source) mounts right away
+  // The settings navigation shows one section at a time and announces it;
+  // mount only while this section is the visible one, so CodeMirror always
+  // measures a laid-out editor. The dataset check covers a section shown
+  // before this script loaded (a deep link), in any load order.
+  document.body.addEventListener('exhibit:section-shown', event => {
+    if (event.detail?.id === panelID) requestAnimationFrame(mount);
+  });
+  if (document.body.dataset.settingsSection === panelID ||
+      (!document.body.dataset.settingsSection && location.hash === '#' + panelID)) mount();
 }
 
 // Replaces a field's contents from code. The textarea alone is not enough once
@@ -72,17 +79,13 @@ function setSource(textareaID, text) {
 mountEditorWhenOpen('source-panel', 'body');
 mountEditorWhenOpen('widget-panel', 'widget-src');
 
-// The capability popover links here as /edit#security-panel, and a fragment
-// pointing AT a <details> does not open it — the visitor would land on a
-// collapsed panel having just clicked "Manage in allowlist settings". Open
-// whichever panel the hash names.
-(function() {
-  const target = location.hash ? document.querySelector(location.hash) : null;
-  if (target && target.tagName === 'DETAILS') {
-    target.open = true;
-    target.scrollIntoView({ block: 'nearest' });
-  }
-})();
+// Deep links (#tags-panel, #security-panel, …) are the settings
+// navigation controller's job: it reads the fragment at connect and shows
+// the named section. There is nothing to do here beyond that.
+
+function showSection(id) {
+  document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id } }));
+}
 
 // --- security panel: allowlist + capabilities (working copy, applied on Save) ---
 // All edits here mutate the in-memory allowlist/unapproved/downloadsApproved/
@@ -115,7 +118,7 @@ function themeName(look) {
 function renderPresentationPanel() {
   const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  summary.textContent = themeChoices ? '· ' + themeName(look) : '';
+  summary.textContent = themeChoices ? themeName(look) : msg('settingsNav.notSupported');
   const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
   if (selected) selected.checked = true;
 }
@@ -160,46 +163,48 @@ themeControls.addEventListener('htmx:after:swap', () => {
   editorChanged();
 });
 
-// The AI row (Exh-zue3) renders only where the instance offers AI.
+// The AI row (Exh-zue3) renders only where the instance offers AI. The
+// feature controls are switches: checked means always allow, off means the
+// artifact asks first (the line above the list says so).
 const aiSelect = document.getElementById('ai-select');
-if (aiSelect) aiSelect.value = String(inferenceApproved);
+if (aiSelect) aiSelect.checked = inferenceApproved;
 aiSelect?.addEventListener('change', function(e) {
-  inferenceApproved = e.target.value === 'true';
+  inferenceApproved = e.target.checked;
   inferenceApprovedDirty = true;
   renderSecurityPanel();
 });
 
-document.getElementById('dl-select').value = String(downloadsApproved);
-document.getElementById('clip-select').value = String(clipboardApproved);
-document.getElementById('link-select').value = String(linksApproved);
-document.getElementById('cam-select').value = String(cameraApproved);
-document.getElementById('mic-select').value = String(microphoneApproved);
-document.getElementById('geo-select').value = String(geolocationApproved);
+document.getElementById('dl-select').checked = downloadsApproved;
+document.getElementById('clip-select').checked = clipboardApproved;
+document.getElementById('link-select').checked = linksApproved;
+document.getElementById('cam-select').checked = cameraApproved;
+document.getElementById('mic-select').checked = microphoneApproved;
+document.getElementById('geo-select').checked = geolocationApproved;
 document.getElementById('dl-select').addEventListener('change', function(e) {
-  downloadsApproved = e.target.value === 'true';
+  downloadsApproved = e.target.checked;
   renderSecurityPanel();
 });
 document.getElementById('clip-select').addEventListener('change', function(e) {
-  clipboardApproved = e.target.value === 'true';
+  clipboardApproved = e.target.checked;
   renderSecurityPanel();
 });
 document.getElementById('link-select').addEventListener('change', function(e) {
-  linksApproved = e.target.value === 'true';
+  linksApproved = e.target.checked;
   linksApprovedDirty = true;
   renderSecurityPanel();
 });
 document.getElementById('cam-select').addEventListener('change', function(e) {
-  cameraApproved = e.target.value === 'true';
+  cameraApproved = e.target.checked;
   cameraApprovedDirty = true;
   renderSecurityPanel();
 });
 document.getElementById('mic-select').addEventListener('change', function(e) {
-  microphoneApproved = e.target.value === 'true';
+  microphoneApproved = e.target.checked;
   microphoneApprovedDirty = true;
   renderSecurityPanel();
 });
 document.getElementById('geo-select').addEventListener('change', function(e) {
-  geolocationApproved = e.target.value === 'true';
+  geolocationApproved = e.target.checked;
   geolocationApprovedDirty = true;
   renderSecurityPanel();
 });
@@ -228,6 +233,8 @@ function renderNetworkMode() {
   netModeSelect.value = String(networkUnrestricted);
   netModeHint.hidden = !networkUnrestricted;
   originDecisions.hidden = networkUnrestricted;
+  const awaiting = document.getElementById('origin-awaiting');
+  if (awaiting) awaiting.hidden = networkUnrestricted;
 }
 
 renderNetworkMode();
@@ -247,7 +254,7 @@ document.getElementById('network-unrestricted-confirm').addEventListener('click'
   setNetworkUnrestricted(true);
 });
 
-const originLists = document.getElementById('origin-lists');
+const originLists = document.getElementById('security-panel');
 let sourceFootprint = [...INITIAL_SOURCE_FOOTPRINT];
 originLists.addEventListener('htmx:config:request', function(e) {
   e.detail.ctx.request.body.set('draft', JSON.stringify({allowlist, blocked, unapproved}));
@@ -304,11 +311,25 @@ function renderSecurityPanel() {
   ({blocked, unapproved} = originGroups(allowlist, savedArtifact.blocked, forgotten));
   document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
 
-  const allowedFeatures = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved].filter(Boolean).length;
-  const sites = networkUnrestricted ? msg("edit.anySite")
-    : msg('edit.sites', { count: allowlist.length });
-  document.getElementById('security-summary-text').textContent =
-    msg('edit.features', { sites, count: allowedFeatures });
+  const summaryEl = document.getElementById('security-summary-text');
+  const navRow = document.querySelector('[data-settings-row="security-panel"]');
+  let attention = false;
+  if (unapproved.length > 0) {
+    summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length });
+    attention = true;
+  } else if (networkUnrestricted) {
+    summaryEl.textContent = msg('settingsNav.anySite');
+    attention = true;
+  } else if (allowlist.length > 0) {
+    summaryEl.textContent = inferenceApproved
+      ? msg('settingsNav.siteAI', { count: allowlist.length })
+      : msg('settingsNav.site', { count: allowlist.length });
+  } else {
+    summaryEl.textContent = msg('settingsNav.asksFirst');
+  }
+  navRow?.classList.toggle('is-attention', attention);
+  const attentionIcon = navRow?.querySelector('[data-settings-attention]');
+  if (attentionIcon) attentionIcon.hidden = !attention;
   editorChanged();
 }
 
@@ -349,9 +370,9 @@ function discardArtifact() {
   artifactLook = draft.artifactLook || '';
   renderNetworkMode();
   renderPresentationPanel();
-  if (aiSelect) aiSelect.value = String(inferenceApproved);
+  if (aiSelect) aiSelect.checked = inferenceApproved;
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
-    document.getElementById(id).value = String(value);
+    document.getElementById(id).checked = value;
   }
   linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = false;
   pendingSourceFootprint = [];
@@ -411,6 +432,7 @@ async function save() {
     status.textContent = resp.status === 409
       ? msg("edit.sourceChangedElsewhereYourEditsAre")
       : msg("edit.saveFailed", { reason: data.error || resp.statusText });
+    showSection('source-panel');
     return false;
   }
   if ('body' in payload) document.getElementById('body').dataset.revision = data.artifact?.source_revision;
@@ -462,6 +484,7 @@ async function save() {
   if (!originsSaved) return false;
   if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty()) && !(await widgetPanel.save())) {
     status.textContent = msg("edit.widgetSavePartial", { reason: document.getElementById('widget-status').textContent });
+    showSection('widget-panel');
     return false;
   }
   status.textContent = msg("edit.saved");
@@ -510,6 +533,8 @@ function showApproval() {
   document.getElementById('source-network-warnings').hidden = true;
   scanDiv.style.display = 'block';
   document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
+  showSection('source-panel');
+  scanDiv.scrollIntoView({ block: 'nearest' });
 }
 
 async function approveOrigins() {
@@ -590,9 +615,8 @@ const widgetPanel = (function() {
   // the artifact has a widget, so keep it honest as the panel changes it.
   function setHasWidget(has) {
     hasWidget = has;
-    for (const summary of document.querySelectorAll('[data-widget-summary]')) {
-      summary.hidden = summary.dataset.widgetSummary !== (has ? 'custom' : 'default');
-    }
+    const glanceValue = document.querySelector('[data-settings-row="widget-panel"] .settings-nav-value');
+    if (glanceValue) glanceValue.textContent = has ? msg('settingsNav.custom') : msg('settingsNav.defaultGlance');
     const label = document.getElementById('widget-generate-label');
     if (label) label.textContent = has ? msg("edit.regenerate") : msg("edit.generateWidget");
   }

@@ -4,38 +4,78 @@
  * edit-page-specific rules live here. */
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
-main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
-.edit-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
-.edit-heading h1{font-size:var(--page-title-size);letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}
-.edit-heading p{margin-bottom:4px}
-.edit-card>label{display:block;margin-bottom:6px}
-@media(max-width:600px){main{padding:var(--page-top) var(--page-gutter)}.edit-heading{align-items:flex-start;flex-direction:column;gap:8px}.edit-heading h1{font-size:var(--page-title-size)}.edit-card{padding:16px}.edit-card>.btn-row{flex-wrap:wrap}}
-.edit-card{background:var(--color-panel);border-radius:10px;padding:20px;box-shadow:var(--shadow-panel)}
-.edit-card>h2{font-size:0.9375rem;font-weight:600;margin-bottom:12px;color:var(--color-ink-soft)}
-.edit-card>input[type=text]{width:100%;min-height:var(--control-height);line-height:1.4;padding:7px 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);margin-bottom:10px;outline:none}
-.edit-card>input[type=text]:focus{border-color:var(--brand-blue)}
-.edit-card textarea{width:100%;height:400px;font-family:monospace;font-size:var(--field-code-font-size);border:1px solid var(--color-field-border);border-radius:6px;padding:10px;resize:vertical;outline:none}
-.edit-card textarea:focus{border-color:var(--brand-blue)}
-.edit-card .cm-editor{height:400px;font-size:var(--field-code-font-size);border:1px solid var(--color-field-border);border-radius:6px;overflow:hidden}
-.edit-card .cm-editor.cm-focused{outline:none;border-color:var(--brand-blue)}
-.edit-card .cm-scroller{overflow:auto}
-.btn-row{display:flex;gap:8px;margin-top:12px;align-items:center}
+main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
+/* --- settings shell: index + one section at a time -----------------------
+ * Without JavaScript the controller never stamps .settings-nav-on on the
+ * layout, so the index and every section simply stack and read top to
+ * bottom. The controller owns hiding; these rules only make the result
+ * look intentional at each width. */
+.settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-8);align-items:start}
+.settings-index{min-width:0}
+.settings-title{margin-bottom:var(--space-4)}
+.settings-title .field-label{display:block;margin-bottom:var(--space-2)}
+.settings-title input[type=text]{width:100%;min-height:var(--control-height);line-height:1.4;padding:7px 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink)}
+.settings-title input[type=text]:focus{border-color:var(--brand-blue)}
+.settings-nav-group{margin-bottom:var(--space-2)}
+.settings-nav-group-title{font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-muted);padding:var(--space-2) var(--space-4) var(--space-1)}
+.settings-nav-row{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);color:var(--color-ink);text-decoration:none}
+.settings-nav-row:hover{background:var(--color-hover-fill)}
+.settings-nav-row[aria-current="true"]{background:var(--color-accent-tint)}
+.settings-nav-icon{flex:0 0 auto;font-size:1.125rem;color:var(--color-muted)}
+.settings-nav-row[aria-current="true"] .settings-nav-icon{color:var(--color-accent-tint-ink)}
+.settings-nav-text{flex:1 1 auto;min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px var(--space-3)}
+.settings-nav-label{font-weight:600;font-size:.9375rem}
+.settings-nav-value{color:var(--color-muted);font-size:.875rem;overflow-wrap:anywhere}
+.settings-nav-row.is-attention .settings-nav-value{color:var(--color-warn-ink);font-weight:600}
+.settings-nav-attention{flex:0 0 auto;color:var(--color-warn-strong);font-size:1rem;line-height:1}
+.settings-nav-unsaved{flex:0 0 auto;font-size:.75rem;font-weight:600;color:var(--color-danger-ink)}
+.settings-nav-chevron{flex:0 0 auto;color:var(--color-faint)}
+.settings-delete{margin-top:var(--space-6);padding-top:var(--space-5);border-top:1px solid var(--color-hairline)}
+.settings-delete .editor-delete{color:var(--color-danger)}
+.settings-delete .editor-delete:hover{color:var(--color-danger-hover);border-color:var(--color-danger);background:var(--color-danger-tint)}
+.settings-section{background:var(--color-panel);border-radius:10px;padding:20px;box-shadow:var(--shadow-panel);min-width:0;scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
+.settings-section>h2{font-size:1.0625rem;font-weight:600;margin-bottom:var(--space-5);color:var(--color-ink-soft)}
+.settings-section>h2:focus{outline:none}
+.settings-section>h2:focus-visible{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
+.settings-layout:not(.settings-nav-on) .settings-section{margin-bottom:var(--space-6)}
+.settings-section textarea{width:100%;height:400px;font-family:monospace;font-size:var(--field-code-font-size);border:1px solid var(--color-field-border);border-radius:6px;padding:10px;resize:vertical;outline:none;background:var(--color-field);color:var(--color-ink)}
+.settings-section textarea:focus{border-color:var(--brand-blue)}
+.settings-section .cm-editor{height:400px;font-size:var(--field-code-font-size);border:1px solid var(--color-field-border);border-radius:6px;overflow:hidden}
+.settings-section .cm-editor.cm-focused{outline:none;border-color:var(--brand-blue)}
+.settings-section .cm-scroller{overflow:auto}
+@media(min-width:860px){
+  .settings-layout{grid-template-columns:250px minmax(0,1fr)}
+  .settings-index{position:sticky;top:calc(var(--app-header-height,var(--header-height)) + var(--space-5))}
+  .settings-nav-chevron{display:none}
+}
+@media(max-width:859px){
+  .settings-section{padding:16px}
+}
+@media(max-width:600px){
+  .settings-delete .btn{width:100%}
+}
+[hidden]{display:none!important}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
 #status{font-size:0.8125rem;color:var(--color-ink-mid)}
 #scan-result{margin-top:12px;background:var(--color-subtle);border:1px solid var(--color-hairline);border-radius:6px;padding:12px;font-size:0.8125rem;display:none}
 #scan-result code{background:var(--color-ground);padding:1px 5px;border-radius:3px}
 
-/* --- the panels: security, state, artifact source, gallery widget --------
- * The panel/summary/caret rules are the .details-panel component
- * (components.css) — only the edit page's own spacing and each panel's body
- * layout live here. */
-.edit-card .details-panel{margin-bottom:16px}
-.security-body{display:flex;gap:24px}
-.security-col{flex:1;min-width:0}
-.security-col+.security-col{border-left:1px solid var(--color-hairline);padding-left:24px}
-.security-col h3{margin:16px 0 8px}
-.security-col h3:first-child{margin-top:0}
-#allowlist-rows,#unapproved-rows,#blocked-rows{max-height:180px;overflow-y:auto}
-.security-col .allowlist-empty{margin:0}
+/* --- section bodies: security, state, artifact source, gallery widget --
+ * Only the edit page's own spacing and each section body's layout live
+ * here; the shared panel-body spacing comes from components.css. */
+.security-body{display:flex;flex-direction:column;gap:var(--space-5)}
+.security-body h3{font-size:.875rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft);margin-bottom:var(--space-3)}
+.security-features{border-top:1px solid var(--color-hairline);padding-top:var(--space-5)}
+.features-hint{margin-bottom:var(--space-3)}
+.feature-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);min-height:48px;padding:var(--space-2) 0;cursor:pointer}
+.feature-row .field-label{margin:0}
+input[type=checkbox].feature-switch{flex:0 0 auto;width:44px;height:26px;min-height:26px;border-radius:var(--radius-pill);background:var(--color-press-fill);border:1px solid var(--color-field-border);position:relative}
+input[type=checkbox].feature-switch::before{content:"";opacity:1;position:absolute;top:50%;left:3px;width:18px;height:18px;border-radius:50%;background:var(--color-panel);transform:translateY(-50%);transition:left .15s ease,background-color .15s ease}
+input[type=checkbox].feature-switch:checked{background:var(--color-accent);border-color:var(--color-accent)}
+input[type=checkbox].feature-switch:checked::before{left:21px;background:var(--color-on-accent);opacity:1}
+@media(forced-colors:active){input[type=checkbox].feature-switch{appearance:auto;width:auto;height:auto}input[type=checkbox].feature-switch::before{display:none}}
+@media(prefers-reduced-motion:reduce){input[type=checkbox].feature-switch::before{transition:none}}
+.allowlist-empty{margin:0}
 .origin-add{margin-top:12px}
 .allowlist-row {
   padding: var(--space-2) 0;
@@ -55,15 +95,11 @@ main{padding:var(--page-top) var(--page-gutter);max-width:900px;margin:0 auto}
   .allowlist-row:has(.origin-block-actions) { grid-template-columns: minmax(0, 1fr); }
   .origin-block-actions { justify-self: end; }
 }
-.security-col label.row{margin-bottom:12px}
-.security-col label.row:last-child{margin-bottom:0}
-.security-col label.row>.field-label{margin:0}
 .feature-select{position:relative;flex-shrink:0}
 .feature-select .select{appearance:none;padding-right:calc(var(--space-4) * 2 + 1em)}
 .feature-select .ph{position:absolute;right:var(--space-4);top:50%;transform:translateY(-50%);pointer-events:none}
 @media(forced-colors:active){.feature-select .select{appearance:auto}.feature-select .ph{display:none}}
-#security-summary{align-items:flex-start;line-height:1.5}
-#security-summary .details-caret{margin-top:3.5px}
+#origin-awaiting:empty,#origin-awaiting:not(:has(#unapproved-rows)){display:none}
 
 /* --- state inspector (av-hg5f): typed form editing of artifact state ---- */
 .state-body{border:0;min-width:0}
@@ -135,9 +171,6 @@ input.state-input{max-width:340px}
 /* --- responsive: single column, stacked security body, full-width actions */
 @media (max-width:640px){
   main{padding:var(--page-top) var(--page-gutter)}
-  .edit-card{padding:14px}
-  .security-body{flex-direction:column;gap:16px}
-  .security-col+.security-col{border-left:none;padding-left:0;border-top:1px solid var(--color-hairline);padding-top:16px}
   /* Narrow enough that a label, its control and its remove button can't share
    * a line: keep the label paired with the button it applies to, and drop the
    * control to its own full-width line beneath them. */
@@ -160,18 +193,15 @@ input.state-input{max-width:340px}
  * against the source is how they tell. */
 .asset-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 6px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--color-hairline);
 }
 .asset-row:last-child { border-bottom: 0; }
-.asset-url {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.asset-meta { flex: 0 0 auto; white-space: nowrap; }
+.asset-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.asset-url { overflow-wrap: anywhere; }
+.asset-meta { overflow-wrap: anywhere; }
 
 /* --- versions panel ------------------------------------------------------ */
 #version-viewer-slot:not(:empty) { margin-bottom: var(--space-6); }
@@ -207,8 +237,11 @@ input.state-input{max-width:340px}
 .tag-pill-btn i{font-size:1rem;line-height:1}
 .tag-panel>p{margin-bottom:12px}
 .tag-add-row{max-width:320px}
-.tag-create{display:flex;flex-direction:column;gap:4px;margin-top:20px;max-width:320px;min-width:0;padding:0;border:0}
-.tag-create h3,.security-col h3{font-size:.875rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft)}
+.tag-create-details{margin-top:20px;max-width:320px}
+.tag-create-details>summary{min-height:44px;display:flex;align-items:center;gap:var(--space-2);cursor:pointer;font-weight:600;color:var(--color-ink-soft);list-style:none}
+.tag-create-details>summary::-webkit-details-marker{display:none}
+.tag-create{display:flex;flex-direction:column;gap:4px;margin-top:8px;max-width:320px;min-width:0;padding:0;border:0}
+.tag-create h3{font-size:.875rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft)}
 .tag-create h3{margin:0 0 8px}
 .tag-create .btn{align-self:flex-start;margin-top:8px;min-width:min(200px,100%)}
 .tag-error,.form-help.tag-error{color:var(--color-danger-hover);margin-top:8px}
@@ -217,27 +250,23 @@ input.state-input{max-width:340px}
 
 
 /* History is a list of facts and actions, so every row can wrap independently. */
-.security-summary-note{font-weight:400;color:var(--color-muted)}
-.editor-footer{padding-top:20px;margin-top:24px;border-top:1px solid var(--color-hairline);flex-wrap:wrap}
-.editor-footer .editor-delete{color:var(--color-danger);margin-left:16px}
-.editor-delete:hover{color:var(--color-danger-hover);border-color:var(--color-danger);background:var(--color-danger-tint)}
+.editor-status-line{min-height:1.5em;margin-top:var(--space-4);font-size:.8125rem;color:var(--color-ink-mid)}
 @media(max-width:640px){
   .version-row{grid-template-columns:2.5rem minmax(0,1fr)}
   .version-when{grid-column:2;white-space:normal;overflow-wrap:anywhere}
   .version-actions{grid-column:2;justify-content:flex-start;flex-wrap:wrap}
   .version-row .btn{min-height:44px}
-  .editor-footer .editor-delete{width:100%;align-self:stretch;margin-left:0;margin-top:8px}
 }
 
-@media(max-width:767px){.edit-card>input[type=text]{min-height:44px}}
+@media(max-width:767px){.settings-title input[type=text]{min-height:44px}}
 
 .state-add>.btn,.state-adder>.btn{min-height:var(--control-height)}
 
 @media(max-width:767px){.tag-create>.btn,.state-add>.btn{min-height:44px}}
 
-@media(max-width:767px){.tag-create{width:100%;max-width:none}.editor-footer .btn{min-height:44px}}
+@media(max-width:767px){.tag-create{width:100%;max-width:none}}
 @media(max-width:767px){
-  .edit-card .panel-body .btn{min-height:44px}
+  .settings-section .panel-body .btn{min-height:44px}
   :is(.state-row-head,.state-field,.state-list-row,.state-record-head,.asset-row)>.btn{flex-basis:44px;width:44px;min-width:44px;height:44px}
   .tag-pill-btn{flex-basis:44px;width:44px;min-width:44px;height:44px}
   .tag-create>.btn{align-self:stretch;width:100%}
@@ -246,7 +275,6 @@ input.state-input{max-width:340px}
 .version-current{padding:4px 9px;border-radius:var(--radius-pill);background:var(--color-accent-tint);color:var(--color-accent);font-size:.8125rem;font-weight:600;line-height:1.5}
 
 /* Direct links and post-update reloads open the panel below the fixed header. */
-#presentation-panel{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
 #presentation-panel .appearance-strip{margin-inline:-3px;margin-bottom:var(--space-4)}
 #presentation-panel .form-help{margin:0;text-wrap:balance}
 .theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
@@ -258,12 +286,13 @@ input.state-input{max-width:340px}
 .theme-update-action [aria-busy=true] .boil-strip{animation:boil 375ms steps(3,end) infinite}
 #presentation-panel [data-theme-update-target=status]:not(:empty){margin-top:var(--space-4)}
 
-#actions-panel{scroll-margin-top:76px}
-#actions-panel:empty{display:none}
-#actions-panel .panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}
-#actions-panel .panel-body>*{min-width:0;margin:0}
-#actions-panel .row,.action-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
-.action-source summary{display:list-item;line-height:44px}
+#actions-panel:has(#actions-panel-body:empty):not(:has(h2)){display:none}
+#actions-panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}
+#actions-panel-body>*{min-width:0;margin:0}
+.action-status-line{font-weight:600}
+#actions-panel-body .row,.action-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.action-source summary{list-style:none}
+.action-source summary::-webkit-details-marker{display:none}
 .action-source pre{max-height:18rem;overflow:auto;background:var(--color-ground);padding:var(--space-3)}
 .action-definition{border-top:1px solid var(--color-hairline);padding-top:var(--space-3)}
 #actions-panel:has(#action-protected) ~ #state-panel :is(.state-add,.state-danger-actions,#state-save,#state-cancel){display:none}
