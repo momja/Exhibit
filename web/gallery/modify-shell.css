@@ -182,11 +182,6 @@
   background: var(--color-on-private);
   color: var(--color-private);
 }
-#modify-mode[data-private="true"] #modify-glow.modify-glow-static::before {
-  box-shadow:
-    inset 0 0 0 2px var(--color-private-edge),
-    inset 0 0 22px -8px var(--color-private-edge);
-}
 /* Its header, foot and cards are panels too, so the whole surface turns. An
    older conversation read in History is not this one, and stays plain. */
 #modify-mode[data-private="true"]:not([data-modify-reading-history="true"]) .modify-conversation {
@@ -365,16 +360,6 @@
   width: 100%;
   height: 100%;
   display: block;
-}
-/* Where a canvas or motion is unavailable, the light is a still edge. */
-#modify-glow.modify-glow-static::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--brand-blue) 45%, transparent),
-    inset 0 0 22px -8px color-mix(in srgb, var(--brand-blue) 55%, transparent);
 }
 #modify-ink {
   z-index: 3;
@@ -874,6 +859,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   transition: none;
 }
 #modify-glow.modify-glow-tucked,
+#modify-mode.modify-pulling #modify-glow,
 #modify-mode.modify-float-dragging #modify-glow {
   opacity: 0;
 }
@@ -1169,6 +1155,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 
 @media (prefers-reduced-motion: reduce) {
   #modify-stage,
+  #modify-glow,
   .modify-float,
   .modify-grabber,
   .modify-pill-btn {
