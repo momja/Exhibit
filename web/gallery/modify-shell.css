@@ -211,16 +211,6 @@
   height: 100%;
   display: block;
 }
-/* Where a canvas or motion is unavailable, the light is a still edge. */
-#modify-glow.modify-glow-static::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 2px color-mix(in srgb, var(--brand-blue) 45%, transparent),
-    inset 0 0 22px -8px color-mix(in srgb, var(--brand-blue) 55%, transparent);
-}
 #modify-ink {
   z-index: 3;
 }
@@ -719,6 +709,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   transition: none;
 }
 #modify-glow.modify-glow-tucked,
+#modify-mode.modify-pulling #modify-glow,
 #modify-mode.modify-float-dragging #modify-glow {
   opacity: 0;
 }
@@ -1001,6 +992,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 
 @media (prefers-reduced-motion: reduce) {
   #modify-stage,
+  #modify-glow,
   .modify-float,
   .modify-grabber,
   .modify-pill-btn {
