@@ -3920,7 +3920,7 @@
     "description": "Checkbox in the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. Tick to confirm the widget still fits the updated artifact source."
   },
   "templates.home.conflictTitle": {
-    "message": "This artifact changed since you started",
+    "message": "Compare your Home Screen draft with the latest version.",
     "description": "Heading in the Home Screen panel of a tool’s settings page when the saved widget or its artifact changed on the server while the owner was editing."
   },
   "templates.home.createTool": {
@@ -3940,7 +3940,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the text area holding the widget’s JSON."
   },
   "templates.home.definitionHelp": {
-    "message": "Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Exhibit data can run. Location, model calls and outside writes need the full artifact.",
+    "message": "Use schema 1 and include all four layouts: small, medium, large and extraLarge.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help under the text area. small, medium, large and extraLarge are JSON names; keep them as they are."
   },
   "templates.home.delete": {
@@ -3968,7 +3968,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the menu of earlier saves."
   },
   "templates.home.editInstead": {
-    "message": "You can still edit the definition or use a template.",
+    "message": "You can still write JSON or start from a layout.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Follows a sentence explaining why the AI agent cannot write the widget."
   },
   "templates.home.editorIntro": {
@@ -3984,8 +3984,12 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
   },
   "templates.home.generateNote": {
-    "message": "Only changes the saved widget. May use your agent allowance.",
+    "message": "May use your agent allowance.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the Generate button. The allowance is the person’s spending limit for the AI agent."
+  },
+  "templates.home.generateNoteSaved": {
+    "message": "The agent changes only the saved widget and may use your allowance.",
+    "description": "In the Home Screen section of the artifact settings page, the note beside the agent generation controls when a Home Screen widget is already saved."
   },
   "templates.home.guideApp": {
     "message": "In Exhibit on your iPhone or iPad, open this artifact, check the preview and choose Review access. Allow it on that device.",
