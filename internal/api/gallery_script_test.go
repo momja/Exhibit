@@ -41,6 +41,8 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"edit.origins.test.mjs",
 		"edit.concurrency.test.mjs",
 		"home-generation.test.mjs",
+		"home-editor-controller.test.mjs",
+		"action-settings.test.mjs",
 		"edit.network.test.mjs",
 		"edit.versions.test.mjs",
 		"state-export.test.mjs",

@@ -2089,7 +2089,7 @@
     "description": "In the saved-data editor on a tool’s settings page. Error when the data changed on the server while the person was editing it, so the edits were not saved."
   },
   "state.protectedEmpty": {
-    "message": "No saved data yet.",
+    "message": "No saved data.",
     "description": "In the saved-data editor on a tool’s settings page. Shown when a tool with protected data has saved nothing yet, so no keys can be added by hand."
   },
   "state.protectedNote": {
@@ -2099,10 +2099,6 @@
   "state.unsaved": {
     "message": "Unsaved changes",
     "description": "Saved data editor on a tool's edit page. Status."
-  },
-  "state.removeProperty": {
-    "message": "Remove property",
-    "description": "Saved data editor on a tool's edit page. Accessible label of the button that removes a field from an object."
   },
   "state.noProperties": {
     "message": "no properties",
@@ -2140,12 +2136,8 @@
     "message": "Keep this key",
     "description": "Saved data editor on a tool's edit page. Accessible label of the button that undoes a deletion."
   },
-  "state.deleteKey": {
-    "message": "Delete this key",
-    "description": "Saved data editor on a tool's edit page. Accessible label of the button that deletes an entry."
-  },
   "state.empty": {
-    "message": "No saved data yet. Add a key to enter data manually.",
+    "message": "No saved data.",
     "description": "Saved data editor on a tool's edit page. Empty state."
   },
   "state.summary": {
@@ -2213,25 +2205,9 @@
     "message": "Key \"{key}\" already exists.",
     "description": "Saved data editor on a tool's edit page. Error. {key} is the entry's name."
   },
-  "state.removeItem": {
-    "message": "Remove item",
-    "description": "Saved data editor on a tool's edit page. Accessible label of the button that removes a list item."
-  },
   "state.emptyList": {
     "message": "empty list",
     "description": "Saved data editor on a tool's edit page. Shown for an empty list. Lowercase."
-  },
-  "state.removeRecord": {
-    "message": "Remove record",
-    "description": "Saved data editor on a tool's edit page. Accessible label of the button that removes a table row."
-  },
-  "state.moveUp": {
-    "message": "Move up",
-    "description": "Saved data editor on a tool's edit page. Accessible label."
-  },
-  "state.moveDown": {
-    "message": "Move down",
-    "description": "Saved data editor on a tool's edit page. Accessible label."
   },
   "state.addItem": {
     "message": "Add item",
@@ -2366,7 +2342,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown when someone saved while the person was editing. {version} is a version number."
   },
   "home.editor.noWidget": {
-    "message": "No widget",
+    "message": "None",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status beside the panel title when the tool has no widget."
   },
   "home.editor.none": {
@@ -2798,5 +2774,38 @@
   "state.removeRecordTitle": {
     "message": "Remove {title}",
     "description": "Accessible name of the button that removes a saved-data record. {title} identifies the record, usually its first text value."
+  },
+  "settingsNav.versions": {
+    "one": "{count} version",
+    "other": "{count} versions",
+    "description": "Value in the artifact settings index counting the artifact's saved versions. {count} is the number."
+  },
+  "state.deleteKeyTitle": {
+    "message": "Delete key {key}",
+    "description": "Label of the button that stages deletion of one saved-data key. {key} is the key name."
+  },
+  "state.removeItemTitle": {
+    "message": "Remove item {position}",
+    "description": "Label of the button that removes one item from a saved-data list. {position} is the item's 1-based position."
+  },
+  "state.moveUpItem": {
+    "message": "Move up item {position}",
+    "description": "Label of the button that moves a saved-data list item up. {position} is its 1-based position."
+  },
+  "state.moveDownItem": {
+    "message": "Move down item {position}",
+    "description": "Label of the button that moves a saved-data list item down. {position} is its 1-based position."
+  },
+  "state.removePropertyTitle": {
+    "message": "Remove property {name}",
+    "description": "Label of the button that removes one property from a saved-data object. {name} is the property name."
+  },
+  "state.propertyType": {
+    "message": "Property type",
+    "description": "Accessible label of the select that chooses a new saved-data property's type."
+  },
+  "state.itemName": {
+    "message": "Item {index}",
+    "description": "Label for a saved-data list item used as a field name. {index} is the item's 1-based position."
   }
 }

@@ -132,5 +132,5 @@ test("a viewer opened from far down the list is brought into view", async () => 
   await slot.dispatchEvent({ type: "htmx:after:swap" });
 
   // Copied out of the vm's realm, whose Object.prototype is not this file's.
-  assert.deepEqual({ ...shown }, { block: "nearest" });
+  assert.deepEqual({ ...shown }, { block: "start" });
 });

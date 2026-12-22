@@ -28,12 +28,13 @@ export default class extends Controller {
     'form', 'source', 'status', 'size', 'preview', 'save', 'remove', 'tile', 'dialog', 'deleteIssue',
     'choices', 'editorBody', 'definitionDetails',
     'loadIssue', 'loadMessage', 'starterRow', 'starter', 'generate', 'generateLabel', 'cancel', 'accessPanel', 'access',
+    'checkIssue', 'backToChoices', 'generation',
     'conflict', 'difference', 'remote', 'compatibility', 'confirm',
     'versions', 'comparison', 'comparisonNote', 'current', 'earlier', 'reuse'
   ];
 
   connect() {
-    this.choseEditor = false;
+    this.mode = 'choices';
     this.lifetime = new AbortController();
     this.path = '/api/artifacts/' + encodeURIComponent(this.idValue);
     this.url = this.path + '/home-widget';
@@ -82,37 +83,57 @@ export default class extends Controller {
     this.removeTarget.hidden = !this.base?.body;
     this.removeTarget.disabled = !ready || this.dirty();
     this.saveTarget.disabled = !ready || !this.dirty() || !content || (this.needsCheck && !this.confirmTarget.checked);
+    // No widget and no draft yet: three choices until one is picked. From a
+    // layout, only the picker, its preview and Save show (the JSON stays
+    // closed); from Write JSON the editor leads. A saved widget, a draft
+    // carried over, or a conflict to resolve shows the preview-first editor.
+    const mode = this.base?.body || this.newer ? 'editor'
+      : this.mode === 'layout' || this.mode === 'json' ? this.mode
+      : content ? 'json' : 'choices';
+    this.effectiveMode = mode;
+    this.editorBodyTarget.dataset.mode = mode;
+    const showChoices = mode === 'choices' && !!this.base;
     // Generate lives in both the empty-state choices and the actions row;
-    // keep every copy in step (the label follows the saved widget too).
+    // keep every copy in step (the label follows the saved widget too). The
+    // layout path shows Save only, so its copy steps aside there.
     for (const button of this.element.querySelectorAll('[data-home-editor-target="generate"]')) {
       button.disabled = !ready || !this.generateValue || this.dirty();
+      button.hidden = mode === 'layout' && this.editorBodyTarget.contains(button);
     }
     this.cancelTarget.hidden = !this.generation;
+    this.generationTarget.hidden = !this.base;
+    this.backToChoicesTarget.hidden = mode !== 'layout' && mode !== 'json';
     this.reuseTarget.disabled = !ready || this.dirty() || !this.previous?.body;
-    this.starterRowTarget.hidden = !ready || content || !this.starters?.length;
+    this.starterRowTarget.hidden = mode !== 'layout' || !ready || content || !this.starters?.length;
+    this.definitionDetailsTarget.hidden = mode === 'layout';
     this.compatibilityTarget.hidden = !this.needsCheck;
     this.conflictTarget.hidden = !this.newer;
-    // No widget and no draft yet: three choices, editor hidden until one
-    // is picked. A widget, a draft, or a conflict to resolve shows the
-    // preview-first editor instead.
-    const showChoices = !!this.base && !this.base.body && !content && !this.choseEditor && !this.newer;
     this.choicesTarget.hidden = !showChoices;
-    this.editorBodyTarget.hidden = showChoices;
+    this.editorBodyTarget.hidden = showChoices || !this.base;
     this.element.setAttribute('aria-busy', String(!!this.busy));
   }
 
   chooseLayout() {
-    this.choseEditor = true;
-    this.definitionDetailsTarget.open = true;
+    this.mode = 'layout';
     this.update();
     this.starterTarget.focus();
   }
 
   writeJson() {
-    this.choseEditor = true;
+    this.mode = 'json';
     this.definitionDetailsTarget.open = true;
     this.update();
     this.sourceTarget.focus();
+  }
+
+  backToChoices() {
+    if (this.busy || !this.base) return;
+    this.mode = 'choices';
+    this.sourceTarget.value = this.base.body || '';
+    this.clearPreview();
+    this.update();
+    editorChanged();
+    this.element.querySelector('[data-home-editor-target="choices"] [data-home-editor-target="generate"]')?.focus();
   }
 
   confirmationChanged() {
@@ -121,6 +142,7 @@ export default class extends Controller {
   }
 
   edit() {
+    if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
     this.clearPreview();
     this.statusTarget.textContent = this.sourceTarget.value.trim()
       ? msg('home.editor.draftChanged') : msg('home.editor.useDelete');
@@ -168,9 +190,18 @@ export default class extends Controller {
           }
         } catch { /* The original failure still matters. */ }
       }
-      if (!signal.aborted) this.statusTarget.textContent = error.message;
+      if (!signal.aborted) {
+        this.statusTarget.textContent = error.message;
+        // A failed Check speaks beside the Check button, not only at the
+        // foot of the section where nobody is looking.
+        if (this.validating && this.hasCheckIssueTarget) {
+          this.checkIssueTarget.textContent = error.message;
+          this.checkIssueTarget.hidden = false;
+        }
+      }
       return false;
     } finally {
+      this.validating = false;
       if (!signal.aborted) {
         this.busy = false;
         this.update();
@@ -225,7 +256,8 @@ export default class extends Controller {
     for (const label of this.element.querySelectorAll('[data-home-editor-target="generateLabel"]')) {
       label.textContent = current.body ? msg('home.editor.fix') : msg('home.editor.generate');
     }
-    if (!current.body) this.choseEditor = false;
+    if (!current.body) this.mode = 'choices';
+    else this.mode = 'editor';
     if (!keepText) this.sourceTarget.value = current.body;
     this.clearPreview();
     this.update();
@@ -311,6 +343,8 @@ export default class extends Controller {
   }
 
   async preview(control) {
+    this.validating = true;
+    if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
     const body = this.sourceTarget.value;
     const query = new URLSearchParams({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
     if (control) {
@@ -412,6 +446,10 @@ export default class extends Controller {
     if (this.busy || this.dirty() || this.newer || !this.previous?.body) return;
     this.needsCheck ||= !this.previous.compatible || this.previous.source_revision !== this.base.source_revision;
     this.sourceTarget.value = this.previous.body;
+    if (!this.base.body) this.mode = 'json';
+    // The reused definition lands in the Definition disclosure: open it
+    // and focus the editor inside, or the draft would be invisible.
+    this.definitionDetailsTarget.open = true;
     this.edit();
     this.sourceTarget.focus();
     this.validate();

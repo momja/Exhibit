@@ -111,7 +111,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
         }));
         expect(icons.every(bounds => bounds.width === bounds.height)).toBe(true);
         expect(Math.max(...icons.map(bounds => bounds.width)) - Math.min(...icons.map(bounds => bounds.width))).toBeLessThan(1);
-        const propertyActionsAlign = await page.getByRole('button', { name: 'Remove property', exact: true }).evaluateAll(elements => elements.every(element => Math.abs(element.getBoundingClientRect().right - element.closest('.state-field')!.getBoundingClientRect().right) < 1));
+        const propertyActionsAlign = await page.getByRole('button', { name: /^Remove property / }).evaluateAll(elements => elements.every(element => Math.abs(element.getBoundingClientRect().right - element.closest('.state-field')!.getBoundingClientRect().right) < 1));
         expect(propertyActionsAlign).toBe(true);
         for (const prefix of ['state', 'assets']) {
           for (const operation of ['export', 'import']) {
@@ -152,6 +152,11 @@ test('expanded editor tools keep descriptions with actions and consistent operab
     // The larger controls still operate the working copy and Cancel discards it.
     await page.getByRole('button', { name: 'Move down Morning', exact: true }).click();
     await expect(page.locator('.state-record input[type=number]').first()).toHaveValue('8');
+    // Moving keeps the record open and focus on its arrow (now Move up, as
+    // Morning sits last); adding a record opens it at its first field.
+    await expect(page.getByRole('button', { name: 'Move up Morning', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Add record', exact: true }).click();
+    await expect(page.locator('.state-record').last().locator('input').first()).toBeFocused();
     await page.locator('#state-cancel').click();
     await expect(page.locator('.state-record input[type=number]').first()).toHaveValue('5.2');
     const saved = await api.get(`/api/artifacts/${artifact.id}/state`);

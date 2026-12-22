@@ -47,18 +47,25 @@
         <button class="btn btn-sec home-choice" type="button" data-action="home-editor#chooseLayout"><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.home.chooseLayout"}}</button>
         <button class="btn btn-sec home-choice" type="button" data-action="home-editor#writeJson"><i class="ph ph-code" aria-hidden="true"></i> {{msg "templates.home.writeJson"}}</button>
       </div>
-      <p class="form-help">{{if .ThemeControls.CanRunAgent}}{{msg "templates.home.generateNote"}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
     </div>
     <div data-home-editor-target="editorBody">
+    <div class="home-actions">
+      <button class="btn btn-sec" type="button" data-home-editor-target="backToChoices" data-action="home-editor#backToChoices" hidden><i class="ph ph-arrow-left" aria-hidden="true"></i> {{msg "templates.home.backToChoices"}}</button>
+    </div>
     <fieldset data-home-editor-target="form" disabled>
       <div class="home-comparison" data-home-editor-target="conflict" hidden>
         <h3>{{msg "templates.home.conflictTitle"}}</h3>
         <p data-home-editor-target="difference"></p>
-        <details><summary>{{msg "templates.home.serverDefinition"}}</summary><pre data-home-editor-target="remote"></pre></details>
+        <details><summary>{{template "panelCaret"}} {{msg "templates.home.serverDefinition"}}</summary><pre data-home-editor-target="remote"></pre></details>
         <div class="home-actions">
           <button class="btn btn-sec" type="button" data-action="home-editor#keep">{{msg "templates.home.keepDraft"}}</button>
           <button class="btn btn-sec" type="button" data-action="home-editor#discard">{{msg "templates.home.useServer"}}</button>
         </div>
+      </div>
+      <div class="home-starter home-actions" data-home-editor-target="starterRow" hidden>
+        <label>{{msg "templates.home.startingLayout"}} <select class="field" data-home-editor-target="starter"></select></label>
+        <button type="button" class="btn btn-sec" data-action="home-editor#insert">{{msg "templates.home.useLayout"}}</button>
+        <p class="form-help">{{msg "templates.home.layoutHelp"}}</p>
       </div>
       <div class="home-preview">
         <label class="field-label" for="home-size">{{msg "templates.home.preview"}}</label>
@@ -69,6 +76,7 @@
         <div data-home-editor-target="tile" class="home-tile" role="group" aria-label="{{msg "templates.home.previewLabel"}}" data-action="click->home-editor#simulate"></div>
         <p class="form-help">{{msg "templates.home.previewNote"}}</p>
         <button class="btn btn-sec" type="button" data-action="home-editor#validate" data-home-editor-target="preview">{{msg "templates.home.check"}}</button>
+        <p class="form-help home-check-issue" role="alert" data-home-editor-target="checkIssue" hidden></p>
       </div>
       <label class="home-consent" data-home-editor-target="compatibility" hidden>
         <input type="checkbox" data-home-editor-target="confirm" data-action="home-editor#confirmationChanged">
@@ -77,16 +85,9 @@
       <div class="home-actions">
         <button class="btn" type="button" data-home-editor-target="save" data-action="home-editor#save">{{msg "templates.home.save"}}</button>
         <button class="btn btn-sec" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">{{msg "templates.home.generate"}}</span></button>
-        <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>{{msg "templates.home.stop"}}</button>
-        <button class="btn btn-sec" type="button" data-home-editor-target="remove" data-action="home-editor#askRemove" hidden>{{msg "templates.home.delete"}}</button>
       </div>
-      <details data-home-editor-target="definitionDetails">
+      <details class="home-definition-details" data-home-editor-target="definitionDetails">
         <summary>{{template "panelCaret"}} {{msg "templates.home.definition"}}</summary>
-        <div data-home-editor-target="starterRow" class="home-actions" hidden>
-          <label>{{msg "templates.home.startingLayout"}} <select class="field" data-home-editor-target="starter"></select></label>
-          <button type="button" class="btn btn-sec" data-action="home-editor#insert">{{msg "templates.home.useLayout"}}</button>
-          <p class="form-help">{{msg "templates.home.layoutHelp"}}</p>
-        </div>
         <div class="home-source">
           <label class="field-label" for="home-definition">{{msg "templates.home.definition"}}</label>
           <textarea id="home-definition" autocomplete="off" spellcheck="false" autocapitalize="off" data-home-editor-target="source" data-action="input->home-editor#edit" aria-describedby="home-help"></textarea>
@@ -95,14 +96,21 @@
       </details>
     </fieldset>
     </div>
+    {{/* One generation group outside the mutually exclusive choices and
+         editor views: whichever Generate button is active, its allowance
+         note, Stop control and progress stay beside it. */}}
+    <div class="home-actions home-generation" data-home-editor-target="generation">
+      <p class="form-help">{{if .ThemeControls.CanRunAgent}}{{msg "templates.home.generateNote"}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
+      <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>{{msg "templates.home.stop"}}</button>
+    </div>
     <p id="home-status" role="status" aria-live="polite" aria-atomic="true" data-home-editor-target="status"></p>
     <details data-home-editor-target="accessPanel" hidden>
-      <summary>{{msg "templates.home.accessTitle"}}</summary>
+      <summary>{{template "panelCaret"}} {{msg "templates.home.accessTitle"}}</summary>
       <p class="form-help">{{msg "templates.home.accessHelp"}}</p>
       <div data-home-editor-target="access" class="home-access"></div>
     </details>
     <details data-action="toggle->home-editor#history">
-      <summary>{{msg "templates.home.compare"}}</summary>
+      <summary>{{template "panelCaret"}} {{msg "templates.home.compare"}}</summary>
       <label>{{msg "templates.home.earlierVersion"}} <select class="field" data-home-editor-target="versions" data-action="home-editor#compare"></select></label>
       <div data-home-editor-target="comparison" hidden>
         <p data-home-editor-target="comparisonNote"></p>
@@ -112,11 +120,14 @@
       </div>
       <p class="form-help">{{msg "templates.home.restoreHelp"}}</p>
     </details>
-    <details><summary>{{msg "templates.home.installRemove"}}</summary>
+    <details><summary>{{template "panelCaret"}} {{msg "templates.home.installRemove"}}</summary>
       {{template "homeGuide"}}
       <p>{{msg "templates.home.removeHelp"}}</p>
-      {{if .RelayEnabled}}<a href="/connections?advanced=1&amp;artifact={{.ID}}">{{msg "templates.home.manageSchedules"}}</a>{{end}}
+      {{if .RelayEnabled}}<a class="home-manage-link" href="/connections?advanced=1&amp;artifact={{.ID}}">{{msg "templates.home.manageSchedules"}}</a>{{end}}
     </details>
+    <div class="home-actions">
+      <button class="btn btn-sec btn-danger-outline" type="button" data-home-editor-target="remove" data-action="home-editor#askRemove" hidden>{{msg "templates.home.delete"}}</button>
+    </div>
     <dialog class="modal-dialog" data-controller="modal" data-home-editor-target="dialog" aria-labelledby="home-remove-title">
       <h2 id="home-remove-title">{{msg "templates.home.deleteTitle"}}</h2>
       <p>{{msg "templates.home.deleteCopy"}}</p>

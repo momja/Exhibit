@@ -4,6 +4,9 @@
  * edit-page-specific rules live here. */
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
+/* Fragment landings and focus scrolls must clear both the pinned header
+ * and the sticky saved-data bar, so a focused control is never under one. */
+html{scroll-padding-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4));scroll-padding-bottom:6rem}
 main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 /* --- settings shell: index + one section at a time -----------------------
  * Without JavaScript the controller never stamps .settings-nav-on on the
@@ -15,8 +18,8 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 .settings-title{margin-bottom:var(--space-4)}
 .settings-title-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-2)}
 .settings-title-head .field-label{margin:0}
-.settings-title input[type=text]{width:100%;min-height:var(--control-height);line-height:1.4;padding:7px 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink)}
-.settings-title input[type=text]:focus{border-color:var(--brand-blue)}
+.settings-title textarea{width:100%;min-height:var(--control-height);line-height:1.4;padding:7px 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink);font-family:inherit;resize:none;overflow:hidden}
+.settings-title textarea:focus{border-color:var(--brand-blue)}
 .settings-nav-group{margin-bottom:0}
 .settings-nav-group-title{font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-muted);padding:10px var(--space-4) 2px}
 .settings-nav-row{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);color:var(--color-ink);text-decoration:none}
@@ -74,7 +77,12 @@ input[type=checkbox].feature-switch{flex:0 0 auto;width:44px;height:26px;min-hei
 input[type=checkbox].feature-switch::before{content:"";opacity:1;position:absolute;top:50%;left:3px;width:18px;height:18px;border-radius:50%;background:var(--color-panel);transform:translateY(-50%);transition:left .15s ease,background-color .15s ease}
 input[type=checkbox].feature-switch:checked{background:var(--color-accent);border-color:var(--color-accent)}
 input[type=checkbox].feature-switch:checked::before{left:21px;background:var(--color-on-accent);opacity:1}
-@media(forced-colors:active){input[type=checkbox].feature-switch{appearance:auto;width:auto;height:auto}input[type=checkbox].feature-switch::before{display:none}}
+/* In forced colors the painted switch is stripped to nothing by the
+ * forced palette: show a real, sized native checkbox instead. */
+@media(forced-colors:active){
+  input[type=checkbox]{appearance:auto;-webkit-appearance:auto;display:inline-block;width:1.125rem;height:1.125rem;min-height:1.125rem;border-radius:2px}
+  input[type=checkbox]::before{display:none}
+}
 @media(prefers-reduced-motion:reduce){input[type=checkbox].feature-switch::before{transition:none}}
 .allowlist-empty{margin:0}
 .origin-add{margin-top:12px}
@@ -128,6 +136,19 @@ input[type=checkbox].feature-switch:checked::before{left:21px;background:var(--c
 .state-add-details>summary::-webkit-details-marker{display:none}
 .state-savebar{position:sticky;bottom:var(--space-3);display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-5);padding:var(--space-3);background:var(--color-panel);border:1px solid var(--color-hairline);border-radius:var(--radius-lg);box-shadow:var(--shadow-panel)}
 .state-savebar[hidden]{display:none}
+.state-savebar #state-status{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.state-savebar .btn{flex:0 0 auto}
+.state-caret{display:inline-flex;flex:0 0 auto}
+.state-key-toggle .details-caret-open,.state-record-toggle .details-caret-open{display:none}
+.state-key-toggle[aria-expanded="true"] .details-caret-closed,.state-record-toggle[aria-expanded="true"] .details-caret-closed{display:none}
+.state-key-toggle[aria-expanded="true"] .details-caret-open,.state-record-toggle[aria-expanded="true"] .details-caret-open{display:inline}
+.state-transfers{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--color-hairline)}
+.state-transfer-buttons{flex-direction:row;margin-top:0}
+.state-transfer-buttons .btn,.assets-transfer-buttons .btn{flex:1 1 0;width:auto}
+.state-transfer-status:empty,.asset-transfer-status:empty{display:none}
+.state-transfer-status{margin-top:var(--space-2)}
+.state-row.is-deleted .state-row-head{flex-wrap:wrap}
+.state-row.is-deleted .state-key{flex:1 1 10rem;min-width:0}
 .state-record-toggle{display:flex;align-items:center;flex:1 1 auto;min-width:0;min-height:44px;padding:var(--space-1) var(--space-2);border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;font-weight:600;text-align:left;cursor:pointer}
 .state-record-toggle:hover{background:var(--color-hover-fill)}
 .state-record-name{overflow-wrap:anywhere}
@@ -166,6 +187,9 @@ input.state-input{max-width:340px}
 .state-add{display:flex;align-items:center;gap:var(--space-2);margin-top:12px;padding-top:12px;border-top:1px solid var(--color-hairline);flex-wrap:wrap}
 .state-add .field{max-width:220px}
 .state-actions #state-status:empty{display:none}
+@media(max-width:480px){
+  .state-row.is-deleted .state-row-head .text-sm{flex:1 1 100%}
+}
 .state-danger-actions{margin-top:20px;padding-top:16px;border-top:1px solid var(--color-hairline)}
 .state-readonly>.text-sm,.state-empty{font-size:var(--text-helper);line-height:var(--line-helper)}
 
@@ -276,7 +300,7 @@ input.state-input{max-width:340px}
   .version-row .btn{min-height:44px}
 }
 
-@media(max-width:767px){.settings-title input[type=text]{min-height:44px}}
+@media(max-width:767px){.settings-title textarea{min-height:44px}}
 
 .state-add>.btn,.state-adder>.btn{min-height:var(--control-height)}
 
@@ -300,6 +324,10 @@ input.state-input{max-width:340px}
 #presentation-panel .appearance-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));width:auto}
 #presentation-panel .library-choice{grid-column:1/-1}
 @media(min-width:860px){#presentation-panel .appearance-choices{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:859px){
+  #presentation-panel .appearance-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #presentation-panel .appearance-choice:last-child{grid-column:1/-1}
+}
 #presentation-panel .library-choice .theme-preview{flex-direction:row;align-items:center;gap:var(--space-3);height:auto;min-height:2.75rem;padding:var(--space-3) var(--space-4);border-style:dashed}
 #presentation-panel .form-help{margin:0;text-wrap:balance}
 .theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
@@ -311,20 +339,60 @@ input.state-input{max-width:340px}
 .theme-update-action [aria-busy=true] .boil-strip{animation:boil 375ms steps(3,end) infinite}
 #presentation-panel [data-theme-update-target=status]:not(:empty){margin-top:var(--space-4)}
 
-#actions-panel:has(#actions-panel-body:empty):not(:has(h2)){display:none}
-#actions-panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}
+#actions-panel:has(#actions-panel-body:empty){display:none}
+#actions-panel-body{display:grid;gap:var(--space-4);overflow-wrap:anywhere}
 #actions-panel-body>*{min-width:0;margin:0}
+#actions-panel-body .panel-body>*{min-width:0}
 .action-status-line{font-weight:600;font-size:1rem}
-#actions-panel-body .panel-body{display:grid;gap:var(--space-4)}
+#actions-panel-body .panel-body{display:grid;gap:var(--space-5)}
+.action-pending{font-weight:600;color:var(--color-warn-ink)}
 .action-definition{display:grid;gap:2px}
 .action-warning{background:var(--color-warn-tint);border:1px solid var(--color-warn-tint-border);border-radius:var(--radius-md);padding:var(--space-3);color:var(--color-warn-ink)}
 #actions-panel-body .row,.action-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .action-source summary{list-style:none}
 .action-source summary::-webkit-details-marker{display:none}
-.action-source pre{max-height:18rem;overflow:auto;background:var(--color-ground);padding:var(--space-3)}
+.action-source{min-width:0;max-width:100%}
+.action-source pre{max-height:18rem;overflow:auto;max-width:100%;background:var(--color-ground);padding:var(--space-3);white-space:pre}
 .action-definition{border-top:1px solid var(--color-hairline);padding-top:var(--space-3)}
-#actions-panel:has(#action-protected) ~ #state-panel :is(.state-add,.state-danger-actions,#state-save,#state-cancel){display:none}
+#actions-panel:has(#action-protected) ~ #state-panel :is(.state-add-details,.state-danger-actions,#state-save,#state-cancel){display:none}
 
+@media(min-width:860px){
+  /* Form-like sections get one content width on wide screens: cap the
+   * card itself, not just its fields, so nothing trails a dead half. */
+  #tags-panel,#security-panel,#presentation-panel,#actions-panel,#state-panel,#assets-panel{max-width:48rem}
+}
+@media(max-width:600px){
+  .app-header{gap:var(--space-2)}
+}
+/* The footer's #status duplicates the header's save outcome word for
+ * word: keep it for scripts and screen readers, out of sight. */
+.editor-status-line{visibility:hidden}
+#versions-panel{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
+#version-viewer-slot{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
+.version-viewer-what:focus{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
 .assets-transfer-buttons{margin-top:var(--space-4);flex-direction:row}
 .assets-transfer-buttons .btn{flex:1 1 0;width:auto}
 .assets-transfers .form-help{margin-top:var(--space-2)}
+
+/* Disclosure carets on this page (actions code, Add key, New tag) follow
+ * the same open/closed pair as the shared panel summaries. */
+.settings-section details[open]>summary .details-caret-closed{display:none}
+.settings-section details[open]>summary .details-caret-open{display:inline}
+/* Two transfer buttons stay side by side at phone widths, equal halves. */
+.btn-row.state-transfer-buttons,.btn-row.assets-transfer-buttons{flex-direction:row;align-items:stretch}
+/* One row at phone widths: status, then icon buttons (labels return when
+ * there is room), secondary to the header Save. */
+@media(max-width:640px){
+  .state-savebar{flex-wrap:nowrap;gap:var(--space-2);padding:var(--space-2) var(--space-3)}
+  .state-savebar .state-savebar-label{display:none}
+  .state-savebar .btn{flex:0 0 auto;width:auto;min-width:44px;padding-inline:var(--space-2)}
+  .state-savebar #state-status{flex:1 1 auto}
+}
+.state-key-toggle .state-key{flex:1 1 auto;min-width:0}
+
+/* The header's save-attention message floats below the bar and would
+ * cover the section heading at the top of the page: make room for it in
+ * the page flow while it is showing. */
+body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-top) + 8.5rem)}
+
+.state-transfers .form-help{margin-top:var(--space-3)}
