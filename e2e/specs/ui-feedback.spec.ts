@@ -207,6 +207,8 @@ test('history shares desktop columns and fits a narrow phone with enlarged text'
   await page.setViewportSize({ width: 320, height: 844 });
   await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.app-header-back').click();
+  await page.locator('[data-settings-row="source-panel"]').click();
   await expect(page.getByRole('textbox', { name: 'Artifact source', exact: true })).toBeVisible();
   await page.goto(`/artifacts/${artifact.id}`);
   const more = page.getByRole('button', { name: 'More actions', exact: true });

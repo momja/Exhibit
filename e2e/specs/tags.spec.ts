@@ -174,8 +174,8 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
     }
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
-      await page.locator('#tag-create-details > summary').click();
-    await page.locator('#tag-add-name').fill('Local draft');
+      await page.locator('#tag-create-details').evaluate(details => { if (!details.open) details.querySelector('summary')?.click(); });
+      await page.locator('#tag-add-name').fill('Local draft');
       await page.locator('#tag-add-color-hex').fill('#12');
       await expect(page.locator('#tag-create-confirm')).toBeDisabled();
       await expect(page.locator('#tag-add-color-hint')).toBeHidden();
