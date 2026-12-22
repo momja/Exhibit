@@ -471,6 +471,8 @@ const modifyCaptureTemplate = `
   var FIT_SIZE_SHARE = 0.05;
   // One thing explains a ring better than several that fit about as well.
   var FIT_SEVERAL = 0.7;
+  // Taking an enclosed group apart to name its pieces is a last resort.
+  var FIT_PIECES = 2.5;
   // Squared distance from the ring's middle, where 1 touches the oval that fills
   // its bounds. An oval holds what is nearer than this unless it was drawn
   // around it, while the corners beyond are easy to clip by accident. A tilted
@@ -558,12 +560,21 @@ const modifyCaptureTemplate = `
 
   function enclosedChoices(lit, polygon, bounds) {
     var enclosure = enclosures(lit, polygon, bounds), choices = [];
+    var controls = Array.from(lit).filter(function(node) { return isControl(node) && enclosure(node).whole; });
     lit.forEach(function(node) {
+      // An enclosed button is one thing, whatever it is made of.
+      if (controls.some(function(control) { return control !== node && control.contains(node); })) return;
       var held = enclosure(node);
-      if (held.whole) choices.push([held.whole]);
-      if (held.parts.length) choices.push(held.parts);
+      if (held.whole) choices.push({ hits: [held.whole], cost: 0 });
+      if (controls.indexOf(node) >= 0) return;
+      if (held.parts.length) choices.push({ hits: held.parts, cost: held.parts.length > 1 ? FIT_SEVERAL : 0 });
+      if (held.pieces.length > held.parts.length) choices.push({ hits: held.pieces, cost: FIT_PIECES });
     });
     return choices;
+  }
+
+  function isControl(node) {
+    return /^(BUTTON|A|SUMMARY|SELECT)$/.test(node.tagName);
   }
 
   // crossedHits answers for a ring that encloses nothing: a word in a line, or
@@ -677,7 +688,9 @@ const modifyCaptureTemplate = `
   // enclosures returns a lookup for what the ring holds of an element: the
   // element itself when it is enclosed, and otherwise as few of its descendants
   // as name what is, whole children before the pieces of those it cuts.
-  // held says that nothing the element shows was left outside.
+  // pieces goes one level finer, for a ring that cuts a group's padding while
+  // holding what is in it and a single thing beside it. Rows that all have
+  // parts stay rows. held says that nothing the element shows was left outside.
   function enclosures(lit, polygon, bounds) {
     var extentOf = visibleExtents(MAX_LASSO_MEASURED), known = new Map();
     var checks = MAX_LASSO_CHILD_CHECKS, probes = MAX_LASSO_CHILD_PROBES, depth = 0;
@@ -695,14 +708,18 @@ const modifyCaptureTemplate = `
       var extent = extentOf(node), visible = extent && clipRect(extent);
       var overlap = visible && intersectBoxes(visible, bounds);
       var coverage = overlap ? outlineAreaInBox(overlap, polygon) / areaOf(extent) : 0;
-      var parts = [], omits = false, leavesOut = false;
+      var parts = [], pieces = [], besideOne = false, omits = false, leavesOut = false;
       function include(child) {
         var inside = enclosure(child), seen = extentOf(child);
         if (!inside.held) {
           omits = true;
           leavesOut = leavesOut || inside.leavesOut || (!!seen && isLeftOut(seen, bounds));
         }
-        (inside.whole ? [inside.whole] : inside.parts).forEach(function(part) { parts.push(part); });
+        var named = inside.whole ? [inside.whole] : inside.parts;
+        named.forEach(function(part) { parts.push(part); });
+        var isGroup = inside.parts.length > 0 && !isControl(child);
+        besideOne = besideOne || (!!inside.whole && !isGroup);
+        (isGroup ? inside.parts : named).forEach(function(piece) { pieces.push(piece); });
       }
       if (depth <= MAX_LASSO_DEPTH) (litChildren.get(node) || []).forEach(include);
       // A child between the probes still counts if it is what shows at its middle.
@@ -726,8 +743,8 @@ const modifyCaptureTemplate = `
       var nameable = !!overlap && !isSurface(node) && !!cleanRect(node.getBoundingClientRect());
       return {
         whole: nameable && (covered || complete) ? { node: node, rect: visible, coverage: coverage } : null,
-        // A button is one thing, whatever it is made of.
-        parts: nameable && covered && /^(BUTTON|A|SUMMARY|SELECT)$/.test(node.tagName) ? [] : parts,
+        parts: parts,
+        pieces: besideOne ? pieces : [],
         held: covered || complete,
         leavesOut: leavesOut
       };
@@ -743,7 +760,7 @@ const modifyCaptureTemplate = `
     return enclosure;
   }
 
-  function misfit(ring, box, several) {
+  function misfit(ring, box) {
     var across = FIT_SIZE_SHARE * ring.width, down = FIT_SIZE_SHARE * ring.height;
     function side(margin, slack) {
       var stray = margin - FIT_MARGIN_PX;
@@ -753,14 +770,14 @@ const modifyCaptureTemplate = `
       return strays <= 1 ? strays * strays : 2 * strays - 1;
     }
     return side(box.x - ring.x, across) + side(ring.x + ring.width - box.x - box.width, across) +
-      side(box.y - ring.y, down) + side(ring.y + ring.height - box.y - box.height, down) +
-      (several ? FIT_SEVERAL : 0);
+      side(box.y - ring.y, down) + side(ring.y + ring.height - box.y - box.height, down);
   }
 
   function bestFit(choices, ring) {
     var best = null;
-    choices.forEach(function(hits) {
-      var stray = misfit(ring, unionBoxes(hits.map(function(hit) { return hit.rect; })), hits.length > 1);
+    choices.forEach(function(choice) {
+      var hits = choice.hits;
+      var stray = misfit(ring, unionBoxes(hits.map(function(hit) { return hit.rect; }))) + choice.cost;
       // Of elements that look the same, the outermost comes with all its parts.
       var wraps = best && hits.length === 1 && Math.abs(stray - best.stray) < 0.001 && hits[0].node.contains(best.hits[0].node);
       if (!best || stray < best.stray || wraps) best = { hits: hits, stray: stray };

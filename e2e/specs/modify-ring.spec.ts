@@ -45,6 +45,24 @@ test('a ring around everything in a roomy container names the things, not one of
   expect(list.ids).toEqual(['one', 'two']);
 });
 
+test('a ring around a group and its neighbour names everything it holds', async ({ page }) => {
+  const button = (id: string) => `<button id="${id}" style="width:70px;height:40px">${id}</button>`;
+  for (const padding of [4, 8, 16, 24]) {
+    const { ids } = await ring(page, `<div id="bar" ${at(20, 100, 370, 90, 'display:flex;align-items:center;gap:12px')}>
+      <div id="group" style="display:flex;gap:8px;padding:${padding}px;background:#eee">${button('one')}${button('two')}</div>${button('three')}<button id="far" style="margin-left:auto;width:36px;height:40px">x</button></div>`,
+      { x: 20 + padding, y: 125, width: 230 + padding, height: 40 });
+    expect(ids, `${padding}px padding`).toContain('three');
+    expect(ids.includes('group') || (ids.includes('one') && ids.includes('two')), `${padding}px padding: ${ids}`).toBe(true);
+  }
+});
+
+test('a ring along the edges of a button names the button, not its label', async ({ page }) => {
+  const { ids } = await ring(page, `<button id="button" ${at(100, 100, 120, 44)}><span id="inner" style="display:flex;gap:6px">
+    <svg id="icon" width="16" height="16"><rect width="16" height="16"/></svg><b id="label">Save</b></span></button>`,
+    { x: 108, y: 108, width: 104, height: 28 });
+  expect(ids).toEqual(['button']);
+});
+
 test('a ring over the empty space beside a heading does not name it', async ({ page }) => {
   const { ids } = await ring(page, '<h1 id="title" style="margin:100px 0 0;font-size:20px;line-height:60px">Short</h1>',
     { x: 220, y: 105, width: 100, height: 50 });
