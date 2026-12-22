@@ -152,7 +152,7 @@ var accountTables = map[string]accountTable{
 		"cascades from users(id), which is what signs the account out everywhere rather than in one browser",
 		"SELECT COUNT(*) FROM sessions WHERE user_id = ?1"},
 	"artifact_state_writes": {reachTrigger,
-		"migration 075's artifact_state_writes_user_delete on users, like artifact_state, including receipts on another owner's artifact; " +
+		"migration 076's artifact_state_writes_user_delete on users, like artifact_state, including receipts on another owner's artifact; " +
 			"receipts for a deleted artifact also cascade from artifacts(id)",
 		"SELECT COUNT(*) FROM artifact_state_writes WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"artifact_state": {reachTrigger,
@@ -332,6 +332,9 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	runs, twelve, thirteen := "runs", "12", "13"
 	require.NoError(t, s.CompareStateAsViewer(ctx, ViewerID(member.ID), deletedArtifact,
 		StateEdit{Key: &runs, Value: &thirteen, Expected: &StateMatch{Value: &twelve}, Write: "member-edit"}))
+	// And one on a surviving artifact, which only the trigger on users reaches.
+	require.NoError(t, s.CompareStateAsViewer(ctx, ViewerID(member.ID), "grant-source",
+		StateEdit{Key: &runs, Value: &twelve, Expected: &StateMatch{}, Write: "member-shared-edit"}))
 	// Exercise both cascades, including a private row on a surviving artifact.
 	for _, entry := range []struct {
 		id, blob string

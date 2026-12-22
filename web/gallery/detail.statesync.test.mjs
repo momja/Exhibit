@@ -143,11 +143,17 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     await frame.dispatchEvent({ type: "load" });
     await settle();
   };
+  // The shim's word that a document has started, before any load event.
+  const startDocument = async (name) => {
+    showDocument(name);
+    await postFromFrame({ __avStateDocumentStarted: true, artifactId: ID });
+    await settle();
+  };
   const answerCheck = async () => {
     await pendingCheck?.();
     await settle();
   };
-  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, showDocument, loadDocument, answerCheck };
+  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, showDocument, loadDocument, startDocument, answerCheck };
 }
 
 // Every write names the document it came from (Exh-3qkq); a test that replaces
@@ -856,12 +862,12 @@ for (const answered of [false, true]) {
 
 // A load may have brought a document with unsaved input of its own, which
 // the banner never offered to discard.
-for (const status of [409, 401]) {
-  test(`a load withdraws the reload offered for a ${status} until the frame says which document it shows`, async () => {
+for (const [event, bring] of [["load", "loadDocument"], ["document starting", "startDocument"]]) for (const status of [409, 401]) {
+  test(`a ${event} withdraws the reload offered for a ${status} until the frame says which document it shows`, async () => {
     const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status }] });
     let reloads = 0;
     page.window.location.reload = () => { reloads++; };
-    const { frame, postFromFrame, byId, answerCheck, loadDocument, advance } = page;
+    const { frame, postFromFrame, byId, answerCheck, [bring]: bringDocument, advance } = page;
     const button = () => byId("state-changed-reload");
     await answerCheck();
     mockPreview(page);
@@ -871,7 +877,7 @@ for (const status of [409, 401]) {
     const offered = button();
     assert.equal(offered.getAttribute("aria-disabled"), "false");
 
-    await loadDocument("second");
+    await bringDocument("second");
     assert.equal(button().getAttribute("aria-disabled"), "true");
     await assistiveClick(offered);
     await assistiveClick(button());
@@ -881,13 +887,13 @@ for (const status of [409, 401]) {
     await answerCheck();
     assert.equal(byId("state-changed-banner").hidden, true, "the new document holds no refused edits");
 
-    await loadDocument("first");
+    await bringDocument("first");
     await answerCheck();
     assert.equal(button().getAttribute("aria-disabled"), "false", "the refused document is offered again");
-    await loadDocument("silent");
+    await bringDocument("silent");
     await advance(15000);
     assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"), "a frame that never answers");
-    await loadDocument("third");
+    await bringDocument("third");
     assert.equal(button().getAttribute("aria-disabled"), "true", "each load is asked afresh");
     await answerCheck();
     assert.equal(byId("state-changed-banner").hidden, true);
@@ -1542,13 +1548,46 @@ test("a refused document is not resynced before its check is answered", async ()
   assert.equal(byId("state-changed-banner").hidden, false);
 });
 
-test("a write that names no document is not sent", async () => {
-  const { api, postFromFrame } = await loadDetail();
+// After a rollback, an open page whose frame reloads gets the older shim.
+test("a write that names no document is not sent, and the page reload is offered", async () => {
   for (const document of [undefined, "", { name: "x" }, "x".repeat(65)]) {
+    const page = await loadDetail();
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { api, byId, postFromFrame, loadDocument } = page;
     await postFromFrame({ ...counted("4", "3"), document });
+    await settle();
+    assert.equal(puts(api).length, 0);
+    assert.equal(byId("state-changed-banner").hidden, false, "the edit is not lost without a word");
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+    await assistiveClick(byId("state-changed-reload"));
+    assert.equal(reloads, 1);
+    await loadDocument("second");
+    assert.equal(byId("state-changed-banner").hidden, true, "a document that names itself saves again");
   }
+});
+
+test("a press never discards a document that starts while the preview is fetched", async () => {
+  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
+  const { frame, window, postFromFrame, byId, answerCheck, startDocument } = page;
+  await answerCheck();
+  mockPreview(page);
+  const original = frame.contentWindow;
+  await postFromFrame(counted("4", "3"));
   await settle();
-  assert.equal(puts(api).length, 0);
+  const pending = deferred();
+  const fetch = window.apiFetch;
+  window.apiFetch = async (...args) => {
+    await pending.promise;
+    return fetch(...args);
+  };
+  const reloading = assistiveClick(byId("state-changed-reload"));
+  await startDocument("second");
+  await answerCheck();
+  pending.resolve();
+  await reloading;
+  await settle();
+  assert.equal(frame.contentWindow, original);
 });
 
 test("a hold for a session that ended reloads the page, since the frame cannot", async () => {

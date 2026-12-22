@@ -52,9 +52,12 @@ import (
 //
 // The phone scroll reporter changed only the artifact and version (Exh-vv0w).
 //
+// Only the artifact moved when the mark bridge learned to choose what a ring
+// fits best (Exh-0n8d).
+//
 // All five moved when the storage shim began naming its document on every
-// write, on its resync reply and to the host when asked (Exh-3qkq), and
-// nothing else.
+// write, on its resync reply and to the host when asked, and telling the host
+// when a document starts (Exh-3qkq), and nothing else.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -70,11 +73,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "0fefd5fcfbe3f7d8bd941a1f0075b1a32f46f25c5892427e5dbea4266d54399b",
-		"widget":                   "9bf58444aeb5b3d307a5fb11c5b8a1bf42127cb4ae5a03899712b6d65a31cbd8",
-		"share-widget":             "a099e789ccd3b2a239bc2e51d04a07cd79e52a73bcdb4d608313ed8002d078d9",
-		"share":                    "f8907f2b6d29f29c287ee10132d1eeeb9a6248f1b96ab18a7999b8d03378eb9f",
-		"version":                  "d55b31ea0a5e0b65f2c55a2b807d9aa6d3ace26d1b679f7738f878d1235a3d24",
+		"artifact-and-direct-open": "a9b6969190417cad9b8cfaf909d5e8f10ee1b7687b86a54a7b0cb76835a24409",
+		"widget":                   "173f81d4e9d926bbe5146ffe1b0b1b24afce51794817f7424a097e0e7c89d9fc",
+		"share-widget":             "c7d0f348cbe0b2a71d4cf0186fdfe82118808b649cc6c6ac4776a53c6e517c34",
+		"share":                    "0bee6fa6c589ec2873baaad62e38a5f2ea014f189340218b54e7b625123ea2cc",
+		"version":                  "856a095102bcc8c08f4f6d5cb754ce5981ea746637255d5e472b84ccb4576d86",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

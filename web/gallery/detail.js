@@ -57,9 +57,7 @@ liveArtifactFrame()?.addEventListener('load', () => {
   // listening, and a change notice for it would have gone unanswered. One
   // resync once the shim is listening closes that window.
   resyncState();
-  // The document held may be gone, so nothing is offered until the frame says.
-  if (stateWriteBlocked) awaitStateDocument();
-  else checkStateDocument();
+  stateDocumentMayHaveChanged();
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
@@ -135,10 +133,12 @@ function mayApprove() {
 // assumed it saved. It holds the frame while that document is on screen,
 // which only the host can say: the frame's load event comes after the writes
 // a document makes while it starts, and the document is the artifact's own
-// code. So after each load, and once at startup, the host asks the frame for
-// its document's name, and only that answer, or replacing the frame, changes
-// the document on screen. A refusal that needs the person signed in again
-// (a 401) is lifted by reloading the page, not the frame.
+// code. So as each document starts, after each load, and once at startup, the
+// host asks the frame for its document's name, and only that answer, or
+// replacing the frame, changes the document on screen. A refusal that needs the person signed in again
+// (a 401) is lifted by reloading the page, not the frame. So is the hold for
+// a write that names no document: the server was rolled back under an open
+// page, and its older shim cannot take part in any of this.
 const STATE_WRITE_ATTEMPT_MS = 15000;
 const STATE_WRITE_RETRY_MS = 1000;
 const STATE_WRITE_RETRY_MAX_MS = 15000;
@@ -269,6 +269,20 @@ function checkStateDocument() {
     { __avStateDocumentCheck: true, artifactId: ID, check: pendingStateDocumentCheck }, '*');
 }
 
+// The frame's shim says when a document starts, which a slow image can put
+// long before its load event. Under a hold, the document held may be gone, so
+// no reload is offered until the frame says which it shows.
+function stateDocumentMayHaveChanged() {
+  if (stateWriteBlocked) awaitStateDocument();
+  else checkStateDocument();
+}
+
+window.addEventListener('message', e => {
+  if (e.data?.__avStateDocumentStarted !== true || e.data.artifactId !== ID) return;
+  const frame = liveArtifactFrame();
+  if (frame && e.source === frame.contentWindow) stateDocumentMayHaveChanged();
+});
+
 function showStateDocument(doc) {
   liveStateDocument = doc;
   placeStateRefusals();
@@ -387,8 +401,12 @@ window.addEventListener('message', function(e) {
   const d = e.data;
   if (!d || d.__avState !== true || d.artifactId !== ID) return;
   const frame = liveArtifactFrame();
+  if (!frame || e.source !== frame.contentWindow) return;
   const doc = stateDocumentName(d.document);
-  if (!frame || e.source !== frame.contentWindow || !doc) return;
+  if (!doc) {
+    refusedStateDocuments.set(null, true);
+    return showStateDocument(null);
+  }
   // URL construction lives in state-api.js, the one definition the page's
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.
@@ -665,11 +683,12 @@ window.addEventListener('message', function (e) {
 // edits of the document it offered to discard. Check again just before
 // replacing the frame in case a write raced the preview request. A refusal not
 // yet placed may be the frame's own, so ask the frame again and decide once
-// the preview has been fetched.
+// the preview has been fetched. A document that has taken the held one's place
+// meanwhile lifts the hold, and is not the one offered.
 function refreshArtifact(discarding) {
   const generation = previewGeneration;
   const canReplace = () => generation === previewGeneration && !pendingStateWrites && !stateRefusalUnplaced &&
-    (!stateWriteBlocked || liveStateDocument === discarding);
+    (discarding === undefined ? !stateWriteBlocked : liveStateDocument === discarding);
   if (stateRefusalUnplaced) checkStateDocument();
   else if (!canReplace()) return Promise.resolve('failed');
   return refreshPreview(liveArtifactFrame(), ID, canReplace);

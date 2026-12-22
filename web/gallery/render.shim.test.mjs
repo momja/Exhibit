@@ -229,6 +229,8 @@ for (const [name, write, expected] of [
 ]) {
   test(`a local ${name} overtakes a snapshot in transit to the frame`, async () => {
     const { storage, posted, targets, dispatched, fromHost, flat } = loadShim({ cache: { note: "old" } });
+    // What follows the document's word that it started.
+    posted.length = targets.length = 0;
 
     // fromHost requests a port synchronously, then yields before delivering the reply.
     const reply = fromHost(sync({ note: "old", extra: "stale" }));
@@ -450,6 +452,12 @@ test("a document tells the host its name when the host asks, and only then", asy
   const answers = posted.filter((m) => m.__avStateDocument);
   assert.deepEqual(answers.map((m) => ({ ...m })),
     [{ __avStateDocument: true, artifactId: ARTIFACT_ID, check: 7, document: name }]);
+});
+
+test("a document says it has started before the artifact's own code runs", () => {
+  const started = (posted) => posted.filter((m) => m.__avStateDocumentStarted).map((m) => ({ ...m }));
+  assert.deepEqual(started(loadShim({ cache: {} }).posted), [{ __avStateDocumentStarted: true, artifactId: ARTIFACT_ID }]);
+  assert.deepEqual(started(loadShim({ cache: {}, anonymous: true }).posted), [], "it saves nothing to hold");
 });
 
 // The notice is the version view's alone. A widget and an anonymous render also

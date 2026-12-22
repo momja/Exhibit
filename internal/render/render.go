@@ -1315,7 +1315,7 @@ const shimTemplate = `<script>
   }
 
   // Every write names the document it came from, and the host asks for the
-  // name once the document has loaded. The host frame sees one window whatever
+  // name as the document starts and once it has loaded. The host frame sees one window whatever
   // document it holds, and its load event comes after the writes a document
   // makes while it starts, so this name is how the host tells a refused
   // document's later writes from a new document's (Exh-3qkq).
@@ -1531,8 +1531,8 @@ const shimTemplate = `<script>
       if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
       var d = e.data;
       if (!d || d.artifactId !== ARTIFACT_ID) return;
-      // The host asks each document its name once it has loaded, since only
-      // its load event says a new document is on screen (Exh-3qkq).
+      // The host asks each document its name as it starts and once it has
+      // loaded, to know which one is on screen (Exh-3qkq).
       if (d.__avStateDocumentCheck === true) {
         window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
           check: d.check, document: DOCUMENT }, API_ORIGIN);
@@ -1560,6 +1560,10 @@ const shimTemplate = `<script>
       window.parent.postMessage({ __avStateSyncPort: true, artifactId: ARTIFACT_ID,
         request: d.request, channel: ARTIFACT_CHANNEL, document: DOCUMENT }, API_ORIGIN, [response.port2]);
     });
+    // A slow image can hold the load event back long after a person can type
+    // here, so the host hears of a new document before its own code runs, and
+    // asks its name.
+    window.parent.postMessage({ __avStateDocumentStarted: true, artifactId: ARTIFACT_ID }, API_ORIGIN);
   }
 %s
 %s
