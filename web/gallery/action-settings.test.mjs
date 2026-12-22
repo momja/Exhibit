@@ -110,3 +110,20 @@ test('a choice changed while the submission is in flight is not cleared', async 
   assert.equal(pending.hidden, false, 'the in-flight tick stays pending, not silently cleared');
   assert.deepEqual([...controller.pendingChoices.grants], ['g1', 'g2']);
 });
+
+test('own-button sections are asked last, whatever the registration order', async () => {
+  const { session } = await setup();
+  const calls = [];
+  // The controller's own registration is replaced here by a plain section
+  // that refuses like Approve does; the state-like section must still run.
+  session.registerEditorSection('actions-panel', {
+    saveLast: true, isDirty: () => true,
+    save: () => { calls.push('actions'); return false; }, saveMessage: () => 'pending',
+  });
+  session.registerEditorSection('state', {
+    isDirty: () => true,
+    save: () => { calls.push('state'); return true; },
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.deepEqual(calls, ['state', 'actions'], 'others save first, then it stops at Actions');
+});

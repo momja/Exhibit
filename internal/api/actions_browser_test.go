@@ -209,3 +209,54 @@ func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
 	require.NoError(t, err)
 	require.True(t, hidden)
 }
+
+func TestHeaderSaveSavesOtherSectionsBeforeActionsBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	r, _ := newScopedTestRouter(t)
+	id := hostedTracker(t, r)
+	app := serveInferenceBrowser(t, r, 0)
+	editor := browserTab(t, browser)
+	eval := func(js string) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](js)))
+	}
+	wait := func(js string) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(editor, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(10*time.Second))), js)
+	}
+	require.NoError(t, chromedp.Do(editor, chromedp.EmulateViewport(390, 900),
+		chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit"),
+		chromedp.Click(chromedp.CSS(`[data-settings-row="actions-panel"]`)),
+		chromedp.Click(chromedp.CSS("#actions-panel input[name=modify]"))))
+	eval(`(() => { const el = document.getElementById('title'); el.value = 'Saved before actions'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+	eval(`document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: 'state-panel' } }))`)
+	wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS("#state-add-details summary")),
+		chromedp.SetValue(chromedp.CSS("#state-add-key"), "browserkey"),
+		chromedp.Click(chromedp.CSS("#state-add-btn"))))
+	eval(`(() => { const input = document.querySelector('.state-row[data-key="browserkey"] input'); input.value = 'browser-note-marker'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+
+	// Save and leave with the same mix: the dialog's Save must save the
+	// title and the saved-data field, then stop at Actions — opened, with
+	// its choice intact — instead of leaving the page.
+	eval(`(() => { const a = Object.assign(document.createElement('a'), { href: '/' }); document.body.appendChild(a); a.click(); })()`)
+	wait(`document.querySelector('.editor-leave-dialog')?.open`)
+	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS(`[data-action="unsaved-changes#saveAndLeave"]`))))
+	wait(`!document.querySelector('.editor-leave-dialog')?.open && !document.querySelector('#actions-panel').hidden &&
+		document.querySelector('#actions-panel input[name=modify]').checked &&
+		document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Needs review'`)
+	art, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Equal(t, "Saved before actions", art.Title)
+	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	require.NoError(t, err)
+	require.Contains(t, state["browserkey"], "browser-note-marker")
+
+	// Approve now works: everything else is saved.
+	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS(`#actions-panel [data-action="action-settings#save"]`))))
+	wait(`!!document.querySelector('#action-protected')`)
+	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.True(t, p.Modify)
+}

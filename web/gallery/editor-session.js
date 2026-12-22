@@ -79,23 +79,37 @@ export function discardEditorChanges() {
   editorChanged();
 }
 
+// A section with its own apply button (Access choices, applied by
+// "Approve actions") is asked last, never where registration order
+// happens to put it: its save() refuses by design (it opens its section
+// and points at its button), so asked first it would stop the header
+// Save from saving anything else — and its own button then refuses
+// because the others are unsaved. A deadlock by import order.
+// Header Save therefore saves every section it can, in registration
+// order within each group, and only then stops at the own-button ones.
 export function saveEditorChanges() {
   if (saving) return saving;
   saveIssue = '';
   saving = Promise.resolve().then(async () => {
-    try {
-      for (const section of sections.values()) {
-        if (section.isDirty() && await section.save() !== true) {
-          saveIssue = section.saveMessage?.() || msg('editorSession.unsavedAttention');
-          return false;
+    const ordered = [...sections.values()].sort((a, b) => (a.saveLast ? 1 : 0) - (b.saveLast ? 1 : 0));
+    let failure = null;
+    for (const section of ordered) {
+      if (!section.isDirty()) continue;
+      try {
+        if (await section.save() !== true && !failure) failure = section;
+      } catch (error) {
+        if (!failure) {
+          failure = section;
+          saveIssue = msg('editorSession.saveFailed', { error: error.message });
+          document.getElementById('status').textContent = saveIssue;
         }
       }
-      return ![...sections.values()].some(section => section.isDirty());
-    } catch (error) {
-      saveIssue = msg('editorSession.saveFailed', { error: error.message });
-      document.getElementById('status').textContent = saveIssue;
+    }
+    if (failure) {
+      if (!saveIssue) saveIssue = failure.saveMessage?.() || msg('editorSession.unsavedAttention');
       return false;
     }
+    return ![...sections.values()].some(section => section.isDirty());
   }).finally(() => {
     saving = null;
     editorChanged();

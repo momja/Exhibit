@@ -13,6 +13,7 @@ export default class extends Controller {
     // but header Save must not apply them silently: it opens this section
     // and says to use the button here. Discard reverts to confirmed.
     this.unregister = registerEditorSection('actions-panel', {
+      saveLast: true,
       isDirty: () => !!this.pendingChoices,
       save: () => {
         if (this.hasStatusTarget) this.statusTarget.textContent = msg('actionSettings.pending');
