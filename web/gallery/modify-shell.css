@@ -202,66 +202,33 @@
 .modify-private-note[hidden] {
   display: none;
 }
-.modify-private-about {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-/* The words stay in the line; the target around them is a thumb's. */
-.modify-private-about::after {
-  content: "";
-  position: absolute;
-  inset: 50% -8px auto;
-  height: var(--modify-hit);
-  transform: translateY(-50%);
-}
-.modal-dialog.modify-private-dialog h2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+/* Modify's own focus ring would otherwise box the heading a tip opens on. */
+#modify-mode .help-tip h2:focus-visible {
   outline: none;
 }
-.modify-private-emblem {
-  display: grid;
-  flex: 0 0 auto;
-  place-items: center;
-  width: 36px;
-  height: 36px;
+.modify-private-note .help-tip-link {
+  color: inherit;
+}
+#modify-private-help {
+  --help-tip-emblem: var(--color-private);
+  --help-tip-emblem-ink: var(--color-on-private);
+  --help-tip-points: var(--color-private-tint);
+  --help-tip-points-ink: var(--color-private-tint-ink);
+}
+/* The way back to the pen's help, until a first mark shows it is not needed. */
+#modify-pill .modify-pen-help-line {
+  display: none;
+  align-self: center;
+  margin: 0;
+  padding: 6px 12px;
   border-radius: var(--radius-pill);
-  background: var(--color-private);
-  color: var(--color-on-private);
-  font-size: 1.25rem;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
 }
-.modify-private-facts {
-  margin: 16px 0;
-  padding: 14px;
-  border-radius: var(--radius-lg);
-  background: var(--color-private-tint);
-  color: var(--color-private-tint-ink);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-}
-.modify-private-facts dt {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 600;
-}
-.modify-private-facts dt .ph {
-  font-size: 1rem;
-}
-.modify-private-facts dd {
-  margin: 0 0 12px 24px;
-}
-.modify-private-facts dd:last-child {
-  margin-bottom: 0;
+#modify-mode[data-pen="on"] #modify-pill:has(#modify-notes[hidden]) .modify-pen-help-line {
+  display: block;
 }
 /* The conversation has a word on a wide window and nothing to say on a phone:
    the grabber below is the thumb's way in, and the pill has to fit 320px. */
@@ -1107,7 +1074,7 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 #modify-mode .modify-field-btn:focus-visible {
   outline-offset: -2px;
 }
-#modify-mode .modify-private-about:focus-visible {
+#modify-mode .modify-private-note .help-tip-link:focus-visible {
   outline: 2px solid var(--color-on-private);
   outline-offset: 3px;
 }

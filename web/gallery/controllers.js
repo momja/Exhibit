@@ -62,6 +62,9 @@ application.register('library-look', LibraryLookController);
 import CopyFieldController from './copy-field-controller.js';
 application.register('copy-field', CopyFieldController);
 
+import HelpTipController from './help-tip-controller.js';
+application.register('help-tip', HelpTipController);
+
 import AgentSettingsController from './agent-settings-controller.js';
 application.register('agent-settings', AgentSettingsController);
 

@@ -88,10 +88,51 @@ gallery navigation.
   Removal emits `modal:disconnected` and leaves in-flight requests running.
   For [long forms](../internal/api/templates/duplicate.tmpl) put a fieldset
   inside the scrolling `.modal-body`. A fieldset itself may refuse to scroll.
+- Explain an unfamiliar idea with a [help tip](#help-tips).
 - Register editor sections with [editor-session.js](../web/gallery/editor-session.js)
   using `isDirty`, `save` and `discard`. Return `true` only on save success.
   Call `editorChanged()` for updates without an input event. Edits made
   during a save stay dirty.
+
+## Help tips
+
+A help tip is a short dialog explaining one idea a person needs before a
+control makes sense: what a mode keeps private, what a gesture does, what an
+approval changes for good. First try to make the control clear by itself.
+Then pick the smallest thing that works:
+
+- **One sentence about one field:** `.form-help` beside it.
+- **A decision with a consequence:** a confirmation dialog. A tip decides
+  nothing, so never put a warning only in a tip.
+- **Several facts about how something works:** a help tip.
+
+Every tip has a visible link, named for its subject (“How the pen works”), near
+the control it explains. A tip opens unasked only when a person first uses a
+control whose effect they can't see or could mistake, such as Private or the
+pen. It opens after the control has taken effect and never delays it. Settings
+a person reads before acting, such as Permissions, only get the link.
+
+1. Render the [helpTip partial](../internal/api/templates/helptip.tmpl) outside
+   every htmx region. Write a heading, an opening sentence, two to four points
+   and, if needed, a closing note. The template holds the copy:
+
+   ```gotemplate
+   {{template "helpTip" (helpTip "pen-help" "ph-pencil-simple-line"
+     (msg "…Title") (msg "…Intro") (msg "…Note")
+     (helpTipPoint "ph-circle" (msg "…DrawTitle") (msg "…DrawCopy")))}}
+   ```
+
+   Pass `""` for no note.
+2. Render `{{template "helpTipLink" (helpTipLink "pen-help" (msg "…About"))}}`
+   by the control. It works inside swapped regions.
+3. To open it on first use, call `showHelpTipOnce(dialog, trigger)` from
+   [help-tip.js](../web/gallery/help-tip.js). The browser remembers a tip by its
+   ID, so keep the ID when editing copy. Change it only if everyone should see
+   the tip again.
+
+Listen for the bubbling `help-tip:opened` to stop anything that must not carry
+on behind the dialog. Modify stops dictation this way. To give a tip its
+feature's colors, set the `--help-tip-*` properties on its ID.
 
 ## Testing
 

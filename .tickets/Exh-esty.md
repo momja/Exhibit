@@ -1,6 +1,6 @@
 ---
 id: Exh-esty
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T19:59:29Z
@@ -16,3 +16,9 @@ Private mode (Exh-uf6a, PR #388) explains itself in a dialog the first time it i
 
 One partial, script and stylesheet own a help tip's markup, first-use memory and reopening. Private mode uses it with no change in behaviour. The pen explains itself on first use and can be reopened. Permissions and Actions open theirs on request. The UI conventions say when to use a tip, when to show one unasked, and when to use form help instead.
 
+
+## Notes
+
+**2026-12-22T20:09:42Z**
+
+Added the helpTip and helpTipLink partials, help-tip.js and its controller. Private mode now uses them. New tips: the Modify pen (first use, plus a link above the bar until something is marked), Edit > Permissions and Edit > Actions (link only). The conventions are in docs/ui-components.md. Checked in Chromium at 320, 390 and 1280 pixels.

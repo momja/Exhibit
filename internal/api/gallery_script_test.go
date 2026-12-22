@@ -53,6 +53,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"agent-grants.test.mjs",
 		"tags.test.mjs",
 		"modal.test.mjs",
+		"help-tip.test.mjs",
 		"session-preparation.test.mjs",
 		"agent-questions.test.mjs",
 		"message-actions.test.mjs",

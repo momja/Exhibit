@@ -59,6 +59,7 @@
 
   <details class="details-panel" id="security-panel">
     <summary id="security-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.permissions"}} <span class="security-summary-note" id="security-summary-text"></span></span></summary>
+    <p class="help-tip-line">{{template "helpTipLink" (helpTipLink "permissions-help" (msg "templates.edit.permissionsAbout"))}}</p>
     <div class="panel-body security-body">
       <div class="security-col">
         {{/* Network access (Exh-rxbp): "Any site" switches the allowlist off
@@ -392,6 +393,8 @@
 </div>
 </main>
 {{template "editorLeaveDialog"}}
+{{template "permissionsHelp"}}
+{{if or .HostedActions .ActionSettings}}{{template "actionsHelp"}}{{end}}
 {{/* Confirms switching the allowlist off (Exh-rxbp). Outside every htmx
      region, as the shared modal requires. Cancel is the initial focus: the
      safe answer is the one Enter gives. */}}
@@ -503,3 +506,11 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
     </div>
   {{end}}
 </div>{{end}}
+
+{{define "permissionsHelp"}}{{template "helpTip" (helpTip "permissions-help" "ph-shield-check"
+  (msg "templates.edit.permissionsHelpTitle")
+  (msg "templates.edit.permissionsHelpIntro")
+  (msg "templates.edit.permissionsHelpSave")
+  (helpTipPoint "ph-globe" (msg "templates.edit.permissionsSitesTitle") (msg "templates.edit.permissionsSitesCopy"))
+  (helpTipPoint "ph-sliders" (msg "templates.edit.permissionsAskTitle") (msg "templates.edit.permissionsAskCopy"))
+  (helpTipPoint "ph-users-three" (msg "templates.edit.permissionsPeopleTitle") (msg "templates.edit.permissionsPeopleCopy")))}}{{end}}

@@ -7,6 +7,7 @@
     {{else}}
       {{if .Manifest}}
         <p>{{msgHTML "templates.actionSettings.intro" "key" (tag "code" .Manifest.Key)}}</p>
+        <p class="help-tip-line">{{template "helpTipLink" (helpTipLink "actions-help" (msg "templates.actionSettings.about"))}}</p>
         {{range $name, $definition := .Manifest.Actions}}
           <div class="action-definition">
             <div><strong>{{$name}}</strong> · {{if $definition.Agents}}{{msg "templates.actionSettings.appAndAgents"}}{{else}}{{msg "templates.actionSettings.appOnly"}}{{end}}</div>
@@ -39,3 +40,12 @@
     {{end}}
   </div>
 {{end}}{{end}}
+
+{{/* Outside the panel, which htmx swaps. */}}
+{{define "actionsHelp"}}{{template "helpTip" (helpTip "actions-help" "ph-check-square"
+  (msg "templates.actionSettings.helpTitle")
+  (msg "templates.actionSettings.helpIntro")
+  (msg "templates.actionSettings.helpBackup")
+  (helpTipPoint "ph-check-circle" (msg "templates.actionSettings.helpApproveTitle") (msg "templates.actionSettings.helpApproveCopy"))
+  (helpTipPoint "ph-robot" (msg "templates.actionSettings.helpAgentsTitle") (msg "templates.actionSettings.helpAgentsCopy"))
+  (helpTipPoint "ph-lock-key" (msg "templates.actionSettings.helpProtectTitle") (msg "templates.actionSettings.helpProtectCopy")))}}{{end}}

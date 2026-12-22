@@ -38,6 +38,9 @@ var basePageTemplates = template.Must(template.New("").Funcs(template.FuncMap{
 	"agentMarkdown":       agentMarkdown,
 	"tagColors":           newTagColorPickerView,
 	"tag":                 htmlTag,
+	"helpTip":             newHelpTipView,
+	"helpTipPoint":        newHelpTipPoint,
+	"helpTipLink":         newHelpTipLinkView,
 }).Funcs(template.FuncMap{
 	// Parsing needs only the names; pageTemplatesFor binds them to a locale.
 	"lang":          func() messages.Locale { return "" },

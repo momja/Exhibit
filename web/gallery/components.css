@@ -595,6 +595,23 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
   .modal-dialog .modal-actions .btn,.modal-dialog .modal-check{min-height:44px}
 }
 
+/* Help tips (helptip.tmpl). A feature with colors of its own sets the four
+ * properties on its tip's id. */
+.help-tip{--help-tip-emblem:var(--color-info-tint);--help-tip-emblem-ink:var(--color-info-ink);--help-tip-points:var(--color-ground);--help-tip-points-ink:var(--color-ink-soft)}
+.modal-dialog.help-tip h2{display:flex;align-items:center;gap:10px}
+/* Focus starts on the heading for reading, not for pressing. */
+.modal-dialog.help-tip h2:focus-visible{outline:none}
+.help-tip-emblem{display:grid;flex:0 0 auto;place-items:center;width:36px;height:36px;border-radius:var(--radius-pill);background:var(--help-tip-emblem);color:var(--help-tip-emblem-ink);font-size:1.25rem}
+.help-tip-points{margin:16px 0;padding:14px;border-radius:var(--radius-lg);background:var(--help-tip-points);color:var(--help-tip-points-ink);font-size:.8125rem;line-height:1.5}
+.help-tip-points dt{display:flex;align-items:center;gap:8px;font-weight:600}
+.help-tip-points dt .ph{font-size:1rem}
+.help-tip-points dd{margin:0 0 12px 24px}
+.help-tip-points dd:last-child{margin-bottom:0}
+/* The words stay in their line; the target around them is a thumb's. */
+.help-tip-link{position:relative;padding:0;border:0;background:none;color:var(--brand-blue);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.help-tip-link::after{content:"";position:absolute;inset:50% -8px auto;height:44px;transform:translateY(-50%)}
+.help-tip-line{margin:4px 0 16px;font-size:var(--text-helper);line-height:var(--line-helper)}
+
 .relay-consent { position:fixed; inset:0; margin:auto; width:min(32rem,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; padding:1.75rem; color:var(--color-ink); background:var(--color-panel); border:1px solid var(--color-border); border-radius:18px; box-shadow:0 20px 80px #0004; }
 .relay-consent::backdrop { background:var(--overlay); backdrop-filter:blur(3px); }
 .relay-consent h2 { margin:.6rem 0 1rem; font-size:1.35rem; }

@@ -222,15 +222,17 @@ test("a retry's answer that another tab's change has overtaken does not look pri
   page.services.dispose();
 });
 
-test("turning private on explains it once in this browser, and the note explains it again", async () => {
+test("turning private on explains it once in this browser", async () => {
   const kept = new Map();
   const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
   const open = async (options) => {
     const page = await servicesPage({ noAgent: false, storage, ...options });
-    const dialog = page.byId("modify-private-dialog");
+    const dialog = page.byId("modify-private-help");
     let shown = 0;
     Object.assign(dialog, { isConnected: true, open: false, querySelector: () => null,
       showModal() { shown++; this.open = true; }, close() { this.open = false; } });
+    // A browser bubbles this from the dialog to Modify's root; testdom does not.
+    dialog.addEventListener("help-tip:opened", (event) => page.root.dispatchEvent(event));
     return { ...page, dialog, toggle: page.byId("modify-private-toggle"), shown: () => shown };
   };
 
@@ -249,9 +251,6 @@ test("turning private on explains it once in this browser, and the note explains
   assert.equal(first.shown(), 1);
   await flush();
   assert.equal(first.root.dataset.private, "true", "the explanation does not hold up the change");
-  first.dialog.close();
-  first.byId("modify-private-about").click();
-  assert.equal(first.shown(), 2);
   first.services.dispose();
 
   const later = await open();
@@ -270,9 +269,9 @@ test("private ending behind its explanation leaves focus where the person answer
     ? { focus: () => focused.push("question") } : query?.call(page.root, selector) ?? null;
   page.root.dataset.surface = "conversation";
   page.services.privacy.show(false, 1);
-  page.byId("modify-private-dialog").dispatchEvent({ type: "modal:closed" });
+  page.byId("modify-private-help").dispatchEvent({ type: "modal:closed" });
   page.root.dataset.answerIn = "card";
-  page.byId("modify-private-dialog").dispatchEvent({ type: "modal:closed" });
+  page.byId("modify-private-help").dispatchEvent({ type: "modal:closed" });
   assert.deepEqual(focused, ["reply", "question"], "the reply field is hidden while a card is open");
   page.services.dispose();
 });

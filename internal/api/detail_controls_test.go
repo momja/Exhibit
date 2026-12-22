@@ -174,7 +174,8 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	for _, hook := range []string{
 		`id="modify-notice"`, `id="modify-status"`, `id="modify-view-changes"`,
 		`id="modify-load-update"`, `id="modify-undo"`, `id="modify-dismiss"`, `id="modify-undo-dialog"`,
-		`id="modify-private-dialog"`, `id="modify-private-about"`,
+		`id="modify-private-help"`, `data-help-tip-dialog-value="modify-private-help"`,
+		`id="modify-pen-help"`, `data-help-tip-dialog-value="modify-pen-help"`,
 	} {
 		assert.Contains(t, page, hook)
 	}
