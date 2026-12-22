@@ -5,7 +5,7 @@ import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 export default class UnsavedChangesController extends Controller {
-  static targets = ['dialog', 'status', 'saveButton', 'saveMessage', 'saveMessageText'];
+  static targets = ['dialog', 'status', 'saveButton', 'saveMessage', 'saveMessageText', 'leaveStatus'];
 
   connect() {
     this.modal = modalFor(this.dialogTarget);
@@ -39,7 +39,7 @@ export default class UnsavedChangesController extends Controller {
 
   refresh() {
     const dirty = hasEditorChanges();
-    const { saving, issue, locked } = editorSaveStatus();
+    const { saving, issue, notice, locked } = editorSaveStatus();
     this.statusTarget.dataset.state = saving ? 'saving' : dirty ? (issue ? 'attention' : 'dirty') : 'saved';
     this.statusTarget.textContent = saving ? msg('unsaved.saving') : dirty ? (issue ? msg('unsaved.review') : msg('unsaved.unsaved')) : msg('unsaved.saved');
     const button = this.saveButtonTarget;
@@ -48,9 +48,13 @@ export default class UnsavedChangesController extends Controller {
     this.measureSaveMessage();
     button.setAttribute('aria-busy', String(saving));
     // The session's report is already the whole sentence (section plus
-    // reason); the shared notice supplies its own icon.
-    this.saveMessageTextTarget.textContent = dirty && !saving ? issue : '';
-    this.saveMessageTarget.hidden = !dirty || saving || !issue;
+    // reason); a page-level notice (no section left to show it in)
+    // rides the same live message. The shared notice supplies its own
+    // icon. A notice shows even on a clean page: dropping the choices
+    // is exactly what made it clean.
+    const shown = issue || notice;
+    this.saveMessageTextTarget.textContent = !saving && shown ? shown : '';
+    this.saveMessageTarget.hidden = saving || !shown;
     this.measureSaveMessage();
   }
 
@@ -93,6 +97,7 @@ export default class UnsavedChangesController extends Controller {
 
   closed() {
     this.destination = null;
+    if (this.hasLeaveStatusTarget) { this.leaveStatusTarget.textContent = ''; this.leaveStatusTarget.hidden = true; }
   }
 
   async discard() {
@@ -112,7 +117,15 @@ export default class UnsavedChangesController extends Controller {
     const saved = await this.modal.run(saveEditorChanges);
     if (saved === undefined) return; // The dialog was removed during this save.
     if (saved) this.leave();
-    else {
+    else if (editorSaveStatus().locked) {
+      // A generation (or another page-wide operation) owns the page:
+      // refuse inside the dialog, with the reason where the user is,
+      // instead of closing as if the save had failed.
+      if (this.hasLeaveStatusTarget) {
+        this.leaveStatusTarget.textContent = msg('unsaved.leaveLocked');
+        this.leaveStatusTarget.hidden = false;
+      }
+    } else {
       // Close first, then land on the failing section: closing alone
       // would hand focus back to the link that opened this dialog (often
       // View artifact), which must not look like the destination now.

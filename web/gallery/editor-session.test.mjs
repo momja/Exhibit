@@ -100,6 +100,49 @@ test('own-button sections are asked last, and a pending network review is report
   assert.match(session.editorSaveStatus().issue, /Review network access before leaving\./, 'the pending review outranks the pending access choices');
 });
 
+test('Save runs home-screen, artifact, state, then own-button sections last', async () => {
+  const { session } = await setup();
+  const calls = [];
+  // Registered in the reverse of the required order on purpose: the
+  // session owns the sequence, as the old page's script order did
+  // (controllers first, then edit.js, then state.js). Saving the
+  // artifact before the Home Screen widget would bump the source
+  // revision the widget save expects and conflict with our own save.
+  for (const [name, extra] of [['state', {}], ['artifact', {}], ['home-screen', {}], ['actions-panel', { saveLast: true }]]) {
+    const st = section(session, name, {
+      label: name, ...extra,
+      save: () => { calls.push(name); st.dirty = false; return true; },
+    });
+    st.dirty = true;
+  }
+  assert.equal(await session.saveEditorChanges(), true);
+  assert.deepEqual(calls, ['home-screen', 'artifact', 'state', 'actions-panel']);
+});
+
+test('Save waits for a section operation already in flight instead of reporting it failed', async () => {
+  const { session } = await setup();
+  let idleDone = false;
+  const calls = [];
+  const st = section(session, 'state', {
+    label: 'Saved data',
+    idle: async () => { await new Promise(resolve => setTimeout(resolve, 20)); idleDone = true; },
+    save: () => { calls.push(idleDone); st.dirty = false; return true; },
+  });
+  assert.equal(await session.saveEditorChanges(), true, 'the in-flight operation finishing is not a save failure');
+  assert.deepEqual(calls, [true], 'the section save runs only after the in-flight operation settled');
+});
+
+test('a page-level notice shows beside the save report and clears on the next Save', async () => {
+  const { session } = await setup();
+  assert.equal(typeof session.announceEditorNotice, 'function');
+  session.announceEditorNotice('Your unapplied access choices were removed because the actions changed.');
+  assert.equal(session.editorSaveStatus().notice, 'Your unapplied access choices were removed because the actions changed.');
+  const st = section(session, 'state', { label: 'Saved data', save: () => true });
+  st.dirty = false;
+  await session.saveEditorChanges();
+  assert.equal(session.editorSaveStatus().notice, '', 'a fresh Save clears the old notice');
+});
+
 test('pending access choices are reported only once everything else saved', async () => {
   const { session } = await setup();
   const title = { dirty: true };

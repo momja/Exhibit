@@ -56,6 +56,14 @@ export default class SettingsNavigationController extends Controller {
     window.addEventListener('hashchange', () => this.syncFromURL(true), { signal });
     document.body.addEventListener('exhibit:show-section', event => {
       const id = event.detail?.id;
+      // A failed Title save belongs to the index itself: on a phone
+      // the title field lives there, so show the index (the caller
+      // then focuses the field). Wide, the index is already beside
+      // the showing section and the title is reachable as it stands.
+      if (id === null) {
+        if (!this.wide.matches) this.showIndex();
+        return;
+      }
       if (this.available.has(id)) this.openSection(id, true);
     }, { signal });
     document.body.addEventListener('exhibit:editor-changed', () => this.markUnsaved(), { signal });
@@ -140,6 +148,15 @@ export default class SettingsNavigationController extends Controller {
     this.show(id, { focus });
   }
 
+  // Show the index as the current entry (no new history): the phone
+  // Settings control's replace, for a failure that belongs here.
+  showIndex() {
+    const url = new URL(location.href);
+    url.hash = '';
+    history.replaceState({ exhibitSection: null, exhibitBehindIndex: false }, '', url);
+    this.show(null, {});
+  }
+
   backClick(event) {
     if (this.wide.matches || !this.current || event.defaultPrevented ||
         event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -197,8 +214,18 @@ export default class SettingsNavigationController extends Controller {
   apply() {
     const shown = this.effective(this.current);
     // A section that became unavailable (Actions lost its content) falls
-    // back instead of stranding the current pointer on a hidden panel.
-    if (this.current && !this.available.has(this.current)) this.current = null;
+    // back instead of stranding the current pointer on a hidden panel,
+    // and the fragment follows: it names where the user actually is
+    // now, not the section that vanished.
+    if (this.current && !this.available.has(this.current)) {
+      this.current = null;
+      const effective = this.effective(null);
+      if (location.hash && location.hash !== (effective ? '#' + effective : '')) {
+        const url = new URL(location.href);
+        url.hash = effective || '';
+        history.replaceState({ exhibitSection: effective, exhibitBehindIndex: this.atIndexEntry }, '', url);
+      }
+    }
     for (const section of this.sections) section.hidden = section.id !== shown;
     const index = this.indexTarget;
     if (index) index.hidden = !this.wide.matches && !!shown;
@@ -281,7 +308,7 @@ export default class SettingsNavigationController extends Controller {
       const names = [...document.querySelectorAll('#tag-edit-list .tag-pill-label')].map(el => el.textContent.trim()).filter(Boolean);
       const value = this.value('tags-panel');
       if (value && (names.length || document.querySelector('#tag-panel, #tags-panel'))) {
-        value.textContent = !names.length ? msg('settingsNav.none')
+        value.textContent = !names.length ? msg('settingsNav.noTags')
           : names.length <= 2 ? formatList(names)
           : msg('settingsNav.tagMore', { first: names[0], count: names.length - 1 });
       }

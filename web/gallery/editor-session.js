@@ -22,7 +22,17 @@
 // `focus` is a function returning the element to land on (a heading, or
 // the bad control), or { el, also } to reveal a message with it. `area`
 // names the index row the failure belongs to when it is not the whole
-// section (the artifact section spans several rows).
+// section (the artifact section spans several rows). A section may
+// also offer `idle()`: a promise for an operation it already has in
+// flight (a preview check, a local Save data). Header Save waits for
+// it before asking the section to save, so an in-flight operation is
+// never misreported as a failed save.
+//
+// save() is called with { shared: true } by the session; a section's
+// own button calls it without that. A failure's plain reason is
+// returned either way, but only the section's own button writes it
+// beside its controls — under a shared Save the header carries the
+// one report and the local line stays empty.
 //
 // The session keeps the one outstanding report — { section, message } —
 // until that section is saved, corrected back to clean, or discarded,
@@ -36,31 +46,75 @@ import { formatList, msg } from './messages.js';
 const sections = new Map();
 let saving = null;
 let issue = null; // { name, message, pending, focus }
+let notice = null; // { message, focus } page-level live message, no section owns it
 let saveLocks = 0;
+let lockRecords = null;
 
 // Registration names that are not themselves index fragments.
 const AREA_ALIASES = { state: 'state-panel' };
 
 export function editorSaveStatus() {
-  return { saving: !!saving, issue: issue?.message || '', locked: saveLocks > 0, pending: !!issue?.pending };
+  return { saving: !!saving, issue: issue?.message || '', notice: notice?.message || '', locked: saveLocks > 0, pending: !!issue?.pending };
 }
 
-// An operation that replaces a working copy wholesale (glance generation,
-// Home Screen generation) owns the header Save button for its whole run:
-// typing during the run must not re-enable Save, and finishing must hand
-// the button's state back to the dirty check instead of forcing it on.
-// The lock is also enforced here, in saveEditorChanges, so neither the
-// header Save nor Save and leave can run sections underneath it.
-export function lockEditorSave() {
+// A page-level result no single section can show beside its controls
+// (the Actions section itself vanished under the notice): the header's
+// live message carries it, and focus lands where the user actually is.
+export function announceEditorNotice(message, focusTarget) {
+  notice = { message, focusTarget: focusTarget || null };
+  document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  if (notice.focusTarget && typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      const el = typeof notice?.focusTarget === 'function' ? notice.focusTarget() : notice?.focusTarget;
+      if (el) focusAndReveal(el);
+    });
+  }
+}
+
+// The one page-wide operation lock. An operation that replaces working
+// copies wholesale (a version restore, the first approval until its
+// policy refresh lands, a generation) holds it for its whole run:
+// editing and Save are unavailable, typing during the run must not
+// re-enable Save, and finishing hands control state back to each
+// section's own dirty check instead of forcing it on. The lock is
+// also enforced here, in saveEditorChanges, so neither the header
+// Save nor Save and leave can run sections underneath it. `exempt`
+// names controls that must stay usable under the lock (a generation's
+// Stop button); everything else editable in <main> is inert.
+export function lockEditorSave(exempt) {
   saveLocks++;
+  if (saveLocks === 1) lockPage(exempt);
   editorChanged();
   let released = false;
   return () => {
     if (released) return;
     released = true;
     saveLocks = Math.max(0, saveLocks - 1);
+    if (saveLocks === 0) unlockPage();
     editorChanged();
   };
+}
+
+function lockPage(exempt) {
+  lockRecords = [];
+  const main = document.querySelector?.('main');
+  if (!main?.querySelectorAll) return;
+  const keep = (Array.isArray(exempt) ? exempt : exempt ? [exempt] : []).filter(Boolean);
+  const spared = el => keep.some(k => k === el || (typeof k.contains === 'function' && k.contains(el)));
+  for (const el of main.querySelectorAll('input, textarea, select, button, a[href], [contenteditable]')) {
+    if (spared(el)) continue;
+    lockRecords.push({ el, inert: el.inert === true, disabled: 'disabled' in el ? el.disabled : undefined });
+    el.inert = true;
+    if ('disabled' in el) el.disabled = true;
+  }
+}
+
+function unlockPage() {
+  for (const record of lockRecords || []) {
+    record.el.inert = record.inert;
+    if (record.disabled !== undefined) record.el.disabled = record.disabled;
+  }
+  lockRecords = null;
 }
 
 // A decision made inside a section (finishing the network review without
@@ -102,6 +156,7 @@ export function waitForEditorSave() {
 
 export function discardEditorChanges() {
   issue = null;
+  notice = null;
   for (const section of sections.values()) section.discard();
   editorChanged();
 }
@@ -142,23 +197,29 @@ export function focusEditorIssue() {
   if (issue) focusIssue(issue);
 }
 
+let deferredFocus = false;
+
 export function saveEditorChanges() {
   if (saving) return saving;
+  deferredFocus = false;
   // Locked by a running generation: refuse outright rather than saving
   // sections whose working copies the generation is about to replace.
   if (saveLocks > 0) return Promise.resolve(false);
   issue = null;
+  notice = null;
   saving = Promise.resolve().then(async () => {
-    // Ordinary sections run in the page's established order — the
-    // artifact document first, then saved data, then the Home Screen
-    // widget — stated here rather than inherited from script load
-    // order, so stop-at-first-failure means the same thing on every
-    // load. Own-button sections (Access choices, applied by their own
-    // button) run after all of those: their save() cannot apply
-    // anything, so asked first it would stop the header Save from
-    // saving everything else — and its own button then refuses because
-    // the others are unsaved. A deadlock by import order.
-    const ORDER = ['artifact', 'state', 'home-screen'];
+    // Ordinary sections run in the order the old page saved in —
+    // Home Screen, then the artifact document, then saved data —
+    // stated here rather than inherited from script load order, so
+    // stop-at-first-failure means the same thing on every load. The
+    // Home Screen widget validates against the source revision it was
+    // loaded with, so saving the artifact first would bump that
+    // revision and make the page conflict with its own save. Own-button
+    // sections (Access choices, applied by their own button) run after
+    // all of those: their save() cannot apply anything, so asked first
+    // it would stop the header Save from saving everything else — and
+    // its own button then refuses because the others are unsaved.
+    const ORDER = ['home-screen', 'artifact', 'state'];
     const rank = ([name, section]) => section.saveLast ? 2 : ORDER.indexOf(name) >= 0 ? 0 : 1;
     const ordered = [...sections.entries()].sort((a, b) => rank(a) - rank(b) || ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
     const savedLabels = [];
@@ -166,12 +227,17 @@ export function saveEditorChanges() {
     let pending = null;
     for (const [name, section] of ordered) {
       if (!section.isDirty()) continue;
+      // A preview check or a local save already in flight for this
+      // section finishes first; only then is its save asked, so the
+      // in-flight operation is never reported as a failed Save.
+      try { await section.idle?.(); } catch { /* the save below reports real failures */ }
+      if (!section.isDirty()) continue;
       const before = areasOf(name, section);
       let outcome;
       try {
-        outcome = await section.save();
+        outcome = await section.save({ shared: true });
       } catch (error) {
-        outcome = { message: error?.message || msg('editorSession.unsavedAttention') };
+        outcome = { message: error instanceof TypeError ? msg('editorSession.unreachable') : error?.message || msg('editorSession.unsavedAttention') };
       }
       const after = areasOf(name, section);
       for (const area of before) {
@@ -198,14 +264,21 @@ export function saveEditorChanges() {
       issue = { ...report, message: compose(report, savedLabels) };
       const sectionId = sectionOf(report.area, report.name);
       if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
-      // With the leave dialog open the focus call would land behind it;
-      // the dialog closes first and then asks for this same focus.
-      if (!document.querySelector('dialog[open]')) focusIssue(issue);
+      else if (report.area === 'title') document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: null } }));
+      // Focus is deferred to the finally below: while this save is
+      // still running the header message is hidden, so measuring
+      // where focus lands now would use the wrong header height and
+      // the showing message would then shift the target under it.
+      deferredFocus = true;
     }
     return !report && ![...sections.values()].some(section => section.isDirty());
   }).finally(() => {
     saving = null;
     editorChanged();
+    // The header now shows the report at its final height. With the
+    // leave dialog open the focus call would land behind it instead;
+    // the dialog closes first and then asks for this same focus.
+    if (deferredFocus && !document.querySelector('dialog[open]')) focusIssue(issue);
   });
   editorChanged();
   return saving;
@@ -235,9 +308,7 @@ function compose(report, savedLabels) {
       : msg('editorSession.applyActions');
   }
   if (report.pending && report.kind === 'review') {
-    return saved
-      ? msg('editorSession.savedThenReviewNetwork', { saved })
-      : msg('editorSession.reviewNetwork');
+    return msg('editorSession.reviewNetwork');
   }
   const section = labelOf(report.area, sections.get(report.name) || {});
   return saved
