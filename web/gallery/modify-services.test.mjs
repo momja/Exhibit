@@ -193,8 +193,10 @@ test("a change nobody can confirm looks neutral, and the next press and message 
   const asked = page.posts.filter((call) => call.method === "PUT").map((call) => JSON.parse(call.body).private_state);
   assert.deepEqual(asked, [false, true]);
 
-  privacy.show(true, 0);
-  assert.equal(page.root.dataset.private, "true", "a report ends the doubt");
+  assert.equal(privacy.show(true, 0), false);
+  assert.equal(page.root.dataset.private, "false", "a report may predate the change, so it does not end the doubt");
+  privacy.settle(true, 0);
+  assert.equal(page.root.dataset.private, "true", "an answer asked for since does");
   page.services.dispose();
 });
 
@@ -235,6 +237,22 @@ test("turning private on explains it once in this browser, and the note explains
   await flush();
   assert.equal(later.shown(), 0);
   later.services.dispose();
+});
+
+test("private ending behind its explanation leaves focus where the person answers next", async () => {
+  const page = await servicesPage({ noAgent: false, modifyPrivate: true });
+  const focused = [];
+  page.byId("modify-reply-text").focus = () => focused.push("reply");
+  const query = page.root.querySelector;
+  page.root.querySelector = selector => selector.includes("[data-interaction-id]")
+    ? { focus: () => focused.push("question") } : query?.call(page.root, selector) ?? null;
+  page.root.dataset.surface = "conversation";
+  page.services.privacy.show(false, 1);
+  page.byId("modify-private-dialog").dispatchEvent({ type: "modal:closed" });
+  page.root.dataset.answerIn = "card";
+  page.byId("modify-private-dialog").dispatchEvent({ type: "modal:closed" });
+  assert.deepEqual(focused, ["reply", "question"], "the reply field is hidden while a card is open");
+  page.services.dispose();
 });
 
 test("a press with no conversation yet starts one and changes it", async () => {

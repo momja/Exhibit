@@ -21,8 +21,8 @@ import { modalFor } from './modal.js';
  * a press made for the last one.
  *
  * `intended` is what the person means a message sent now to run under: the
- * setting a press is changing to, or else the one shown, or private in doubt. A message carries it,
- * and the server refuses one sent under anything else.
+ * setting a press is changing to, or else the one shown, or private in doubt.
+ * A message carries it, and the server refuses one sent under anything else.
  *
  * While private, the root carries data-private and the stylesheet and the edge
  * light give the whole of Modify its private look. The first time a person
@@ -33,8 +33,10 @@ import { modalFor } from './modal.js';
  * What is not known is never shown as private. While the page asks a live
  * conversation what it is held to, `hold` makes the toggle neutral and
  * unpressable; its report, or `release`, ends that. When a change's outcome
- * cannot be learned, `doubt` makes it neutral until the next report, and a press
- * then asks for private, the setting that is safe to ask for twice.
+ * cannot be learned, `doubt` makes it neutral, and a press then asks for
+ * private, the setting that is safe to ask for twice. A report cannot end the
+ * doubt, since it may have left before the change landed: `show` drops it and
+ * returns false. Only `settle` ends it, with an answer asked for afterwards.
  */
 const EXPLAINED_KEY = 'exhibit.modify.private-explained';
 
@@ -85,9 +87,14 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   const explainAgain = () => explain(about);
 
   // Private can end while its explanation is open, taking the note that opened
-  // it: focus then goes to the field below it rather than nowhere.
+  // it: focus then goes to where the person types next rather than nowhere,
+  // which is the open question's card while that replaces the reply field.
   function keepFocus() {
-    if (note?.hidden && root?.dataset?.surface === 'conversation') find('modify-reply-text')?.focus?.();
+    if (!note?.hidden || root?.dataset?.surface !== 'conversation') return;
+    const next = root.dataset.answerIn === 'card'
+      ? root.querySelector('[data-interaction-id][data-pending="true"] form :is(button, textarea, input)')
+      : find('modify-reply-text');
+    next?.focus?.();
   }
 
   async function toggle() {
@@ -109,6 +116,12 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   }
 
   function show(value, at) {
+    if (doubted) return false;
+    settle(value, at);
+    return true;
+  }
+
+  function settle(value, at) {
     if (disposed || typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
     enabled = value;
     revision = at;
@@ -136,8 +149,10 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   return {
     get enabled() { return enabled; },
     get busy() { return busy; },
+    get doubted() { return doubted; },
     get intended() { return busy ? target : doubted || enabled; },
     show,
+    settle,
     adopt,
     hold() { held = true; render(); },
     release() { held = false; render(); },

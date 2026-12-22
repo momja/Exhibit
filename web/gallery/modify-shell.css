@@ -1133,8 +1133,9 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   outline: 2px solid var(--color-on-private);
   outline-offset: 3px;
 }
-/* Send's fill is light there, so its inset ring is the violet. */
-#modify-mode[data-private="true"][data-intent="modify"] #modify-send:not([disabled]):focus-visible {
+/* Send and an open microphone are filled light there, so their inset ring is
+   the violet. */
+#modify-mode[data-private="true"][data-intent="modify"] :is(#modify-send:not([disabled]), #modify-mic[aria-pressed="true"]):focus-visible {
   outline-color: var(--color-private);
 }
 /* The private grabber's ring is light, so it is drawn on the violet. */

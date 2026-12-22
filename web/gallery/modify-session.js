@@ -634,7 +634,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
       // The conversation is held to something the toggle did not show when the
       // person sent this: show what it is, and keep the request.
-      privacy?.show(failure.private_state, failure.privacy_revision);
+      reportPrivacy(failure);
       return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
     }
     if (admitted === run && !disposed && !leaving) {
@@ -704,16 +704,33 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // rather than say it failed.
     if (!answer && !refused && current()) ({ answer } = await askPrivacy(id, stream, { method: 'GET' }));
     if (!current()) return;
-    if (answer) privacy?.show(answer.private_state, answer.privacy_revision);
+    if (answer) privacy?.settle(answer.private_state, answer.privacy_revision);
     // Whatever this request's fate, the toggle may already show the change:
-    // from the answer, the stream, or another tab's press.
-    if (privacy?.enabled === enabled) return;
-    if (answer || refused) {
+    // from the answer, the stream, or another tab's press. In doubt it shows
+    // neither, and a refusal leaves the earlier change as unknown as it was.
+    if (!privacy?.doubted && privacy?.enabled === enabled) return;
+    if (answer || (refused && !privacy?.doubted)) {
       transcript.addNotice(privacyNotChanged(enabled));
       return;
     }
     privacy?.doubt();
     transcript.addNotice(msg("modify.session.privacyUnconfirmed"));
+  }
+
+  // What a start, a ticket, a refused prompt or the stream says the
+  // conversation is held to. While a change's outcome is in doubt it may
+  // predate that change, so it only shows the server can be reached: ask again.
+  function reportPrivacy({ private_state: value, privacy_revision: at }) {
+    if (privacy?.show(value, at) === false) void resolvePrivacyDoubt();
+  }
+
+  // A press made while this asks leaves the question behind, and its own
+  // answer decides.
+  async function resolvePrivacyDoubt() {
+    if (!sessionId) return;
+    const write = privacyWrite;
+    const { answer } = await askPrivacy(sessionId, streamId, { method: 'GET' });
+    if (answer && !disposed && privacyWrite === write) privacy.settle(answer.private_state, answer.privacy_revision);
   }
 
   // One request about this conversation's privacy. It names the process as
@@ -896,7 +913,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // What the conversation is held to is ordered by its own revision, not
       // the cursor: the line that opens every stream carries no id.
       if (payload?.type === 'exhibit_privacy') {
-        privacy?.show(payload.private_state, payload.privacy_revision);
+        reportPrivacy(payload);
         if (!event.lastEventId) return;
       }
       if (payload?.type === 'exhibit_message') {
@@ -990,7 +1007,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return;
       }
       if (!data.sse_ticket) { reconnectEvents(); return; }
-      privacy?.show(data.private_state, data.privacy_revision);
+      reportPrivacy(data);
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
@@ -1054,7 +1071,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // A new conversation is the one a press made with none was for, so that
     // press carries on; one replacing another conversation starts over.
     if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
-    else privacy?.show(started.private_state, started.privacy_revision);
+    else reportPrivacy(started);
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -1497,7 +1514,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // it is still the one a send would claim: the default may have changed
       // since the page was drawn.
       if (started && !sessionId && !observing && !disposed) {
-        privacy?.show(started.private_state, started.privacy_revision);
+        reportPrivacy(started);
       }
       return !!started && !admissionRefusal();
     } catch (error) {

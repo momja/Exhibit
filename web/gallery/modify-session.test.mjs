@@ -801,12 +801,13 @@ test('closing the page releases the session and stops reconnecting', async () =>
 function privacyStub(intended) {
   const calls = [];
   const stub = {
-    calls, intended, enabled: undefined,
-    show(value, at) { calls.push(['show', value, at]); stub.enabled = value; },
-    adopt(value, at) { calls.push(['adopt', value, at]); },
+    calls, intended, enabled: undefined, doubted: false,
+    show(value, at) { return !stub.doubted && (stub.settle(value, at), true); },
+    settle(value, at) { calls.push(['show', value, at]); stub.enabled = value; stub.doubted = false; },
+    adopt(value, at) { calls.push(['adopt', value, at]); stub.doubted = false; },
     hold() { calls.push(['hold']); },
     release() { calls.push(['release']); },
-    doubt() { calls.push(['doubt']); }
+    doubt() { calls.push(['doubt']); stub.doubted = true; }
   };
   return stub;
 }
@@ -925,6 +926,32 @@ test('a change that gets no answer asks what holds, and says it is unknown only 
   await h.session.setPrivate(false);
   assert.deepEqual(privacy.calls.at(-1), ['show', false, 3]);
   assert.equal(notices(h).length, 2, 'it landed, so nothing more is said');
+  h.dispose();
+});
+
+test('in doubt, a late report asks the server again, and a refused retry is said', async () => {
+  const privacy = privacyStub();
+  const lost = () => Promise.reject(new TypeError('network'));
+  const h = await harness({ privacy, responses: { privacy: lost, privacyReport: lost,
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      private_state: true, privacy_revision: 1 }) } });
+  await h.session.submit(draft('Tidy the layout'));
+  await h.session.setPrivate(false);
+  assert.equal(privacy.doubted, true);
+
+  h.api.set('privacy', () => json(403));
+  await h.session.setPrivate(true);
+  assert.equal(notices(h).length, 2, 'the retry is not silent');
+  assert.match(notices(h).at(-1), /^Exhibit couldn’t confirm whether private mode changed/);
+  assert.equal(privacy.doubted, true, 'a refusal says nothing about the earlier change');
+
+  // The report left before the change landed; asked now, the server says off.
+  h.api.set('privacyReport', () => json(200, { private_state: false, privacy_revision: 2 }));
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  await h.settle();
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 2]);
+  assert.ok(!privacy.calls.slice(privacy.calls.findIndex(([name]) => name === 'doubt'))
+    .some(([name, value]) => name === 'show' && value === true), 'the old report was never shown');
   h.dispose();
 });
 

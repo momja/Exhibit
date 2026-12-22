@@ -150,6 +150,19 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   listen(stopDictation, 'click', () => voice.stop());
   listen(cancelDictationSend, 'click', () => cancelSendWindow(msg("modify.composer.keptNothingWasSent")));
 
+  // The words wrap anew when the field's width changes: the Private label
+  // opening beside it, or the window. Its height is this module's own doing.
+  if (request && typeof window.ResizeObserver === 'function') {
+    let width;
+    const observer = new window.ResizeObserver(() => {
+      if (request.clientWidth === width) return;
+      width = request.clientWidth;
+      autoGrow();
+    });
+    observer.observe(request);
+    cleanups.push(() => observer.disconnect());
+  }
+
   setMarks(marks.getState?.() ?? null);
   autoGrow();
   paint();
