@@ -314,9 +314,10 @@ func TestEditScriptMountsBothEditorsLazily(t *testing.T) {
 
 	assert.Contains(t, src, `mountEditorWhenOpen('source-panel', 'body')`)
 	assert.Contains(t, src, `mountEditorWhenOpen('widget-panel', 'widget-src')`)
-	// Mounting is gated on the panel being open, and re-checked on toggle.
-	assert.Contains(t, src, `if (editors[textareaID] || !panel.open) return;`)
-	assert.Contains(t, src, `panel.addEventListener('toggle', mount);`)
+	// Mounting is gated on the section being shown, announced by the
+	// settings navigation, and re-checked from the URL at load.
+	assert.Contains(t, src, `if (editors[textareaID]) return;`)
+	assert.Contains(t, src, `'exhibit:section-shown'`)
 	// Clearing the widget goes through setSource so the mounted editor's
 	// document is replaced too — a bare textarea.value assignment would leave
 	// the visible document stale (the sync only runs editor -> textarea).

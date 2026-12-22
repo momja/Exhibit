@@ -128,7 +128,7 @@ func TestEditPageRendersGeolocationControl(t *testing.T) {
 		testRenderURLs("https://render.example.com"), false, "", nil, editNavigation{})
 	require.NoError(t, err)
 
-	assert.Contains(t, page, `<select id="geo-select" class="select">`)
+	assert.Contains(t, page, `<input type="checkbox" id="geo-select" class="feature-switch" role="switch">`)
 	assert.Contains(t, page, "let geolocationApproved = true;")
 
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")

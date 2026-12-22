@@ -635,7 +635,7 @@ func TestEditPageShowsLinksCapabilitySelect(t *testing.T) {
 	page, err := renderEditPage(a, nil, nil, "<p>src</p>", "", testPageCreds, testRenderURLs("https://render.test"), true, "", nil, editNavigation{})
 	require.NoError(t, err)
 
-	assert.Contains(t, page, `<span class="spacer field-label">External links</span>`,
+	assert.Contains(t, page, `<span class="field-label">External links</span>`,
 		"capability names share the editor's field-caption role")
 	assert.Contains(t, page, `id="link-select"`)
 	assert.Contains(t, page, "let linksApproved = true;")
