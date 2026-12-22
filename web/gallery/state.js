@@ -721,7 +721,10 @@ import { msg } from './messages.js';
       }
       const data = await resp.json().catch(() => ({}));
       if (sequence !== loadSequence) return;
-      entries = Object.keys(data).sort().map(key => parseEntry(key, data[key]));
+      // A key added while this cold load was in flight is not the server's
+      // to overwrite: keep unsaved local additions the response lacks.
+      const pendingAdds = entries.filter(entry => entry.saved === null && !Object.prototype.hasOwnProperty.call(data, entry.key));
+      entries = [...Object.keys(data).sort().map(key => parseEntry(key, data[key])), ...pendingAdds];
       loaded = true;
       render();
       setStatus('');

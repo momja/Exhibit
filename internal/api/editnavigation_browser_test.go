@@ -125,7 +125,7 @@ func TestEditNavigationBrowser(t *testing.T) {
 			eval(`document.getElementById('save-button').click()`)
 			wait(`document.querySelectorAll('#versions-rows .version-row').length === 2 && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 			eval(`document.querySelector('[data-settings-row="state-panel"]').click()`)
-			wait(`document.getElementById('state-summary-text').textContent.includes('Empty')`)
+			wait(`document.querySelector('#state-rows .state-empty') && document.getElementById('state-summary-text').textContent.includes('Empty')`)
 			eval(`document.getElementById('state-add-key').value='navigation-note'; document.getElementById('state-add-btn').click()`)
 			leaveViaBack()
 			wait(`document.querySelector('.editor-leave-dialog').open`)
