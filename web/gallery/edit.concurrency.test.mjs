@@ -27,11 +27,12 @@ async function load(responses, widgetBody = '<b>my tile</b>') {
  });
  const module = await page.loadModule(script, ['save', 'artifactDirty', 'saveEditorChanges']);
  Object.assign(page.context, module);
- // The widget summary is two whole server-rendered sentences; the page shows one.
- const summaries = ['custom', 'default'].map(kind => ({dataset:{widgetSummary:kind}, hidden:kind === 'custom'}));
- const query = page.document.querySelectorAll;
- page.document.querySelectorAll = sel => sel === '[data-widget-summary]' ? summaries : query.call(page.document, sel);
- const shownSummary = () => summaries.filter(s => !s.hidden).map(s => s.dataset.widgetSummary).join();
+ // The glance row in the settings index carries one value word, kept
+ // current by the widget panel wherever the saved state changes.
+ const glanceValue = {textContent: ''};
+ const query = page.document.querySelector;
+ page.document.querySelector = sel => sel === '[data-settings-row="widget-panel"] .settings-nav-value' ? glanceValue : query.call(page.document, sel);
+ const shownSummary = () => glanceValue.textContent;
  return {...page,api,timers,shownSummary};
 }
 const conflict = {ok:false,status:409,json:async()=>({error:'changed elsewhere'})};
@@ -58,7 +59,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  assert.equal(refreshed,1);
  assert.equal(p.byId('status').textContent,'Saved');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v2');
- assert.equal(p.shownSummary(),'custom');
+ assert.equal(p.shownSummary(),'Custom');
  assert.equal(p.timers.length,0);
  assert.equal(p.window.location.href,undefined);
 });
@@ -187,7 +188,7 @@ test('Save after removing a widget keeps the default tile', async()=>{
  await p.byId('widget-remove').click();
  await p.context.save();
  assert.deepEqual(p.api.calls.map(call=>call.method),['DELETE','PATCH']);
- assert.equal(p.shownSummary(),'default');
+ assert.equal(p.shownSummary(),'Default');
  assert.equal(p.byId('status').textContent,'Saved');
 });
 
@@ -266,7 +267,7 @@ test('changing presentation preserves the original source and widget bytes', asy
   return querySelector(selector);
  };
  await choices.dispatchEvent({type: 'change', target: {value: 'kiln'}});
- assert.equal(page.byId('presentation-summary-text').textContent, '· Kiln');
+ assert.equal(page.byId('presentation-summary-text').textContent, 'Kiln');
  await page.context.save();
  assert.deepEqual(page.api.calls.map(call => call.method), ['PATCH']);
  const patch = JSON.parse(page.api.calls[0].body);

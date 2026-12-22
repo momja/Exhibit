@@ -24,8 +24,7 @@ async function inspector(apiFetch) {
   };
   await page.loadModule(fileURLToPath(new URL('state.js', assets)));
   await page.loadModule(fileURLToPath(new URL('storage-import.js', assets)));
-  page.byId('state-panel').open = true;
-  await page.byId('state-panel').dispatchEvent({ type: 'toggle' });
+  await page.document.body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id: 'state-panel' } });
   await settle();
   page.add = async key => {
     page.byId('state-add-key').value = key;
@@ -126,8 +125,7 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
       return element;
     };
     await page.loadModule(fileURLToPath(new URL('state.js', assets)));
-    page.byId('state-panel').open = true;
-    await page.byId('state-panel').dispatchEvent({ type: 'toggle' });
+    await page.document.body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id: 'state-panel' } });
     let finishOld;
     if (olderRead === 'JSON body') {
       const body = deferred();
@@ -149,7 +147,7 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
     await settle();
     assert.deepEqual(keys(), ['imported']);
     assert.equal(page.byId('state-status').textContent, '');
-    assert.equal(page.byId('state-summary-text').textContent, 'Saved data · 1 key');
+    assert.equal(page.byId('state-summary-text').textContent, '1 key');
     assert.equal(calls, 2);
   });
 }

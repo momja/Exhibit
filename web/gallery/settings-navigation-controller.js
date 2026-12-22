@@ -222,9 +222,9 @@ export default class SettingsNavigationController extends Controller {
       const value = this.value('actions-panel');
       if (carrier && value) {
         const status = carrier.dataset.actionStatus;
-        value.textContent = msg(status === 'approved' ? 'settingsNav.approved'
-          : status === 'paused' ? 'settingsNav.paused'
-          : status === 'disabled' ? 'settingsNav.disabled' : 'settingsNav.reviewRequired');
+        value.textContent = status === 'approved' ? msg('settingsNav.approved')
+          : status === 'paused' ? msg('settingsNav.paused')
+          : status === 'disabled' ? msg('settingsNav.disabled') : msg('settingsNav.reviewRequired');
         this.setAttention('actions-panel', status === 'review');
       }
     }

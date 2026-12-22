@@ -489,7 +489,7 @@ import { msg } from './messages.js';
     // can read without opening the section. Blank until the first load
     // says what is actually there.
     if (!loaded) { summaryEl.textContent = ''; return; }
-    if (protectedData()) { summaryEl.textContent = msg('settingsNav.protected'); return; }
+    if (document.querySelector('#action-protected')) { summaryEl.textContent = msg('settingsNav.protected'); return; }
     const live = entries.filter(e => !e.deleted).length;
     summaryEl.textContent = live
       ? msg('state.summary', { count: live })

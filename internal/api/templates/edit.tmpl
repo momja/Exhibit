@@ -23,7 +23,7 @@
 <body data-controller="unsaved-changes" data-editor-return-url="{{.Return.URL}}" data-action="click->unsaved-changes#navigate input->unsaved-changes#refresh change->unsaved-changes#refresh exhibit:editor-changed->unsaved-changes#refresh exhibit:editor-exit->unsaved-changes#allowExit pageshow@window->unsaved-changes#restore beforeunload@window->unsaved-changes#beforeUnload">
 {{template "appHeader" .Header}}
 <main>
-<h1 id="edit-title" class="sr-only">{{.Title}}</h1>
+<h1 id="edit-title" class="font-headline sr-only">{{.Title}}</h1>
 <div class="settings-layout" data-controller="settings-navigation">
   <div class="settings-index" data-settings-index data-settings-navigation-target="index">
     {{/* The title belongs to no section, so it sits above the index:

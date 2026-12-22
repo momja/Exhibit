@@ -131,10 +131,6 @@
     "message": "HTML source cannot be empty.",
     "description": "On a tool's edit page, status text beside the buttons. Error when saving an empty source."
   },
-  "edit.anySite": {
-    "message": "any site",
-    "description": "On a tool's edit page, status text beside the buttons. Inserted as {sites} in the permissions summary when the tool may contact any site. Lowercase."
-  },
   "edit.applying": {
     "message": "Applying…",
     "description": "On a tool's edit page, status text beside the buttons. While allowed sites are saved."
@@ -2151,10 +2147,6 @@
   "state.empty": {
     "message": "No saved data yet. Add a key to enter data manually.",
     "description": "Saved data editor on a tool's edit page. Empty state."
-  },
-  "state.savedData": {
-    "message": "Saved data",
-    "description": "Saved data editor on a tool's edit page. Section heading before it loads."
   },
   "state.summary": {
     "one": "{count} key",

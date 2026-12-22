@@ -537,7 +537,7 @@ function showApproval() {
   scanDiv.style.display = 'block';
   document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
   showSection('source-panel');
-  scanDiv.scrollIntoView({ block: 'nearest' });
+  scanDiv.scrollIntoView?.({ block: 'nearest' });
 }
 
 async function approveOrigins() {

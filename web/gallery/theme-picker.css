@@ -3,9 +3,9 @@
 .theme-settings .settings-h3{margin-bottom:.8rem}
 .theme-description{text-wrap:balance;font-size:.875rem;line-height:1.4;color:var(--color-muted);margin-bottom:.25rem}
 #library-look-body{margin:0;padding:0;border:0;min-inline-size:0}
-.appearance-strip{position:relative;min-width:0}
-.appearance-choices{display:flex;flex-wrap:wrap;gap:.5rem;padding:4px 3px}
-.appearance-choice{display:block;position:relative;flex:1 1 7rem;min-width:5rem;max-width:10rem;cursor:pointer}
+.appearance-strip{position:relative;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+.appearance-choices{display:flex;width:max-content;gap:.375rem;padding:4px 3px}
+.appearance-choice{display:block;position:relative;min-width:5rem;cursor:pointer}
 .appearance-choice input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .theme-preview{
   --sample-paper:var(--color-ground);
@@ -26,11 +26,11 @@
 .appearance-choice input:focus-visible + .theme-preview{outline:2px solid var(--brand-blue);outline-offset:1px}
 /* Following the library is a relationship, so its tile names the current
    theme and stays distinct from an explicit choice of that same palette. */
-.library-choice{flex:1 1 100%;max-width:none}
-.library-choice .theme-preview{flex-direction:row;align-items:center;gap:.5rem;height:auto;min-height:2.75rem;padding:.5rem .75rem;border-style:dashed;background:var(--color-panel)}
+.library-choice{min-width:5.75rem}
+.library-choice .theme-preview{gap:.1rem;background:var(--color-panel)}
 .library-choice-label{display:flex;gap:.25rem;align-items:center;font-size:.8125rem;font-weight:600}
 .library-choice-label .ph{font-size:1rem}
-.library-choice strong{color:var(--color-muted);font:500 .8125rem/1.15 var(--font-sans)}
+.library-choice strong{padding-inline-end:1rem;color:var(--color-muted);font:500 .8125rem/1.15 var(--font-sans)}
 @media (forced-colors:active){
   .appearance-choice input:checked + .theme-preview{outline-color:Highlight}
   .appearance-choice input:focus-visible + .theme-preview{outline:2px dashed Highlight}

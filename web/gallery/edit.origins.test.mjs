@@ -54,7 +54,7 @@ async function loadEdit({ blocked = [BLOCKED], allowlist = [], footprint = [], r
     const btn = page.byId("btn-" + action + "-" + origin);
     btn.dataset.action = action;
     btn.closest = selector => selector === '.allowlist-row' || selector === '#blocked-rows' ? row : null;
-    return page.byId("origin-lists").dispatchEvent({ type: "click", target: {
+    return page.byId("security-panel").dispatchEvent({ type: "click", target: {
       closest: (sel) => (sel === 'button[data-action]' ? btn : null)
     } });
   };
@@ -80,8 +80,8 @@ test("Forget deletes the decision through the per-origin route", async () => {
 for (const [selectID, field] of [['link-select', 'links_approved'], ['cam-select', 'camera_approved'], ['mic-select', 'microphone_approved'], ['geo-select', 'geolocation_approved']]) {
   test(`Save persists an explicit ${field} revocation after toggling back`, async () => {
     const page = await loadEdit({blocked: []});
-    for (const value of ['true', 'false']) {
-      await page.byId(selectID).dispatchEvent({type: 'change', target: {value}});
+    for (const value of [true, false]) {
+      await page.byId(selectID).dispatchEvent({type: 'change', target: {checked: value}});
     }
     assert.equal(page.context.artifactDirty(), true);
     assert.equal(await page.context.saveEditorChanges(), true);
@@ -273,9 +273,8 @@ test("the location select ships only when it was touched", async () => {
   assert.equal("geolocation_approved" in JSON.parse(first.body), false);
 
   const touched = await loadEdit({ blocked: [] });
-  await touched.byId("geo-select").dispatchEvent({ type: "change", target: { value: "true" } });
+  await touched.byId("geo-select").dispatchEvent({ type: "change", target: { checked: true } });
   await saveButton(touched)();
   const [second] = touched.api.calls.filter((c) => c.method === "PATCH");
   assert.equal(JSON.parse(second.body).geolocation_approved, true);
-  assert.match(touched.byId("security-summary-text").textContent, /1 feature allowed/);
 });
