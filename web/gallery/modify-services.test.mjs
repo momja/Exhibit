@@ -195,8 +195,30 @@ test("a change nobody can confirm looks neutral, and the next press and message 
 
   assert.equal(privacy.show(true, 0), false);
   assert.equal(page.root.dataset.private, "false", "a report may predate the change, so it does not end the doubt");
-  privacy.settle(true, 0);
-  assert.equal(page.root.dataset.private, "true", "an answer asked for since does");
+  privacy.show(false, 3);
+  privacy.settle(true, 2);
+  assert.equal(page.root.dataset.private, "false", "nor does an answer older than a report heard meanwhile");
+  privacy.settle(true, 4);
+  assert.equal(page.root.dataset.private, "true", "a later answer does");
+  page.services.dispose();
+});
+
+test("a retry's answer that another tab's change has overtaken does not look private", async () => {
+  let answer = () => Promise.reject(new TypeError("network"));
+  const page = await servicesPage({ noAgent: false, modifyPrivate: true, privacyAnswer: (options) => answer(options) });
+  const toggle = page.byId("modify-private-toggle");
+  await page.send("Tidy the layout");
+  toggle.click();
+  await flush();
+  let land;
+  answer = () => new Promise((resolve) => { land = resolve; });
+  toggle.click();
+  await flush();
+  page.services.privacy.show(false, 3);
+  land({ ok: true, status: 200, json: async () => ({ private_state: true, privacy_revision: 2 }) });
+  await flush();
+  assert.equal(page.root.dataset.private, "false");
+  assert.equal(toggle.getAttribute("aria-pressed"), "mixed");
   page.services.dispose();
 });
 

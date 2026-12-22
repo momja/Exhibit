@@ -709,7 +709,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // from the answer, the stream, or another tab's press. In doubt it shows
     // neither, and a refusal leaves the earlier change as unknown as it was.
     if (!privacy?.doubted && privacy?.enabled === enabled) return;
-    if (answer || (refused && !privacy?.doubted)) {
+    if ((answer || refused) && !privacy?.doubted) {
       transcript.addNotice(privacyNotChanged(enabled));
       return;
     }

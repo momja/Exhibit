@@ -35,8 +35,9 @@ import { modalFor } from './modal.js';
  * unpressable; its report, or `release`, ends that. When a change's outcome
  * cannot be learned, `doubt` makes it neutral, and a press then asks for
  * private, the setting that is safe to ask for twice. A report cannot end the
- * doubt, since it may have left before the change landed: `show` drops it and
- * returns false. Only `settle` ends it, with an answer asked for afterwards.
+ * doubt, since it may have left before the change landed: `show` notes only its
+ * revision and returns false. Only `settle` ends it, with an answer asked for
+ * afterwards that is no older than anything reported meanwhile.
  */
 const EXPLAINED_KEY = 'exhibit.modify.private-explained';
 
@@ -92,7 +93,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   function keepFocus() {
     if (!note?.hidden || root?.dataset?.surface !== 'conversation') return;
     const next = root.dataset.answerIn === 'card'
-      ? root.querySelector('[data-interaction-id][data-pending="true"] form :is(button, textarea, input)')
+      ? root.querySelector('[data-interaction-id][data-pending="true"]')
       : find('modify-reply-text');
     next?.focus?.();
   }
@@ -116,7 +117,10 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   }
 
   function show(value, at) {
-    if (doubted) return false;
+    if (doubted) {
+      if (Number.isInteger(at)) revision = Math.max(revision, at);
+      return false;
+    }
     settle(value, at);
     return true;
   }
