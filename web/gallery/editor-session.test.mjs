@@ -143,6 +143,22 @@ test('a page-level notice shows beside the save report and clears on the next Sa
   assert.equal(session.editorSaveStatus().notice, '', 'a fresh Save clears the old notice');
 });
 
+test('a plain lock holds only Save; a freeze lock also carries its running message to the header notice', async () => {
+  const { session } = await setup();
+  const plain = session.lockEditorSave();
+  assert.equal(session.editorSaveStatus().locked, true, 'Save is held');
+  assert.equal(session.editorSaveStatus().notice, '', 'a generation lock says nothing page-wide');
+  plain();
+  assert.equal(session.editorSaveStatus().locked, false);
+  const freeze = session.lockEditorSave({ freeze: 'Restoring version 3\u2026' });
+  assert.equal(session.editorSaveStatus().locked, true);
+  assert.equal(session.editorSaveStatus().notice, 'Restoring version 3\u2026', 'the running message rides the header notice outside the frozen page');
+  assert.equal(await session.saveEditorChanges(), false, 'a frozen page cannot be saved underneath');
+  freeze();
+  assert.equal(session.editorSaveStatus().notice, '', 'releasing the freeze clears its running message');
+  assert.equal(session.editorSaveStatus().locked, false);
+});
+
 test('pending access choices are reported only once everything else saved', async () => {
   const { session } = await setup();
   const title = { dirty: true };

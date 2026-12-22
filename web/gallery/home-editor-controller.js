@@ -640,7 +640,9 @@ export default class extends Controller {
       this.setGenerationStatus(msg('home.editor.saveFirst'));
       return;
     }
-    const unlock = lockEditorSave(this.cancelTarget);
+    // A generation holds only Save (no freeze): the owner keeps
+    // navigating and typing, and Stop stays usable throughout.
+    const unlock = lockEditorSave();
     try {
       const generated = await this.run(async signal => {
         this.generation = new AbortController();
@@ -663,9 +665,6 @@ export default class extends Controller {
       if (generated) this.setGenerationStatus('');
     } finally {
       unlock();
-      // The lock restored the disabled states it captured; the run's
-      // own update() already computed the final ones, so recompute.
-      this.update();
     }
     // Stop has hidden itself and Generate holds its final enabled state:
     // put focus on the visible Generate trigger (the other copy may

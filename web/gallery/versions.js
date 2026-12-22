@@ -83,12 +83,16 @@ import { focusAndReveal } from './focus-reveal.js';
     if (!window.confirm(msg('versions.restore.confirm', { seq }))) return;
 
     // A confirmed restore rewrites code and saved data together and
-    // then reloads: hold the page-wide lock for the whole flight so
-    // nothing typed meanwhile is silently lost on that reload. The
-    // lock is released on failure; success reloads instead.
-    const unlock = lockEditorSave();
+    // then reloads: freeze the page for the whole flight so nothing
+    // typed meanwhile is silently lost on that reload. The freeze
+    // message rides the header notice (<main> is inert, silencing
+    // the local status live region); the local line still shows it
+    // for sighted readers. The lock is released on failure, then
+    // focus is recovered; success reloads instead.
+    const running = msg('versions.restoringVersion', { seq });
+    const unlock = lockEditorSave({ freeze: running });
     btn.disabled = true;
-    setStatus(msg('versions.restoringVersion', { seq }));
+    setStatus(running);
     return window.apiFetch(
       '/api/artifacts/' + encodeURIComponent(ID) + '/versions/' + encodeURIComponent(seq) + '/restore',
       { method: 'POST' }

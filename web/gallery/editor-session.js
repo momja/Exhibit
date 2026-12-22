@@ -48,13 +48,14 @@ let saving = null;
 let issue = null; // { name, message, pending, focus }
 let notice = null; // { message, focus } page-level live message, no section owns it
 let saveLocks = 0;
-let lockRecords = null;
+let freezeLocks = 0;
+let freezeMessage = null;
 
 // Registration names that are not themselves index fragments.
 const AREA_ALIASES = { state: 'state-panel' };
 
 export function editorSaveStatus() {
-  return { saving: !!saving, issue: issue?.message || '', notice: notice?.message || '', locked: saveLocks > 0, pending: !!issue?.pending };
+  return { saving: !!saving, issue: issue?.message || '', notice: notice?.message || '', locked: saveLocks > 0, frozen: freezeLocks > 0, pending: !!issue?.pending };
 }
 
 // A page-level result no single section can show beside its controls
@@ -71,50 +72,50 @@ export function announceEditorNotice(message, focusTarget) {
   }
 }
 
-// The one page-wide operation lock. An operation that replaces working
-// copies wholesale (a version restore, the first approval until its
-// policy refresh lands, a generation) holds it for its whole run:
-// editing and Save are unavailable, typing during the run must not
-// re-enable Save, and finishing hands control state back to each
-// section's own dirty check instead of forcing it on. The lock is
-// also enforced here, in saveEditorChanges, so neither the header
-// Save nor Save and leave can run sections underneath it. `exempt`
-// names controls that must stay usable under the lock (a generation's
-// Stop button); everything else editable in <main> is inert.
-export function lockEditorSave(exempt) {
+// The one operation lock, in two strengths. Every holder stops Save
+// (and saveEditorChanges refuses underneath it, so neither header
+// Save nor Save and leave can bypass it), and typing during the run
+// must not re-enable Save. A plain lock — a generation, which can run
+// for minutes — holds only Save: the owner keeps reading, navigating
+// and typing, and newer typing is preserved by the sections'
+// own submitted-buffer checks. A freeze lock — a version restore, or
+// an approval until its policy refresh lands, both seconds long and
+// both replacing what is on the page — additionally freezes editing:
+// one attribute, `main.inert`, covers every control including
+// partials swapped in during the freeze, with no per-control state
+// to restore wrongly afterwards. <main> being inert also silences
+// its live regions, so the freeze's running message goes to the
+// header's page-level notice instead. Callers recover focus after
+// unlocking (a failed restore/approval lands back on its button).
+export function lockEditorSave(options) {
+  const freeze = typeof options?.freeze === 'string' && options.freeze ? options.freeze : null;
   saveLocks++;
-  if (saveLocks === 1) lockPage(exempt);
+  if (freeze) {
+    if (freezeLocks === 0) {
+      freezeMessage = freeze;
+      const main = document.querySelector?.('main');
+      if (main) main.inert = true;
+      announceEditorNotice(freeze);
+    }
+    freezeLocks++;
+  }
   editorChanged();
   let released = false;
   return () => {
     if (released) return;
     released = true;
     saveLocks = Math.max(0, saveLocks - 1);
-    if (saveLocks === 0) unlockPage();
+    if (freeze) {
+      freezeLocks = Math.max(0, freezeLocks - 1);
+      if (freezeLocks === 0) {
+        const main = document.querySelector?.('main');
+        if (main) main.inert = false;
+        if (notice?.message === freezeMessage) notice = null;
+        freezeMessage = null;
+      }
+    }
     editorChanged();
   };
-}
-
-function lockPage(exempt) {
-  lockRecords = [];
-  const main = document.querySelector?.('main');
-  if (!main?.querySelectorAll) return;
-  const keep = (Array.isArray(exempt) ? exempt : exempt ? [exempt] : []).filter(Boolean);
-  const spared = el => keep.some(k => k === el || (typeof k.contains === 'function' && k.contains(el)));
-  for (const el of main.querySelectorAll('input, textarea, select, button, a[href], [contenteditable]')) {
-    if (spared(el)) continue;
-    lockRecords.push({ el, inert: el.inert === true, disabled: 'disabled' in el ? el.disabled : undefined });
-    el.inert = true;
-    if ('disabled' in el) el.disabled = true;
-  }
-}
-
-function unlockPage() {
-  for (const record of lockRecords || []) {
-    record.el.inert = record.inert;
-    if (record.disabled !== undefined) record.el.disabled = record.disabled;
-  }
-  lockRecords = null;
 }
 
 // A decision made inside a section (finishing the network review without

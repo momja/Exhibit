@@ -184,12 +184,13 @@ export default class extends Controller {
   async update(suspend) {
     const panel = this.element;
     const summary = this.summaryTarget;
-    // The page-wide lock, held until the policy refresh that follows
-    // a successful submit has landed (summaryTargetConnected releases
+    // The freeze lock, held until the policy refresh that follows a
+    // successful submit has landed (summaryTargetConnected releases
     // it): saved data must not stay editable underneath an approval
-    // that is about to protect it.
+    // that is about to protect it. Its running message rides the
+    // header notice, since the frozen page's live regions are silenced.
     this.releasePendingLock();
-    this.pendingUnlock = lockEditorSave();
+    this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.saving') });
     const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });

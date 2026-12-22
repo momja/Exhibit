@@ -9,6 +9,8 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -147,6 +149,9 @@ func TestSaveOrderFirstLayoutAndCompatTickBrowser(t *testing.T) {
 		"body": "<html><body><p>tick v2</p></body></html>",
 	})
 	require.Equal(t, 200, patch.Code, patch.Body.String())
+	// The typed title is still unsaved: leave through the editor-exit
+	// allowance instead of hanging on its beforeunload prompt.
+	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'))`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
 	page.wait(`!document.querySelector('[data-home-editor-target="compatibility"]').hidden`)
 	page.eval(`document.querySelector('[data-home-editor-target="confirm"]').click()`)
@@ -198,19 +203,26 @@ func TestVersionRestoreLocksPageBrowser(t *testing.T) {
 			return original(url, opts);
 		};
 	`)
-	// First attempt fails: the reason shows and the page unlocks.
+	// First attempt fails: the reason shows and every control is back
+	// in its correct state (unfrozen, restore available again, the
+	// running header notice gone, Save still off because nothing is dirty).
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
 	page.wait(`document.getElementById('versions-status').textContent.includes('restore refused by server')`)
-	page.wait(`!document.getElementById('title').disabled`)
+	page.wait(`!document.querySelector('main').inert && !document.getElementById('title').disabled &&
+		!document.querySelector('[data-action="restore"]').disabled &&
+		document.getElementById('save-button').disabled === true &&
+		!(document.querySelector('.editor-save-message')?.textContent || '').includes('Restoring version')`)
 	require.Contains(t, getArtifactBody(t, r, id), "restore v2", "the failed restore changed nothing")
 
 	// Second attempt is gated in flight: the page locks while it runs.
 	page.eval(`window.__restoreMode = 'gate'`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
 	page.wait(`document.getElementById('versions-status').textContent.includes('Restoring version')`)
-	page.wait(`document.getElementById('title').disabled === true && document.getElementById('save-button').disabled === true`)
+	page.wait(`document.querySelector('main').inert === true && document.getElementById('save-button').disabled === true`)
+	// The running message also rides the header notice outside <main>.
+	page.wait(`document.querySelector('.editor-save-message')?.textContent?.includes('Restoring version')`)
 	// A real typing attempt (focus + insertText), not a programmatic
-	// value set: a disabled field takes neither.
+	// value set: an inert field takes neither.
 	page.eval(`(() => { const t = document.getElementById('title'); t.focus(); document.execCommand('insertText', false, 'TYPED'); })()`)
 	typedValue, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('title').value`))
 	require.NoError(t, err)
@@ -258,9 +270,18 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 	`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#save"]`))))
 	page.wait(`window.__approvalSeen === true`)
-	page.wait(`document.getElementById('title').disabled === true && document.getElementById('save-button').disabled === true`)
+	page.wait(`document.querySelector('main').inert === true && document.getElementById('save-button').disabled === true`)
+	// A control swapped in during the freeze (as the policy refresh
+	// partial will be) is frozen by the same inert ancestor, without
+	// any per-control bookkeeping.
+	page.eval(`(() => { const b = document.createElement('button'); b.id = 'swap-probe'; b.textContent = 'probe';
+		document.getElementById('actions-panel-body').appendChild(b); b.focus(); })()`)
+	probeFocus, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.id || ''`))
+	require.NoError(t, err)
+	require.NotEqual(t, "swap-probe", probeFocus, "a swapped-in control stays frozen under main.inert")
 	page.eval(`window.__releaseApproval()`)
-	page.wait(`!!document.querySelector('#action-protected') && !document.getElementById('title').disabled`)
+	page.wait(`!!document.querySelector('#action-protected') && !document.querySelector('main').inert &&
+		!document.querySelector('[data-action="action-settings#save"]').disabled`)
 	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.NotEmpty(t, policy.Approval, "the approval landed on the server")
@@ -303,4 +324,123 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#state-cancel"))))
 	page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 	require.True(t, strings.Contains(page.text("#state-panel"), "server value"))
+}
+
+// 5B-4: a failed approval leaves every control in its correct state —
+// unfrozen, the pending tick intact, Save available (the tick is still
+// unsaved work), no stale running notice in the header.
+func TestFailedApprovalLeavesControlsCorrectBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := hostedTracker(t, r)
+	tab, appURL := round4Tab(t, r)
+	page := round4Page{t, tab}
+	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900),
+		chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#actions-panel")))
+	page.wait(`!!document.querySelector('#actions-panel input[name="modify"]')`)
+	page.eval(`document.querySelector('#actions-panel input[name="modify"]').click()`)
+	page.eval(`
+		const original = window.fetch.bind(window);
+		window.fetch = (url, opts = {}) => {
+			if (String(url).includes('/actions/approval') && (opts.method || '').toUpperCase() === 'PUT') {
+				return Promise.resolve(new Response(JSON.stringify({ error: 'approval refused by server' }),
+					{ status: 503, headers: { 'Content-Type': 'application/json' } }));
+			}
+			return original(url, opts);
+		};
+	`)
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#save"]`))))
+	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes('approval refused by server')`)
+	page.wait(`!document.querySelector('main').inert && !document.getElementById('title').disabled &&
+		!document.querySelector('[data-action="action-settings#save"]').disabled &&
+		document.querySelector('#actions-panel input[name="modify"]').checked &&
+		!document.getElementById('save-button').disabled &&
+		!(document.querySelector('.editor-save-message')?.textContent || '').includes('Saving')`)
+	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Equal(t, "", policy.Approval, "nothing was approved on the way through")
+}
+
+// 5B-1/4: generation holds only Save. While a glance or Home Screen
+// generation runs (up to minutes), the owner can navigate to another
+// section and type; Save stays disabled, the page is not frozen, and
+// text typed meanwhile is still here, unsaved, when the run finishes.
+func TestGenerationDoesNotFreezePageBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	// Generation buttons render only when an agent manager and a key
+	// exist; the runs themselves are stubbed client-side below, so no
+	// agent process is ever spawned.
+	mgr, err := agent.New(agent.Config{WorkRoot: t.TempDir(), Credentials: agentscope.NewRegistry()}, r.cfg.Store)
+	require.NoError(t, err)
+	r.cfg.Agent = mgr
+	require.NoError(t, r.cfg.Store.SetAgentKey(t.Context(), &store.AgentKey{
+		OwnerID: defaultOwnerID, Provider: "anthropic", KeyCiphertext: "sealed"}))
+	tab, appURL := round4Tab(t, r)
+	page := round4Page{t, tab}
+
+	fakeGeneration := func() {
+		page.eval(`
+			window.__fakeSources = [];
+			window.apiEventSource = () => {
+				const src = { onmessage: null, onerror: null, close() {} };
+				window.__fakeSources.push(src);
+				return src;
+			};
+			const original = window.fetch.bind(window);
+			window.fetch = (url, opts = {}) => {
+				if (String(url).includes('/generate')) {
+					return Promise.resolve(new Response(JSON.stringify({ session_id: 'gsess', stream_id: 'gstream', sse_ticket: 'gticket' }),
+						{ status: 200, headers: { 'Content-Type': 'application/json' } }));
+				}
+				return original(url, opts);
+			};
+		`)
+	}
+	// Glance generation.
+	id := createArtifact(t, r, map[string]any{"title": "Gen glance", "body": "<html><body>hi</body></html>"})
+	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900),
+		chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#widget-panel")))
+	page.wait(`!!document.getElementById('widget-src')`)
+	fakeGeneration()
+	page.eval(`document.getElementById('widget-generate').click()`)
+	page.wait(`window.__fakeSources.length >= 1`)
+	page.wait(`!document.querySelector('main').inert && document.getElementById('save-button').disabled === true`)
+	// Type a title on the index, and newer glance HTML, during the run.
+	page.eval(`document.querySelector('.app-header-back').click()`)
+	page.wait(`document.querySelector('.settings-index').checkVisibility()`)
+	page.eval(`(() => { const t = document.getElementById('title'); t.focus(); document.execCommand('insertText', false, 'TYPED'); })()`)
+	page.eval(`document.querySelector('[data-settings-row="widget-panel"]').click()`)
+	page.eval(`(() => { const t = document.getElementById('widget-src'); t.value = '<p>typed during generation</p>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'exhibit_widget_saved' }) })`)
+	page.wait(`document.getElementById('widget-status').textContent.includes('generated')`)
+	page.wait(`!document.getElementById('save-button').disabled && !document.querySelector('main').inert`)
+	title, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('title').value`))
+	require.NoError(t, err)
+	require.Contains(t, title, "TYPED", "the title typed during glance generation is still here")
+	widget, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('widget-src').value`))
+	require.NoError(t, err)
+	require.Contains(t, widget, "typed during generation", "newer glance text survives the generation")
+	require.Equal(t, "Unsaved", page.text(`[data-unsaved-changes-target="status"]`))
+
+	// Home Screen generation.
+	id2 := createArtifact(t, r, map[string]any{"title": "Gen home", "body": "<html><body>hi</body></html>"})
+	// The typed title is still unsaved: leave through the editor-exit
+	// allowance instead of hanging on its beforeunload prompt.
+	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'))`)
+	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
+	page.wait(`!!document.querySelector('[data-action="home-editor#chooseLayout"]') &&
+		!document.querySelector('[data-home-editor-target="generate"]').disabled`)
+	fakeGeneration()
+	page.eval(`document.querySelector('[data-home-editor-target="choices"] [data-home-editor-target="generate"]').click()`)
+	page.wait(`window.__fakeSources.length >= 1`)
+	page.wait(`!document.querySelector('main').inert && document.getElementById('save-button').disabled === true &&
+		!document.querySelector('[data-home-editor-target="cancel"]').hidden`)
+	page.eval(`document.querySelector('.app-header-back').click()`)
+	page.wait(`document.querySelector('.settings-index').checkVisibility()`)
+	page.eval(`(() => { const t = document.getElementById('title'); t.focus(); document.execCommand('insertText', false, 'TYPED'); })()`)
+	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'exhibit_home_widget_saved', artifactId: ` + jsQuote(id2) + ` }), lastEventId: '1' })`)
+	page.wait(`document.querySelector('[data-home-editor-target="cancel"]').hidden && !document.querySelector('main').inert`)
+	title, err = chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('title').value`))
+	require.NoError(t, err)
+	require.Contains(t, title, "TYPED", "the title typed during Home generation is still here")
+	require.Equal(t, "Unsaved", page.text(`[data-unsaved-changes-target="status"]`))
 }
