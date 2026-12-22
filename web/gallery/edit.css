@@ -360,7 +360,9 @@ input.state-input{max-width:340px}
 .action-source{min-width:0;max-width:100%}
 .action-source pre{max-height:18rem;overflow:auto;max-width:100%;background:var(--color-ground);padding:var(--space-3);white-space:pre}
 .action-definition{border-top:1px solid var(--color-hairline);padding-top:var(--space-3)}
-#actions-panel:has(#action-protected) ~ #state-panel :is(.state-add-details,.state-danger-actions,#state-save,#state-cancel){display:none}
+/* Discard is not in this list: a draft stranded by protection arriving
+   from elsewhere must stay discardable (syncSaveBar shows it then). */
+#actions-panel:has(#action-protected) ~ #state-panel :is(.state-add-details,.state-danger-actions,#state-save){display:none}
 
 @media(min-width:860px){
   /* Form-like sections get one content width on wide screens: cap the

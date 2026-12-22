@@ -24,7 +24,7 @@
  */
 
 import { apiFetch } from './api-module.js';
-import { withStateOperation } from './state-operations.js';
+import { waitForStateOperation, withStateOperation } from './state-operations.js';
 import { registerEditorSection, editorChanged } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
@@ -243,7 +243,7 @@ import { msg } from './messages.js';
   // silently replace the server's on retry, so the add controls stay
   // disabled until then and the failure offers an explicit Retry.
   function syncAddKeyControls() {
-    const disabled = !loaded;
+    const disabled = !loaded || protectedData();
     const details = document.getElementById('state-add-details');
     // Add key is not offered at all until the first read lands: a key
     // added blind could silently replace the server's value on retry.
@@ -256,18 +256,25 @@ import { msg } from './messages.js';
     if (retry) retry.hidden = loaded || operationsInFlight > 0;
   }
 
+  // Protection arrived (from elsewhere) while a draft exists: the
+  // draft stays in the working copy until Discard, but it can no
+  // longer be saved, and the rows show the confirmed server values.
+  let strandedDraft = false;
+
   function syncSaveBar() {
     syncAddKeyControls();
     // The bar is visible whenever there is a status worth reading or an
     // edit worth deciding on; its buttons appear only for unsaved edits.
     // Visibility never depends on what the status text happens to say.
+    // Under protection Save hides (it could only be refused) while
+    // Discard stays for a stranded draft.
     const bar = document.getElementById('state-savebar');
     const dirty = stateDirty();
     if (bar) bar.hidden = operationsInFlight === 0 && !dirty && !statusEl.textContent;
     const saveBtn = document.getElementById('state-save');
-    if (saveBtn) saveBtn.hidden = !dirty;
+    if (saveBtn) saveBtn.hidden = !dirty || protectedData();
     const cancelBtn = document.getElementById('state-cancel');
-    if (cancelBtn) cancelBtn.hidden = !dirty;
+    if (cancelBtn) cancelBtn.hidden = !(dirty || strandedDraft);
   }
 
   // Dirtiness is computed from the working copy, never assumed: undoing
@@ -275,8 +282,10 @@ import { msg } from './messages.js';
   // and the routine notice and bar go away with it.
   function markDirty() {
     if (stateDirty()) setStatus(msg('state.unsaved'), true);
-    else if (statusEl.dataset.routine === 'true') setStatus('');
-    else { syncSaveBar(); editorChanged(); }
+    // Back to clean (an undo, a retyped value): whatever result was
+    // showing — a failed delete's error included — no longer belongs
+    // to this draft, so it clears with the dirtiness.
+    else setStatus('');
   }
 
   // --- controls ---------------------------------------------------------
@@ -598,11 +607,21 @@ import { msg } from './messages.js';
   }
 
   function protectedData() {
-    return !!document.getElementById('action-protected');
+    return !!document.querySelector('#action-protected');
+  }
+
+  // The serialization the server confirmed for an entry: what a
+  // protected row shows, never the working copy's unsaved value.
+  function savedValue(entry) {
+    if (entry.saved === null) return entry.value;
+    try { return JSON.parse(entry.saved); } catch { return entry.saved; }
   }
 
   document.body.addEventListener('exhibit:protected-data', () => {
-    if (loaded) render();
+    if (!loaded) return;
+    if (stateDirty()) strandedDraft = true;
+    render();
+    if (strandedDraft) setStatus(msg('state.protectedDraft'));
   });
 
   function readOnlyView(value) {
@@ -626,7 +645,8 @@ import { msg } from './messages.js';
   }
 
   function buildRow(entry) {
-    const node = entry.json ? describe(entry.value, 0) : { kind: 'string' };
+    const shownValue = protectedData() && entry.saved !== null ? savedValue(entry) : entry.value;
+    const node = entry.json ? describe(shownValue, 0) : { kind: 'string' };
     const row = el('div', 'state-row' + (entry.deleted ? ' is-deleted' : ''));
     row.dataset.key = entry.key;
 
@@ -635,12 +655,15 @@ import { msg } from './messages.js';
     key.textContent = entry.key;
     key.title = entry.key;
     const badge = el('span', 'badge state-type');
-    const count = countPhrase(node, entry.value);
+    const count = countPhrase(node, shownValue);
     badge.textContent = (node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge')) + (count ? ' · ' + count : '');
 
     if (protectedData()) {
       head.append(key, badge);
-      row.append(head, readOnlyView(entry.value));
+      // Only confirmed entries are rows under protection; a key added
+      // here was never saved, so showing it would dress a draft up as
+      // server data. Discard (kept visible) drops it.
+      if (entry.saved !== null) row.append(head, readOnlyView(shownValue));
       return row;
     }
     if (entry.deleted) {
@@ -746,6 +769,52 @@ import { msg } from './messages.js';
     return row;
   }
 
+  // A save re-renders every row from the working copy; that must not
+  // collapse the record being worked in or jump the scroll position
+  // the person saved from. Capture both, restore both (the same
+  // open-state bookkeeping an in-row rebuild already does).
+  function captureOpenView() {
+    const open = new Map();
+    for (const row of rowsEl.querySelectorAll('.state-row')) {
+      const records = new Set([...row.querySelectorAll('.state-record')]
+        .filter(card => card.querySelector('.state-record-toggle')?.getAttribute('aria-expanded') === 'true')
+        .map(card => card.dataset.recordId));
+      open.set(row.dataset.key, {
+        keyClosed: row.querySelector('.state-key-toggle')?.getAttribute('aria-expanded') === 'false', records,
+      });
+    }
+    return { scrollY: typeof window !== 'undefined' ? window.scrollY : 0, open };
+  }
+
+  function restoreOpenView(view) {
+    for (const row of rowsEl.querySelectorAll('.state-row')) {
+      const saved = view.open.get(row.dataset.key);
+      if (!saved) continue;
+      // Set the open state directly, not by clicking the toggles: a
+      // save runs with the controls fieldset disabled, and a
+      // programmatic click on a disabled button does nothing.
+      if (saved.keyClosed) {
+        const toggle = row.querySelector('.state-key-toggle');
+        toggle?.setAttribute('aria-expanded', 'false');
+        const body = row.querySelector('.state-key-body');
+        if (body) body.hidden = true;
+      }
+      for (const card of row.querySelectorAll('.state-record')) {
+        if (!saved.records.has(card.dataset.recordId)) continue;
+        card.querySelector('.state-record-toggle')?.setAttribute('aria-expanded', 'true');
+        const body = card.querySelector('.state-record-body');
+        if (body) body.hidden = false;
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, view.scrollY);
+  }
+
+  function renderPreservingView() {
+    const view = captureOpenView();
+    render();
+    restoreOpenView(view);
+  }
+
   function render() {
     rowsEl.replaceChildren();
     if (!entries.length) rowsEl.appendChild(emptyNotice());
@@ -812,12 +881,12 @@ import { msg } from './messages.js';
         resp = await api('GET', stateURL());
       } catch (err) {
         if (sequence !== loadSequence) return;
-        setStatus(msg('state.loadFailed', { error: err.message }));
+        setStatus(msg('state.loadFailed'));
         return;
       }
       if (sequence !== loadSequence) return;
       if (!resp.ok) {
-        setStatus(msg('state.loadFailed', { error: resp.statusText }));
+        setStatus(msg('state.loadFailed'));
         return;
       }
       const data = await resp.json().catch(() => ({}));
@@ -835,7 +904,16 @@ import { msg } from './messages.js';
     }
   }
 
-  async function saveState() {
+  async function saveState(origin) {
+    const shared = !!origin?.shared;
+    // Protection arrived over a draft: saving could only be refused.
+    // Say so plainly (the header under a shared Save, the local line
+    // under Save data) and leave Discard as the way out.
+    if (strandedDraft) {
+      const message = msg('state.protectedDraft');
+      if (!shared) setStatus(message);
+      return { message, focus: () => document.getElementById('state-panel-title') };
+    }
     const doomed = entries.filter(e => e.deleted && e.saved !== null);
     const changed = entries.filter(e => !e.deleted && isChanged(e));
     if (!doomed.length && !changed.length) { setStatus(msg('state.nothingToSave')); return true; }
@@ -860,12 +938,13 @@ import { msg } from './messages.js';
       }
     } catch (err) {
       const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
-      setStatus('✗ ' + message);
-      render();
+      renderPreservingView();
+      if (!shared) setStatus('✗ ' + message);
+      else setStatus('');
       return { message };
     }
     entries = entries.filter(e => !e.deleted);
-    render();
+    renderPreservingView();
     setStatus(msg('state.saved'));
     return true;
   }
@@ -874,6 +953,7 @@ import { msg } from './messages.js';
   // it lands exactly where a page reload would: pending deletes forgotten,
   // added keys dropped, edited values back to stored.
   function cancelEdits() {
+    strandedDraft = false;
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus(msg('state.editsDiscarded'));
@@ -896,11 +976,11 @@ import { msg } from './messages.js';
         return;
       }
     } catch (err) {
-      setStatus(msg('state.eraseFailed', { error: err.message }));
+      setStatus(msg('state.eraseFailed'));
       operationsInFlight--; syncSaveBar();
       return;
     }
-    if (!resp.ok) { setStatus(msg('state.eraseFailed', { error: resp.statusText })); operationsInFlight--; syncSaveBar(); return; }
+    if (!resp.ok) { setStatus(msg('state.eraseFailed')); operationsInFlight--; syncSaveBar(); return; }
     entries = [];
     render();
     setStatus(msg('state.erased'));
@@ -947,7 +1027,7 @@ import { msg } from './messages.js';
   addKeyInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); addKey(); }
   });
-  document.getElementById('state-save').addEventListener('click', () => withStateOperation(saveState));
+  document.getElementById('state-save').addEventListener('click', () => withStateOperation(() => saveState()));
   document.getElementById('state-cancel').addEventListener('click', cancelEdits);
   document.getElementById('state-erase').addEventListener('click', () => withStateOperation(eraseAll));
 
@@ -976,7 +1056,8 @@ import { msg } from './messages.js';
       (!document.body.dataset.currentSettingsSection && location.hash === '#state-panel')) loadState();
   registerEditorSection('state', {
     isDirty: stateDirty,
-    save: () => withStateOperation(saveState),
+    save: origin => withStateOperation(() => saveState(origin)),
+    idle: () => waitForStateOperation(),
     discard: cancelEdits
   });
 })();

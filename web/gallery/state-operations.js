@@ -3,6 +3,14 @@
 import { recoverFocus } from './focus-reveal.js';
 
 let busy = false;
+let currentOperation = null;
+
+// The operation already in flight, if any: the shared Save waits for
+// it (through the state section's idle()) instead of asking the
+// inspector to save underneath its own local Save data.
+export function waitForStateOperation() {
+  return currentOperation || Promise.resolve();
+}
 
 export async function withStateOperation(operation) {
   if (busy) return;
@@ -11,16 +19,20 @@ export async function withStateOperation(operation) {
   // Disabling the fieldset drops focus from the button that started the
   // operation to <body>. Remember it, and recover it (revealed) once the
   // operation has finished and controls hold their final state: if the
-  // operation hid that button (a clean Save bar), land on the section
-  // heading instead of nowhere.
+  // operation hid that button (a clean Save bar), land on the status
+  // line in the sticky bar — which is already on screen where the user
+  // was working — instead of scrolling away to the section heading.
   const active = typeof controls?.contains === 'function' && controls.contains(document.activeElement) ? document.activeElement : null;
   if (controls) controls.disabled = true;
+  currentOperation = (async () => operation())();
   try {
-    return await operation();
+    return await currentOperation;
   } finally {
     if (controls) controls.disabled = false;
     busy = false;
-    recoverFocus(active, document.getElementById('state-panel-title'));
+    currentOperation = null;
+    const status = document.getElementById('state-status');
+    recoverFocus(active, status?.textContent ? status : document.getElementById('state-panel-title'));
   }
 }
 

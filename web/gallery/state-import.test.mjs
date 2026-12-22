@@ -144,7 +144,7 @@ test('a failed post-import refresh cannot leave old drafts available for saving'
   });
   await page.add('old-draft');
   await page.upload();
-  assert.match(page.byId('state-status').textContent, /refresh offline/);
+  assert.match(page.byId('state-status').textContent, /Couldn't load saved data\. Try again\./, 'a raw fetch error never reaches the status line');
   assert.equal(page.byId('state-controls').disabled, false);
   assert.deepEqual(page.byId('state-rows').children, []);
   await page.byId('state-save').click();

@@ -41,7 +41,8 @@ export default class extends Controller {
     this.path = '/api/artifacts/' + encodeURIComponent(this.idValue);
     this.url = this.path + '/home-widget';
     this.unregister = registerEditorSection('home-screen', {
-      isDirty: () => this.dirty(), save: () => this.save(), discard: () => this.discard()
+      isDirty: () => this.dirty(), save: origin => this.save(origin), discard: () => this.discard(),
+      idle: () => this.currentOperation || null,
     });
     document.body.addEventListener('exhibit:artifact-saved', () => {
       if (this.base && this.base.source_revision !== document.getElementById('body')?.dataset.revision) {
@@ -156,6 +157,7 @@ export default class extends Controller {
   }
 
   chooseLayout() {
+    this.setGenerationStatus('');
     this.mode = 'layout';
     this.layoutRepick = !!this.sourceTarget.value.trim();
     this.update();
@@ -163,6 +165,7 @@ export default class extends Controller {
   }
 
   writeJson() {
+    this.setGenerationStatus('');
     this.mode = 'json';
     this.definitionDetailsTarget.open = true;
     this.update();
@@ -173,6 +176,7 @@ export default class extends Controller {
   // discarding it is its own explicit control in the choices.
   backToChoices() {
     if (this.busy || !this.base) return;
+    this.setGenerationStatus('');
     this.mode = 'choices';
     this.layoutRepick = false;
     this.clearPreview();
@@ -265,8 +269,15 @@ export default class extends Controller {
       return;
     }
     if (kind === 'save') {
-      this.saveErrorMessage = msg('home.editor.saveFailed');
-      this.setSaveStatus(this.saveErrorMessage);
+      // The plain reason (or the Definition pointer for a validation
+      // refusal) is this save's outcome; the local line beside Save
+      // carries it only when Save itself was pressed — under the
+      // shared header Save the header shows the one report. Either
+      // way a failed save ends any preview verdict still on screen.
+      const failure = this.saveFailureFor(error);
+      this.saveFailure = failure;
+      this.statusTarget.textContent = '';
+      this.setSaveStatus(this.saveLocal ? failure.local : '');
       return;
     }
     if (kind === 'delete') {
@@ -280,14 +291,44 @@ export default class extends Controller {
     this.statusTarget.textContent = error.message;
   }
 
+  // The plain reason a failed save reports, captured when it fails:
+  // a validation refusal points at Definition JSON (with the server's
+  // detail beside the editor), anything else surfaces the server's
+  // own reason, and a network failure the shared unreachable sentence
+  // (request() already rewrites fetch rejections to it).
+  saveFailureFor(error) {
+    if (error.status === 400 || error.status === 422) {
+      if (this.hasDefinitionIssueTarget) {
+        this.definitionIssueTarget.textContent = error.message;
+        this.definitionIssueTarget.hidden = false;
+      }
+      return {
+        message: msg('home.editor.fixJsonError'),
+        local: msg('home.editor.fixJsonError'),
+        focus: () => {
+          this.mode = 'json';
+          this.definitionDetailsTarget.open = true;
+          this.update();
+          return { el: this.sourceTarget, also: this.hasDefinitionIssueTarget ? this.definitionIssueTarget : null };
+        },
+      };
+    }
+    return {
+      message: error.message,
+      local: msg('home.editor.saveFailedReason', { reason: error.message }),
+      focus: () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null }),
+    };
+  }
+
   async run(work, kind = 'misc') {
     if (this.busy || this.lifetime.signal.aborted) return false;
     const { signal } = this.lifetime;
     this.busy = true;
     this.update();
+    const operation = (async () => { await work(signal); return !signal.aborted; })();
+    this.currentOperation = operation;
     try {
-      await work(signal);
-      return !signal.aborted;
+      return await operation;
     } catch (error) {
       if (signal.aborted) return false;
       if (error instanceof SaveConflict) {
@@ -302,6 +343,7 @@ export default class extends Controller {
       if (!signal.aborted) this.reportError(error, kind);
       return false;
     } finally {
+      if (this.currentOperation === operation) this.currentOperation = null;
       this.validating = false;
       this.validatingBody = undefined;
       if (!signal.aborted) {
@@ -397,6 +439,12 @@ export default class extends Controller {
   keep() {
     if (this.busy || !this.newer) return;
     this.adopt(this.newer, true);
+    // Keeping the draft against the newer server version is a choice
+    // to keep editing it: land in the definition, not on <body>.
+    this.definitionDetailsTarget.open = true;
+    if (this.effectiveMode === 'layout') this.mode = 'json';
+    this.update();
+    focusAndReveal(this.sourceTarget, this.hasDefinitionIssueTarget ? this.definitionIssueTarget : null);
     this.validate();
   }
 
@@ -412,16 +460,22 @@ export default class extends Controller {
     focusAndReveal(this.element.querySelector('h2'));
   }
 
-  async save(event) {
+  async save(origin) {
     if (!this.base || this.busy || this.newer) return false;
+    // The shared header Save passes { shared: true }; this section's
+    // own button passes its click event. Only the latter writes the
+    // local line beside Save — the session composes the header report
+    // from the plain reason returned either way.
+    const local = !origin?.shared;
+    this.saveLocal = local;
     // Every refusal is an outcome the shared session can report and
     // focus; the same words also sit beside Save for the local button.
     // suppressNextOpen keeps the session's section-opening from
     // refreshing the result away (see open()).
     const refused = message => {
-      this.setSaveStatus(message);
+      if (local) this.setSaveStatus(message);
       this.suppressNextOpen = true;
-      return { message, focus: () => ({ el: this.saveTarget, also: this.saveStatusTarget }) };
+      return { message, focus: () => ({ el: this.saveTarget, also: local ? this.saveStatusTarget : null }) };
     };
     if (this.needsCheck && !this.confirmTarget.checked) {
       return refused(msg('home.editor.confirmFirst'));
@@ -430,6 +484,7 @@ export default class extends Controller {
     if (!body.trim()) return refused(msg('home.editor.useDelete'));
     const confirmed = this.confirmTarget.checked;
     const draft = basedOn(this.base, body, confirmed);
+    this.saveFailure = null;
     this.setSaveStatus('');
     const saved = await this.run(async () => {
       this.setSaveStatus(msg('home.editor.saving'));
@@ -448,15 +503,40 @@ export default class extends Controller {
       this.setSaveStatus(this.sourceTarget.value !== body ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
     }, 'save');
     if (saved && !this.dirty()) {
-      if (event) this.focusAfterRun = this.element.querySelector('h2');
+      if (local) this.focusAfterRun = this.element.querySelector('h2');
       await this.validate();
     }
     if (!saved) {
       this.suppressNextOpen = true;
-      return {
-        message: this.saveErrorMessage || msg('home.editor.saveFailed'),
-        focus: () => ({ el: this.saveTarget, also: this.saveStatusTarget }),
-      };
+      let outcome;
+      if (this.newer) {
+        // A real conflict: the comparison panel already shows what
+        // changed. The save status must not sit on "Saving…", and
+        // focus lands on keeping the draft, revealed with the
+        // difference it is keeping against.
+        const message = msg('home.editor.changedSinceStarted');
+        this.setSaveStatus(local ? message : '');
+        outcome = {
+          message,
+          focus: () => ({
+            el: this.element.querySelector('[data-action="home-editor#keep"]'),
+            also: this.hasDifferenceTarget ? this.differenceTarget : null,
+          }),
+        };
+      } else {
+        const failure = this.saveFailure;
+        outcome = {
+          message: failure?.message || msg('home.editor.saveFailed'),
+          focus: failure?.focus || (() => ({ el: this.saveTarget, also: local ? this.saveStatusTarget : null })),
+        };
+      }
+      // Under the section's own button nobody else lands this focus:
+      // the run disabled Save mid-flight and dropped it to <body>.
+      if (local) {
+        const focused = outcome.focus();
+        focusAndReveal(focused?.el || focused, focused?.also);
+      }
+      return outcome;
     }
     if (this.dirty()) {
       this.suppressNextOpen = true;
@@ -502,10 +582,12 @@ export default class extends Controller {
 
   validate() {
     if (!this.base || this.newer || !this.sourceTarget.value.trim()) return;
+    this.setGenerationStatus('');
     return this.run(() => this.preview(), 'preview');
   }
 
   async preview(control) {
+    this.setGenerationStatus('');
     this.validating = true;
     if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
     if (this.hasDefinitionIssueTarget) { this.definitionIssueTarget.textContent = ''; this.definitionIssueTarget.hidden = true; }
@@ -558,11 +640,14 @@ export default class extends Controller {
       this.setGenerationStatus(msg('home.editor.saveFirst'));
       return;
     }
-    const unlock = lockEditorSave();
+    const unlock = lockEditorSave(this.cancelTarget);
     try {
       const generated = await this.run(async signal => {
         this.generation = new AbortController();
         this.update();
+        // Starting a generation lands focus on Stop, the one control
+        // the user needs while it runs.
+        focusAndReveal(this.cancelTarget);
         this.setGenerationStatus(msg('home.editor.agentChecking'));
         try {
           await generateHome(this.idValue, this.generation.signal);
@@ -578,10 +663,15 @@ export default class extends Controller {
       if (generated) this.setGenerationStatus('');
     } finally {
       unlock();
+      // The lock restored the disabled states it captured; the run's
+      // own update() already computed the final ones, so recompute.
+      this.update();
     }
     // Stop has hidden itself and Generate holds its final enabled state:
-    // put focus there instead of leaving it on <body>.
-    const trigger = [...this.element.querySelectorAll('[data-home-editor-target="generate"]')].find(button => !button.hidden);
+    // put focus on the visible Generate trigger (the other copy may
+    // sit inside the hidden choices) instead of leaving it on <body>.
+    const buttons = [...this.element.querySelectorAll('[data-home-editor-target="generate"]')];
+    const trigger = buttons.find(button => !button.hidden && button.getClientRects?.().length) || buttons.find(button => !button.hidden);
     if (trigger) focusAndReveal(trigger);
   }
 

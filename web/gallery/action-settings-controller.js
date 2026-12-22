@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { hasEditorChanges, registerEditorSection } from './editor-session.js';
+import { announceEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -29,12 +29,21 @@ export default class extends Controller {
     // carrier) entirely: no summary connects to say so, so watch the
     // swap itself and drop pending choices that no longer have a home.
     this.element.addEventListener('htmx:after:swap', () => {
+      // A refresh that removes the summary entirely (the manifest is
+      // gone) lands no summary to release the approval lock either.
+      if (!this.hasSummaryTarget) this.releasePendingLock();
       if (this.hasSummaryTarget || !this.pendingChoices) return;
       this.pendingChoices = null;
       this.confirmed = this.choices();
       this.applyPending();
       this.announceDropped();
     });
+    // The approval lock is released when the refreshed summary lands;
+    // a failed refresh must release it too, or the page stays locked.
+    this.element.addEventListener('htmx:afterRequest', event => {
+      if (event.detail?.successful === false) this.releasePendingLock();
+    });
+    this.element.addEventListener('htmx:sendError', () => this.releasePendingLock());
   }
 
   disconnect() {
@@ -82,16 +91,23 @@ export default class extends Controller {
   announceDropped() {
     const text = msg('actionSettings.choicesDropped');
     if (this.hasStatusTarget) { this.statusTarget.textContent = text; return; }
-    const section = this.element.closest?.('section') || this.element;
-    let note = section.querySelector?.('[data-actions-notice]');
-    if (!note && typeof section.appendChild === 'function' && typeof document.createElement === 'function') {
-      note = document.createElement('p');
-      note.className = 'form-help';
-      note.dataset.actionsNotice = '';
-      note.setAttribute('role', 'status');
-      section.appendChild(note);
-    }
-    if (note) note.textContent = text;
+    // The Actions section itself is gone, so nowhere inside it can
+    // carry the notice: the page-level live message does, and focus
+    // lands where the user actually is once navigation has fallen
+    // back from the vanished section.
+    announceEditorNotice(text, () => {
+      const shown = document.body?.dataset?.currentSettingsSection;
+      if (shown && shown !== 'actions-panel') return document.getElementById(shown)?.querySelector('h2');
+      if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 860px)').matches) {
+        return document.getElementById('source-panel')?.querySelector('h2');
+      }
+      return document.querySelector?.('[data-settings-row="source-panel"]');
+    });
+  }
+
+  releasePendingLock() {
+    this.pendingUnlock?.();
+    this.pendingUnlock = null;
   }
 
   applyPending() {
@@ -99,7 +115,10 @@ export default class extends Controller {
     if (this.hasPendingTarget) this.pendingTarget.hidden = !pending;
     const row = document.querySelector('[data-settings-row="actions-panel"]');
     if (row) row.dataset.pending = pending ? '1' : '0';
-    document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+    // The same editorChanged path as every other section runs: it is
+    // what lets the session drop a kept header report when this
+    // section goes clean, instead of reviving it on the next tick.
+    editorChanged();
   }
 
   // Each new summary carrier arrives with the source and approval
@@ -131,14 +150,20 @@ export default class extends Controller {
       document.body.dispatchEvent(new CustomEvent('exhibit:protected-data'));
     }
     if (dropped) this.announceDropped();
+    // The policy refresh has landed: whatever held the page lock for
+    // it (a first approval) can let go now, before focus is recovered.
+    this.releasePendingLock();
     if (this.confirmation) {
       this.lastConfirmation = this.confirmation;
       if (this.hasStatusTarget && !dropped) this.statusTarget.textContent = this.confirmation;
-      // Return focus to the section heading, the stable landmark the swap
-      // does not replace, when this section is the one showing — and
-      // reveal it, or it sits off-screen above the scrolled-to button.
+      // Land on the apply button beside its confirmation, revealing
+      // both together: the heading and the confirmation line are a
+      // panel apart, and at phone height only one pair can be on
+      // screen. Falls back to the heading when no button remains.
       if (document.body.dataset.currentSettingsSection === 'actions-panel') {
-        focusAndReveal(this.element.closest('section')?.querySelector('h2'));
+        const applyButton = this.element.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
+        if (applyButton) focusAndReveal(applyButton, this.hasStatusTarget ? this.statusTarget : null);
+        else focusAndReveal(this.element.closest('section')?.querySelector('h2'), this.hasStatusTarget ? this.statusTarget : null);
       }
       this.confirmation = '';
     }
@@ -159,6 +184,12 @@ export default class extends Controller {
   async update(suspend) {
     const panel = this.element;
     const summary = this.summaryTarget;
+    // The page-wide lock, held until the policy refresh that follows
+    // a successful submit has landed (summaryTargetConnected releases
+    // it): saved data must not stay editable underneath an approval
+    // that is about to protect it.
+    this.releasePendingLock();
+    this.pendingUnlock = lockEditorSave();
     const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
@@ -187,6 +218,7 @@ export default class extends Controller {
         this.statusTarget.textContent = response.status === 409
           ? msg('actionSettings.conflict')
           : result.error || msg('actionSettings.saveFailed');
+
         return;
       }
       // Clear only the submitted choices. Anything ticked since (only
@@ -204,17 +236,24 @@ export default class extends Controller {
       if (!summary.isConnected) return;
       failed = true;
       this.statusTarget.textContent = msg('actionSettings.unconfirmed');
+
     } finally {
       buttons.forEach(button => { button.disabled = false; });
       if (this.hasAccessTarget) this.accessTarget.disabled = false;
+      if (failed || !summary.isConnected) {
+        // No refresh is coming to release the lock.
+        this.releasePendingLock();
+      }
       // The apply button was disabled for the flight, dropping focus
-      // to <body>: on failure put it back on the button that failed.
-      // (Success hands focus to the section heading when the refreshed
-      // summary connects.)
+      // to <body>: on failure put it back on the button that failed
+      // (with its message). On success the refreshed summary lands
+      // focus beside the confirmation when it connects.
       if (failed && summary.isConnected) {
+        const applyButton = panel.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
         recoverFocus(
-          panel.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]'),
+          applyButton,
           panel.closest?.('section')?.querySelector?.('h2'));
+        if (applyButton && this.hasStatusTarget) focusAndReveal(applyButton, this.statusTarget);
       }
     }
   }

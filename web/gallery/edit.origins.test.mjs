@@ -247,7 +247,7 @@ test("a failed forget is reported rather than passed off as a clean save", async
   page.clickRow("forget", BLOCKED);
   const outcome = await saveButton(page)();
 
-  assert.match(outcome.message, /could not remove the block on/,
+  assert.match(outcome.message, /Couldn't reset the block on https:\/\/tracker\.example\.com\. Try again\./,
     "the row is already gone from the panel; the outcome must say so, not pass as a clean save");
 });
 

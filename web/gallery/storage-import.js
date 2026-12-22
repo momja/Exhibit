@@ -57,7 +57,7 @@ async function importFile(kind, file, button, input, status) {
     }
   } catch (error) {
     status.textContent = msg(kind === 'state' ? 'storageImport.failedState' : 'storageImport.failedAssets', {
-      error: error.message,
+      error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message,
     });
     status.classList.add('error');
   } finally {

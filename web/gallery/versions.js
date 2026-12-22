@@ -27,6 +27,8 @@
  * widget editors above hold the text of the version it just replaced.
  */
 import { msg } from './messages.js';
+import { lockEditorSave } from './editor-session.js';
+import { focusAndReveal } from './focus-reveal.js';
 
 (function () {
   const panel = document.getElementById('versions-panel');
@@ -80,8 +82,13 @@ import { msg } from './messages.js';
 
     if (!window.confirm(msg('versions.restore.confirm', { seq }))) return;
 
+    // A confirmed restore rewrites code and saved data together and
+    // then reloads: hold the page-wide lock for the whole flight so
+    // nothing typed meanwhile is silently lost on that reload. The
+    // lock is released on failure; success reloads instead.
+    const unlock = lockEditorSave();
     btn.disabled = true;
-    setStatus(msg('versions.restoring'));
+    setStatus(msg('versions.restoringVersion', { seq }));
     return window.apiFetch(
       '/api/artifacts/' + encodeURIComponent(ID) + '/versions/' + encodeURIComponent(seq) + '/restore',
       { method: 'POST' }
@@ -93,8 +100,11 @@ import { msg } from './messages.js';
       }
       return failureMessage(res).then(function (message) { throw new Error(message); });
     }).catch(function (err) {
+      unlock();
       btn.disabled = false;
-      setStatus(msg('versions.restore.failed', { error: err.message }), true);
+      const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
+      setStatus(msg('versions.restore.failed', { error: message }), true);
+      focusAndReveal(btn);
     });
   });
 })();

@@ -16,7 +16,7 @@ exportButton?.addEventListener('click', async () => {
     downloadBlob(await response.blob(), ID + '-assets.zip');
     status.textContent = '';
   } catch (error) {
-    status.textContent = msg('assetsExport.failed', { error: error.message });
+    status.textContent = msg('assetsExport.failed', { error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message });
     status.classList.add('error');
   } finally {
     exportButton.disabled = false;

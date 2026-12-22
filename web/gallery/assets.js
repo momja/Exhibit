@@ -22,7 +22,7 @@ document.getElementById('assets-panel')?.addEventListener('click', async event =
     document.body.dispatchEvent(new Event('exhibit:assets-changed'));
   } catch (error) {
     button.disabled = false;
-    status.textContent = msg('assets.deleteFailed', { error: error.message });
+    status.textContent = msg('assets.deleteFailed', { error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message });
     status.classList.add('error');
   }
 });

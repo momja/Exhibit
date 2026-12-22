@@ -701,8 +701,11 @@ const widgetPanel = (function() {
   async function saveWidget() {
     const submitted = src.value;
     const body = submitted.trim();
+    // The glance saves only through the shared header Save, so a
+    // failure's plain reason returns to the session and the local
+    // line stays empty — the header carries the one report.
     const refused = message => {
-      status.textContent = message;
+      status.textContent = '';
       return { message, focus: () => src };
     };
     if (!body) {

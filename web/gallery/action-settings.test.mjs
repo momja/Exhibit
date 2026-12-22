@@ -139,7 +139,35 @@ test('choices for grants that no longer exist are dropped once, not left pending
   controller.summaryTargetConnected(summary);
   assert.equal(controller.pendingChoices, null, 'the vanished grant takes its pending choice with it');
   assert.equal(pending.hidden, true);
-  assert.match(status.textContent, /no longer appl/, 'the drop is said once, beside the controls');
+  assert.equal(status.textContent, 'Your unapplied access choices were removed because the actions changed.', 'the drop is said once, beside the controls');
+});
+
+test('applying choices clears the kept header report for good: a later tick does not revive it', async () => {
+  const apiFetch = async () => ({ ok: true, json: async () => ({}) });
+  const { controller, grants, session } = await setup(apiFetch);
+  // A header Save with the tick unapplied keeps a pending report.
+  grants[1].checked = true;
+  controller.syncPending();
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.notEqual(session.editorSaveStatus().issue, '');
+  // Applying the choices through the section's own button resolves it
+  // through the same editorChanged path every other section uses.
+  await controller.update(false);
+  assert.equal(session.editorSaveStatus().issue, '', 'the report clears when the pending choices are applied');
+  // A fresh tick is new unsaved work, not a resurrection of the old report.
+  grants[0].checked = false;
+  controller.syncPending();
+  assert.equal(session.editorSaveStatus().issue, '', 'the old report does not come back with a new tick');
+  assert.equal(session.hasEditorChanges(), true);
+});
+
+test('with no Actions section left to show it in, the dropped notice is the page-level message', async () => {
+  const { controller, session } = await setup();
+  controller.hasStatusTarget = false;
+  controller.announceDropped();
+  assert.equal(session.editorSaveStatus().notice,
+    'Your unapplied access choices were removed because the actions changed.',
+    'the notice rides the shared live message, not a hidden node in the vanished section');
 });
 
 test('a new pending tick clears the previous approval confirmation', async () => {

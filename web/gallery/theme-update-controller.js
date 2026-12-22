@@ -62,7 +62,7 @@ export default class extends Controller {
       this.events.onerror = () => this.stopWatching(msg('themeUpdate.lostContact'));
       this.timer = setTimeout(() => this.stopWatching(msg('themeUpdate.timedOut')), 180000);
     } catch (error) {
-      this.finish(error.message);
+      this.finish(error instanceof TypeError ? msg('editorSession.unreachable') : error.message);
     }
   }
 

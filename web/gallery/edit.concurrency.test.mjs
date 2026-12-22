@@ -92,7 +92,7 @@ test('the page Save creates a newly written widget', async()=>{
 test('a source conflict preserves edits and sends no follow-up requests', async()=>{
  const p=await load([conflict]);
  const outcome=await p.context.save();
- assert.match(outcome.message,/Copy your edits before reloading/);
+ assert.match(outcome.message,/Copy your edits, then reload\./);
  assert.equal(p.api.calls.length,1);
  assert.equal(JSON.parse(p.api.calls[0].body).expected_source_revision,'source-v1');
  assert.equal(p.byId('body').value,'<p>my source</p>');
@@ -117,7 +117,7 @@ test('a widget conflict preserves its buffer and read token', async()=>{
  assert.equal(JSON.parse(p.api.calls[1].body).expected_widget_revision,'widget-v1');
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
- assert.match(p.byId('widget-status').textContent,/Copy them before reloading/);
+ assert.equal(p.byId('widget-status').textContent,'','the shared save carries the report in the header, not the local line');
  assert.match(outcome.message,/Copy them before reloading/,'the glance outcome carries its own reason to the session');
  assert.equal(p.timers.length,0);
 });
@@ -132,7 +132,8 @@ test('a second widget save uses the first save response token', async()=>{
 test('a failed widget save preserves edits and does not navigate', async()=>{
  const p=await load([sourceSaved,{ok:false,status:500,text:async()=>'Storage unavailable'}]);
  const outcome=await p.context.save();
- assert.match(p.byId('widget-status').textContent,/Storage unavailable|Couldn’t save/);
+ assert.match(outcome.message,/Couldn’t save/);
+ assert.equal(p.byId('widget-status').textContent,'','the local glance line stays empty under the shared save');
  assert.notEqual(outcome,true);
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
@@ -180,7 +181,7 @@ test('clearing an existing widget requires explicit removal', async()=>{
  const outcome=await p.context.save();
  assert.equal(p.api.calls.length,1);
  assert.match(outcome.message,/choose Restore default/);
- assert.match(p.byId('widget-status').textContent,/choose Restore default/);
+ assert.equal(p.byId('widget-status').textContent,'');
  assert.equal(p.timers.length,0);
 });
 

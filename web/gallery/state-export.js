@@ -21,7 +21,7 @@ exportButton?.addEventListener('click', async () => {
     ), ID + '-localStorage.json');
     status.textContent = '';
   } catch (error) {
-    status.textContent = msg('stateExport.failed', { error: error.message });
+    status.textContent = msg('stateExport.failed', { error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message });
     status.classList.add('error');
   } finally {
     exportButton.disabled = false;

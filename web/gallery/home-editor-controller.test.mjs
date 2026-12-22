@@ -173,25 +173,75 @@ test('a confirm-only save clears the confirmation instead of staying unsaved for
   assert.equal(controller.dirty(), false);
 });
 
-test('a failed save reports beside Save, never as load or preview status', async () => {
+test('a failed local save reports the server reason beside Save, never as preview status', async () => {
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
   controller.lifetime = new AbortController();
   controller.clearPreview = () => {};
   targets.sourceTarget.value = '{"title":"Draft"}';
-  targets.statusTarget.textContent = 'Checking the saved widget…';
+  targets.statusTarget.textContent = 'Preview ready.';
   controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
-  const outcome = await controller.save();
+  const outcome = await controller.save({});
   assert.notEqual(outcome, true);
-  assert.equal(targets.saveStatusTarget.textContent, "Couldn't save the Home Screen widget. Your draft is still here.");
+  assert.equal(outcome.message, 'Service Unavailable', 'the plain reason is returned to the caller');
+  assert.match(targets.saveStatusTarget.textContent, /Couldn't save the Home Screen widget: Service Unavailable/);
   assert.equal(targets.saveStatusTarget.hidden, false);
-  assert.notEqual(targets.statusTarget.textContent, "Couldn't save the Home Screen widget. Your draft is still here.");
+  assert.equal(targets.statusTarget.textContent, '', 'a failed save clears "Preview ready."');
   assert.equal(controller.suppressNextOpen, true, 'opening the section to show this error must not refresh it away');
+});
+
+test('a failed shared (header) save leaves the local line empty and returns only the reason', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  targets.statusTarget.textContent = 'Preview ready.';
+  targets.saveStatusTarget.textContent = 'Saving…';
+  controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
+  const outcome = await controller.save({ shared: true });
+  assert.equal(outcome.message, 'Service Unavailable');
+  assert.equal(targets.saveStatusTarget.textContent, '', 'the header carries the one report; the local line stays empty');
+  assert.equal(targets.statusTarget.textContent, '', '"Preview ready." does not survive a failed save');
+});
+
+test('a validation save failure points at Definition JSON with the parser detail beside it', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":}';
+  controller.request = async () => { const e = new Error('bad json at line 1'); e.status = 422; throw e; };
+  const outcome = await controller.save();
+  assert.equal(outcome.message, 'Fix the JSON error in Definition JSON.');
+  assert.equal(targets.definitionIssueTarget.textContent, 'bad json at line 1');
+  assert.equal(targets.definitionIssueTarget.hidden, false);
+  const focus = outcome.focus();
+  assert.equal(focus.el, targets.sourceTarget, 'focus lands on the definition itself');
+  assert.equal(focus.also, targets.definitionIssueTarget, 'revealed together with its reason');
+});
+
+test('a new check or a changed mode clears an old generation failure', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { ...controller.base, body: '{"title":"Saved"}' };
+  controller.lifetime = new AbortController();
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  targets.generationStatusTarget.textContent = 'Agent unavailable';
+  controller.request = async () => { throw new Error('unused'); };
+  controller.preview = async () => {};
+  await controller.validate();
+  assert.equal(targets.generationStatusTarget.textContent, '', 'starting a check clears the stale generation failure');
+  targets.generationStatusTarget.textContent = 'Agent unavailable';
+  controller.chooseLayout();
+  assert.equal(targets.generationStatusTarget.textContent, '', 'changing mode clears it too');
 });
 
 test('focus deferred to the end of an operation lands after controls settle', async () => {
   const { controller, targets } = await setup();
   controller.lifetime = new AbortController();
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  controller.update();
+  assert.ok(!targets.saveTarget.disabled, 'the deferred target is enabled when the run settles');
   controller.focusAfterRun = targets.saveTarget;
   await controller.run(async () => {});
   assert.equal(targets.saveTarget.focused, true);
