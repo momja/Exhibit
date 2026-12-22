@@ -468,6 +468,7 @@ input,select,textarea{font-size:var(--field-font-size)}
 /* .banner-action is otherwise an anchor; the reload is a button because it acts
    on this page rather than navigating away. */
 button.banner-action{background:none;border:0;padding:0;font:inherit;cursor:pointer}
+button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-decoration:none}
 
 /* --- version viewer ---------------------------------------------------------
  * An earlier version of an artifact shown running, to look at and not to keep.

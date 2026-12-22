@@ -105,6 +105,9 @@ func TestClerkHostedMode(t *testing.T) {
 	// whose clock the token is checked against.
 	require.Contains(t, page.Body.String(), `<meta name="clerk-session-expires-in" content="42000">`)
 	require.Contains(t, request("GET", "/auth/login", "").Body.String(), `<meta name="clerk-session-expires-in" content="0">`)
+	// Exh-3qkq: and which user it was rendered for, which its requests name.
+	require.Contains(t, page.Body.String(), `<meta name="clerk-session-user" content="user_one">`)
+	require.Contains(t, request("GET", "/auth/login", "").Body.String(), `<meta name="clerk-session-user" content="">`)
 	// Both identities have the same email, but distinct libraries and permissions.
 	require.NoError(t, st.SetUserDisabled(context.Background(), two.ID, true))
 	require.Equal(t, 403, request("GET", "/auth/clerk/ready", "clerk:user_two").Code)

@@ -643,6 +643,10 @@
     "message": "Sign-in failed",
     "description": "Heading of the sign-in error page."
   },
+  "server.api.auth.sessionChanged": {
+    "message": "The account signed in here changed. Reload the page to continue.",
+    "description": "Error the person sees on an Exhibit page when a change their browser sent again, after renewing a sign-in that expired while the page was put away, no longer matches the account it was first sent as (another account signed in, or none is), so the change was not made."
+  },
   "server.api.bodylimit.couldNotReadBody": {
     "message": "could not read request body",
     "description": "API error when a request’s body could not be read."
@@ -1605,6 +1609,10 @@
   "server.api.state.invalidStateVersion": {
     "message": "invalid state version",
     "description": "API error when the saved data request names a version that is not valid."
+  },
+  "server.api.state.invalidWrite": {
+    "message": "invalid edit name",
+    "description": "API error when a change to saved data carries a name for the edit (sent by the browser so a repeated send is recognized) that is too long."
   },
   "server.api.state.keyRequired": {
     "message": "key is required",

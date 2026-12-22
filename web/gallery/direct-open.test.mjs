@@ -193,6 +193,7 @@ for (const [kind, request] of [
 test('frame reloads bypass the gate and never create a tab', async () => {
   const page = await load();
   const { preview } = mockPreview(page);
+  await page.postFromFrame({ __avStateDocument: true, artifactId: 'art-1', check: 1, document: 'first' });
   await page.byId('state-changed-reload').click();
   assert.equal(page.prompt.open, false);
   assert.equal(page.tabs.length, 0);

@@ -218,7 +218,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	// A late message queued by the previous document must not spend the new
 	// policy. Then send the draft through the same live session.
 	eval(`window.dispatchEvent(new MessageEvent('message', {source: before.child,
-		data: {__avState: true, artifactId: ID, op: 'set', key: 'stale', value: 'replayed'}}));`)
+		data: {__avState: true, artifactId: ID, document: 'previous', op: 'set', key: 'stale', value: 'replayed'}}));`)
 	run(chromedp.KeyEvent(kb.Enter))
 	turn("Add a date")
 	run(chromedp.Click(chromedp.CSS("#modify-conversation-close")))

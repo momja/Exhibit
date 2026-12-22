@@ -1110,6 +1110,14 @@
     "message": "Sign in to edit this library.",
     "description": "Error when a visitor without an account tries to change something. 'Gallery' is the library."
   },
+  "gallery.session.changed": {
+    "message": "The account signed in here changed. Reload the page to continue.",
+    "description": "Error the person sees on an Exhibit page, for example an artifact’s page as it saves, when a change made on the page was not sent because a different account has signed in since, in another tab say."
+  },
+  "gallery.session.notRenewed": {
+    "message": "Your sign-in couldn’t be renewed. Check your connection and try again.",
+    "description": "Error the person sees on an Exhibit page, for example the saved-data editor, when the page was put away long enough for its sign-in to expire (a phone, say) and renewing the sign-in failed or took too long, usually for want of a connection."
+  },
   "gallery.state.readOnly": {
     "message": "This artifact cannot save data for you.",
     "description": "Error a tool's code receives when it cannot save data for this viewer."
@@ -1421,6 +1429,10 @@
   "clerk.loadingProfile": {
     "message": "Loading your profile…",
     "description": "Hosted account panel (Clerk is the sign-in service). Status while the profile panel loads."
+  },
+  "clerk.stalled": {
+    "message": "The account service stopped responding. Reload the page to try again.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error the person sees when the sign-in service kept failing to load and only reloading the page will start it again."
   },
   "clerk.menuSettings": {
     "message": "Settings",
@@ -2638,6 +2650,14 @@
   "detail.state.heldEdits": {
     "message": "Changes couldn’t be saved. Copy your edits before reloading the latest data.",
     "description": "On a tool’s page, which shows the tool running in a frame. Banner text when the tool’s saved data changed elsewhere and the person’s latest edits were not saved."
+  },
+  "detail.state.reloadPage": {
+    "message": "Reload page",
+    "description": "Button in the unsaved-edits banner on an artifact’s page, which shows the artifact running in a frame. Shown when the edits could not be saved under the account the page was opened with, or when the frame did not say which page of the artifact it is showing. Reloads the whole page, so the person can sign in again if needed."
+  },
+  "detail.state.stillSaving": {
+    "message": "Still saving your edits…",
+    "description": "On an artifact’s page, which shows the artifact running in a frame. Status the person sees when the save of their latest change to the artifact’s saved data has not been confirmed after a few seconds, because the connection dropped or the server did not answer, while it is being sent again. Cleared once it is confirmed."
   },
   "detail.actions.approvalRequired": {
     "message": "The owner must approve this artifact’s actions in Edit before it can save changes.",

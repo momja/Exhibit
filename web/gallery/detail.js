@@ -57,6 +57,7 @@ liveArtifactFrame()?.addEventListener('load', () => {
   // listening, and a change notice for it would have gone unanswered. One
   // resync once the shim is listening closes that window.
   resyncState();
+  stateDocumentMayHaveChanged();
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
@@ -111,53 +112,286 @@ function mayApprove() {
 // Preserve write order. Each original value assumes that the preceding
 // local write succeeded. A conflict stops the chain and leaves the actual
 // frame, including any unsubmitted input, alone until the user reloads.
+//
+// Only the server's refusal (a 4xx: the data changed elsewhere, a new version,
+// changed access, a session that has ended) is a conflict. A dropped
+// connection, a server error or an attempt with no answer in time says nothing
+// about the data, and a phone loses requests routinely as the app is put away
+// and reopened (Exh-3qkq). That write is sent again with the writes behind it
+// waiting. Each attempt carries the same name for the edit, so the server can
+// tell a repeat of an edit it already saved from a new one, and goes as the
+// user who made the edit or not at all. The server keeps those names for a
+// week, so a write still unsaved after a day is held instead of sent again:
+// past that, a device whose clock was set back could no longer tell whether
+// it saved. Only a write that names what it replaces is sent again; repeating
+// one that does not could undo a later change.
+//
+// A write is the person's edit, not the document's, so it goes out in order
+// however the frame changes meanwhile, and the server refuses one that a new
+// version or a changed policy has made stale. The shim names its document on
+// every write, and a refusal drops the rest of that document's writes, which
+// assumed it saved. It holds the frame while that document is on screen,
+// which only the host can say: the frame's load event comes after the writes
+// a document makes while it starts, and the document is the artifact's own
+// code. So as each document starts, after each load, and once at startup, the
+// host asks the frame for its document's name, and only that answer, or
+// replacing the frame, changes the document on screen. A refusal that needs the person signed in again
+// (a 401) is lifted by reloading the page, not the frame. So is the hold for
+// a write that names no document: the server was rolled back under an open
+// page, and its older shim cannot take part in any of this.
+const STATE_WRITE_ATTEMPT_MS = 15000;
+const STATE_WRITE_RETRY_MS = 1000;
+const STATE_WRITE_RETRY_MAX_MS = 15000;
+const STATE_WRITE_RETRY_FOR_MS = 24 * 60 * 60 * 1000;
+// A write that has waited this long, queued or sent, says so, so closing the
+// page is not a silent loss.
+const STATE_WRITE_NOTICE_MS = 3000;
+// How long the frame has to say which document it shows after a refusal the
+// host cannot place, before the edits are held as if they were on screen.
+const STATE_DOCUMENT_ANSWER_MS = 15000;
 let pendingStateWrites = 0;
+let overdueStateWrites = 0;
 let stateWriteGeneration = 0;
 let stateWriteTail = null;
 let stateWriteBlocked = false;
+let liveStateDocument = null;
+let pendingStateDocumentCheck = 0;
+let nextStateDocumentCheck = 0;
+// A refusal for a document the host has not confirmed is on screen, or not
+// since the frame last loaded. The frame may have navigated itself since the
+// last check answered, so the document may be the one held, until the next
+// answer says. The frame has STATE_DOCUMENT_ANSWER_MS from the first such
+// refusal to answer. A load while edits are held is the same: the document
+// held may be gone.
+let stateRefusalUnplaced = false;
+let stateRefusalTimedOut = false;
+let stateRefusalTimer = null;
+// Each refused document, and whether only reloading the page lifts its hold.
+const refusedStateDocuments = new Map();
 
 const stateBanner = document.getElementById('state-changed-banner');
 const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
+let stateReload = document.getElementById('state-changed-reload');
+const stateReloadText = document.getElementById('state-changed-reload-label')?.textContent;
+// What a click on the banner's button does: null while a refusal, or a load
+// under a hold, awaits the frame's answer, { page: true } to reload the page, or { doc } to replace the
+// frame while it shows that document, held or not; `held` counts the refused
+// documents. Kept while that stays the same, and
+// replaced, with the button itself, when it changes.
+let stateReloadOffer = { doc: null, held: 0 };
+// When it was made, on the clock events are stamped with.
+let stateReloadOfferedAt = 0;
+// The Space press under way: the offer it began under, and when.
+let stateReloadSpacePress = null;
+let stateReloadAfterSaves = null;
 
-function holdLocalEdits(generation) {
-  if (generation !== previewGeneration) return;
+function stateDocumentName(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : null;
+}
+
+function holdLocalEdits(doc, signedOut = false) {
+  if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
+  if (doc === liveStateDocument && !pendingStateDocumentCheck) return showHeldEdits();
+  if (!stateRefusalTimedOut) return awaitStateDocument();
+  // The frame had its time to answer, so the page reload stays offered.
+  checkStateDocument();
+  offerStateReload();
+}
+
+// Asks the frame which document it shows, offering no reload until it says.
+// A frame that never answers (one that navigated to a page without the shim)
+// may still show refused edits. Only the person can decide to reload past
+// them, and only the whole page can be reloaded then.
+function awaitStateDocument() {
+  checkStateDocument();
+  if (!stateRefusalUnplaced || stateRefusalTimedOut) {
+    stateRefusalUnplaced = true;
+    stateRefusalTimedOut = false;
+    stateRefusalTimer = setTimeout(() => {
+      stateRefusalTimedOut = true;
+      showHeldEdits();
+    }, STATE_DOCUMENT_ANSWER_MS);
+  }
+  offerStateReload();
+}
+
+function placeStateRefusals() {
+  stateRefusalUnplaced = false;
+  stateRefusalTimedOut = false;
+  clearTimeout(stateRefusalTimer);
+  offerStateReload();
+}
+
+// A session that ended, or Clerk that stalled, refuses the frame's reload too,
+// and a frame that cannot say which document it shows cannot be told what to
+// keep; only reloading the page helps.
+function heldEditsNeedPageReload() {
+  return stateRefusalUnplaced || Boolean(refusedStateDocuments.get(liveStateDocument));
+}
+
+// The banner's button says which reload its click will do, and is
+// aria-disabled while the host awaits the frame's answer.
+function offerStateReload() {
+  const held = refusedStateDocuments.size;
+  let offer = null;
+  if (!stateRefusalUnplaced || stateRefusalTimedOut) {
+    offer = stateWriteBlocked && heldEditsNeedPageReload() ? { page: true, held }
+      : { doc: liveStateDocument, held };
+  }
+  const same = offer && stateReloadOffer ? offer.page === stateReloadOffer.page &&
+    offer.doc === stateReloadOffer.doc && offer.held === stateReloadOffer.held : offer === stateReloadOffer;
+  if (same) return;
+  stateReloadOffer = offer;
+  stateReloadOfferedAt = performance.now();
+  replaceStateReload();
+}
+
+function showHeldEdits() {
   stateWriteBlocked = true;
   stateResyncQueued = false;
+  offerStateReload();
   if (stateBanner) stateBanner.hidden = false;
   if (stateMessage) stateMessage.textContent = msg('detail.state.heldEdits');
 }
 
-onPreviewReset(() => {
-  if (!stateWriteBlocked) return;
+function releaseLocalEdits() {
+  if (!stateWriteBlocked) return false;
   stateWriteBlocked = false;
   if (stateBanner) stateBanner.hidden = true;
   if (stateMessage) stateMessage.textContent = stateChangedText;
+  offerStateReload();
+  return true;
+}
+
+function checkStateDocument() {
+  pendingStateDocumentCheck = ++nextStateDocumentCheck;
+  liveArtifactFrame()?.contentWindow?.postMessage(
+    { __avStateDocumentCheck: true, artifactId: ID, check: pendingStateDocumentCheck }, '*');
+}
+
+// The frame's shim says when a document starts, which a slow image can put
+// long before its load event. Under a hold, the document held may be gone, so
+// no reload is offered until the frame says which it shows.
+function stateDocumentMayHaveChanged() {
+  if (stateWriteBlocked) awaitStateDocument();
+  else checkStateDocument();
+}
+
+window.addEventListener('message', e => {
+  if (e.data?.__avStateDocumentStarted !== true || e.data.artifactId !== ID) return;
+  const frame = liveArtifactFrame();
+  if (frame && e.source === frame.contentWindow) stateDocumentMayHaveChanged();
 });
 
-function sendStateWrite(path, opts, message) {
-  if (stateWriteBlocked) return;
-  const generation = previewGeneration;
+function showStateDocument(doc) {
+  liveStateDocument = doc;
+  placeStateRefusals();
+  if (refusedStateDocuments.has(doc)) showHeldEdits();
+  // The load's own resync waited for the hold that a new document lifts.
+  else if (releaseLocalEdits()) resyncState();
+}
+
+window.addEventListener('message', e => {
+  const d = e.data;
+  if (d?.__avStateDocument !== true || d.artifactId !== ID) return;
+  const frame = liveArtifactFrame();
+  const doc = stateDocumentName(d.document);
+  if (!frame || e.source !== frame.contentWindow || !doc ||
+      !pendingStateDocumentCheck || d.check !== pendingStateDocumentCheck) return;
+  pendingStateDocumentCheck = 0;
+  showStateDocument(doc);
+});
+
+document.addEventListener('exhibit:preview-replacing', () => {
+  liveStateDocument = null;
+  pendingStateDocumentCheck = 0;
+  placeStateRefusals();
+  releaseLocalEdits();
+});
+// The frame may have loaded before this script ran.
+checkStateDocument();
+
+// One attempt at a write: 'saved', 'refused' by the server ('signedOut' when
+// the refusal is the session's), or 'failed' on the way there or back, which
+// leaves the outcome unknown. 408 and 429 ask for the same request later.
+function writeStateOnce(path, opts, version) {
+  const attempt = new AbortController();
+  let deadline;
+  const unanswered = new Promise(resolve => {
+    deadline = setTimeout(() => { attempt.abort(); resolve('failed'); }, STATE_WRITE_ATTEMPT_MS);
+  });
+  const answered = Promise.resolve(window.ExhibitState.write(apiStateFetch, path, { ...opts, signal: attempt.signal }, version))
+    .then(response => {
+      if (response?.ok) return 'saved';
+      const status = response?.status;
+      if (status === 401) return 'signedOut';
+      return status && status < 500 && status !== 408 && status !== 429 ? 'refused' : 'failed';
+    }, () => 'failed');
+  return Promise.race([answered, unanswered]).finally(() => clearTimeout(deadline));
+}
+
+function retryDelay(attempt) {
+  const ms = Math.min(STATE_WRITE_RETRY_MS * 2 ** (attempt - 1), STATE_WRITE_RETRY_MAX_MS);
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Time since this was called, by whichever clock says more: the wall clock
+// counts time asleep, and the monotonic one cannot be set back.
+function stopwatch() {
+  const wall = Date.now();
+  const monotonic = performance.now();
+  return () => Math.max(Date.now() - wall, performance.now() - monotonic);
+}
+
+function stateWriteName() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function showOverdueStateWrites() {
+  const status = document.getElementById('state-save-status');
+  if (status) status.textContent = overdueStateWrites ? msg('detail.state.stillSaving') : '';
+}
+
+function sendStateWrite(path, opts, message, doc) {
+  if (refusedStateDocuments.has(doc)) return;
   pendingStateWrites++;
   stateWriteGeneration++;
+  let overdue = false;
+  const notice = setTimeout(() => {
+    overdue = true;
+    overdueStateWrites++;
+    showOverdueStateWrites();
+  }, STATE_WRITE_NOTICE_MS);
   const send = async () => {
     try {
-      if (stateWriteBlocked || generation !== previewGeneration) return;
-      if (message.version && !message.expected) return holdLocalEdits(generation);
-      if (message.expected) {
+      if (refusedStateDocuments.has(doc)) return;
+      if (message.version && !message.expected) return holdLocalEdits(doc);
+      const repeatable = Boolean(message.expected);
+      if (repeatable) {
         const payload = opts.body ? JSON.parse(opts.body) : {};
-        opts.body = JSON.stringify({ ...payload, expected: message.expected });
+        opts.body = JSON.stringify({ ...payload, expected: message.expected, write: stateWriteName() });
         opts.headers = { 'X-Exhibit-State-Match': '1' };
       }
-      const response = await window.ExhibitState.write(apiStateFetch, path, opts, message.version);
-      if (!response?.ok) holdLocalEdits(generation);
+      const waited = stopwatch();
+      for (let attempt = 1; ; attempt++) {
+        const outcome = await writeStateOnce(path, opts, message.version);
+        if (outcome === 'saved') return;
+        if (outcome !== 'failed' || !repeatable) return holdLocalEdits(doc, outcome === 'signedOut');
+        await retryDelay(attempt);
+        if (waited() >= STATE_WRITE_RETRY_FOR_MS) return holdLocalEdits(doc);
+      }
     } catch {
-      holdLocalEdits(generation);
+      holdLocalEdits(doc);
     } finally {
+      clearTimeout(notice);
+      if (overdue) overdueStateWrites--;
+      showOverdueStateWrites();
       pendingStateWrites--;
       if (!pendingStateWrites) {
         stateWriteTail = null;
-        if (stateResyncQueued) resyncState();
+        if (stateReloadAfterSaves && stateReloadAfterSaves === stateReloadOffer) window.location.reload();
+        else if (stateResyncQueued) resyncState();
       }
     }
   };
@@ -169,20 +403,25 @@ window.addEventListener('message', function(e) {
   if (!d || d.__avState !== true || d.artifactId !== ID) return;
   const frame = liveArtifactFrame();
   if (!frame || e.source !== frame.contentWindow) return;
+  const doc = stateDocumentName(d.document);
+  if (!doc) {
+    refusedStateDocuments.set(null, true);
+    return showStateDocument(null);
+  }
   // URL construction lives in state-api.js, the one definition the page's
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.
   if (d.op === 'clear') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d);
+    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d, doc);
   } else if (d.op === 'delete') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d);
+    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d, doc);
   } else if (d.op === 'set' || d.op === undefined) {
     // Only a recognized write reaches the API. An unknown op used to fall
     // through to this branch, so a future typo would silently become a write.
     sendStateWrite(window.ExhibitState.url(ID), {
       method: 'PUT',
       body: JSON.stringify({ key: d.key, value: d.value })
-    }, d);
+    }, d, doc);
   }
 });
 
@@ -320,7 +559,7 @@ function resyncState() {
   frame.contentWindow?.postMessage({ __avStateSyncRequest: true, artifactId: ID, request: pendingStateResyncRequest }, '*');
 }
 
-async function readState(port, channel) {
+async function readState(port, channel, doc) {
   // A read started for any reason covers all earlier notices and retries.
   clearTimeout(stateBatchTimer);
   stateBatchTimer = null;
@@ -338,7 +577,7 @@ async function readState(port, channel) {
     if (!resp?.ok) throw new Error('state read failed');
     const state = await resp.json();
     controller.signal.throwIfAborted();
-    if (stateWriteBlocked) return;
+    if (stateWriteBlocked || refusedStateDocuments.has(doc)) return;
     if (writeGeneration !== stateWriteGeneration) {
       // Even a write that already settled may be newer than this snapshot.
       stateResyncQueued = true;
@@ -364,11 +603,14 @@ window.addEventListener('message', async function (e) {
     if (!channel || d.channel !== channel || e.source !== frame.contentWindow || d.artifactId !== ID ||
         !pendingStateResyncRequest || d.request !== pendingStateResyncRequest || !stateSyncEnabled()) return;
     pendingStateResyncRequest = 0;
-    if (stateWriteBlocked) return;
+    // A refused document holds edits the server does not have, and the host
+    // may not yet know it is the one on screen (Exh-3qkq).
+    const doc = stateDocumentName(d.document);
+    if (stateWriteBlocked || !doc || refusedStateDocuments.has(doc)) return;
     // Only reserve the read once the authorized document answers. A frame
     // still loading may never return a port for an earlier request.
     if (pendingStateWrites > 0) stateResyncQueued = true;
-    else if (document.visibilityState !== 'hidden') await readState(port, channel);
+    else if (document.visibilityState !== 'hidden') await readState(port, channel, doc);
   } finally {
     port.close();
   }
@@ -438,22 +680,26 @@ window.addEventListener('message', function (e) {
   if (stateBanner && d.changed > 0 && !d.live) stateBanner.hidden = false;
 });
 
-// Only the state banner can authorize discarding a failed edit. Check again
-// just before replacing the frame in case a write raced the preview request.
-function refreshArtifact(discardConflict = false) {
+// Only the state banner can authorize discarding a failed edit, and only by
+// the offer that was pressed: a refusal or another document on screen makes a
+// new one. Check again just before replacing the frame in case either came
+// while the preview was fetched. A refusal not yet placed may be the frame's
+// own, so ask the frame again and decide once the preview has been fetched.
+function refreshArtifact(offer) {
   const generation = previewGeneration;
-  const canReplace = () => generation === previewGeneration && !pendingStateWrites &&
-    (!stateWriteBlocked || discardConflict);
-  if (!canReplace()) return Promise.resolve('failed');
+  const canReplace = () => generation === previewGeneration && !pendingStateWrites && !stateRefusalUnplaced &&
+    (offer ? offer === stateReloadOffer && !pendingStateDocumentCheck : !stateWriteBlocked);
+  if (stateRefusalUnplaced) checkStateDocument();
+  else if (!canReplace()) return Promise.resolve('failed');
   return refreshPreview(liveArtifactFrame(), ID, canReplace);
 }
 
 // The state banner, network approvals and URL imports use the same refresh
 // as a saved Modify turn. Only the latter already has its own action notice.
-async function reloadArtifact({ discardConflict = false } = {}) {
+async function reloadArtifact(offer) {
   const status = document.getElementById('al-status');
   status.textContent = msg('detail.reload.reloading');
-  const answer = await refreshArtifact(discardConflict);
+  const answer = await refreshArtifact(offer);
   if (answer === 'requested') {
     if (stateBanner && !stateWriteBlocked) stateBanner.hidden = true;
     status.textContent = '';
@@ -475,12 +721,107 @@ function offerReload(status, message) {
   const reload = document.createElement('button');
   reload.type = 'button';
   reload.textContent = msg('detail.reload.button');
-  reload.addEventListener('click', reloadArtifact);
+  reload.addEventListener('click', () => reloadArtifact());
   status.appendChild(reload);
 }
 
-document.getElementById('state-changed-reload')?.addEventListener('click', () =>
-  reloadArtifact({ discardConflict: stateWriteBlocked }));
+// The button acts on the offer it shows, and a new offer comes with a new
+// button. A press acts only on the button it began on, and only if it began
+// after that button's offer:
+// - The browser sends a mouse press begun on the old button, or on its icon or
+//   label, to the old one. The new button is a deep copy, sharing none of them.
+// - A touch's click goes to whatever is under the finger when it lifts, but
+//   the touch itself stays with the button it began on. That button cancels
+//   the click if it has been replaced, or if that touch, or another finger
+//   still on it, began before its offer.
+//   A click the browser creates only after the offer changed, once the touch
+//   had ended, still reaches the new button (Exh-adsx).
+// - A press the browser delivers late still carries the time it was made, and
+//   a mouse's click is dated from its press, not its release.
+// Focus follows to the new button, its name and state already set. Its keys
+// are handled here rather than by the browser, which would click on a Space
+// released after focus left and came back: Enter acts at once, Space on its
+// release under the offer it was pressed under, and a held key's repeats do
+// nothing. A click (as from assistive technology) waits while a Space press
+// under another offer is held.
+function replaceStateReload() {
+  const old = stateReload;
+  if (!old) return;
+  const focused = document.activeElement === old;
+  // Retired before it leaves the page. Chromium blurs it as it goes, and that
+  // blur must not end a Space press begun on it.
+  stateReload = old.cloneNode(true);
+  wireStateReload(stateReload);
+  old.replaceWith(stateReload);
+  stateReload.setAttribute('aria-disabled', String(!stateReloadOffer));
+  document.getElementById('state-changed-reload-label').textContent =
+    stateReloadOffer?.page ? msg('detail.state.reloadPage') : stateReloadText;
+  if (focused) stateReload.focus();
+  // A Space press goes with focus, which cannot follow into a hidden banner.
+  if (document.activeElement !== stateReload) stateReloadSpacePress = null;
+}
+
+function pressStateReload(offer, at) {
+  if (!offer || offer !== stateReloadOffer || at < stateReloadOfferedAt) return;
+  if (!offer.page) return reloadArtifact(offer);
+  // Reloading the page discards every edit in it, so it waits for the saves
+  // under way, and is dropped if one of them is refused.
+  if (pendingStateWrites) stateReloadAfterSaves = offer;
+  else window.location.reload();
+}
+
+function wireStateReload(button) {
+  // When each finger now on this button touched it, and when the first of its
+  // mouse or pen presses awaiting their click began. Each input keeps its own,
+  // so a later finger or pointer cannot make an earlier press new.
+  const touchesBegunAt = new Map();
+  let mouseBegunAt = null;
+  const lift = e => {
+    for (const touch of e.changedTouches) touchesBegunAt.delete(touch.identifier);
+  };
+  button.addEventListener('touchstart', e => {
+    for (const touch of e.changedTouches) touchesBegunAt.set(touch.identifier, e.timeStamp);
+  }, { passive: true });
+  button.addEventListener('touchend', e => {
+    const begunAt = Math.min(...touchesBegunAt.values());
+    if (button !== stateReload || begunAt < stateReloadOfferedAt) e.preventDefault();
+    lift(e);
+  });
+  button.addEventListener('touchcancel', lift);
+  button.addEventListener('mousedown', e => {
+    if (e.button === 0) mouseBegunAt = Math.min(mouseBegunAt ?? Infinity, e.timeStamp);
+  });
+  button.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (e.repeat || button !== stateReload) return;
+    if (e.key === 'Enter') return pressStateReload(stateReloadOffer, e.timeStamp);
+    stateReloadSpacePress = { offer: stateReloadOffer, at: e.timeStamp };
+  });
+  button.addEventListener('keyup', e => {
+    if (e.key !== ' ') return;
+    e.preventDefault();
+    const press = stateReloadSpacePress;
+    stateReloadSpacePress = null;
+    if (press && button === stateReload) return pressStateReload(press.offer, press.at);
+  });
+  button.addEventListener('blur', () => {
+    if (button === stateReload) stateReloadSpacePress = null;
+  });
+  button.addEventListener('click', e => {
+    // A click from a press (detail counts them) dates from that press, and
+    // ends it; one without, as from assistive technology, from itself.
+    let at = e.timeStamp;
+    if (e.detail) {
+      at = mouseBegunAt ?? at;
+      mouseBegunAt = null;
+    }
+    if (button !== stateReload) return;
+    if (stateReloadSpacePress && stateReloadSpacePress.offer !== stateReloadOffer) return;
+    return pressStateReload(stateReloadOffer, at);
+  });
+}
+if (stateReload) wireStateReload(stateReload);
 
 // A state-only change resyncs without losing unsaved input in the artifact.
 document.addEventListener('exhibit:modify-preview-request', function (event) {

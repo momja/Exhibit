@@ -54,6 +54,10 @@ import (
 //
 // Only the artifact moved when the mark bridge learned to choose what a ring
 // fits best (Exh-0n8d).
+//
+// All five moved when the storage shim began naming its document on every
+// write, on its resync reply and to the host when asked, and telling the host
+// when a document starts (Exh-3qkq), and nothing else.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -69,11 +73,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "34602751957e111e37a31437c717efc15b307ae3ad98a3157b179eab229105e1",
-		"widget":                   "58fbdde9235406b6d5ee1b82c2a39dcb056d1fa45c106c06c136e3d5afbdd7fb",
-		"share-widget":             "b8d9a409a0bffbd4609a1eee092633705664a5b167f7f6e3409348b9958b7e70",
-		"share":                    "bdd55cf604728c84e93feb1fe3ce8426d260055ceb95a8c968f594648c759bed",
-		"version":                  "5098414fadfed194563b602d9f77639f63cd61b63fa0592031ffb4bc904afcb7",
+		"artifact-and-direct-open": "a9b6969190417cad9b8cfaf909d5e8f10ee1b7687b86a54a7b0cb76835a24409",
+		"widget":                   "173f81d4e9d926bbe5146ffe1b0b1b24afce51794817f7424a097e0e7c89d9fc",
+		"share-widget":             "c7d0f348cbe0b2a71d4cf0186fdfe82118808b649cc6c6ac4776a53c6e517c34",
+		"share":                    "0bee6fa6c589ec2873baaad62e38a5f2ea014f189340218b54e7b625123ea2cc",
+		"version":                  "856a095102bcc8c08f4f6d5cb754ce5981ea746637255d5e472b84ccb4576d86",
 	}
 	for name, response := range cases {
 		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)

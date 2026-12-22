@@ -154,3 +154,69 @@ test('an already loaded page starts Clerk at the next idle period', async t => {
   await flush();
   assert.equal(page.scripts.length, 2);
 });
+
+// Exh-3qkq: api.js starts Clerk to renew a session that lapsed while the phone
+// had the app put away, possibly before the network is back. A failed start
+// must not be the answer for the rest of the page's life.
+test('a start that failed starts again, fetching only what failed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = fakePage(t, 'complete');
+  let loads = 0;
+  globalThis.window.Clerk = { load: async () => { loads++; } };
+  globalThis.window.dispatchEvent = () => {};
+  const { clerkClient } = await import(`data:text/javascript,${encodeURIComponent(source)}#retry`);
+
+  const first = globalThis.window.ExhibitClerk.start();
+  assert.equal(first, clerkClient(), 'api.js reaches the same start');
+  const failed = assert.rejects(first, /Account service unavailable/);
+  page.scripts[0].onload();
+  page.scripts[1].onerror();
+  await failed;
+
+  const second = clerkClient();
+  assert.notEqual(second, first);
+  await flush();
+  assert.equal(page.scripts.length, 3, 'the script that loaded is not run again');
+  page.scripts[2].onload();
+  assert.equal(await second, globalThis.window.Clerk);
+  assert.equal(loads, 1);
+});
+
+test('a page of an instance without Clerk has nothing to start', async t => {
+  const page = fakePage(t, 'complete');
+  globalThis.document.querySelector = () => null;
+  await import(`data:text/javascript,${encodeURIComponent(source)}#no-clerk`);
+  assert.equal(await globalThis.window.ExhibitClerk.start(), null);
+  assert.equal(page.scripts.length, 0);
+});
+
+// Exh-3qkq: a load that never settles cannot be restarted without running
+// Clerk twice, so after a few waits starting says it stalled, at once, until
+// the load finishes after all.
+test('a start that keeps running out of time reports Clerk stalled until it loads', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = fakePage(t, 'complete');
+  let loads = 0, loaded = 0, finish;
+  globalThis.window.Clerk = { load: () => { loads++; return new Promise(resolve => { finish = resolve; }); } };
+  globalThis.window.dispatchEvent = event => { if (event.type === 'exhibit:clerk-loaded') loaded++; };
+  const { clerkClient } = await import(`data:text/javascript,${encodeURIComponent(source)}#stalled`);
+
+  for (let wait = 1; wait <= 4; wait++) {
+    const start = assert.rejects(clerkClient(), /account service did not respond/);
+    if (wait === 1) {
+      await flush();
+      page.scripts.forEach(script => script.onload());
+    }
+    await flush();
+    t.mock.timers.tick(15000);
+    await start;
+  }
+  await assert.rejects(clerkClient(), error => error.stalled === true && /Reload/.test(error.message));
+  assert.equal(page.scripts.length, 2, 'the downloads were never started twice');
+  assert.equal(loads, 1, 'nor was the SDK');
+
+  finish();
+  await flush();
+  assert.equal(await clerkClient(), globalThis.window.Clerk, 'a load that finished late is used');
+  assert.equal(loaded, 1);
+});

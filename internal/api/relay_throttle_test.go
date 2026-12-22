@@ -36,7 +36,7 @@ func TestRelayThrottleReturnsRetryAfterBeforeProviderContact(t *testing.T) {
 }
 
 func TestRelayThrottleRefusalsDoNotSpendOtherBudgets(t *testing.T) {
-	runtime := newRelayRuntime()
+	runtime := newRelayRuntime(nil)
 	runtime.buckets["artifact:1:busy"] = relayBucket{updated: time.Now()}
 	for range 150 {
 		delay := runtime.reserveRequest(1, "busy", "https://api.example.test")

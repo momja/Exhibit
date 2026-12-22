@@ -162,12 +162,16 @@
   <div class="banner-body">
     <span>{{msg "templates.detail.stateChanged"}}</span>
   </div>
-  <button type="button" class="banner-action" id="state-changed-reload"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> {{msg "templates.detail.reloadArtifact"}}</button>
+  <button type="button" class="banner-action" id="state-changed-reload"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> <span id="state-changed-reload-label">{{msg "templates.detail.reloadArtifact"}}</span></button>
 </div>
 {{/* Status from the page's own requests: an approval that failed to save, a
      refetch in progress or its result. Empty most of the time, and an empty
      line takes no room. */}}
 <div id="al-status" class="pip-status" role="status"></div>
+{{/* A save of the artifact's data that has not landed yet and is being sent
+     again (Exh-3qkq). A line of its own, so it neither replaces the status
+     above nor is replaced by it. */}}
+<div id="state-save-status" class="pip-status" role="status"></div>
 {{/* Modify's one status region, in the same stack as the banners above. */}}
 {{if .ModifyChrome}}{{template "modifyNotice" .}}{{end}}
 </div>
