@@ -45,6 +45,16 @@ type Standin struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
+func (s *Service) clearStandins(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token, binding := range s.standins {
+		if binding.connectionID == id {
+			delete(s.standins, token)
+		}
+	}
+}
+
 // Standin returns an inert substitute, never the credential. It may be
 // delivered to a bound frame after its connection grant was checked. There is
 // no persistent exported stand-in registry: exports must reconnect locally.

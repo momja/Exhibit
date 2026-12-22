@@ -127,6 +127,7 @@ var writeRoutes = []struct {
 	{"DELETE", "/api/artifacts/{artifactID}/relay-schedules/{scheduleID}", false},
 	{"POST", "/api/connections", true},
 	{"POST", "/api/connections/{connectionID}/reconnect", true},
+	{"POST", "/api/connections/{connectionID}/remove-unavailable", true},
 	{"DELETE", "/api/connections/{connectionID}", false},
 	{"POST", "/api/connections/oauth/github/begin", true},
 	{"POST", "/api/connections/vendor/begin", true},

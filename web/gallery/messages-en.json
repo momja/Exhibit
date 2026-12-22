@@ -1702,6 +1702,10 @@
     "message": "Account disconnected. Saved data remains.",
     "description": "On the Connections page. Status."
   },
+  "connections.removed": {
+    "message": "Connection removed from Exhibit. Saved data remains.",
+    "description": "On Connections, status after removing an unavailable account locally. Access may still be authorized at the provider."
+  },
   "connections.clearDataConfirm": {
     "message": "Permanently clear this artifact’s saved data? If you own it, this also clears the data in saved versions. Otherwise, only your saved data is cleared. You can’t undo this. Account and network permissions stay the same. Open pages may still show copies.",
     "description": "On the Connections page. Browser confirmation before erasing saved data."

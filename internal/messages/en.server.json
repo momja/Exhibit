@@ -655,6 +655,10 @@
     "message": "a tag with that name already exists",
     "description": "API error when creating or renaming a tag to a name that is already used."
   },
+  "server.api.connections.confirmRemoval": {
+    "message": "Confirm that you want to remove this connection from Exhibit.",
+    "description": "API error when the owner has not explicitly confirmed local removal of an unavailable connection."
+  },
   "server.api.connections.connectionOrArtifactNotFound": {
     "message": "connection or artifact not found",
     "description": "API error when a connected account or the tool it is for does not exist."
@@ -702,6 +706,10 @@
   "server.api.connections.signAgainBeforeCompletingConnection": {
     "message": "sign in again before completing this connection",
     "description": "Error when the person's sign-in expired while connecting an account."
+  },
+  "server.api.connections.useDisconnect": {
+    "message": "Exhibit can verify this account again. Refresh Connections and choose Disconnect to remove it.",
+    "description": "Error when a saved account can now be verified and requires normal disconnection. Connections is the page name and Disconnect is the action in the account details."
   },
   "server.api.connections.reviewChanged": {
     "message": "This request or its access settings changed. Return to the artifact to review access again or continue without this account.",

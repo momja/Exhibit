@@ -38,6 +38,8 @@ func TestConnectionRecoveryExplainsUnverifiedAccountsWithoutOfferingSignIn(t *te
 	directory := page("/connections")
 	require.Contains(t, directory, "Account unavailable")
 	require.Contains(t, directory, "Get help")
+	require.Contains(t, directory, `aria-label="Remove connection for Work calendar"`)
+	require.Contains(t, directory, `aria-label="Remove connection for Work notes"`)
 	require.NotContains(t, directory, "reconnect=")
 	require.NotContains(t, directory, `data-action="connections#revoke"`)
 	disconnect := doJSON(t, ro, http.MethodDelete, "/api/connections/calendar", nil)
@@ -53,6 +55,78 @@ func TestConnectionRecoveryExplainsUnverifiedAccountsWithoutOfferingSignIn(t *te
 		body := page(path)
 		require.Contains(t, body, "check the server key")
 		require.Contains(t, body, `aria-label="Copy connection ID"`)
+		require.Contains(t, body, "Remove connection")
 		require.NotContains(t, body, "Never used")
 	}
+}
+
+func TestRemoveUnavailableConnectionFromMemberSession(t *testing.T) {
+	in := newDeleteInstance(t)
+	db := in.st.(*store.SQLiteStore)
+	in.ro.cfg.Relay.Enabled = true
+	in.ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: in.ro.cfg.Secrets})
+	ctx := t.Context()
+	// Both accounts await an offline upgrade. They are still unavailable
+	// to Exhibit even if an operator could recover them later.
+	sealed, err := in.ro.cfg.Secrets.Encrypt(`{"value":"fixture"}`)
+	require.NoError(t, err)
+	for id, owner := range map[string]int64{"mine": in.member.ID, "theirs": in.admin.ID} {
+		require.NoError(t, db.CreateConnection(ctx, &store.ConnectionRecord{
+			ID: id, OwnerID: owner, Name: "Work", Kind: "native", Provider: "bearer",
+			RecipeJSON: `{"origins":["https://example.test"],"header":"Authorization"}`, EncryptedSecret: "legacy:" + sealed,
+		}, -1))
+	}
+	confirm := map[string]bool{"confirm_local_removal": true}
+	w := in.do(t, http.MethodPost, "/api/connections/theirs/remove-unavailable", confirm)
+	require.Equal(t, http.StatusNotFound, w.Code)
+	w = in.do(t, http.MethodPost, "/api/connections/mine/remove-unavailable", confirm)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	_, err = db.GetConnection(ctx, in.admin.ID, "theirs")
+	require.NoError(t, err)
+}
+
+func TestRemoveUnavailableConnectionRequiresConfirmationAndCurrentOwner(t *testing.T) {
+	ro, registry := newScopedTestRouter(t)
+	ro.cfg.Relay.Enabled = true
+	db := ro.cfg.Store.(*store.SQLiteStore)
+	ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: ro.cfg.Secrets, CustomEnabled: true})
+	ctx := t.Context()
+	artifact := createOwnArtifact(t, ro)
+	account, err := ro.cfg.Connections.Create(ctx, 1, connectors.CreateRequest{
+		Name: "Notes", Recipe: "bearer", Origin: "https://notes.example.test", Secret: "fixture",
+	}, connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	_, err = ro.cfg.Connections.Grant(ctx, 1, artifact, connectors.GrantRequest{ConnectionID: account.ID})
+	require.NoError(t, err)
+	require.NoError(t, db.SetState(ctx, 1, artifact, 1, "notes", "saved result"))
+
+	path := "/api/connections/" + account.ID + "/remove-unavailable"
+	confirm := map[string]bool{"confirm_local_removal": true}
+	// A stale page must never bypass Disconnect after the account recovers.
+	w := doJSON(t, ro, http.MethodPost, path, confirm)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "Disconnect")
+	require.NoError(t, db.UpdateConnectionSecret(ctx, 1, account.ID, "legacy:unreadable"))
+	for _, body := range []any{nil, map[string]bool{}, map[string]bool{"confirm_local_removal": false}, map[string]bool{"confirm": true}} {
+		w = doJSON(t, ro, http.MethodPost, path, body)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+	agent, err := registry.Issue(1, artifact, "")
+	require.NoError(t, err)
+	w = doWithToken(t, ro, http.MethodPost, path, agent.Token(), confirm)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	_, err = db.GetGrantedConnection(ctx, 1, artifact, account.ID)
+	require.NoError(t, err)
+
+	w = doJSON(t, ro, http.MethodPost, path, confirm)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	_, err = db.GetConnection(ctx, 1, account.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+	grants, err := db.ListConnectionGrants(ctx, 1, artifact)
+	require.NoError(t, err)
+	require.Empty(t, grants)
+	state, err := db.GetStateAsViewer(ctx, 1, artifact)
+	require.NoError(t, err)
+	require.Equal(t, "saved result", state["notes"])
+	require.Equal(t, http.StatusNotFound, doJSON(t, ro, http.MethodPost, path, confirm).Code)
 }

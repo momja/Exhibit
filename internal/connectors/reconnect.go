@@ -187,12 +187,6 @@ func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair
 	if err := s.cfg.Store.RepairConnectionForSetup(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy), repair.setup, repair.retirement); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	for token, binding := range s.standins {
-		if binding.connectionID == rec.ID {
-			delete(s.standins, token)
-		}
-	}
-	s.mu.Unlock()
+	s.clearStandins(rec.ID)
 	return meta, nil
 }

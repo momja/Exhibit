@@ -941,6 +941,7 @@ GET    /api/connections                         Safe connection metadata and pro
 POST   /api/connections                         Acquire a native connection in app chrome
 POST   /api/connections/:connectionID/reconnect Repair a native credential or decide a sign-in replacement
 DELETE /api/connections/:connectionID           Revoke a connection
+POST   /api/connections/:connectionID/remove-unavailable  Remove an unverified connection locally
 POST   /api/connections/oauth/github/begin      Begin bound GitHub consent
 GET    /api/connections/oauth/github/callback   Complete one-shot bound consent
 POST   /api/connections/vendor/begin            Begin a reviewed managed connection
@@ -1022,6 +1023,16 @@ the same connection ID. Name, origin, header, Basic base path and limits cannot
 change through repair. A Basic credential URL must match the saved origin and
 base path. Successful repairs preserve grants, schedules and spent request
 quota and invalidate response caches and stand-ins.
+
+Only an account with `recovery_required: true` can be removed locally. After
+warning the owner that the provider may still authorize access, send
+`{"confirm_local_removal":true}` to
+`POST /api/connections/:connectionID/remove-unavailable`. Exhibit rechecks
+the owner and saved settings, then removes the connection and its artifact
+grants without contacting a provider. Saved artifact data remains. Success
+returns 204. Missing confirmation returns 400, another owner's or missing
+connection returns 404, and a verifiable account returns 409. Use the normal
+`DELETE` route for verifiable accounts, including expired sign-ins.
 
 GitHub OAuth begins with `{name, artifact_id?, connection_id?}`. A
 `connection_id` selects an existing owned account to repair. One-shot state
