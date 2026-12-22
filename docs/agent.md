@@ -765,7 +765,10 @@ from the same server-confirmed state as the toggle. The stylesheet and the edge
 light key off it: the bar, light, grabber and conversation turn violet, the
 toggle gains the word "Private", and the conversation says what is kept from the
 agent. While the page waits for a live conversation it is attaching to, the toggle is
-busy and nothing looks private. The first time a person turns it on in a browser, a dialog explains what
+busy and nothing looks private. Nor does it after a change whose outcome could
+not be learned: the look is neutral until the next report, a press asks for
+private, and a message sent meanwhile expects private, so the server refuses it
+otherwise. The first time a person turns it on in a browser, a dialog explains what
 is and is not covered (remembered in `localStorage`); "How it works" in the
 conversation opens it again.
 

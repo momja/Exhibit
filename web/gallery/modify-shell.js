@@ -754,6 +754,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setMeasured('--modify-bar-height', elements.bar, 0);
     // With something showing over the bar, the card also keeps a gap above it.
     setMeasured('--modify-above-height', elements.above, ABOVE_GAP_PX);
+    // In the conversation the card sits over the foot: its note and reply row.
+    setMeasured('--modify-foot-height', elements.conversationFoot, 0);
   }
 
   function setMeasured(property, element, gap) {

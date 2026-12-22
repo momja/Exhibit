@@ -21,7 +21,7 @@ import { modalFor } from './modal.js';
  * a press made for the last one.
  *
  * `intended` is what the person means a message sent now to run under: the
- * setting a press is changing to, or else the one shown. A message carries it,
+ * setting a press is changing to, or else the one shown, or private in doubt. A message carries it,
  * and the server refuses one sent under anything else.
  *
  * While private, the root carries data-private and the stylesheet and the edge
@@ -30,9 +30,11 @@ import { modalFor } from './modal.js';
  * keep from the agent; the conversation's note opens it again. `onExplain` runs
  * before it opens, for whatever must not carry on behind it.
  *
- * While the page asks a live conversation what it is held to, `hold` keeps the
- * controls neutral and unpressable rather than showing the artifact's default as
- * that conversation's; its report, or `release`, ends that.
+ * What is not known is never shown as private. While the page asks a live
+ * conversation what it is held to, `hold` makes the toggle neutral and
+ * unpressable; its report, or `release`, ends that. When a change's outcome
+ * cannot be learned, `doubt` makes it neutral until the next report, and a press
+ * then asks for private, the setting that is safe to ask for twice.
  */
 const EXPLAINED_KEY = 'exhibit.modify.private-explained';
 
@@ -47,6 +49,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   let revision = -1;
   let busy = false;
   let held = false;
+  let doubted = false;
   let target;
   let press = 0;
   let disposed = false;
@@ -55,8 +58,9 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   // the controls that replaced these.
   function render() {
     if (disposed) return;
-    const shown = enabled && !held;
-    button?.setAttribute?.('aria-pressed', String(shown));
+    const known = !held && !doubted;
+    const shown = known && enabled;
+    button?.setAttribute?.('aria-pressed', known ? String(enabled) : 'mixed');
     button?.setAttribute?.('aria-busy', String(busy || held));
     if (note) note.hidden = !shown;
     if (root?.dataset) root.dataset.private = String(shown);
@@ -80,11 +84,17 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   const explainAgain = () => explain(about);
 
+  // Private can end while its explanation is open, taking the note that opened
+  // it: focus then goes to the field below it rather than nowhere.
+  function keepFocus() {
+    if (note?.hidden && root?.dataset?.surface === 'conversation') find('modify-reply-text')?.focus?.();
+  }
+
   async function toggle() {
     if (busy || held) return;
     const mine = ++press;
     busy = true;
-    target = !enabled;
+    target = doubted || !enabled;
     render();
     if (target) explainOnce();
     try {
@@ -103,6 +113,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     enabled = value;
     revision = at;
     held = false;
+    doubted = false;
     render();
   }
 
@@ -111,6 +122,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     busy = false;
     target = undefined;
     held = false;
+    doubted = false;
     enabled = artifactDefault;
     revision = -1;
     show(value, at);
@@ -119,19 +131,22 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   button?.addEventListener?.('click', toggle);
   about?.addEventListener?.('click', explainAgain);
+  dialog?.addEventListener?.('modal:closed', keepFocus);
   render();
   return {
     get enabled() { return enabled; },
     get busy() { return busy; },
-    get intended() { return busy ? target : enabled; },
+    get intended() { return busy ? target : doubted || enabled; },
     show,
     adopt,
     hold() { held = true; render(); },
     release() { held = false; render(); },
+    doubt() { doubted = true; render(); },
     dispose() {
       disposed = true;
       button?.removeEventListener?.('click', toggle);
       about?.removeEventListener?.('click', explainAgain);
+      dialog?.removeEventListener?.('modal:closed', keepFocus);
     }
   };
 }

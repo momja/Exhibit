@@ -708,7 +708,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Whatever this request's fate, the toggle may already show the change:
     // from the answer, the stream, or another tab's press.
     if (privacy?.enabled === enabled) return;
-    transcript.addNotice(answer || refused ? privacyNotChanged(enabled) : msg("modify.session.privacyUnconfirmed"));
+    if (answer || refused) {
+      transcript.addNotice(privacyNotChanged(enabled));
+      return;
+    }
+    privacy?.doubt();
+    transcript.addNotice(msg("modify.session.privacyUnconfirmed"));
   }
 
   // One request about this conversation's privacy. It names the process as
@@ -1597,8 +1602,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const change = beginSwitch(() => readingHistory === (root?.dataset?.modifyReadingHistory === 'true'));
     preparation.discard();
     privacy?.hold();
+    const timeout = setTimeout(() => change.controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
     try {
-      const response = await apiFetch(sessionPath(target) + '/ticket', { method: 'POST' }).catch(() => null);
+      const response = await apiFetch(sessionPath(target) + '/ticket',
+        { method: 'POST', signal: change.controller.signal }).catch(() => null);
       const attached = response?.ok ? await response.json().catch(() => ({})) : null;
       if (!switchIsCurrent(change)) return cancelledSwitch();
       if (attached?.sse_ticket) {
@@ -1611,6 +1618,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!response || response.status === 404) return { kind: 'missing' };
       return rejectedSwitch(msg("modify.session.couldNotOpenThatConversation"));
     } finally {
+      clearTimeout(timeout);
       privacy?.release();
       finishSwitch(change);
     }
@@ -1625,7 +1633,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function beginSwitch(isCurrent) {
-    switching = { isCurrent };
+    switching = { isCurrent, controller: new AbortController() };
     renderControls();
     return switching;
   }
@@ -1633,6 +1641,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function switchIsCurrent(change) {
     return switching === change && !change.cancelled && !disposed && !leaving && !suspended
       && pendingQuestions.size === 0 && change.isCurrent?.() !== false;
+  }
+
+  // The page is leaving: the switch must not land, nor hold the page up if it
+  // comes back.
+  function cancelSwitch() {
+    if (!switching) return;
+    switching.cancelled = true;
+    switching.controller.abort();
   }
 
   function finishSwitch(change) {
@@ -1933,7 +1949,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function onPageHide(event) {
-    if (switching) switching.cancelled = true;
+    cancelSwitch();
     if (event?.persisted) {
       // The same document can come back from the back-forward cache with its
       // transcript and open turn (Exh-yxlw): keep the session and the cursor,

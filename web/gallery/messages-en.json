@@ -870,7 +870,7 @@
     "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the Private button showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
   },
   "modify.session.privacyUnconfirmed": {
-    "message": "Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the Private button may not show what the agent can use.",
+    "message": "Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.",
     "description": "Notice in the Modify conversation: the person pressed the Private button, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
   },
   "modify.session.privateNotApplied": {

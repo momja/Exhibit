@@ -56,7 +56,7 @@ function agentApi() {
   const apiFetch = async (url, options = {}) => {
     // The stream cursor (Exh-j8wc) rides as a query; the route is the path.
     const [path, query = ''] = String(url).split('?');
-    const call = { path, query, method: options.method || 'GET', body: options.body };
+    const call = { path, query, method: options.method || 'GET', body: options.body, signal: options.signal };
     calls.push(call);
     if (call.method === 'POST' && path === '/api/agent/sessions') {
       return (overrides.create || (() => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1' })))(call);
@@ -805,7 +805,8 @@ function privacyStub(intended) {
     show(value, at) { calls.push(['show', value, at]); stub.enabled = value; },
     adopt(value, at) { calls.push(['adopt', value, at]); },
     hold() { calls.push(['hold']); },
-    release() { calls.push(['release']); }
+    release() { calls.push(['release']); },
+    doubt() { calls.push(['doubt']); }
   };
   return stub;
 }
@@ -913,8 +914,10 @@ test('a change that gets no answer asks what holds, and says it is unknown only 
   await h.session.setPrivate(false);
   assert.deepEqual(notices(h), [
     'Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.',
-    'Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the Private button may not show what the agent can use.'
+    'Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.'
   ]);
+
+  assert.deepEqual(privacy.calls.at(-1), ['doubt'], 'and the page stops claiming either setting');
 
   // A proxy's 504 may come after the change was made: unknown, not refused.
   h.api.set('privacy', () => json(504));
@@ -925,7 +928,20 @@ test('a change that gets no answer asks what holds, and says it is unknown only 
   h.dispose();
 });
 
-test('a lock change still on its way when the page closes leaves no timer behind', async () => {
+test('leaving the page gives up an attachment that never answers, so a return is not held by it', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy });
+  h.api.set('ticket', call => new Promise((_, reject) =>
+    call.signal.addEventListener('abort', () => reject(new Error('aborted')))));
+  const attaching = h.session.attachExisting('session-9');
+  await h.settle();
+  await h.page.dispatchOnWindow('pagehide', { persisted: true });
+  assert.equal((await attaching).cancelled, true);
+  assert.deepEqual(privacy.calls, [['hold'], ['release']]);
+  h.dispose();
+});
+
+test('a privacy change still on its way when the page closes leaves no timer behind', async () => {
   const privacy = privacyStub();
   const h = await harness({ privacy, responses: { privacy: () => new Promise(() => {}) } });
   await h.session.submit(draft('Tidy the layout'));

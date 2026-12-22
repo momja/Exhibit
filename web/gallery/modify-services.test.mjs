@@ -160,7 +160,7 @@ test("a live conversation looks like nothing in particular until it says what it
   const toggle = page.byId("modify-private-toggle");
   const look = () => [page.root.dataset.private, toggle.getAttribute("aria-pressed"), toggle.getAttribute("aria-busy")];
   privacy.hold();
-  assert.deepEqual(look(), ["false", "false", "true"], "the artifact's private default is not claimed for it");
+  assert.deepEqual(look(), ["false", "mixed", "true"], "the artifact's private default is not claimed for it");
   toggle.click();
   await flush();
   assert.equal(page.posts.length, 0, "and there is nothing yet to change");
@@ -172,6 +172,29 @@ test("a live conversation looks like nothing in particular until it says what it
   privacy.hold();
   privacy.release();
   assert.deepEqual(look(), ["true", "true", "false"], "an attachment that failed leaves the default");
+  page.services.dispose();
+});
+
+test("a change nobody can confirm looks neutral, and the next press and message mean private", async () => {
+  const page = await servicesPage({ noAgent: false, modifyPrivate: true,
+    privacyAnswer: () => Promise.reject(new TypeError("network")) });
+  const { privacy } = page.services;
+  const toggle = page.byId("modify-private-toggle");
+  await page.send("Tidy the layout");
+  toggle.click();
+  await flush();
+  assert.equal(page.root.dataset.private, "false", "it may already be off, so nothing says private");
+  assert.equal(page.byId("modify-private-note").hidden, true);
+  assert.equal(toggle.getAttribute("aria-pressed"), "mixed");
+  assert.equal(privacy.intended, true, "a message sent now is refused unless the conversation is private");
+
+  toggle.click();
+  await flush();
+  const asked = page.posts.filter((call) => call.method === "PUT").map((call) => JSON.parse(call.body).private_state);
+  assert.deepEqual(asked, [false, true]);
+
+  privacy.show(true, 0);
+  assert.equal(page.root.dataset.private, "true", "a report ends the doubt");
   page.services.dispose();
 });
 
