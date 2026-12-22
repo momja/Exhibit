@@ -39,13 +39,19 @@ func TestShareModalTransactionsBrowser(t *testing.T) {
 	b := newModalBrowser(t, 1280)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id))
 	b.wait(`document.getElementById('share-open') && window.apiFetch`)
-	b.eval(`document.getElementById('share-open').click();window.shareCalls=[];window.shareAPI=window.apiFetch;
-window.apiFetch=(path,options)=>{shareCalls.push(options.method+' '+path);return shareAPI(path,options)};
+	// A setup check can arrive while Share is saving. Count every write,
+	// including duplicate submissions, independently of background reads.
+	b.eval(`document.getElementById('share-open').click();window.shareWrites=[];window.shareAPI=window.apiFetch;
+window.apiFetch=(path,options)=>{
+  const method = options?.method || 'GET';
+  if (method !== 'GET') shareWrites.push(method+' '+path);
+  return shareAPI(path,options);
+};
 window.shareInput=document.getElementById('share-add-input');
 shareInput.value='alice, typo';shareInput.dispatchEvent(new Event('input',{bubbles:true}));
 shareInput.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
 document.getElementById('share-add-form').requestSubmit()`)
-	b.check(`shareCalls.length===0`)
+	b.check(`shareWrites.length===0`)
 	delayed := make(chan int, 1)
 	plans <- delayed
 	b.eval(`shareInput.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));document.getElementById('state-how-it-works').open=true;document.getElementById('share-add-form').requestSubmit()`)
@@ -54,7 +60,8 @@ document.getElementById('share-add-form').requestSubmit()`)
 	b.run(chromedp.KeyEvent(kb.Escape))
 	b.eval(`document.getElementById('share-panel').dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:-1,clientY:-1}));
 document.getElementById('share-close').click();document.getElementById('share-add-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));document.getElementById('share-link-toggle').click()`)
-	b.check(`document.getElementById('share-panel').open && shareCalls.length===1`)
+	b.eval(`document.dispatchEvent(new CustomEvent('exhibit:setup-changed'))`)
+	b.check(`document.getElementById('share-panel').open && shareWrites.length===1`)
 	delayed <- 200
 	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-grants').textContent.includes('alice')`)
 	b.check(`document.getElementById('share-add-input').value==='typo' && document.activeElement.id==='share-add-input' && document.getElementById('state-how-it-works').open`)
@@ -68,22 +75,22 @@ document.getElementById('share-close').click();document.getElementById('share-ad
 	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('Could not refresh sharing settings')`)
 	b.check(`document.getElementById('share-body').disabled && document.getElementById('share-add-input').value==='typo' && document.activeElement.id==='share-close'`)
 	b.eval(`document.getElementById('share-link-toggle').checked=false;document.getElementById('share-link-toggle').dispatchEvent(new Event('change',{bubbles:true}))`)
-	b.check(`shareCalls.length===2`)
+	b.check(`shareWrites.length===2`)
 	b.eval(`document.getElementById('share-close').click();document.getElementById('share-open').click()`)
 	b.wait(`!document.getElementById('share-body').disabled && !!document.getElementById('share-link-toggle').dataset.shareId`)
-	b.check(`shareCalls.length===2 && document.getElementById('share-add-input').value===''`)
+	b.check(`shareWrites.length===2 && document.getElementById('share-add-input').value===''`)
 	b.eval(`window.linkID=document.getElementById('share-link-toggle').dataset.shareId;document.getElementById('share-link-toggle').click()`)
 	b.wait(`!document.getElementById('share-close').disabled && !document.getElementById('share-link-toggle').dataset.shareId`)
-	b.check(`shareCalls.length===3 && shareCalls[2]==='DELETE /api/shares/'+linkID`)
+	b.check(`shareWrites.length===3 && shareWrites[2]==='DELETE /api/shares/'+linkID`)
 	// htmx already bounds lost GETs. Exercise its real AbortSignal/error path
 	// with a short test timeout rather than adding another modal timer.
 	plans <- make(chan int)
 	b.eval(`htmx.config.defaultTimeout=100;document.getElementById('share-state-shared').click()`)
 	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-status').textContent.includes('Could not refresh sharing settings')`)
-	b.check(`document.getElementById('share-body').disabled && shareCalls.length===4`)
+	b.check(`document.getElementById('share-body').disabled && shareWrites.length===4`)
 	b.eval(`htmx.config.defaultTimeout=60000;document.getElementById('share-close').click();document.getElementById('share-open').click()`)
 	b.wait(`!document.getElementById('share-body').disabled && document.getElementById('share-state-mode').dataset.savedMode==='shared'`)
-	b.check(`shareCalls.length===4`)
+	b.check(`shareWrites.length===4`)
 	// Reconnect an idle feature root: the same handle opens and dismisses once.
 	b.eval(`window.savedPanel=document.getElementById('share-panel');window.savedParent=savedPanel.parentElement;savedPanel.remove()`)
 	b.wait(`!savedPanel.open`)

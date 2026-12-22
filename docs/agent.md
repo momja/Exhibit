@@ -114,11 +114,13 @@ repair. An active link needs neither suggestion.
 For an enabled app missing an active link, call `request_connection` once
 with the provider ID and a reason such as “Show upcoming meetings on your
 dashboard.” Skip pending requests and respect dismissal. Modify shows the
-reason and lets the person dismiss the suggestion or choose Review to
-continue in Connections. No credential, recipe or account ID goes into the tool call.
-The suggestion grants no access and sends no reply. After linking, the
-person can continue the original conversation in the same tab. Wait for
-their next message and check the link again before assuming access.
+reason and lets the person dismiss the suggestion or choose Review. If the
+person leaves during a build or edit, Exhibit shows missed suggestions in
+**Review access** when they next open the artifact. They can come back
+through **More → Review access**. No credential, recipe or account ID goes
+into the tool call. The suggestion grants no access and sends no reply.
+Wait for the person’s next message and check the link again before assuming
+access.
 
 In the artifact, `await window.exhibit.connections.list()` returns the
 current viewer’s granted accounts as an array. Match `provider`,
@@ -372,8 +374,8 @@ artifact whose saved data is [private](#private-saved-data-exh-uf6a) refuses
 `get_state` and both action tools. Action commits do not create versions. Artifact deletion, version
 history, restore and sharing stay with the owner. Tags, collections and
 asset upload are outside the tool surface. Pi’s `get_selection`,
-`ask_user` and `request_connection` depend on Exhibit’s built-in chat and
-are absent here. See [the API](api.md) and [security §5.5](security.md#55-external-agents-the-owners-signed-in-device).
+`ask_user` and `request_connection` are specific to the built-in agent.
+External agents declare their access requests when saving the artifact. See [the API](api.md) and [security §5.5](security.md#55-external-agents-the-owners-signed-in-device).
 
 ## Conversation rendering
 

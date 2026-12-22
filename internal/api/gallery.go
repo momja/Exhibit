@@ -312,7 +312,7 @@ func (ro *Router) galleryDetail(w http.ResponseWriter, r *http.Request) {
 		creds := ro.pageCredentials(r).forArtifactOwnedBy(viewerID, a.OwnerID)
 		var review *accessReview
 		if !creds.ReadOnly && creds.StateWritable {
-			review, err = ro.currentReview(r.Context(), a)
+			review, err = ro.browserReview(r, a, true)
 			if errors.Is(err, store.ErrSetupConflict) {
 				continue
 			}
@@ -414,7 +414,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
 		Review:        review,
-		ResumeReview:  review != nil && review.Setup.ID == r.URL.Query().Get("review_access"),
+		ResumeReview:  review.resume(r.URL.Query().Get("review_access")),
 		Connection:    start,
 		HasHome:       hasHome,
 		Theme:         ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a),
@@ -1419,7 +1419,8 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	if creds.ReadOnly {
 		entry.Review = nil
 	}
-	header.Floating.ReviewAccess = entry.Review != nil && len(entry.Review.Items) != 0
+	header.Floating.ReviewAccess = entry.Review.HasItems()
+	header.Floating.CanReview = entry.Review != nil
 	return renderPage(creds.locale(), "detail", detailPageData{
 		Review:              entry.Review,
 		HoldForReview:       header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),

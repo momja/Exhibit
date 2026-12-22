@@ -280,7 +280,7 @@
     </div>
 </dialog>
 
-{{if and .Review .Review.Items}}{{template "accessReview" .Review}}{{end}}
+{{with .Review}}{{template "accessReview" .}}{{end}}
 {{template "networkPrompt"}}
 {{template "inferencePrompt" .Title}}
 {{template "directOpenPrompt" .}}

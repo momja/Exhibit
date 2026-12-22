@@ -354,7 +354,7 @@ export default function (pi: ExtensionAPI) {
 		register({
 			name: "request_connection",
 			label: "Request connection",
-			description: "Suggest linking, connecting or repairing an account in Modify. First call list_connections. Use only an enabled provider missing an active link, once, unless already pending. The person chooses the account and reviews access. This grants no access. Never include a key, password, setup token or access URL.",
+			description: "Suggest linking, connecting or repairing an account. First call list_connections. Use only an enabled provider missing an active link, once, unless already pending. The person chooses the account and reviews access. This grants no access. Never include a key, password, setup token or access URL.",
 			parameters: Type.Object({
 				provider: Type.String({ description: "Provider id from list_connections" }),
 				reason: Type.String({ minLength: 1, maxLength: 1000, description: "One short sentence for the person about the feature and data needed, e.g. Show your upcoming meetings on the dashboard. No credentials, links or setup instructions." }),
@@ -367,7 +367,7 @@ export default function (pi: ExtensionAPI) {
 						exhibit: "connection_already_linked", artifactId: target,
 					});
 				}
-				return ok("Suggested in Modify. The person can review or dismiss it. This grants no access. Keep the disconnected state until an active link is confirmed. Do not repeat the request.", {
+				return ok("Suggestion saved. The person can review or dismiss it in Modify or Review access. Exhibit shows missed suggestions when they reopen the artifact. This grants no access. Keep the disconnected state until an active link is confirmed. Do not repeat the request.", {
 					exhibit: "connection_requested", artifactId: target, provider: params.provider,
 					requestId: response.request?.id,
 				});

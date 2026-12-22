@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -73,6 +74,48 @@ func (ro *Router) currentReview(ctx context.Context, a *store.Artifact) (*access
 	return ro.loadReview(ctx, a, setup)
 }
 
+// Combine the two sources only for the owner's page. A pending chat
+// request never changes which actions can authorize sites, AI or relay.
+// Keep an empty dialog available for a tab returning from the background.
+func (ro *Router) browserReview(r *http.Request, a *store.Artifact, checkOnly bool) (*accessReview, error) {
+	v, err := ro.currentReview(r.Context(), a)
+	if err != nil || !ro.cfg.Relay.Enabled || ro.cfg.Connections.Requests() == nil {
+		return v, err
+	}
+	rows, err := ro.agentSuggestions(r.Context(), requestLocale(r), a.OwnerID, a.ID, connectors.ReviewHandoff, checkOnly)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		v = newAccessReview(a, &store.ArtifactSetup{ArtifactID: a.ID})
+	}
+	for _, row := range rows {
+		// If both agents asked for the same service, keep the manifest's
+		// account handoff and permission decisions. Showing it also delivers
+		// the matching suggestion. An unavailable alias is not a match.
+		covered := false
+		for i := range v.Items {
+			item := &v.Items[i]
+			if item.Kind == "connection" && item.Provider == row.Provider && item.Status != "unavailable" {
+				// Don't reopen a choice the owner already made.
+				if item.Unanswered {
+					item.UnseenID = row.UnseenID
+				}
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			row.Key = row.Suggestion.ID
+			if row.Status == "" {
+				row.Status = "pending"
+			}
+			v.Suggestions = append(v.Suggestions, row)
+		}
+	}
+	return v, nil
+}
+
 type reviewRequest struct {
 	Revision string `json:"revision"`
 	Item     string `json:"item"`
@@ -92,6 +135,7 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
 		return
 	}
+	checkOnly := r.Method == http.MethodGet && r.URL.Query().Get("check") == "1"
 	load := func() (*accessReview, error) {
 		a, err := ro.cfg.Store.GetArtifact(ctx, owner, id)
 		if err != nil {
@@ -100,7 +144,7 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 		if a == nil {
 			return nil, store.ErrNotFound
 		}
-		return ro.currentReview(ctx, a)
+		return ro.browserReview(r, a, checkOnly)
 	}
 	v, err := load()
 	if err == nil && r.Method == http.MethodPut {
@@ -108,7 +152,7 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		if v == nil || in.Revision != v.Revision {
+		if v == nil || v.Setup.ID == "" || in.Revision != v.Revision {
 			err = store.ErrSetupConflict
 		} else {
 			var choice store.SetupChoice
@@ -134,11 +178,14 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.accessReview.invalid"))
 	case err != nil:
 		serverError(w, r, "load or save artifact access review", err)
-	case v == nil:
+	case v == nil || (v.Setup.ID == "" && !v.HasItems()):
 		w.WriteHeader(http.StatusNoContent)
-	case r.Method == http.MethodGet && r.URL.Query().Get("check") == "1":
+	case checkOnly:
 		// Catch up after a dropped event stream without sending the review.
-		writeJSON(w, http.StatusOK, map[string]string{"id": v.Setup.ID, "revision": v.Revision})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": v.Setup.ID, "revision": v.Revision, "suggestions": v.HasSuggestions(),
+			"missed": v.MissedSuggestions(),
+		})
 	default:
 		ro.reviewAccounts(ctx, owner, v)
 		writeNetworkFragment(w, r, "accessReviewItems", v)

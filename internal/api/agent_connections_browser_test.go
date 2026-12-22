@@ -20,12 +20,9 @@ import (
 )
 
 // Script only the model. Pi calls the real extension, which queues a request
-// through its scoped credential. The browser must learn about it over SSE.
-func TestAgentConnectionSuggestionBrowser(t *testing.T) {
-	h := newPiHarness(t)
-	ro := h.router
-	enableCalendarConnections(ro)
-	id := createArtifact(t, ro, map[string]any{"title": "Planner", "body": "<h1>My week</h1>"})
+// through its scoped credential. For background turns, wait for the browser
+// to leave before saving the source or asking for a connection.
+func scriptCalendarSuggestion(h *piHarness, departed <-chan struct{}) {
 	h.llm.inner = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(delta map[string]any, finish any) {
@@ -38,7 +35,17 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		calls := h.llm.toolCallNames()
 		if !slices.Contains(calls, "request_connection") {
 			name, args := "list_connections", "{}"
-			if slices.Contains(calls, "list_connections") {
+			if departed != nil && !slices.Contains(calls, "write_artifact") {
+				select {
+				case <-departed:
+				case <-r.Context().Done():
+					return
+				}
+				name = "get_artifact"
+				if slices.Contains(calls, name) {
+					name, args = "write_artifact", `{"body":"<!doctype html><title>Planner</title><h1>Upcoming meetings</h1>"}`
+				}
+			} else if slices.Contains(calls, "list_connections") {
 				name, args = "request_connection", `{"provider":"team-calendar","reason":"Show your upcoming meetings alongside your tasks."}`
 			}
 			send(map[string]any{"role": "assistant", "tool_calls": []map[string]any{{
@@ -51,6 +58,14 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	})
+}
+
+func TestAgentConnectionSuggestionBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	enableCalendarConnections(ro)
+	id := createArtifact(t, ro, map[string]any{"title": "Planner", "body": "<h1>My week</h1>"})
+	scriptCalendarSuggestion(h, nil)
 
 	app := httptest.NewServer(ro)
 	ro.cfg.AppOrigin = app.URL
@@ -108,8 +123,10 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 
 	// Reload gets the durable suggestion without another prompt. Dismiss with
 	// the keyboard after the swap and preserve a reply the person has started.
+	wait(`!document.querySelector('[data-unseen-request]') && !document.querySelector('#review-access-open').hidden`)
 	run(chromedp.Reload())
 	wait(`document.querySelector('#modify-mode')?.dataset.surface === 'conversation' && !!document.querySelector('[data-dismiss-connection]')`)
+	wait(`!document.querySelector('#access-review[open], #live-artifact-frame[data-review-src]')`)
 	saveCalendarAccount(t, ro, "account-personal", "Personal")
 	saveCalendarAccount(t, ro, "account-work", "Work")
 	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))

@@ -341,12 +341,18 @@ providers may require cleanup in the provider's own settings.
    People using a shared artifact can link their own accounts and open the
    artifact without editing it.
 
-The agent can also suggest a connection in a conversation. Find the same
-suggestion in **Connections** or **Modify**. Choose **Review** to sign in
-or pick a saved account, then check access as above. With several accounts
-you can also choose **Add another account**. **Dismiss** removes the
-suggestion from both places and leaves access unchanged. **Continue conversation** takes you back to the
-original chat when available in the same tab. Linking never sends a message.
+The Exhibit agent can suggest a connection in **Modify**. If you leave
+during a build or edit, **Review access** shows any suggestions you missed
+when you next open the artifact. Choose **Not now** to keep using it and
+return through **More → Review access**. A suggestion you already saw
+in the conversation stays available without interrupting you again.
+
+In the review, **Connections** or **Modify**, choose **Review** to sign
+in or pick a saved account, then check access as above. With several
+accounts you can also choose **Add another account**. **Dismiss** removes
+the suggestion everywhere and leaves access unchanged. When you start
+from **Modify**, **Continue conversation** takes you back to the original
+chat when available in the same tab. Linking never sends a message.
 Use **Back to chat** if you cancel sign-in. This tab keeps an unsent text
 reply for up to 15 minutes during review. If leaving would discard an
 attachment, marks or a queued change, Exhibit asks you first.

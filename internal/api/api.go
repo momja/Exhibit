@@ -734,6 +734,7 @@ func (ro *Router) setupRoutes() {
 				r.Get("/agent-connections", ro.agentConnections)
 				r.Post("/agent-connections", ro.agentRequestConnection)
 				r.Post("/agent-api-proposals", ro.agentProposeAPIConnector)
+				r.With(limitRequestBody(4<<10)).Put("/connection-requests/seen", ro.seeConnectionRequests)
 				r.Delete("/connection-requests/{requestID}", ro.dismissConnectionRequest)
 				r.Get("/assets", ro.listAssets)
 				r.Get("/assets/export", ro.exportAssets)

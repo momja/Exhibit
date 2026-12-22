@@ -40,7 +40,9 @@ func TestArtifactSetupUpgradeAndRestart(t *testing.T) {
 	require.NoError(t, err)
 	old := &SQLiteStore{db: db}
 	require.NoError(t, old.PutArtifact(ctx, &Artifact{ID: "old", OwnerID: alice, Title: "Calendar", SourceBlobID: "source", Tier: Tier1}))
-	request, err := old.RequestArtifactConnection(ctx, alice, "old", "calendar", "Keep the built-in chat's explanation.")
+	// Insert using the pre-upgrade schema, which has no presentation bit.
+	_, err = db.ExecContext(ctx, `INSERT INTO artifact_connection_requests(id,owner_id,artifact_id,provider,reason)
+		VALUES ('pending',?,'old','calendar',?)`, alice, "Keep the built-in chat's explanation.")
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
@@ -80,7 +82,9 @@ func TestArtifactSetupUpgradeAndRestart(t *testing.T) {
 	requests, err := reopened.ListArtifactConnectionRequests(ctx, alice, "old")
 	require.NoError(t, err)
 	require.Len(t, requests, 1)
-	require.Equal(t, request.ID, requests[0].ID, "MCP setup must not consume a built-in chat request")
+	require.Equal(t, "pending", requests[0].ID, "MCP setup must not consume a built-in chat request")
+	require.False(t, requests[0].Seen)
+	require.NoError(t, reopened.MarkConnectionRequestsSeen(ctx, alice, "old", []string{"pending"}))
 
 	// Rolling back the setup tables must leave the source, independent
 	// permissions and built-in suggestions usable by the previous release.
@@ -96,9 +100,10 @@ func TestArtifactSetupUpgradeAndRestart(t *testing.T) {
 	require.True(t, inferenceApproved)
 	require.Equal(t, "source", sourceBlobID)
 	require.NoError(t, reopened.UpdateArtifact(ctx, alice, "old", map[string]any{"inference_approved": false}))
-	requests, err = reopened.ListArtifactConnectionRequests(ctx, alice, "old")
-	require.NoError(t, err)
-	require.Len(t, requests, 1)
+	var explanation string
+	require.NoError(t, reopened.db.QueryRowContext(ctx, `SELECT reason FROM artifact_connection_requests
+		WHERE artifact_id='old' AND owner_id=? AND id='pending'`, alice).Scan(&explanation))
+	require.Equal(t, "Keep the built-in chat's explanation.", explanation)
 }
 
 func TestArtifactSetupWritesAreAtomic(t *testing.T) {

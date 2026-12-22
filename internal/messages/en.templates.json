@@ -11,6 +11,14 @@
     "message": "{agent} suggested these features. You can skip any step and use the rest of the artifact.",
     "description": "Introduction to artifact access review. {agent} is the name of the connected agent."
   },
+  "templates.accessReview.exhibit": {
+    "message": "The Exhibit agent suggested these connections. You can skip any step and use the rest of the artifact.",
+    "description": "Introduction to an owner review of connection suggestions from the built-in agent."
+  },
+  "templates.accessReview.combined": {
+    "message": "The Exhibit agent and {agent} suggested access for this artifact. You can skip any step.",
+    "description": "Introduction when the built-in agent and an external agent both have requests. {agent} is the external agent's name."
+  },
   "templates.accessReview.siteScan": {
     "message": "Exhibit found sites in the artifact saved by {agent}. Choose which sites it may contact.",
     "description": "Explanation for a review containing only detected sites. {agent} is the connected agent name."
