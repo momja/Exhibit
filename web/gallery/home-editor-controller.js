@@ -26,12 +26,14 @@ export default class extends Controller {
   static values = { id: String, generate: Boolean };
   static targets = [
     'form', 'source', 'status', 'size', 'preview', 'save', 'remove', 'tile', 'dialog', 'deleteIssue',
+    'choices', 'editorBody', 'definitionDetails',
     'loadIssue', 'loadMessage', 'starterRow', 'starter', 'generate', 'generateLabel', 'cancel', 'accessPanel', 'access',
     'conflict', 'difference', 'remote', 'compatibility', 'confirm',
     'versions', 'comparison', 'comparisonNote', 'current', 'earlier', 'reuse'
   ];
 
   connect() {
+    this.choseEditor = false;
     this.lifetime = new AbortController();
     this.path = '/api/artifacts/' + encodeURIComponent(this.idValue);
     this.url = this.path + '/home-widget';
@@ -80,13 +82,37 @@ export default class extends Controller {
     this.removeTarget.hidden = !this.base?.body;
     this.removeTarget.disabled = !ready || this.dirty();
     this.saveTarget.disabled = !ready || !this.dirty() || !content || (this.needsCheck && !this.confirmTarget.checked);
-    this.generateTarget.disabled = !ready || !this.generateValue || this.dirty();
+    // Generate lives in both the empty-state choices and the actions row;
+    // keep every copy in step (the label follows the saved widget too).
+    for (const button of this.element.querySelectorAll('[data-home-editor-target="generate"]')) {
+      button.disabled = !ready || !this.generateValue || this.dirty();
+    }
     this.cancelTarget.hidden = !this.generation;
     this.reuseTarget.disabled = !ready || this.dirty() || !this.previous?.body;
     this.starterRowTarget.hidden = !ready || content || !this.starters?.length;
     this.compatibilityTarget.hidden = !this.needsCheck;
     this.conflictTarget.hidden = !this.newer;
+    // No widget and no draft yet: three choices, editor hidden until one
+    // is picked. A widget, a draft, or a conflict to resolve shows the
+    // preview-first editor instead.
+    const showChoices = !!this.base && !this.base.body && !content && !this.choseEditor && !this.newer;
+    this.choicesTarget.hidden = !showChoices;
+    this.editorBodyTarget.hidden = showChoices;
     this.element.setAttribute('aria-busy', String(!!this.busy));
+  }
+
+  chooseLayout() {
+    this.choseEditor = true;
+    this.definitionDetailsTarget.open = true;
+    this.update();
+    this.starterTarget.focus();
+  }
+
+  writeJson() {
+    this.choseEditor = true;
+    this.definitionDetailsTarget.open = true;
+    this.update();
+    this.sourceTarget.focus();
   }
 
   confirmationChanged() {
@@ -196,7 +222,10 @@ export default class extends Controller {
     this.confirmTarget.checked = false;
     const summary = document.querySelector('[data-home-summary]');
     if (summary) summary.textContent = current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
-    this.generateLabelTarget.textContent = current.body ? msg('home.editor.fix') : msg('home.editor.generate');
+    for (const label of this.element.querySelectorAll('[data-home-editor-target="generateLabel"]')) {
+      label.textContent = current.body ? msg('home.editor.fix') : msg('home.editor.generate');
+    }
+    if (!current.body) this.choseEditor = false;
     if (!keepText) this.sourceTarget.value = current.body;
     this.clearPreview();
     this.update();

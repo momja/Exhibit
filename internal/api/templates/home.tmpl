@@ -36,39 +36,21 @@
   data-home-editor-generate-value="{{.ThemeControls.CanRunAgent}}" aria-labelledby="home-screen-title">
   <h2 id="home-screen-title" tabindex="-1">{{msg "templates.home.editorTitle"}}</h2>
   <div class="panel-body home-editor">
-    <p>{{msg "templates.home.editorIntro"}}</p>
-    <div class="home-actions">
-      <button class="btn btn-sec" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">{{msg "templates.home.generate"}}</span></button>
-      <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>{{msg "templates.home.stop"}}</button>
-    </div>
-    <p class="form-help">{{if .ThemeControls.CanRunAgent}}{{msg "templates.home.generateNote"}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
     <div class="home-actions" data-home-editor-target="loadIssue" hidden>
       <p id="home-load-message" role="alert" data-home-editor-target="loadMessage"></p>
       <button class="btn btn-sec" type="button" aria-describedby="home-load-message" data-action="home-editor#refresh">{{msg "templates.home.retry"}}</button>
     </div>
+    <div data-home-editor-target="choices" hidden>
+      <p>{{msg "templates.home.editorIntro"}}</p>
+      <div class="home-choice-list">
+        <button class="btn btn-sec home-choice" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">{{msg "templates.home.generate"}}</span></button>
+        <button class="btn btn-sec home-choice" type="button" data-action="home-editor#chooseLayout"><i class="ph ph-squares-four" aria-hidden="true"></i> {{msg "templates.home.chooseLayout"}}</button>
+        <button class="btn btn-sec home-choice" type="button" data-action="home-editor#writeJson"><i class="ph ph-code" aria-hidden="true"></i> {{msg "templates.home.writeJson"}}</button>
+      </div>
+      <p class="form-help">{{if .ThemeControls.CanRunAgent}}{{msg "templates.home.generateNote"}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
+    </div>
+    <div data-home-editor-target="editorBody">
     <fieldset data-home-editor-target="form" disabled>
-      <div data-home-editor-target="starterRow" class="home-actions" hidden>
-        <label>{{msg "templates.home.startingLayout"}} <select class="field" data-home-editor-target="starter"></select></label>
-        <button type="button" class="btn btn-sec" data-action="home-editor#insert">{{msg "templates.home.useLayout"}}</button>
-        <p class="form-help">{{msg "templates.home.layoutHelp"}}</p>
-      </div>
-      <div class="home-grid">
-        <div class="home-source">
-          <label class="field-label" for="home-definition">{{msg "templates.home.definition"}}</label>
-          <textarea id="home-definition" autocomplete="off" spellcheck="false" autocapitalize="off" data-home-editor-target="source" data-action="input->home-editor#edit" aria-describedby="home-help"></textarea>
-          <p class="form-help" id="home-help">{{msg "templates.home.definitionHelp"}}</p>
-        </div>
-        <div class="home-preview">
-          <label class="field-label" for="home-size">{{msg "templates.home.preview"}}</label>
-          <select class="field" id="home-size" data-home-editor-target="size" data-action="home-editor#draw">
-            <option value="small">{{msg "templates.home.sizeSmall"}}</option><option value="medium" selected>{{msg "templates.home.sizeMedium"}}</option>
-            <option value="large">{{msg "templates.home.sizeLarge"}}</option><option value="extraLarge">{{msg "templates.home.sizeExtraLarge"}}</option>
-          </select>
-          <div data-home-editor-target="tile" class="home-tile" role="group" aria-label="{{msg "templates.home.previewLabel"}}" data-action="click->home-editor#simulate"></div>
-          <p class="form-help">{{msg "templates.home.previewNote"}}</p>
-          <button class="btn btn-sec" type="button" data-action="home-editor#validate" data-home-editor-target="preview">{{msg "templates.home.check"}}</button>
-        </div>
-      </div>
       <div class="home-comparison" data-home-editor-target="conflict" hidden>
         <h3>{{msg "templates.home.conflictTitle"}}</h3>
         <p data-home-editor-target="difference"></p>
@@ -78,15 +60,41 @@
           <button class="btn btn-sec" type="button" data-action="home-editor#discard">{{msg "templates.home.useServer"}}</button>
         </div>
       </div>
+      <div class="home-preview">
+        <label class="field-label" for="home-size">{{msg "templates.home.preview"}}</label>
+        <select class="field" id="home-size" data-home-editor-target="size" data-action="home-editor#draw">
+          <option value="small">{{msg "templates.home.sizeSmall"}}</option><option value="medium" selected>{{msg "templates.home.sizeMedium"}}</option>
+          <option value="large">{{msg "templates.home.sizeLarge"}}</option><option value="extraLarge">{{msg "templates.home.sizeExtraLarge"}}</option>
+        </select>
+        <div data-home-editor-target="tile" class="home-tile" role="group" aria-label="{{msg "templates.home.previewLabel"}}" data-action="click->home-editor#simulate"></div>
+        <p class="form-help">{{msg "templates.home.previewNote"}}</p>
+        <button class="btn btn-sec" type="button" data-action="home-editor#validate" data-home-editor-target="preview">{{msg "templates.home.check"}}</button>
+      </div>
       <label class="home-consent" data-home-editor-target="compatibility" hidden>
         <input type="checkbox" data-home-editor-target="confirm" data-action="home-editor#confirmationChanged">
         {{msg "templates.home.compatibility"}}
       </label>
       <div class="home-actions">
         <button class="btn" type="button" data-home-editor-target="save" data-action="home-editor#save">{{msg "templates.home.save"}}</button>
+        <button class="btn btn-sec" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">{{msg "templates.home.generate"}}</span></button>
+        <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>{{msg "templates.home.stop"}}</button>
         <button class="btn btn-sec" type="button" data-home-editor-target="remove" data-action="home-editor#askRemove" hidden>{{msg "templates.home.delete"}}</button>
       </div>
+      <details data-home-editor-target="definitionDetails">
+        <summary>{{template "panelCaret"}} {{msg "templates.home.definition"}}</summary>
+        <div data-home-editor-target="starterRow" class="home-actions" hidden>
+          <label>{{msg "templates.home.startingLayout"}} <select class="field" data-home-editor-target="starter"></select></label>
+          <button type="button" class="btn btn-sec" data-action="home-editor#insert">{{msg "templates.home.useLayout"}}</button>
+          <p class="form-help">{{msg "templates.home.layoutHelp"}}</p>
+        </div>
+        <div class="home-source">
+          <label class="field-label" for="home-definition">{{msg "templates.home.definition"}}</label>
+          <textarea id="home-definition" autocomplete="off" spellcheck="false" autocapitalize="off" data-home-editor-target="source" data-action="input->home-editor#edit" aria-describedby="home-help"></textarea>
+          <p class="form-help" id="home-help">{{msg "templates.home.definitionHelp"}}</p>
+        </div>
+      </details>
     </fieldset>
+    </div>
     <p id="home-status" role="status" aria-live="polite" aria-atomic="true" data-home-editor-target="status"></p>
     <details data-home-editor-target="accessPanel" hidden>
       <summary>{{msg "templates.home.accessTitle"}}</summary>

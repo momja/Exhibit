@@ -4179,5 +4179,13 @@
   "templates.edit.newKeyType": {
     "message": "Type of the new key",
     "description": "Accessible name of the type selector in the Add key disclosure in saved data settings."
+  },
+  "templates.home.chooseLayout": {
+    "message": "Start from a layout",
+    "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing the definition editor with starter layouts."
+  },
+  "templates.home.writeJson": {
+    "message": "Write JSON",
+    "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing a blank definition editor to write JSON in."
   }
 }
