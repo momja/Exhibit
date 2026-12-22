@@ -181,7 +181,7 @@ test('history shares desktop columns and fits a narrow phone with enlarged text'
     expect(response.ok(), await response.text()).toBeTruthy();
   }
   await page.goto(`/artifacts/${artifact.id}/edit`);
-  await page.locator('#versions-panel > summary').click();
+  await page.locator('[data-settings-row="versions-panel"]').click();
   await expect(page.locator('.version-row')).toHaveCount(3);
   for (const width of [1280, 768]) {
     await page.setViewportSize({ width, height: 844 });

@@ -15,7 +15,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
     const response = await api.put(`/api/artifacts/${artifact.id}/state`, { data: { key: 'sample', value: JSON.stringify(sample) } });
     expect(response.status(), await response.text()).toBe(204);
     await page.goto(`/artifacts/${artifact.id}/edit`);
-    for (const section of ['tags', 'security', 'state', 'assets', 'widget']) await page.locator(`#${section}-panel > summary`).click();
+    for (const section of ['tags', 'security', 'state', 'assets', 'widget']) await page.locator(`[data-settings-row="${section}-panel"]`).click();
     await expect(page.locator('.state-record')).toHaveCount(2);
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
@@ -23,6 +23,14 @@ test('expanded editor tools keep descriptions with actions and consistent operab
         await page.emulateMedia({ colorScheme });
         await page.mouse.move(1, 1);
         await page.evaluate(() => document.fonts.ready);
+        // One section shows at a time now; these measurements compare
+        // controls across sections, so reveal them all (and the create
+        // disclosure) as the stacked page used to.
+        await page.evaluate(() => {
+          document.querySelectorAll('.settings-section').forEach(section => { section.hidden = false; });
+          const create = document.getElementById('tag-create-details');
+          if (create instanceof HTMLDetailsElement) create.open = true;
+        });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${colorScheme}`).toBe(true);
         const permissionRoles = await page.locator('#security-panel').evaluate(panel => {
           const style = (element: Element) => {
@@ -36,7 +44,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
           return {
             heading: style(panel.querySelector('h3')!),
             sharedHeading: style(document.querySelector('.tag-create h3')!),
-            labels: [...panel.querySelectorAll('label.row > .field-label')].map(label => ({ name: label.textContent, style: style(label) })),
+            labels: [...panel.querySelectorAll('label.row > .field-label, .feature-row > .field-label')].map(label => ({ name: label.textContent, style: style(label) })),
             sharedLabel: style(document.querySelector('label[for=title]')!),
             add: buttonPaint(panel.querySelector('#al-add-btn')!),
             sharedAdd: buttonPaint(document.querySelector('.tag-add-row button')!),

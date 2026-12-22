@@ -58,6 +58,13 @@ gallery navigation.
 
 ## Shared controls
 
+- The artifact edit page is a settings index plus one section at a time:
+  rows are real `#fragment` links grouped around a value, and the
+  `settings-navigation` controller (the only place that knows the
+  breakpoint, history and focus) shows the target `<section>` and
+  announces it with a bubbling `exhibit:section-shown` event that
+  editors and cold data listen for instead of details toggles.
+
 - Render `actionMenu` with an [actionMenuView](../internal/api/actionmenu.go),
   a unique ID across paged results and a descriptive label. Use `menuLink`
   for navigation or `menuEvent` for a bubbling feature event. Listen on a

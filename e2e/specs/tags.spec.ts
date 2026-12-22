@@ -18,7 +18,7 @@ test('a tag mutation stays locked through refresh failure and retries only the f
       return route.continue();
     });
     await page.goto(`/artifacts/${artifact.id}/edit`);
-    await page.locator('#tags-panel > summary').click();
+    await page.locator('[data-settings-row="tags-panel"]').click();
     await page.locator('#tag-add-select').selectOption(tag.id);
     await page.locator('#tag-add-confirm').click();
     await expect.poll(() => refreshes).toBe(1);
@@ -44,7 +44,7 @@ test('a tag mutation stays locked through refresh failure and retries only the f
 test('tag refresh honors session expiry through htmx login recovery', async ({ page, context, artifacts }) => {
   const artifact = await artifacts.create('<h1>Expired tag session</h1>');
   await page.goto(`/artifacts/${artifact.id}/edit`);
-  await page.locator('#tags-panel > summary').click();
+  await page.locator('[data-settings-row="tags-panel"]').click();
   await context.clearCookies();
   await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('exhibit:tags-changed')));
   await expect(page).toHaveURL(/\/auth\/login\?/);
@@ -59,7 +59,7 @@ test('tag refresh renders a missing-artifact notice without a script error', asy
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`/artifacts/${artifact.id}/edit`);
-    await page.locator('#tags-panel > summary').click();
+    await page.locator('[data-settings-row="tags-panel"]').click();
     expect((await api.delete(`/api/artifacts/${artifact.id}`)).ok()).toBeTruthy();
     removed = true;
     await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('exhibit:tags-changed')));
@@ -86,7 +86,7 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
     page.on('request', request => { if (request.url().includes('/api/tags') && ['POST', 'PATCH', 'DELETE'].includes(request.method())) writes++; });
     page.on('dialog', dialog => { nativeDialogs++; void dialog.dismiss(); });
     await page.goto(`/artifacts/${artifact.id}/edit`);
-    await page.locator('#tags-panel > summary').click();
+    await page.locator('[data-settings-row="tags-panel"]').click();
     await expect(page.locator('#tag-add-select')).toHaveCount(0);
     await expect(page.locator('.tag-available-note')).toHaveText('All tags are already on this artifact.');
     for (const width of [1280, 768, 390, 320]) {
@@ -174,7 +174,8 @@ test('tag editing keeps color samples intact, controls aligned and validation lo
     }
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
-      await page.locator('#tag-add-name').fill('Local draft');
+      await page.locator('#tag-create-details > summary').click();
+    await page.locator('#tag-add-name').fill('Local draft');
       await page.locator('#tag-add-color-hex').fill('#12');
       await expect(page.locator('#tag-create-confirm')).toBeDisabled();
       await expect(page.locator('#tag-add-color-hint')).toBeHidden();
@@ -215,11 +216,12 @@ test('partial tag creation retains nearby attach error and retries the same tag'
       const artifact = await artifacts.create('<h1>Partial tag creation</h1>');
       const name = `Partial-${artifact.id.slice(0, 8)}`;
       await page.goto(`/artifacts/${artifact.id}/edit`);
-      await page.locator('#tags-panel > summary').click();
+      await page.locator('[data-settings-row="tags-panel"]').click();
       let refuse = true, creates = 0;
       page.on('request', request => { if (request.url().endsWith('/api/tags') && request.method() === 'POST') creates++; });
       const attachURL = `**/api/tags/*/artifacts/${artifact.id}`;
       await page.route(attachURL, route => refuse ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary attach failure. Try again.' }) }) : route.continue());
+      await page.locator('#tag-create-details > summary').click();
       await page.locator('#tag-add-name').fill(name);
       const response = page.waitForResponse(response => response.url().endsWith('/api/tags') && response.request().method() === 'POST');
       await page.locator('#tag-create-confirm').click();
@@ -256,7 +258,8 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       const first = await artifacts.create('<h1>Tag source</h1>'), second = await artifacts.create('<h1>Tag destination</h1>');
       const original = `Workflow-${first.id.slice(0, 8)}`;
       await page.goto(`/artifacts/${first.id}/edit`);
-      await page.locator('#tags-panel > summary').click();
+      await page.locator('[data-settings-row="tags-panel"]').click();
+      await page.locator('#tag-create-details > summary').click();
       await page.locator('#tag-add-name').fill(original);
       const createdResponse = page.waitForResponse(response => response.url().endsWith('/api/tags') && response.request().method() === 'POST');
       await page.locator('#tag-create-confirm').click();
@@ -265,7 +268,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(page.locator(`[data-action=edit-tag][data-tag-id="${created.id}"]`)).toBeVisible();
       await expect(page.locator('#tag-status')).toHaveText('Tag created and added.');
       await page.goto(`/artifacts/${second.id}/edit`);
-      await page.locator('#tags-panel > summary').click();
+      await page.locator('[data-settings-row="tags-panel"]').click();
       await page.locator('#tag-add-select').selectOption(created.id);
       let releaseAdd!: () => void;
       const heldAdd = new Promise<void>(resolve => { releaseAdd = resolve; });
@@ -343,6 +346,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(modal).not.toBeVisible();
       await expect(page.locator(`[data-tag-name="${retried}"]`)).toBeFocused();
       await page.screenshot({ path: test.info().outputPath(`tag-saved-${colorScheme}.png`) });
+      await page.locator('#tag-create-details > summary').click();
       await page.locator('#tag-add-name').fill(retried);
       await page.locator('#tag-create-confirm').click();
       await expect(page.locator('#tag-create-name-error')).toBeVisible();

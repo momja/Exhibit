@@ -261,9 +261,8 @@ func artifactField(t *testing.T, r *Router, id, field string) string {
 }
 
 // The edit page presents its sections — security, presentation, state,
-// stored assets, artifact source, gallery widget — as peer .details-panel
-// sections sharing one caret partial, with only the artifact source open
-// (that being what "Edit" means).
+// stored assets, artifact source, gallery widget — as peer settings
+// sections linked from one index, each with its own heading.
 func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 	r := newTestRouter(t)
 	id := createTestArtifact(t, r, "Run Log")
@@ -276,22 +275,25 @@ func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 	page := w.Body.String()
 
 	for _, panel := range []string{
-		`<details class="details-panel" id="tags-panel" data-artifact-id="` + id + `">`,
-		`<details class="details-panel" id="security-panel">`,
-		`<details class="details-panel" id="presentation-panel">`,
-		`<details class="details-panel" id="state-panel">`,
-		`<details class="details-panel" id="assets-panel">`,
-		`<details class="details-panel" id="source-panel" open>`,
-		`<details class="details-panel" id="widget-panel">`,
-		`<details class="details-panel" id="home-screen" data-controller="home-editor"`,
-		`<details class="details-panel" id="versions-panel">`,
+		`<section class="settings-section" id="tags-panel" data-artifact-id="` + id + `"`,
+		`<section class="settings-section" id="security-panel"`,
+		`<section class="settings-section" id="presentation-panel"`,
+		`<section class="settings-section" id="state-panel"`,
+		`<section class="settings-section" id="assets-panel"`,
+		`<section class="settings-section" id="source-panel"`,
+		`<section class="settings-section" id="widget-panel"`,
+		`<section class="settings-section" id="home-screen" data-controller="home-editor"`,
+		`<section class="settings-section" id="versions-panel"`,
 	} {
 		assert.Contains(t, page, panel)
 	}
-	// One caret definition, rendered by every summary (panelCaret partial) —
-	// tags, security, appearance, state, assets, source, card widget,
-	// Home Screen and versions.
-	assert.Equal(t, 9, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
+	// The index links to every section by its unchanged fragment id.
+	for _, fragment := range []string{"tags-panel", "security-panel", "presentation-panel", "state-panel", "assets-panel", "source-panel", "widget-panel", "home-screen", "versions-panel"} {
+		assert.Contains(t, page, `href="#`+fragment+`"`, fragment)
+	}
+	// The shared caret partial still renders the one disclosure the Tags
+	// section keeps (its New tag form).
+	assert.Equal(t, 1, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
 	// Both source fields are real textareas the editor island mounts over, so
 	// the widget source is not a second-class field.
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)

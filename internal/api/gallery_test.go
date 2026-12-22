@@ -115,7 +115,7 @@ func TestEditPageRendersTagsPanel(t *testing.T) {
 	require.Equal(t, http.StatusOK, w2.Code)
 	page := w2.Body.String()
 
-	assert.Contains(t, page, `<details class="details-panel" id="tags-panel" data-artifact-id="`+id+`">`)
+	assert.Contains(t, page, `<section class="settings-section" id="tags-panel" data-artifact-id="`+id+`"`)
 	assert.Contains(t, page, `hx-get="/partials/tag-panel?artifact=`+id+`"`)
 	// Mutations and GET-only recovery refresh the same stable native fieldset.
 	assert.Contains(t, page, `<fieldset id="tags-body"`)

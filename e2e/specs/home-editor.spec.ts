@@ -11,7 +11,7 @@ test('Home Screen offers Retry only when loading fails', async ({ page, api, art
   const editor = page.locator('#home-screen');
   const retry = editor.getByRole('button', { name: 'Retry', exact: true });
   const source = editor.getByLabel('Definition JSON');
-  await editor.locator('summary').first().click();
+  await page.locator('[data-settings-row="home-screen"]').click();
   await expect(retry).toHaveAccessibleDescription('Widget temporarily unavailable.');
   await expect(source).toBeDisabled();
   await expect(retry).toBeEnabled();
@@ -35,8 +35,7 @@ test('reopening Home Screen detects a newer widget without replacing the draft',
   await editor.getByRole('button', { name: 'Use layout' }).click();
   await expect(editor.getByRole('status')).toContainText('Valid draft');
   const draft = await source.inputValue();
-  const summary = editor.locator('summary').first();
-  await summary.click();
+  await page.locator('[data-settings-row="source-panel"]').click();
 
   const url = `/api/artifacts/${id}/home-widget`;
   const base = await (await api.get(url)).json();
@@ -46,7 +45,7 @@ test('reopening Home Screen detects a newer widget without replacing the draft',
     expected_source_revision: base.source_revision,
   } });
   expect(other.ok(), await other.text()).toBeTruthy();
-  await summary.click();
+  await page.locator('[data-settings-row="home-screen"]').click();
   await expect(editor.getByRole('heading', { name: 'Someone saved a newer version' })).toBeVisible();
   await expect(source).toHaveValue(draft);
   await expect(editor.getByRole('button', { name: 'Retry' })).toBeHidden();

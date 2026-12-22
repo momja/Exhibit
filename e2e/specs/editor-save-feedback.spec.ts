@@ -19,15 +19,16 @@ for (const width of [1280, 390, 320]) {
       }));
       const savedBounds = await bounds();
       const title = `Saved ${width} ${colorScheme}`;
-      await page.getByLabel('Artifact title', { exact: true }).fill(title);
+      await page.getByLabel('Title', { exact: true }).fill(title);
       await expect(status).toHaveText('Unsaved');
       await expect(save).toBeEnabled();
       await expect.poll(async () => {
         const dirtyBounds = await bounds();
         return Math.max(...dirtyBounds.flatMap((rect, i) => rect.map((value, j) => Math.abs(value - savedBounds[i][j]))));
       }, { message: 'changing Save status keeps the header controls stationary' }).toBeLessThan(0.5);
-      await page.locator('#tags-panel > summary').click();
-      await page.locator('#versions-panel > summary').click();
+      await page.locator('[data-settings-row="tags-panel"]').click();
+      if (width < 860) await page.locator('.app-header-back').click();
+      await page.locator('[data-settings-row="versions-panel"]').click();
       await page.locator('#versions-panel').evaluate(element => { element.scrollIntoView({ block: 'start' }); window.scrollBy(0, -72); });
       const visibleLabel = await save.locator('.header-link-label').evaluate(element => {
         const rect = element.getBoundingClientRect();
@@ -67,8 +68,8 @@ test('failed editor Save keeps its explanation visible and supports a successful
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto(`/artifacts/${artifact.id}/edit`);
-    await page.getByLabel('Artifact title', { exact: true }).fill(`Retry ${colorScheme}`);
-    await page.locator('#versions-panel > summary').click();
+    await page.getByLabel('Title', { exact: true }).fill(`Retry ${colorScheme}`);
+    await page.locator('[data-settings-row="versions-panel"]').click();
     await page.locator('#versions-panel').evaluate(element => { element.scrollIntoView({ block: 'start' }); window.scrollBy(0, -72); });
     const before = (await (await api.get(`/api/artifacts/${artifact.id}`)).json()).title;
     await page.route(`**/api/artifacts/${artifact.id}`, route => route.request().method() === 'PATCH'
