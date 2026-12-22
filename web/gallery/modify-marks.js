@@ -102,7 +102,6 @@ export function connectModifyMarks({ root, frame, onChange }) {
   let visible = false;
   let gesture = null;
   let group = null;
-  let preview = null;
   let highlightTimer = null;
   let disposed = false;
 
@@ -376,7 +375,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
     if (continuesGroup) clearTimeout(group.timer);
     gesture = {
       pointerId: event.pointerId, viewport, start, last: start, points: [start], sample: 0, stride: 1,
-      startedAt, continuedGroup: continuesGroup ? group : null,
+      startedAt, continuedGroup: continuesGroup ? group : null, preview: null,
       moved: false, slop: event.pointerType === 'mouse' ? MOUSE_SLOP_PX : TAP_SLOP_PX
     };
     emit();
@@ -416,7 +415,6 @@ export function connectModifyMarks({ root, frame, onChange }) {
   function cancelGesture() {
     const cancelled = gesture;
     gesture = null;
-    setPreview(null);
     if (cancelled) {
       releasePointer(cancelled.pointerId);
       if (group && cancelled.continuedGroup === group) {
@@ -551,32 +549,23 @@ export function connectModifyMarks({ root, frame, onChange }) {
       if (!mark.detached) layers.push(strokeLayer(pointsOf(markStrokes.get(mark.id) || []), viewport, origin, '1'));
       layers.push(badge(mark, viewport, origin));
     }
+    if (gesture?.preview) layers.push(gesture.preview);
     ink.replaceChildren(...layers);
-    if (preview) ink.appendChild(preview);
   }
 
-  function setPreview(points, viewport, origin) {
-    // Clearing always clears, even while the ink is hidden: a preview that
-    // survived would be re-attached with stale coordinates on the way back.
-    if (!points) {
-      preview = null;
-      return;
-    }
+  function updatePreview() {
     if (!ink || !visible) return;
-    if (!preview) {
-      preview = svgElement('path', { class: 'modify-mark-ink modify-mark-preview', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+    if (!gesture.preview) {
+      const preview = svgElement('path', { class: 'modify-mark-ink modify-mark-preview', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
       preview.style.stroke = 'var(--color-danger)';
       preview.style.strokeWidth = '3';
       preview.style.opacity = '0.55';
       ink.appendChild(preview);
+      gesture.preview = preview;
     }
-    preview.setAttribute('d', pathData(points, viewport, origin));
-  }
-
-  function updatePreview() {
-    if (!gesture) return setPreview(null);
     const { points, last, viewport } = gesture;
-    setPreview(points.at(-1) === last ? points : [...points, last], viewport, inkOrigin());
+    const path = points.at(-1) === last ? points : [...points, last];
+    gesture.preview.setAttribute('d', pathData(path, viewport, inkOrigin()));
   }
 
   function showHighlights() {
