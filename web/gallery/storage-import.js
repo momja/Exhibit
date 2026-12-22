@@ -1,6 +1,7 @@
 import { apiFetch } from './api-module.js';
 import { withStateOperation, notifyStateImported } from './state-operations.js';
 import { msg } from './messages.js';
+import { recoverFocus } from './focus-reveal.js';
 
 // Validate and check for existing data before prompting. Cancellation has
 // changed nothing; a concurrent first write is checked in the transaction.
@@ -15,7 +16,7 @@ for (const kind of ['state', 'assets']) {
     input.value = '';
     if (!file || button.disabled) return;
     const upload = () => importFile(kind, file, button, input, status);
-    return kind === 'state' ? withStateOperation(upload) : upload();
+    return kind === 'state' ? withStateOperation(upload, button) : upload();
   });
 }
 
@@ -34,6 +35,7 @@ async function importFile(kind, file, button, input, status) {
   clearSiblingStatuses(kind, status);
   status.textContent = msg('storageImport.importing');
   status.classList.remove('error');
+  let failed = false;
   try {
     const url = '/api/artifacts/' + encodeURIComponent(ID) + '/' + kind + '/import';
     const options = { method: 'POST', body: file, headers: { 'Content-Type': kind === 'state' ? 'application/json' : 'application/zip' } };
@@ -56,6 +58,7 @@ async function importFile(kind, file, button, input, status) {
       document.body.dispatchEvent(new Event('exhibit:assets-changed'));
     }
   } catch (error) {
+    failed = true;
     status.textContent = msg(kind === 'state' ? 'storageImport.failedState' : 'storageImport.failedAssets', {
       error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message,
     });
@@ -64,5 +67,6 @@ async function importFile(kind, file, button, input, status) {
     input.value = '';
     input.disabled = false;
     button.disabled = false;
+    if (failed) recoverFocus(button, null, button);
   }
 }

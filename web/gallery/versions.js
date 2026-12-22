@@ -27,7 +27,7 @@
  * widget editors above hold the text of the version it just replaced.
  */
 import { msg } from './messages.js';
-import { lockEditorSave } from './editor-session.js';
+import { announceEditorNotice, lockEditorSave } from './editor-session.js';
 import { focusAndReveal } from './focus-reveal.js';
 
 (function () {
@@ -108,7 +108,13 @@ import { focusAndReveal } from './focus-reveal.js';
       btn.disabled = false;
       const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
       setStatus(msg('versions.restore.failed', { error: message }), true);
-      focusAndReveal(btn);
+      // On the index the Versions status is hidden away: report the
+      // failure in the header message too, where the owner is.
+      if (panel.hidden || !panel.getClientRects().length) {
+        announceEditorNotice(msg('versions.restore.failed', { error: message }));
+      } else {
+        focusAndReveal(btn);
+      }
     });
   });
 })();
