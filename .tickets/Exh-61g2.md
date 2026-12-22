@@ -5,27 +5,36 @@ deps: []
 links: []
 created: 2026-11-02T15:59:41Z
 type: feature
-priority: 1
+priority: 2
 assignee: Max Omdal
 parent: Exh-qkl7
 tags: [connectors, security, experimental]
 ---
-# Refuse credential-minting endpoints and redact credential-shaped responses
+# Warn when a connected key is broader than a tool needs
 
-Response scrubbing (responseScrubber in internal/connectors/standins.go) removes only the stored credential and a few encodings of it. A granted tool does not need the original key if it can use it to create a new credential or plant persistence: add an attacker's SSH key with POST /user/keys on GitHub, point an org webhook elsewhere, add a deploy key or collaborator, or, with an admin-scoped key, mint a fresh API key that comes back in the response body. NativeEngine.Authorize checks only the origin.
-
-This is not the read/write split removed by Exh-cxzb. These are endpoints a library tool never legitimately needs, refused regardless of method semantics.
+An artifact never sees a connection's key, but a granted tool can use everything that key allows, including creating new credentials or adding an SSH key where the provider permits it. The provider's credential scope is the only reliable limit ([Exh-cxzb](Exh-cxzb.md)), so help people choose a narrow key when they connect one.
 
 ## Design
 
-- A reviewed per-provider deny list of credential and persistence endpoints (method + path pattern), applied before credential injection for native, OAuth and inject-mode vendor connections, and checked on every redirect hop. Start with GitHub (keys, gpg_keys, deploy keys, hooks, collaborators, authorizations/apps, tokens) and the common API-key providers' key-management routes. Custom connections get the list for their origin's known provider, if any.
-- Redact credential-shaped strings in connector responses, not only the stored value: known token formats (ghp_, gho_, ghs_, github_pat_, sk-, sk-ant-, xoxb-/xoxp-, AKIA/ASIA ids, and similar), plus base64, base64url and hex forms of the stored bearer value.
-- Refusals return a stable error code the host chrome can explain.
-- Forward-mode (Composio) applies the deny list to the sanitized request before forwarding.
+- Extend the recognized formats in internal/connectors/credential_origin.go with the ones known to be broad. Start with OpenAI admin keys (`sk-admin-`), classic GitHub tokens (`ghp_`) and live Stripe secret keys (`sk_live_`). Confirm each provider's current key types before writing its copy: a classic GitHub token can have limited scopes, but cannot be limited to selected repositories.
+- Before saving, name the kind of key, say what makes it broad and suggest the narrower type (a project key, a fine-grained token, a restricted key). The person can confirm and continue. This is a warning, never a block.
+- Follow the existing destination-mismatch warning: checked in the trusted app when the credential is submitted, with the secret never included in the message, logs or agent-visible results. If both warnings apply, show them together with one confirmation. Confirming one must not silently dismiss the other.
+- For keys Exhibit does not recognize, show short general advice to use the least access the tool needs. Do not imply an unrecognized key was checked and found safe.
+- Cover both places a person enters a key: custom connection setup and the approval card for an agent-proposed connection. An agent cannot confirm the warning.
+
+## Out of scope
+
+Decided 2026-12-22. This ticket previously proposed both of these:
+
+- **A deny list of credential-minting endpoints.** Exhibit cannot vet every connector: custom connections reach any API, providers add endpoints, and method and path do not describe a GraphQL operation. A partial list would suggest protection that does not exist.
+- **Redacting anything in a response that looks like a token.** A tool that loads a file, edits it and saves it back would overwrite token-shaped text with the redaction marker. The benefit is narrow: the new credential would still exist at the provider. Exact-match scrubbing of the stored credential stays as it is.
+
+Accepted risk: a granted tool can do anything its key allows, including creating access that outlives the grant.
 
 ## Acceptance Criteria
 
-- Tests per provider pattern, including a redirect into a denied path and a case-variant path.
-- A fixture response containing a newly minted ghp_ / sk- token is redacted before reaching the frame, cache or saved state.
-- The documented deny list lives in one reviewed place with its rationale; docs/relay-connectors.md explains that key-management tools are out of scope.
-
+- Each listed broad format shows its warning and can be saved after confirmation. Narrower formats from the same providers (`sk-proj-`, `github_pat_`, `rk_live_`) do not show it.
+- A key that is both broad and aimed at the wrong site shows both warnings before it is saved.
+- Tests cover both entry points and confirm the secret does not appear in the warning, logs or agent-visible results.
+- docs/relay-connectors.md explains the warning and states the accepted risk. docs/security.md records it.
+- UI screenshots are updated.
