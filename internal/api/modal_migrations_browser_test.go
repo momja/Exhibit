@@ -305,9 +305,15 @@ func TestEditorLeaveModalBrowser(t *testing.T) {
 			b.wait(`document.querySelector('.cm-editor')`)
 			// On a phone the first back click only returns to the index;
 			// the second is the one that tries to leave the page.
-			leaveBack := `(() => { const b = document.querySelector('.app-header-back'); const was = document.body.dataset.currentSettingsSection; b.click(); if (was && !document.body.dataset.currentSettingsSection) b.click(); })()`
+			leaveBack := func() {
+				b.eval(`document.querySelector('.app-header-back').click()`)
+				if width < 860 {
+					b.wait(`!document.body.dataset.currentSettingsSection`)
+					b.eval(`document.querySelector('.app-header-back').click()`)
+				}
+			}
 			b.eval(`document.getElementById('title').value='Draft';document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true}))`)
-			b.eval(leaveBack)
+			leaveBack()
 			b.wait(`document.querySelector('.editor-leave-dialog').open`)
 			checkModalVisuals(t, b.ctx, ".editor-leave-dialog")
 			b.capture("Exh-yrgf", width)
@@ -329,11 +335,12 @@ func TestEditorLeaveModalBrowser(t *testing.T) {
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.wait(`!document.querySelector('.editor-leave-dialog').open`)
 			b.check(`document.activeElement.matches('.app-header-back') && document.getElementById('title').value==='Draft'`)
-			b.eval(leaveBack + `;window.editorDialog=document.querySelector('.editor-leave-dialog');window.editorDialogParent=editorDialog.parentElement;editorDialog.remove()`)
+			leaveBack()
+			b.eval(`window.editorDialog=document.querySelector('.editor-leave-dialog');window.editorDialogParent=editorDialog.parentElement;editorDialog.remove()`)
 			b.wait(`!editorDialog.open`)
 			b.eval(`editorDialogParent.append(editorDialog)`)
 			b.run(chromedp.Sleep(30 * time.Millisecond))
-			b.eval(leaveBack)
+			leaveBack()
 			b.wait(`editorDialog.open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.wait(`!editorDialog.open`)

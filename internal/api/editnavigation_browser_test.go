@@ -76,12 +76,19 @@ func TestEditNavigationBrowser(t *testing.T) {
 			// already showing; opening it again is a no-op in effect.
 			openSource := func() {
 				t.Helper()
+				wait(`document.querySelector('[data-settings-row="source-panel"]')`)
 				eval(`document.querySelector('[data-settings-row="source-panel"]').click()`)
 			}
-			// Leaving the page through the header back control: on a phone
-			// the first click only returns to the index (no dialog), so a
-			// second click is what actually leaves.
-			leaveViaBack := `(() => { const b = document.querySelector('.app-header-back'); const wasSection = document.body.dataset.currentSettingsSection; b.click(); if (wasSection && !document.body.dataset.currentSettingsSection) b.click(); })()`
+			// Leaving via the header back control: on a phone the first
+			// tap goes back in history to the index, the second leaves.
+			leaveViaBack := func() {
+				t.Helper()
+				eval(`document.querySelector('.app-header-back').click()`)
+				if width < 860 {
+					wait(`!document.body.dataset.currentSettingsSection`)
+					eval(`document.querySelector('.app-header-back').click()`)
+				}
+			}
 			check := func(js, message string) {
 				t.Helper()
 				ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js))
@@ -101,7 +108,7 @@ func TestEditNavigationBrowser(t *testing.T) {
 			eval(`document.getElementById('title').value='Navigation renamed'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('save-button').click();`)
 			wait(`document.getElementById('status').textContent.includes('Saved') && document.getElementById('save-button').disabled === true`)
 			check(`location.pathname.endsWith('/edit') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`, "saving remains in the editor")
-			navigate(leaveViaBack)
+			leaveViaBack()
 			wait(`document.querySelectorAll('.card').length === 29 && scrollY > 0`)
 			check(`Math.abs(scrollY - Number(sessionStorage.getItem('navigation-test-scroll'))) < 20 && new URLSearchParams(location.search).get('q') === 'Navigation'`, "return restores results, search, and scroll")
 			navigate(fmt.Sprintf(`document.querySelector('.card[data-href="/artifacts/%s"] .card-title').click()`, id))
@@ -120,7 +127,7 @@ func TestEditNavigationBrowser(t *testing.T) {
 			eval(`document.querySelector('[data-settings-row="state-panel"]').click()`)
 			wait(`document.getElementById('state-summary-text').textContent.includes('Empty')`)
 			eval(`document.getElementById('state-add-key').value='navigation-note'; document.getElementById('state-add-btn').click()`)
-			eval(leaveViaBack)
+			leaveViaBack()
 			wait(`document.querySelector('.editor-leave-dialog').open`)
 			navigate(`document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`)
 			wait(`document.getElementById('pip-more')`)
@@ -128,19 +135,23 @@ func TestEditNavigationBrowser(t *testing.T) {
 			openSource()
 			wait(`document.querySelector('.cm-editor')`)
 			eval(`document.getElementById('title').value='Discard this'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('geo-select').checked=true; document.getElementById('geo-select').dispatchEvent(new Event('change',{bubbles:true}))`)
-			eval(leaveViaBack)
+			leaveViaBack()
 			wait(`document.querySelector('.editor-leave-dialog').open`)
 			check(`document.activeElement.hasAttribute('data-keep-editing') && document.documentElement.scrollWidth <= innerWidth`, "dialog focus and phone layout")
 			eval(`document.querySelector('[data-keep-editing]').click()`)
 			check(`document.getElementById('title').value === 'Discard this' && !document.querySelector('.editor-leave-dialog').open`, "keep editing preserves drafts")
-			navigate(leaveViaBack + `; document.querySelector('[data-action="unsaved-changes#discard"]').click()`)
+			leaveViaBack()
+			wait(`document.querySelector('.editor-leave-dialog').open`)
+			eval(`document.querySelector('[data-action="unsaved-changes#discard"]').click()`)
 			wait(`document.getElementById('pip-more')`)
 			navigate(`document.querySelector('#pip-menu a[href$="/edit"]').click()`)
 			openSource()
 			wait(`document.querySelector('.cm-editor')`)
 			check(`document.getElementById('title').value === 'Navigation renamed' && document.getElementById('geo-select').checked === false`, "discard did not save title or security edits")
 			eval(`document.getElementById('title').value='Navigation saved on exit'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true}))`)
-			navigate(leaveViaBack + `; document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`)
+			leaveViaBack()
+			wait(`document.querySelector('.editor-leave-dialog').open`)
+			navigate(`document.querySelector('[data-action="unsaved-changes#saveAndLeave"]').click()`)
 			wait(`document.getElementById('pip-info-title')?.textContent === 'Navigation saved on exit'`)
 			navigate(`document.querySelector('#pip a[aria-label="Starred"]').click()`)
 			wait(`document.querySelector('[data-gallery]')`)

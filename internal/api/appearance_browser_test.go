@@ -130,7 +130,7 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS(`[data-settings-row="presentation-panel"]`)))
 	b.wait(visible)
 	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
-	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices(messages.EnglishUS))))
+	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices(messages.EnglishUS))+1))
 	b.check(`document.querySelector('#library-theme-name').textContent === 'Nightshade'`)
 	b.eval(`document.querySelector('#artifact-themes input:checked').focus()`)
 	b.run(chromedp.KeyEvent(kb.ArrowRight))

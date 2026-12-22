@@ -217,9 +217,13 @@ import { msg } from './messages.js';
   // The local Save/Discard pair exists only while the working copy differs
   // from the last confirmed one — secondary to the header Save, but always
   // reachable when there is something to decide.
+  // In-flight reads and writes also show the bar: their status (Loading…,
+  // Erasing…) lives there, and hiding it mid-operation would swallow the
+  // announcement a screen reader — and a sighted owner — is waiting on.
+  let operationsInFlight = 0;
   function syncSaveBar() {
     const bar = document.getElementById('state-savebar');
-    if (bar) bar.hidden = !entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
+    if (bar) bar.hidden = operationsInFlight === 0 && !statusEl.textContent.startsWith('✗') && !entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
   }
 
   function markDirty() {
@@ -588,26 +592,32 @@ import { msg } from './messages.js';
 
   async function loadState() {
     const sequence = ++loadSequence;
+    operationsInFlight++;
     setStatus(msg('state.loading'));
-    let resp;
     try {
-      resp = await api('GET', stateURL());
-    } catch (err) {
+      let resp;
+      try {
+        resp = await api('GET', stateURL());
+      } catch (err) {
+        if (sequence !== loadSequence) return;
+        setStatus(msg('state.loadFailed', { error: err.message }));
+        return;
+      }
       if (sequence !== loadSequence) return;
-      setStatus(msg('state.loadFailed', { error: err.message }));
-      return;
+      if (!resp.ok) {
+        setStatus(msg('state.loadFailed', { error: resp.statusText }));
+        return;
+      }
+      const data = await resp.json().catch(() => ({}));
+      if (sequence !== loadSequence) return;
+      entries = Object.keys(data).sort().map(key => parseEntry(key, data[key]));
+      loaded = true;
+      render();
+      setStatus('');
+    } finally {
+      operationsInFlight--;
+      syncSaveBar();
     }
-    if (sequence !== loadSequence) return;
-    if (!resp.ok) {
-      setStatus(msg('state.loadFailed', { error: resp.statusText }));
-      return;
-    }
-    const data = await resp.json().catch(() => ({}));
-    if (sequence !== loadSequence) return;
-    entries = Object.keys(data).sort().map(key => parseEntry(key, data[key]));
-    loaded = true;
-    render();
-    setStatus('');
   }
 
   async function saveState() {
@@ -656,6 +666,7 @@ import { msg } from './messages.js';
   async function eraseAll() {
     const ok = window.confirm(msg('state.eraseConfirm', { title: TITLE }));
     if (!ok) return;
+    operationsInFlight++;
     setStatus(msg('state.erasing'));
     let resp;
     try {
@@ -663,16 +674,19 @@ import { msg } from './messages.js';
       resp = await api('DELETE', stateDeleteURL(), { expected: { all } });
       if (resp.status === 409) {
         setStatus(msg('state.conflictErase'));
+        operationsInFlight--; syncSaveBar();
         return;
       }
     } catch (err) {
       setStatus(msg('state.eraseFailed', { error: err.message }));
+      operationsInFlight--; syncSaveBar();
       return;
     }
-    if (!resp.ok) { setStatus(msg('state.eraseFailed', { error: resp.statusText })); return; }
+    if (!resp.ok) { setStatus(msg('state.eraseFailed', { error: resp.statusText })); operationsInFlight--; syncSaveBar(); return; }
     entries = [];
     render();
     setStatus(msg('state.erased'));
+    operationsInFlight--; syncSaveBar();
   }
 
   // --- wiring -----------------------------------------------------------
