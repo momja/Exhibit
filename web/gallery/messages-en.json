@@ -184,8 +184,8 @@
     "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.resetBlockFailed": {
-    "message": "Saved, but could not remove the block on {origin}.",
-    "description": "On a tool's edit page, status text beside the buttons. {origin} is a web address."
+    "message": "Couldn't reset the block on {origin}. Try again.",
+    "description": "On a tool's edit page, the reason resetting a blocked site failed after the rest of the save succeeded. {origin} is a web address."
   },
   "edit.saveFailed": {
     "message": "Couldn’t save: {reason}",
@@ -200,7 +200,7 @@
     "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.sourceChangedElsewhereYourEditsAre": {
-    "message": "Source changed elsewhere. Copy your edits before reloading, then compare and retry.",
+    "message": "Source changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
   },
   "edit.theAgentFinishedWithoutSavingA": {
@@ -1080,10 +1080,6 @@
     "message": "Restore v{seq}?\n\nThis restores the code, glance, Home Screen widget layout and saved data as they were when v{seq} was replaced. Your current version stays in history.\n\nYou’ll lose unsaved edits on this page.",
     "description": "Browser confirmation before restoring a version on the edit page. {seq} is a version number; 'v' abbreviates 'version'. Keep the blank line. A glance is the read-only preview on a gallery card."
   },
-  "versions.restoring": {
-    "message": "Restoring…",
-    "description": "Status while a version is restored."
-  },
   "versions.restore.failed": {
     "message": "Could not restore: {error}",
     "description": "Error. {error} is the server's error message."
@@ -1209,12 +1205,8 @@
     "description": "Header message when other sections saved but access choices in the Actions section are ticked and not yet applied. {saved} is a formatted list of the index labels that saved."
   },
   "editorSession.reviewNetwork": {
-    "message": "Review network access before leaving.",
+    "message": "Source saved. Review network access before leaving.",
     "description": "Header message when a source save succeeded but the sites it now uses still need the owner's review before leaving."
-  },
-  "editorSession.savedThenReviewNetwork": {
-    "message": "Saved: {saved}. Review network access before leaving.",
-    "description": "Header message when other sections saved but network access for the new source still needs review before leaving. {saved} is a formatted list of the index labels that saved."
   },
   "editorSession.unreachable": {
     "message": "Couldn't reach Exhibit. Try again.",
@@ -2101,8 +2093,8 @@
     "description": "In the saved-data editor on a tool’s settings page. Error when the data changed on the server, so Erase did nothing."
   },
   "state.conflictSave": {
-    "message": "Saved data changed elsewhere. Copy your edits, then reload.",
-    "description": "In the saved-data editor on a tool’s settings page. Error when the data changed on the server while the person was editing it, so the edits were not saved."
+    "message": "Changed elsewhere. Copy your edits, then reload.",
+    "description": "In the saved-data editor on a tool’s settings page. The plain reason the data changed on the server while the person was editing it, so the edits were not saved."
   },
   "state.protectedEmpty": {
     "message": "No saved data.",
@@ -2166,8 +2158,8 @@
     "description": "Saved data editor on a tool's edit page. Status."
   },
   "state.loadFailed": {
-    "message": "✗ Could not load saved data: {error}",
-    "description": "Saved data editor on a tool's edit page. Error. {error} is the reason. The ✗ is decorative."
+    "message": "Couldn't load saved data. Try again.",
+    "description": "Saved data editor on a tool's edit page. Shown when the saved data could not be read from the server."
   },
   "state.nothingToSave": {
     "message": "Nothing to save.",
@@ -2178,12 +2170,12 @@
     "description": "Saved data editor on a tool's edit page. Status."
   },
   "state.deleteError": {
-    "message": "Couldn't delete \"{key}\". Try again.",
-    "description": "Saved data editor on a tool's edit page. Error when deleting one saved key fails. {key} is the entry's name."
+    "message": "Key \"{key}\" was not deleted. Try again.",
+    "description": "Saved data editor on a tool's edit page. The plain reason deleting one saved key failed. {key} is the entry's name."
   },
   "state.saveError": {
-    "message": "Couldn't save {key}. Try again.",
-    "description": "Saved data editor on a tool's edit page. Error when one key's new value could not be saved. {key} is the key name."
+    "message": "Key \"{key}\" was refused. Try again.",
+    "description": "Saved data editor on a tool's edit page. The plain reason one key's new value could not be saved, shown on its own or after the header's section wording. {key} is the key name."
   },
   "state.saved": {
     "message": "✓ Saved. Reload the artifact to use this data.",
@@ -2202,8 +2194,8 @@
     "description": "Saved data editor on a tool's edit page. Status."
   },
   "state.eraseFailed": {
-    "message": "✗ Erase failed: {error}",
-    "description": "Saved data editor on a tool's edit page. Error. {error} is the reason. The ✗ is decorative."
+    "message": "Couldn't erase saved data. Try again.",
+    "description": "Saved data editor on a tool's edit page. Shown when erasing all saved data fails."
   },
   "state.erased": {
     "message": "✓ Current saved data erased.",
@@ -2306,7 +2298,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. First, empty option of the menu of earlier versions."
   },
   "home.editor.confirmFirst": {
-    "message": "Check the new source and confirm compatibility before saving.",
+    "message": "Tick the box above to confirm the widget still works, then save.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the compatibility checkbox must be ticked first."
   },
   "home.editor.deleted": {
@@ -2570,8 +2562,8 @@
     "description": "In the App actions panel of artifact settings. Error when the actions changed on the server since this page loaded."
   },
   "actionSettings.choicesDropped": {
-    "message": "Those access choices no longer apply, so they were dropped.",
-    "description": "In the App actions panel of artifact settings. Shown once when ticked access choices belonged to actions or grants that a refresh no longer offers."
+    "message": "Your unapplied access choices were removed because the actions changed.",
+    "description": "In the App actions panel of artifact settings. Shown once when ticked access choices belonged to actions or grants that a refresh no longer offers, including when the Actions section itself has vanished."
   },
   "actionSettings.paused": {
     "message": "Actions paused.",
@@ -2851,5 +2843,29 @@
   "state.recordPositioned": {
     "message": "{title} ({position})",
     "description": "Accessible name for a saved-data record whose title another record in the same list shares. {title} is the record's identifying text; {position} is its 1-based position in the list."
+  },
+  "state.protectedDraft": {
+    "message": "Saved data is now protected. Discard your unsaved edits.",
+    "description": "Saved data editor on a tool's edit page. Shown when direct edits to saved data were turned off (for example by approving actions) while unsaved edits exist here, so they can no longer be saved and must be discarded."
+  },
+  "home.editor.saveFailedReason": {
+    "message": "Couldn't save the Home Screen widget: {reason} Your draft is still here.",
+    "description": "In the Home Screen panel of artifact settings. Error beside the Save button when saving the widget definition fails. {reason} is the server's refusal sentence."
+  },
+  "home.editor.changedSinceStarted": {
+    "message": "This artifact changed since you started.",
+    "description": "In the Home Screen panel of a tool’s settings page. Shown when saving the widget definition found a newer version on the server."
+  },
+  "versions.restoringVersion": {
+    "message": "Restoring version {seq}…",
+    "description": "Status in the Versions panel of a tool’s settings page while the chosen version is being restored. {seq} is the version number."
+  },
+  "settingsNav.noTags": {
+    "message": "Add a tag to find this artifact again.",
+    "description": "Value in the artifact settings index for the Tags row when the artifact has no tags."
+  },
+  "unsaved.leaveLocked": {
+    "message": "Wait for the agent to finish, or stop it, then save.",
+    "description": "In the leave dialog on a tool’s settings page. Shown when saving to leave is refused because an agent generation is still running."
   }
 }

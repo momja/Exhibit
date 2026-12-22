@@ -77,9 +77,11 @@ func TestHostedActionsBrowser(t *testing.T) {
 		}
 	}
 	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel button")), chromedp.KeyEvent(kb.Enter),
+		// Focus lands on the apply button beside the confirmation, so
+		// both are on screen together (the heading is a panel away).
 		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && !document.querySelector('#actions-panel').hidden &&
 			document.querySelector('#actions-panel [role=status]').textContent === 'Actions approved.' &&
-			document.activeElement === document.querySelector('#actions-panel h2')`, chromedp.WithPollingTimeout(5*time.Second))))
+			document.activeElement === document.querySelector('#actions-panel [data-action="action-settings#save"]')`, chromedp.WithPollingTimeout(5*time.Second))))
 	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, p.Modify)
@@ -202,8 +204,8 @@ func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
 	}
 	require.Contains(t, status(), "Loading")
 	require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](`window.failRead()`),
-		chromedp.Poll[chromedp.Void](`document.querySelector('#state-status').textContent.includes('Test outage')`, chromedp.WithPollingTimeout(5*time.Second))))
-	require.Contains(t, status(), "Could not load saved data")
+		chromedp.Poll[chromedp.Void](`document.querySelector('#state-status').textContent.includes("Couldn't load saved data")`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.Contains(t, status(), "Couldn't load saved data")
 	hidden, err := chromedp.Run(editor, chromedp.Evaluate[bool](`
 		['state-save', 'state-cancel', 'state-add-btn'].every(id => !document.getElementById(id).getClientRects().length)`))
 	require.NoError(t, err)

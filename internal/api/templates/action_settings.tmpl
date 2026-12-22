@@ -10,7 +10,7 @@
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
     {{else}}
       {{if .Manifest}}
-        {{if .Active}}<p>{{msg "templates.actionSettings.introApproved"}}</p>{{else}}<p>{{msgHTML "templates.actionSettings.introReview" "key" (tag "code" .Manifest.Key)}}</p>{{end}}
+        <p>{{msgHTML "templates.actionSettings.intro" "key" (tag "code" .Manifest.Key)}}</p>
         {{range $name, $definition := .Manifest.Actions}}
           <div class="action-definition">
             <div><strong>{{$name}}</strong> · {{if $definition.Agents}}{{msg "templates.actionSettings.appAndAgents"}}{{else}}{{msg "templates.actionSettings.appOnly"}}{{end}}</div>

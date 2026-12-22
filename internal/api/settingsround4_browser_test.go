@@ -241,8 +241,16 @@ func TestActionsPendingDroppedWhenManifestGoesBrowser(t *testing.T) {
 	page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved' &&
 		[...document.querySelectorAll('[data-settings-unsaved]')].every(m => m.hidden) &&
 		document.querySelector('[data-settings-row="actions-panel"]').hidden`)
-	require.Contains(t, page.text("#actions-panel"), "no longer apply",
-		"the dropped choice is said once in the Actions section")
+	// A5: the notice is in the page-level live message, actually
+	// visible (not textContent of the hidden Actions section), the
+	// fragment follows the user to the section they are in, and focus
+	// lands on that section's heading.
+	page.wait(`(() => { const m = document.querySelector('.editor-save-message');
+		return m && !m.hidden && m.getClientRects().length > 0 &&
+			m.textContent.includes('Your unapplied access choices were removed because the actions changed.'); })()`)
+	page.wait(`location.hash === '' || location.hash === '#source-panel'`)
+	page.wait(`document.activeElement?.id === 'source-panel-title' ||
+		document.activeElement?.dataset?.settingsSection === 'source-panel'`)
 	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.Equal(t, "", policy.Approval, "nothing was approved on the way through")

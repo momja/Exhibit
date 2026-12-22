@@ -49,7 +49,10 @@ test('reopening Home Screen detects a newer widget without replacing the draft',
   } });
   expect(other.ok(), await other.text()).toBeTruthy();
   await page.locator('[data-settings-row="home-screen"]').click();
-  await expect(editor.getByRole('heading', { name: 'Someone saved a newer version' })).toBeVisible();
+  await expect(editor.getByRole('heading', { name: 'This artifact changed since you started' })).toBeVisible();
   await expect(source).toHaveValue(draft);
   await expect(editor.getByRole('button', { name: 'Retry' })).toBeHidden();
+  await editor.getByRole('button', { name: 'Keep editing my draft' }).click();
+  await expect(source).toBeFocused();
+  await expect(source).toHaveValue(draft);
 });

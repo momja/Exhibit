@@ -2117,8 +2117,8 @@
     "description": "On a tool's edit page. Label of the glance source field."
   },
   "templates.edit.widgetPreview": {
-    "message": "This read-only preview can show saved data. Select the card to open the artifact.",
-    "description": "Help under the gallery glance preview in artifact settings. A glance may display the artifact's saved data."
+    "message": "This read-only preview can show saved data. Select the card in your gallery to open the artifact.",
+    "description": "Help below the glance editor preview. A glance is the read-only preview on the gallery card."
   },
   "templates.editOrigins.allow": {
     "message": "Allow {origin}",
@@ -3764,7 +3764,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Who may run one action: only the tool itself."
   },
   "templates.actionSettings.approvalNote": {
-    "message": "Direct editing is permanently locked. You can still import a backup or restore a version.",
+    "message": "Approving permanently turns off direct edits to saved data. Forms must save through actions. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Warning before the first approval."
   },
   "templates.actionSettings.approve": {
@@ -3800,7 +3800,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Status beside the title when approved actions are paused."
   },
   "templates.actionSettings.protected": {
-    "message": "Direct editing is permanently locked. You can still import a backup or restore a version.",
+    "message": "Direct edits to saved data are permanently off. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Note when direct edits to saved data are turned off."
   },
   "templates.actionSettings.removesRecord": {
@@ -3916,12 +3916,12 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable section comparing earlier saves of the widget."
   },
   "templates.home.compatibility": {
-    "message": "I checked the updated artifact. Its storage keys, fields and actions still mean the same thing. Each device needs a new access review.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Checkbox the owner ticks after the tool’s code changed, before saving the widget again."
+    "message": "I checked that this widget still matches the updated artifact. Each device will need a new access review.",
+    "description": "Checkbox in the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. Tick to confirm the widget still fits the updated artifact source."
   },
   "templates.home.conflictTitle": {
-    "message": "Someone saved a newer version",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Heading shown when someone saved the widget while the person was editing it."
+    "message": "This artifact changed since you started",
+    "description": "Heading in the Home Screen panel of a tool’s settings page when the saved widget or its artifact changed on the server while the owner was editing."
   },
   "templates.home.createTool": {
     "message": "Create artifact and widget",
@@ -4151,14 +4151,6 @@
     "message": "Write JSON",
     "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing a blank definition editor to write JSON in."
   },
-  "templates.actionSettings.introReview": {
-    "message": "Actions change {key}. Approve again after code changes.",
-    "description": "First line in the App actions panel of a tool's settings page, before the owner approves. {key} is the saved-data key the actions change, shown in code type."
-  },
-  "templates.actionSettings.introApproved": {
-    "message": "Code changes need approval again.",
-    "description": "Intro in the Actions settings once these actions are approved."
-  },
   "templates.actionSettings.pending": {
     "message": "Not applied yet.",
     "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied."
@@ -4202,5 +4194,9 @@
   "templates.edit.discardShort": {
     "message": "Discard",
     "description": "Visible label of the button in the saved-data dirty bar that throws unsaved saved-data edits away. Its accessible name is the fuller Discard data edits."
+  },
+  "templates.actionSettings.intro": {
+    "message": "Actions update saved data in {key}. Code changes need approval again.",
+    "description": "First line in the Actions panel of a tool’s settings page, whether or not the actions are approved yet. {key} is the saved-data key the actions change, shown in code type."
   }
 }
