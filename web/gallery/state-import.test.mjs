@@ -12,14 +12,24 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function inspector(apiFetch) {
+async function inspector(apiFetch, unprotected = false) {
   const page = loadPageScript(fileURLToPath(new URL('state-api.js', assets)), {
     ID: 'artifact-1', TITLE: 'Demo', Event, CustomEvent, confirm: () => true, apiFetch,
   });
+  if (unprotected) {
+    // The fake DOM creates elements on lookup, so the protected marker
+    // would always exist; report it absent for editable rendering.
+    page.document.getElementById = id => id === 'action-protected' ? null : page.byId(id);
+  }
   const create = page.document.createElement;
   page.document.createElement = tag => {
     const element = create(tag);
     element.append = (...children) => element.children.push(...children);
+    element.prepend = (...children) => element.children.unshift(...children);
+    const attributes = new Map();
+    element.setAttribute = (name, value) => attributes.set(name, String(value));
+    element.getAttribute = name => attributes.get(name) ?? null;
+    element.removeAttribute = name => attributes.delete(name);
     return element;
   };
   await page.loadModule(fileURLToPath(new URL('state.js', assets)));
@@ -122,6 +132,11 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
     page.document.createElement = tag => {
       const element = createElement(tag);
       element.append = (...children) => element.children.push(...children);
+    element.prepend = (...children) => element.children.unshift(...children);
+    const attributes = new Map();
+    element.setAttribute = (name, value) => attributes.set(name, String(value));
+    element.getAttribute = name => attributes.get(name) ?? null;
+    element.removeAttribute = name => attributes.delete(name);
       return element;
     };
     await page.loadModule(fileURLToPath(new URL('state.js', assets)));
@@ -171,4 +186,54 @@ test('a status with nothing unsaved behind it is still shown, never hidden in th
   await page.byId('state-save').click();
   assert.match(page.byId('state-status').textContent, /Saved/);
   assert.equal(page.byId('state-savebar').hidden, false);
+});
+
+test('a failed first read disables Add key until Retry succeeds', async () => {
+  let reads = 0;
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET' && ++reads === 1) return new Response('offline', { status: 503 });
+    if (options.method === 'GET') return Response.json({ serverkey: '1' });
+    throw new Error('unexpected write');
+  });
+  assert.equal(page.byId('state-add-btn').disabled, true, 'no adding before the first read lands');
+  assert.equal(page.byId('state-retry').hidden, false, 'the failure offers an explicit Retry');
+  await page.add('localkey');
+  assert.deepEqual(page.byId('state-rows').children.map(row => row.dataset.key), [], 'nothing was added locally');
+  await page.byId('state-retry').click();
+  await settle();
+  assert.equal(page.byId('state-add-btn').disabled, false);
+  assert.equal(page.byId('state-retry').hidden, true);
+  assert.deepEqual(page.byId('state-rows').children.map(row => row.dataset.key), ['serverkey']);
+});
+
+test('records with duplicate titles get distinct identities and positioned names', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({
+      items: JSON.stringify([{ title: 'Same', n: 1 }, { title: 'Same', n: 2 }]),
+    });
+    throw new Error('unexpected');
+  }, true);
+  const cards = [];
+  const walk = node => {
+    for (const child of node.children || []) {
+      if ((child.className || '').split(' ').includes('state-record')) cards.push(child);
+      walk(child);
+    }
+  };
+  walk(page.byId('state-rows'));
+  assert.equal(cards.length, 2);
+  assert.notEqual(cards[0].dataset.recordId, cards[1].dataset.recordId, 'identity is the record, not its caption');
+  const toggles = cards.map(card => {
+    let found = null;
+    const find = node => {
+      for (const child of node.children || []) {
+        if ((child.className || '').split(' ').includes('state-record-toggle')) found = child;
+        find(child);
+      }
+    };
+    find(card);
+    return found;
+  });
+  assert.match(toggles[0].getAttribute('aria-label') || '', /Same \(1\)/);
+  assert.match(toggles[1].getAttribute('aria-label') || '', /Same \(2\)/);
 });

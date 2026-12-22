@@ -98,7 +98,7 @@ test('a source conflict preserves edits and sends no follow-up requests', async(
  assert.equal(p.byId('body').value,'<p>my source</p>');
  assert.equal(p.byId('body').dataset.revision,'source-v1');
  assert.equal(p.byId('title').value,'Draft title');
- assert.match(p.byId('status').textContent,/Copy them before reloading/);
+ assert.match(p.byId('status').textContent,/Copy your edits before reloading/);
 });
 
 test('success remembers the source token returned for the submitted bytes', async()=>{
@@ -179,7 +179,7 @@ test('clearing an existing widget requires explicit removal', async()=>{
  p.byId('widget-src').value='';
  await p.context.save();
  assert.equal(p.api.calls.length,1);
- assert.match(p.byId('status').textContent,/choose Remove/);
+ assert.match(p.byId('status').textContent,/choose Restore default/);
  assert.equal(p.timers.length,0);
 });
 

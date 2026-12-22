@@ -9,8 +9,9 @@ import { loadPageScript } from './testdom.mjs';
 
 const script = fileURLToPath(new URL('../../internal/api/assets/gallery/action-settings-controller.js', import.meta.url));
 
-async function setup() {
-  const page = loadPageScript([], { CustomEvent });
+async function setup(apiFetch) {
+  const page = loadPageScript([], { CustomEvent, apiFetch });
+  const session = await page.loadModule(new URL('../../internal/api/assets/gallery/editor-session.js', import.meta.url).pathname);
   const { default: Controller } = await page.loadModule(script);
   const controller = Object.create(Controller.prototype);
 
@@ -19,6 +20,7 @@ async function setup() {
   const summary = { dataset: { artifact: 'a1', source: 'rev1', approval: 'gen1' }, isConnected: true };
   const status = { textContent: '' };
   const pending = { hidden: true };
+  const access = { disabled: false };
   const element = {
     _listeners: {},
     addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
@@ -30,12 +32,12 @@ async function setup() {
   element.grantBoxes = grants;
   Object.defineProperty(controller, 'element', { value: element });
   Object.assign(controller, {
-    summaryTarget: summary, statusTarget: status, pendingTarget: pending,
-    hasStatusTarget: true, hasPendingTarget: true,
+    summaryTarget: summary, statusTarget: status, pendingTarget: pending, accessTarget: access,
+    hasStatusTarget: true, hasPendingTarget: true, hasAccessTarget: true,
   });
   controller.connect();
   controller.summaryTargetConnected(summary);
-  return { controller, modify, grants, summary, status, pending, element };
+  return { controller, modify, grants, summary, status, pending, element, access, page, session };
 }
 
 const tick = async (element) => {
@@ -77,4 +79,34 @@ test('pending choices survive a refresh that re-renders the confirmed state', as
   grants[1].checked = false;
   controller.syncPending();
   assert.equal(pending.hidden, true);
+});
+
+test('unapplied choices count as unsaved for leaving, but not for applying them', async () => {
+  const { controller, grants, session } = await setup();
+  assert.equal(session.hasEditorChanges(), false);
+  grants[1].checked = true;
+  controller.syncPending();
+  assert.equal(session.hasEditorChanges(), true, 'the leave check sees unapplied choices');
+  assert.equal(session.hasEditorChanges('actions-panel'), false, 'applying them is not blocked by themselves');
+  controller.discardChoices();
+  assert.equal(session.hasEditorChanges(), false);
+  assert.deepEqual(grants.map(g => g.checked), [true, false], 'discard reverts to the confirmed choices');
+});
+
+test('a choice changed while the submission is in flight is not cleared', async () => {
+  let disabledDuringSubmit = null;
+  let env;
+  const apiFetch = async () => {
+    disabledDuringSubmit = env.access.disabled;
+    env.grants[1].checked = true; // ticked again while the PUT is away
+    return { ok: true, json: async () => ({}) };
+  };
+  env = await setup(apiFetch);
+  const { controller, grants, pending } = env;
+  controller.summaryTargetConnected(env.summary);
+  await controller.update(false);
+  assert.equal(disabledDuringSubmit, true, 'the access fieldset locks during submission');
+  assert.equal(env.access.disabled, false, 'and unlocks after');
+  assert.equal(pending.hidden, false, 'the in-flight tick stays pending, not silently cleared');
+  assert.deepEqual([...controller.pendingChoices.grants], ['g1', 'g2']);
 });

@@ -266,7 +266,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       const created = await (await createdResponse).json();
       remaining.add(created.id);
       await expect(page.locator(`[data-action=edit-tag][data-tag-id="${created.id}"]`)).toBeVisible();
-      await expect(page.locator('#tag-status')).toHaveText('Tag created and added.');
+      await expect(page.locator('#tag-status')).toHaveText('Changes save immediately.');
       await page.goto(`/artifacts/${second.id}/edit`);
       await page.locator('[data-settings-row="tags-panel"]').click();
       await page.locator('#tag-add-select').selectOption(created.id);
@@ -279,7 +279,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(page.locator('#tags-panel')).toHaveAttribute('aria-busy', 'true');
       await page.screenshot({ path: test.info().outputPath(`tag-adding-${colorScheme}.png`) });
       releaseAdd();
-      await expect(page.locator('#tag-status')).toHaveText('Tag added.');
+      await expect(page.locator('#tag-status')).toHaveText('Changes save immediately.');
       await expect(page.locator(`[data-action=edit-tag][data-tag-id="${created.id}"]`)).toBeVisible();
       await page.unroute(attachURL);
       const renamed = `${original} updated`;
@@ -302,7 +302,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(modal).not.toBeVisible();
       expect(writes).toBe(1);
       await page.unroute(tagURL);
-      await expect(page.locator('#tag-status')).toHaveText('Tag updated across your library.');
+      await expect(page.locator('#tag-status')).toHaveText('Changes save immediately.');
       for (const artifact of [first, second]) {
         const saved = await (await api.get(`/api/artifacts/${artifact.id}`)).json();
         expect(saved.tags.find((tag: { id: string }) => tag.id === created.id)).toMatchObject({ name: renamed, color: '#527cb0' });
@@ -354,7 +354,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(page.locator('#tag-add-name')).toHaveAttribute('aria-invalid', 'true');
       await page.screenshot({ path: test.info().outputPath(`tag-name-error-${colorScheme}.png`) });
       await page.locator(`[data-action=detach-tag][data-tag-id="${created.id}"]`).click();
-      await expect(page.locator('#tag-status')).toHaveText('Tag removed from this artifact.');
+      await expect(page.locator('#tag-status')).toHaveText('Changes save immediately.');
       await expect(page.locator(`[data-action=edit-tag][data-tag-id="${created.id}"]`)).toHaveCount(0);
       expect((await (await api.get(`/api/artifacts/${first.id}`)).json()).tags).toHaveLength(1);
       expect((await (await api.get(`/api/artifacts/${second.id}`)).json()).tags).toHaveLength(0);
@@ -373,7 +373,7 @@ test('tag changes persist with clear pending, local failure and retry feedback w
       await expect(modal.locator('#tag-delete-error')).toBeHidden();
       await modal.locator('#tag-edit-confirm-delete').click();
       await expect(modal).not.toBeVisible();
-      await expect(page.locator('#tag-status')).toHaveText('Tag deleted from your library.');
+      await expect(page.locator('#tag-status')).toHaveText('Changes save immediately.');
       remaining.delete(created.id);
       for (const artifact of [first, second]) expect((await (await api.get(`/api/artifacts/${artifact.id}`)).json()).tags).toHaveLength(0);
       await page.screenshot({ path: test.info().outputPath(`tag-deleted-${colorScheme}.png`) });
