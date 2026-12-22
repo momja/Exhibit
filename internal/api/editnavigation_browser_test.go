@@ -106,7 +106,7 @@ func TestEditNavigationBrowser(t *testing.T) {
 			check(`(innerWidth < 860 ? document.querySelector('.app-header-back').textContent.includes('Settings') : document.querySelector('.app-header-back').textContent.includes('Search')) && new URLSearchParams(location.search).get('return_to').includes('visible=29')`, "library entry preserves the loaded view")
 			check(`document.querySelector('.app-header-actions').getBoundingClientRect().bottom <= document.querySelector('header').getBoundingClientRect().bottom && document.querySelector('header').getBoundingClientRect().bottom <= document.querySelector('.settings-layout').getBoundingClientRect().top`, "header actions stay inside the bar and above the editor")
 			eval(`document.getElementById('title').value='Navigation renamed'; document.getElementById('title').dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('save-button').click();`)
-			wait(`document.getElementById('status').textContent.includes('Saved') && document.getElementById('save-button').disabled === true`)
+			wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved' && document.getElementById('save-button').disabled === true`)
 			check(`location.pathname.endsWith('/edit') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`, "saving remains in the editor")
 			leaveViaBack()
 			wait(`document.querySelectorAll('.card').length === 29 && scrollY > 0`)
