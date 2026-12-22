@@ -854,6 +854,46 @@ for (const answered of [false, true]) {
   });
 }
 
+// A load may have brought a document with unsaved input of its own, which
+// the banner never offered to discard.
+for (const status of [409, 401]) {
+  test(`a load withdraws the reload offered for a ${status} until the frame says which document it shows`, async () => {
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status }] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { frame, postFromFrame, byId, answerCheck, loadDocument, advance } = page;
+    const button = () => byId("state-changed-reload");
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame(counted("4", "3"));
+    await settle();
+    const offered = button();
+    assert.equal(offered.getAttribute("aria-disabled"), "false");
+
+    await loadDocument("second");
+    assert.equal(button().getAttribute("aria-disabled"), "true");
+    await assistiveClick(offered);
+    await assistiveClick(button());
+    await settle();
+    assert.equal(frame.contentWindow, original);
+    assert.equal(reloads, 0);
+    await answerCheck();
+    assert.equal(byId("state-changed-banner").hidden, true, "the new document holds no refused edits");
+
+    await loadDocument("first");
+    await answerCheck();
+    assert.equal(button().getAttribute("aria-disabled"), "false", "the refused document is offered again");
+    await loadDocument("silent");
+    await advance(15000);
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"), "a frame that never answers");
+    await loadDocument("third");
+    assert.equal(button().getAttribute("aria-disabled"), "true", "each load is asked afresh");
+    await answerCheck();
+    assert.equal(byId("state-changed-banner").hidden, true);
+  });
+}
+
 test("a refusal the frame never places is held after a while, and the page reload offered", async () => {
   const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
   let reloads = 0;

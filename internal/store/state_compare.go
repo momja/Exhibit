@@ -76,35 +76,37 @@ func (m StateMatch) check(ctx context.Context, tx *sql.Tx, id string, principal 
 // the predecessor it names is gone, or has come back after a change made since.
 // Only its receipt tells the two apart: two people who each count 3 to 4 send
 // the same value from the same predecessor, and only the first counted. A
-// receipt older than a week counts for nothing, pruned yet or not.
-func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) (bool, error) {
+// receipt older than a week counts for nothing, pruned yet or not. Receipts
+// belong to the person saving, not to the rows they save to, which a shared
+// board's editors have in common and a change of sharing mode swaps.
+func (e StateEdit) applied(ctx context.Context, tx *sql.Tx, id string, saver ViewerID) (bool, error) {
 	if e.Write == "" {
 		return false, nil
 	}
 	var found bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM artifact_state_writes
 		WHERE artifact_id=? AND user_id=? AND write_id=? AND saved_at >= datetime('now', ?))`,
-		id, principal, e.Write, stateWriteReceiptAge).Scan(&found)
+		id, saver, e.Write, stateWriteReceiptAge).Scan(&found)
 	return found, err
 }
 
 // stateWriteReceiptAge is how long a receipt is kept: a week, seven times as
 // long as a page keeps resending one edit (web/gallery/detail.js), so a device
 // whose clock was set back still finds it, and short enough that a
-// principal's receipts stay few.
+// person's receipts stay few.
 const stateWriteReceiptAge = "-7 days"
 
-func (e StateEdit) recordReceipt(ctx context.Context, tx *sql.Tx, id string, principal ViewerID) error {
+func (e StateEdit) recordReceipt(ctx context.Context, tx *sql.Tx, id string, saver ViewerID) error {
 	if e.Write == "" {
 		return nil
 	}
 	// Pruned first, so an edit resent under an expired name records afresh.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM artifact_state_writes
-		WHERE artifact_id=? AND user_id=? AND saved_at < datetime('now', ?)`, id, principal, stateWriteReceiptAge); err != nil {
+		WHERE artifact_id=? AND user_id=? AND saved_at < datetime('now', ?)`, id, saver, stateWriteReceiptAge); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO artifact_state_writes (artifact_id, user_id, write_id)
-		VALUES (?, ?, ?)`, id, principal, e.Write)
+		VALUES (?, ?, ?)`, id, saver, e.Write)
 	return err
 }
 
@@ -113,7 +115,7 @@ func (e StateEdit) recordReceipt(ctx context.Context, tx *sql.Tx, id string, pri
 func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID, artifactID string, edit StateEdit) error {
 	return s.writeStateAsViewer(ctx, viewer, artifactID, edit.Version, func(tx *sql.Tx, principal ViewerID) error {
 		if edit.Expected != nil {
-			if done, err := edit.applied(ctx, tx, artifactID, principal); err != nil || done {
+			if done, err := edit.applied(ctx, tx, artifactID, viewer); err != nil || done {
 				return err
 			}
 			if err := edit.Expected.check(ctx, tx, artifactID, principal, edit.Key); err != nil {
@@ -132,7 +134,7 @@ func (s *SQLiteStore) CompareStateAsViewer(ctx context.Context, viewer ViewerID,
 		if err != nil {
 			return err
 		}
-		return edit.recordReceipt(ctx, tx, artifactID, principal)
+		return edit.recordReceipt(ctx, tx, artifactID, viewer)
 	})
 }
 

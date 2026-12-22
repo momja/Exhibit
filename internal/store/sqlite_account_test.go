@@ -152,7 +152,7 @@ var accountTables = map[string]accountTable{
 		"cascades from users(id), which is what signs the account out everywhere rather than in one browser",
 		"SELECT COUNT(*) FROM sessions WHERE user_id = ?1"},
 	"artifact_state_writes": {reachTrigger,
-		"migration 074's artifact_state_writes_user_delete on users, like artifact_state, including receipts on another owner's artifact; " +
+		"migration 075's artifact_state_writes_user_delete on users, like artifact_state, including receipts on another owner's artifact; " +
 			"receipts for a deleted artifact also cascade from artifacts(id)",
 		"SELECT COUNT(*) FROM artifact_state_writes WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"artifact_state": {reachTrigger,

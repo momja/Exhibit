@@ -96,7 +96,7 @@ func TestCompareStateRefusesASecondEditWithTheSameValue(t *testing.T) {
 	assert.ErrorIs(t, compare(unnamed), ErrStateChanged, "an edit with no name cannot claim an earlier one")
 }
 
-// Receipts are kept a week, so a principal's stay few.
+// Receipts are kept a week, so a person's stay few.
 func TestCompareStateForgetsOldReceipts(t *testing.T) {
 	ctx := context.Background()
 	f := newSharedFixture(t, ShareStateOwn)
@@ -122,4 +122,27 @@ func TestCompareStateForgetsOldReceipts(t *testing.T) {
 		"and recorded afresh once it saves")
 	require.NoError(t, compare(StateEdit{Key: text("b"), Value: text("1"), Expected: &StateMatch{}, Write: "new"}))
 	assert.Equal(t, 3, receipts(), "the receipt from six days ago is kept")
+}
+
+// A receipt belongs to the person who saved, not to the rows they saved to:
+// everyone on a shared board writes its owner's rows, and changing the sharing
+// mode moves a recipient to other rows between two sends of one edit.
+func TestCompareStateReceiptsBelongToTheSaver(t *testing.T) {
+	ctx := context.Background()
+	f := newSharedFixture(t, ShareStateShared)
+	s, id := f.s, f.artifactID
+	text := func(v string) *string { return &v }
+	edit := func(value string) StateEdit {
+		return StateEdit{Key: text("count"), Value: text(value), Expected: &StateMatch{}, Write: "1"}
+	}
+
+	require.NoError(t, s.CompareStateAsViewer(ctx, ViewerID(bob), id, edit("4")))
+	assert.ErrorIs(t, s.CompareStateAsViewer(ctx, ViewerID(alice), id, edit("5")), ErrStateChanged,
+		"another person's edit of the same name is not this one")
+
+	require.NoError(t, s.UpdateArtifact(ctx, alice, id, map[string]any{"share_state_mode": ShareStateOwn}))
+	require.NoError(t, s.CompareStateAsViewer(ctx, ViewerID(bob), id, edit("4")), "a resend after the mode changed")
+	his, err := s.GetStateAsViewer(ctx, ViewerID(bob), id)
+	require.NoError(t, err)
+	assert.Empty(t, his, "the edit already saved to the board, so it is not applied to his own rows")
 }

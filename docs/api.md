@@ -610,9 +610,9 @@ See [conditional data edits](home-widgets.md#browser-concurrency) for the
 `expected` object and clear semantics. A mismatch returns 409 with
 `state_changed`. A client may resend an edit whose response it lost: a
 conditional PUT or DELETE may carry `"write"`, a name of up to 64 bytes it
-keeps for every send of that edit. The server keeps the names of committed
-edits for a week, and a repeat under one of them succeeds without changing
-anything. Legacy edits without a precondition remain unconditional.
+keeps for every send of that edit and never uses for another, such as a random
+UUID. The server keeps the names of each person's committed edits for a week,
+and their repeat under one of them succeeds without changing anything. Legacy edits without a precondition remain unconditional.
 
 `GET /api/artifacts/:id/state/events` streams notices for the same rows
 using authenticated `fetch` without an SSE ticket. Refetch on `ready`

@@ -57,7 +57,9 @@ liveArtifactFrame()?.addEventListener('load', () => {
   // listening, and a change notice for it would have gone unanswered. One
   // resync once the shim is listening closes that window.
   resyncState();
-  checkStateDocument();
+  // The document held may be gone, so nothing is offered until the frame says.
+  if (stateWriteBlocked) awaitStateDocument();
+  else checkStateDocument();
 });
 function currentPreviewRequest(request) {
   return request?.frame === liveArtifactFrame() && request.generation === previewGeneration;
@@ -158,7 +160,8 @@ let nextStateDocumentCheck = 0;
 // A refusal for a document the host has not confirmed is on screen. The
 // frame may have navigated itself to that document since the last check
 // answered, so it may be the one held, until the next answer says. The frame
-// has STATE_DOCUMENT_ANSWER_MS from the first such refusal to answer.
+// has STATE_DOCUMENT_ANSWER_MS from the first such refusal to answer. A load
+// while edits are held is the same: the document held may be gone.
 let stateRefusalUnplaced = false;
 let stateRefusalTimedOut = false;
 let stateRefusalTimer = null;
@@ -170,8 +173,8 @@ const stateMessage = stateBanner?.querySelector('.banner-body span');
 const stateChangedText = stateMessage?.textContent;
 let stateReload = document.getElementById('state-changed-reload');
 const stateReloadText = document.getElementById('state-changed-reload-label')?.textContent;
-// What a click on the banner's button does: null while a refusal awaits the
-// frame's answer, { page: true } to reload the page, or { doc } to replace the
+// What a click on the banner's button does: null while a refusal, or a load
+// under a hold, awaits the frame's answer, { page: true } to reload the page, or { doc } to replace the
 // frame, discarding that document's held edits (none when doc is undefined);
 // `held` counts the refused documents. Kept while that stays the same, and
 // replaced, with the button itself, when it changes.
@@ -189,12 +192,21 @@ function stateDocumentName(value) {
 function holdLocalEdits(doc, signedOut = false) {
   if (!refusedStateDocuments.has(doc)) refusedStateDocuments.set(doc, signedOut);
   if (doc === liveStateDocument) return showHeldEdits();
+  if (!stateRefusalTimedOut) return awaitStateDocument();
+  // The frame had its time to answer, so the page reload stays offered.
   checkStateDocument();
-  // A frame that never answers (one that navigated to a page without the
-  // shim) may still show the refused edits. Only the person can decide to
-  // reload past them, and only the whole page can be reloaded then.
-  if (!stateRefusalUnplaced) {
+  offerStateReload();
+}
+
+// Asks the frame which document it shows, offering no reload until it says.
+// A frame that never answers (one that navigated to a page without the shim)
+// may still show refused edits. Only the person can decide to reload past
+// them, and only the whole page can be reloaded then.
+function awaitStateDocument() {
+  checkStateDocument();
+  if (!stateRefusalUnplaced || stateRefusalTimedOut) {
     stateRefusalUnplaced = true;
+    stateRefusalTimedOut = false;
     stateRefusalTimer = setTimeout(() => {
       stateRefusalTimedOut = true;
       showHeldEdits();
@@ -218,7 +230,7 @@ function heldEditsNeedPageReload() {
 }
 
 // The banner's button says which reload its click will do, and is
-// aria-disabled while a refusal awaits the frame's answer.
+// aria-disabled while the host awaits the frame's answer.
 function offerStateReload() {
   const held = refusedStateDocuments.size;
   let offer = null;
