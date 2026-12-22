@@ -17,7 +17,7 @@ const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mod
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
 // attributes, listeners and the shape of a rect.
-function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null } = {}) {
+function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null, motion = { matches: false } } = {}) {
   storage ??= null;
   const elements = new Map();
   const documentListeners = {};
@@ -64,7 +64,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
       releasePointerCapture() { el.captured = null; },
       contains(other) { return other === el; },
       querySelector(selector) {
-        // No canvases (the static glow) unless a test is watching the light's frames.
+        // No canvases (no light) unless a test is watching the light's frames.
         if (selector.startsWith('.')) return frames && selector.startsWith('.modify-glow-') ? fakeCanvas() : null;
         return page.byId(selector.slice(1));
       },
@@ -155,9 +155,9 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
         },
     innerWidth: width,
     innerHeight: height,
-    // Only the pointer query has an answer a test can change; the glow's
-    // reduced-motion query stays false, so the glow draws nothing here either way.
-    matchMedia: (query) => ({ matches: query.includes('pointer: fine') ? finePointer : false }),
+    // A test can change the pointer and reduced-motion answers.
+    matchMedia: (query) => query.includes('reduced-motion') ? motion
+      : { matches: query.includes('pointer: fine') ? finePointer : false },
     // A test watching the light gets the frames it asks for, to run by hand.
     requestAnimationFrame: frames ? (callback) => frames.push({ callback, cancelled: false }) : () => 1,
     cancelAnimationFrame: frames ? (id) => { if (frames[id - 1]) frames[id - 1].cancelled = true; } : () => {},
@@ -1036,6 +1036,25 @@ test('the picture follows the reply row when it grows', async () => {
   foot.rect = { left: 0, top: 700 - 140, width: 390, height: 140, right: 390, bottom: 700 };
   bounds.callback([]);
   assert.equal(drawn(stage).y, before.y - 60, 'up by exactly what the row grew');
+});
+
+test('under reduced motion the light is drawn still, and follows the setting', async () => {
+  const frames = [];
+  let changed;
+  const motion = { matches: true, addEventListener(type, fn) { changed = fn; }, removeEventListener() {} };
+  const page = await loadShell({ frames, motion });
+  const running = () => frames.filter((entry) => !entry.cancelled).length;
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  await page.byId('modify-conversation-open').fire('click');
+  assert.equal(running(), 0, 'nothing animates');
+  assert.equal(page.byId('modify-glow').classList.contains('modify-glow-settling'), false,
+    'the light does not wait for a move that never happens');
+  motion.matches = false;
+  changed();
+  assert.equal(running(), 1, 'motion allowed again: the light runs');
+  motion.matches = true;
+  changed();
+  assert.equal(running(), 0, 'and stops at once');
 });
 
 test('the light steps aside when a question lifts the picture', async () => {

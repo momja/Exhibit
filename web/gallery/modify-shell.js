@@ -323,10 +323,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   function settleGlow() {
+    // Under reduced motion the artifact is already where it is going.
+    if (motion?.matches) return;
     elements.glow?.classList?.add('modify-glow-settling');
     clearTimeout(settleTimer);
     // The stage's transitionend lays out again and shows the light; this is
-    // the fallback for a move that ends without one (reduced motion, no change).
+    // the fallback for a move that ends without one (no change).
     settleTimer = setTimeout(showGlow, SURFACE_SETTLE_MS);
   }
 
@@ -772,9 +774,10 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // its stops wandering and its brightness travelling so the colour flows. It
   // enters from the bottom edge up both sides to meet at the top.
   //
-  // Under prefers-reduced-motion, and where a canvas is unavailable, the light
-  // is a static edge drawn by the stylesheet instead: motion supplements the
-  // words and controls, it is never the only way to know what happened.
+  // Under prefers-reduced-motion it is the same light in the same place, held
+  // still and drawn only when the layout changes: motion supplements the words
+  // and controls, it is never the only way to know what happened.
+  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const glow = createEdgeGlow();
 
   function createEdgeGlow() {
@@ -784,9 +787,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const contexts = canvases.map((canvas) => {
       try { return canvas?.getContext?.('2d') || null; } catch { return null; }
     });
-    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-    const draws = !reduced && contexts.every(Boolean) && typeof window.requestAnimationFrame === 'function' && typeof contexts[0].createConicGradient === 'function';
-    if (!draws) container?.classList?.add('modify-glow-static');
+    const draws = contexts.every(Boolean) && typeof window.requestAnimationFrame === 'function';
+    const still = () => Boolean(motion?.matches);
 
     // Pastels wash out over an artifact; the same hues, deeper.
     const palette = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
@@ -901,12 +903,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         width: box.width + 2 * GLOW_GAP_PX, height: box.height + 2 * GLOW_GAP_PX };
       const radius = Math.min(corner + GLOW_GAP_PX, rect.width / 2, rect.height / 2);
       const perimeterLength = 2 * (rect.width + rect.height) - 8 * radius + 2 * Math.PI * radius;
-      const elapsed = enteredAt ? now - enteredAt : SETTLE_MS;
+      const held = still();
+      const elapsed = enteredAt && !held ? now - enteredAt : SETTLE_MS;
       const reveal = 1 - Math.pow(1 - clamp(elapsed / REVEAL_MS, 0, 1), 3);
       // A capture's pulse is the same swell the entrance uses, briefly, so a
       // mark registers in the light as well as in the ink.
-      const pulse = Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
-      const swell = 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working ? 0.15 : 0);
+      const pulse = held ? 0 : Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
+      const swell = 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working && !held ? 0.15 : 0);
       layers.forEach((layer, index) => {
         const context = contexts[index];
         if (!context) return;
@@ -918,19 +921,21 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         context.restore?.();
         context.save?.();
         clipOutside(context, size, box, Math.max(0, radius - GLOW_GAP_PX));
-        const gradient = context.createConicGradient(
+        // A browser without conic gradients gets one of the hues all round.
+        const gradient = context.createConicGradient?.(
           (run / RUN_LAP_S) * Math.PI * 2,
           rect.x + rect.width / 2,
           rect.y + rect.height / 2
         );
         const stops = palette.length;
-        for (let stop = 0; stop <= stops; stop++) {
+        for (let stop = 0; gradient && stop <= stops; stop++) {
           const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin(run * (0.5 + 0.13 * stop) + stop * 1.9) : 0;
           // The last stop is the first one again, so the gradient has no seam.
-          const alpha = 0.55 + 0.45 * Math.sin(run * 0.8 + (stop % stops) * 1.7);
+          // A still light is even: a dim stretch would never brighten.
+          const alpha = held ? 1 : 0.55 + 0.45 * Math.sin(run * 0.8 + (stop % stops) * 1.7);
           gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${palette[stop % stops]},${alpha.toFixed(3)})`);
         }
-        context.strokeStyle = gradient;
+        context.strokeStyle = gradient || `rgb(${palette[0]})`;
         context.globalAlpha = layer.alpha;
         context.lineCap = 'round';
         context.lineJoin = 'round';
@@ -968,15 +973,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         draw(now);
       }
       // The light runs for as long as Modify is lit and it can be seen. A
-      // hidden page animates nothing, and reduced motion never gets here (the
-      // stylesheet's still edge).
-      if (lit && !hidden && !unseen) frame = window.requestAnimationFrame(tick);
+      // hidden page animates nothing, and neither does reduced motion.
+      if (lit && !hidden && !unseen && !still()) frame = window.requestAnimationFrame(tick);
       else lastTick = 0;
     }
 
     function schedule() {
       if (!draws || frame || !lit || hidden || unseen) return;
-      frame = window.requestAnimationFrame(tick);
+      if (still()) draw(clock());
+      else frame = window.requestAnimationFrame(tick);
     }
 
     function stop() {
@@ -984,6 +989,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       frame = 0;
       lastTick = 0;
     }
+
+    // The setting can change while Modify is open.
+    listen(motion, 'change', () => {
+      stop();
+      schedule();
+    });
 
     return {
       measure,
@@ -1006,7 +1017,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         schedule();
       },
       pulse() {
-        if (!draws || !lit || hidden) return;
+        if (!draws || !lit || hidden || still()) return;
         pulsedAt = clock();
         schedule();
       },
