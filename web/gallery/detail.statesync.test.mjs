@@ -1567,28 +1567,31 @@ test("a write that names no document is not sent, and the page reload is offered
   }
 });
 
-test("a press never discards a document that starts while the preview is fetched", async () => {
-  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
-  const { frame, window, postFromFrame, byId, answerCheck, startDocument } = page;
-  await answerCheck();
-  mockPreview(page);
-  const original = frame.contentWindow;
-  await postFromFrame(counted("4", "3"));
-  await settle();
-  const pending = deferred();
-  const fetch = window.apiFetch;
-  window.apiFetch = async (...args) => {
-    await pending.promise;
-    return fetch(...args);
-  };
-  const reloading = assistiveClick(byId("state-changed-reload"));
-  await startDocument("second");
-  await answerCheck();
-  pending.resolve();
-  await reloading;
-  await settle();
-  assert.equal(frame.contentWindow, original);
-});
+for (const held of [true, false]) for (const answers of [true, false]) {
+  test(`a press on the ${held ? "conflict" : "data changed"} banner never discards a document that starts while the preview is fetched${answers ? "" : ", even one yet to say its name"}`, async () => {
+    const page = await loadDetail({ slowCheck: true, responses: held ? [{ ok: false, status: 409 }] : [] });
+    const { frame, window, postFromFrame, byId, answerCheck, startDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame(held ? counted("4", "3") : synced(1, false));
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, false);
+    const pending = deferred();
+    const fetch = window.apiFetch;
+    window.apiFetch = async (...args) => {
+      await pending.promise;
+      return fetch(...args);
+    };
+    const reloading = assistiveClick(byId("state-changed-reload"));
+    await startDocument("second");
+    if (answers) await answerCheck();
+    pending.resolve();
+    await reloading;
+    await settle();
+    assert.equal(frame.contentWindow, original);
+  });
+}
 
 test("a hold for a session that ended reloads the page, since the frame cannot", async () => {
   const page = await loadDetail({ responses: [{ ok: false, status: 401 }] });

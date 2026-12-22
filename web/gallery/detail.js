@@ -175,10 +175,10 @@ let stateReload = document.getElementById('state-changed-reload');
 const stateReloadText = document.getElementById('state-changed-reload-label')?.textContent;
 // What a click on the banner's button does: null while a refusal, or a load
 // under a hold, awaits the frame's answer, { page: true } to reload the page, or { doc } to replace the
-// frame, discarding that document's held edits (none when doc is undefined);
-// `held` counts the refused documents. Kept while that stays the same, and
+// frame while it shows that document, held or not; `held` counts the refused
+// documents. Kept while that stays the same, and
 // replaced, with the button itself, when it changes.
-let stateReloadOffer = { doc: undefined, held: 0 };
+let stateReloadOffer = { doc: null, held: 0 };
 // When it was made, on the clock events are stamped with.
 let stateReloadOfferedAt = 0;
 // The Space press under way: the offer it began under, and when.
@@ -236,7 +236,7 @@ function offerStateReload() {
   let offer = null;
   if (!stateRefusalUnplaced || stateRefusalTimedOut) {
     offer = stateWriteBlocked && heldEditsNeedPageReload() ? { page: true, held }
-      : { doc: stateWriteBlocked ? liveStateDocument : undefined, held };
+      : { doc: liveStateDocument, held };
   }
   const same = offer && stateReloadOffer ? offer.page === stateReloadOffer.page &&
     offer.doc === stateReloadOffer.doc && offer.held === stateReloadOffer.held : offer === stateReloadOffer;
@@ -679,16 +679,15 @@ window.addEventListener('message', function (e) {
   if (stateBanner && d.changed > 0 && !d.live) stateBanner.hidden = false;
 });
 
-// Only the state banner can authorize discarding a failed edit, and only the
-// edits of the document it offered to discard. Check again just before
-// replacing the frame in case a write raced the preview request. A refusal not
-// yet placed may be the frame's own, so ask the frame again and decide once
-// the preview has been fetched. A document that has taken the held one's place
-// meanwhile lifts the hold, and is not the one offered.
-function refreshArtifact(discarding) {
+// Only the state banner can authorize discarding a failed edit, and only by
+// the offer that was pressed: a refusal or another document on screen makes a
+// new one. Check again just before replacing the frame in case either came
+// while the preview was fetched. A refusal not yet placed may be the frame's
+// own, so ask the frame again and decide once the preview has been fetched.
+function refreshArtifact(offer) {
   const generation = previewGeneration;
   const canReplace = () => generation === previewGeneration && !pendingStateWrites && !stateRefusalUnplaced &&
-    (discarding === undefined ? !stateWriteBlocked : liveStateDocument === discarding);
+    (offer ? offer === stateReloadOffer && !pendingStateDocumentCheck : !stateWriteBlocked);
   if (stateRefusalUnplaced) checkStateDocument();
   else if (!canReplace()) return Promise.resolve('failed');
   return refreshPreview(liveArtifactFrame(), ID, canReplace);
@@ -696,10 +695,10 @@ function refreshArtifact(discarding) {
 
 // The state banner, network approvals and URL imports use the same refresh
 // as a saved Modify turn. Only the latter already has its own action notice.
-async function reloadArtifact({ discarding } = {}) {
+async function reloadArtifact(offer) {
   const status = document.getElementById('al-status');
   status.textContent = msg('detail.reload.reloading');
-  const answer = await refreshArtifact(discarding);
+  const answer = await refreshArtifact(offer);
   if (answer === 'requested') {
     if (stateBanner && !stateWriteBlocked) stateBanner.hidden = true;
     status.textContent = '';
@@ -721,7 +720,7 @@ function offerReload(status, message) {
   const reload = document.createElement('button');
   reload.type = 'button';
   reload.textContent = msg('detail.reload.button');
-  reload.addEventListener('click', reloadArtifact);
+  reload.addEventListener('click', () => reloadArtifact());
   status.appendChild(reload);
 }
 
@@ -763,7 +762,7 @@ function replaceStateReload() {
 
 function pressStateReload(offer, at) {
   if (!offer || offer !== stateReloadOffer || at < stateReloadOfferedAt) return;
-  if (!offer.page) return reloadArtifact({ discarding: offer.doc });
+  if (!offer.page) return reloadArtifact(offer);
   // Reloading the page discards every edit in it, so it waits for the saves
   // under way, and is dropped if one of them is refused.
   if (pendingStateWrites) stateReloadAfterSaves = offer;

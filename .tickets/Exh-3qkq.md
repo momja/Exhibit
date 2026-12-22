@@ -35,7 +35,7 @@ Only state_changed, version_changed and a real access change mean the frame must
 - A retried save whose first attempt committed is accepted; a second, independent edit with the same value and predecessor is still a conflict.
 - No request through api.js is sent as a different user than the one the page was rendered for, including a retried save, a resync read and the change stream.
 - A real conflict holds edits whether it arrives before or after the frame's own load event.
-- The banner's reload never discards the edits of a document other than the one it offered when the press began, nor edits still being saved. The one exception, a tap whose click the browser creates after the offer changed once the touch had ended, is tracked in Exh-adsx.
+- The banner's reload never discards the edits of a document other than the one it offered when the press began, nor edits still being saved. Two exceptions are tracked separately: a tap whose click the browser creates after the offer changed once the touch had ended (Exh-adsx), and a frame that loaded an older shim after a server rollback, before its load event or first save (Exh-xsfm).
 - Open pages keep saving across a server restart.
 - A real conflict (saved data changed elsewhere, a new version, a changed access policy) still holds edits and shows the banner.
 - Reproduction scenarios re-run in a real browser against the built server.
