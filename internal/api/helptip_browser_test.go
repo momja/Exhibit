@@ -98,6 +98,11 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 				b.check(`!document.querySelector('.help-tip[open]') && document.activeElement === ` + link)
 			}
 			open("security-panel", "permissions-help")
+			b.check(`(() => {
+				const summary = document.getElementById('security-summary'), box = summary.getBoundingClientRect();
+				const link = document.querySelector('#security-panel .help-tip-link').getBoundingClientRect();
+				return summary.contains(document.elementFromPoint(link.left + 10, box.bottom - 1));
+			})()`)
 			open("actions-panel", "actions-help")
 
 			// A refreshed panel brings a new link to the same tip.
@@ -105,6 +110,14 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
 			b.wait(`!oldLink.isConnected && !!document.querySelector('#actions-panel .help-tip-link')`)
 			open("actions-panel", "actions-help")
+
+			// Refreshed behind an open tip, the panel still gets focus back.
+			b.eval(`window.oldLink = document.querySelector('#actions-panel .help-tip-link'); oldLink.focus(); oldLink.click();
+				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
+			b.wait(`!oldLink.isConnected && !!document.querySelector('#actions-panel .help-tip-link')`)
+			b.check(`document.getElementById('actions-help').open`)
+			b.run(chromedp.KeyEvent(kb.Escape))
+			b.check(`document.activeElement === document.querySelector('#actions-panel .help-tip-link')`)
 		})
 	}
 }

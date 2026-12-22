@@ -2113,7 +2113,7 @@
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. First sentence."
   },
   "templates.edit.permissionsSitesTitle": {
-    "message": "Sites need your approval",
+    "message": "You choose which sites it can contact",
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the first point."
   },
   "templates.edit.permissionsSitesCopy": {
@@ -2785,7 +2785,7 @@
     "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Heading of the third point."
   },
   "templates.modify.penOffCopy": {
-    "message": "You can’t scroll the artifact or press its buttons while the pen is on. Your marks stay when you turn it off.",
+    "message": "Taps and scrolling don’t reach the artifact while the pen is on. Your marks stay when you turn it off.",
     "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Third point."
   },
   "templates.modify.penHelpLimit": {
@@ -4109,7 +4109,7 @@
     "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Heading of the first point."
   },
   "templates.actionSettings.helpApproveCopy": {
-    "message": "If the artifact’s code changes, its actions stop until you approve them again.",
+    "message": "Actions run only while the artifact uses the code you approved. Review and approve new code before its actions can run.",
     "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. First point."
   },
   "templates.actionSettings.helpAgentsTitle": {
