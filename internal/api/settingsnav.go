@@ -1,6 +1,8 @@
 package api
 
 import (
+	"strings"
+
 	"github.com/momja/Exhibit/internal/messages"
 )
 
@@ -9,8 +11,11 @@ import (
 // (a count, a status, a warning). The template renders a row's label from
 // the vocabulary the section heading already uses; this view supplies the
 // group titles and the values, computed once, here, so the markup stays
-// dumb. Values the server cannot know yet (saved-data keys, stored files)
-// stay blank until the page scripts fill them in — never a guess.
+// dumb. Values the server cannot know yet (stored files) stay blank until
+// the page scripts fill them in — never a guess. The permissions value is
+// composed by permissionsValue below; edit.js mirrors that one rule when
+// it recomputes the same row live, so server and script cannot drift
+// into different answers.
 type settingsNavView struct {
 	Groups        []settingsNavGroup
 	ThemeControls themeControls
@@ -35,10 +40,43 @@ type settingsNavRow struct {
 	ValueID string
 }
 
-func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved int, inferenceApproved bool, controls themeControls, tagNames []string, hasWidget, hasHome bool, versions int, showActions bool, actions *actionSettings) settingsNavView {
+// permissionsValue is the one rule for the Permissions row, most
+// important first: sites awaiting a decision, then open network access
+// (both attention), then whatever is actually allowed — sites, AI, and
+// the count of other allowed features — and only when nothing at all is
+// allowed, that it asks first. otherFeatures counts downloads, clipboard,
+// external links, camera, microphone and location (AI names itself).
+func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved bool) (string, bool) {
+	switch {
+	case unapproved > 0:
+		return messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), true
+	case networkUnrestricted:
+		return messages.Text(loc, "server.api.settingsNav.anySite"), true
+	}
+	parts := []string{}
+	if allowlist > 0 {
+		parts = append(parts, messages.Text(loc, "server.api.settingsNav.site", "count", allowlist))
+	}
+	if inferenceApproved {
+		parts = append(parts, messages.Text(loc, "server.api.settingsNav.aiToken"))
+	}
+	if otherFeatures > 0 {
+		parts = append(parts, messages.Text(loc, "server.api.settingsNav.featureCount", "count", otherFeatures))
+	}
+	if len(parts) == 0 {
+		return messages.Text(loc, "server.api.settingsNav.asksFirst"), false
+	}
+	return strings.Join(parts, " · "), false
+}
+
+func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved bool, controls themeControls, tagNames []string, hasWidget, hasHome bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {
 	appearance := messages.Text(loc, "server.api.settingsNav.notSupported")
 	if controls.SupportsThemes {
-		appearance = themeName(loc, controls.EffectiveLook)
+		if controls.Look == "" {
+			appearance = messages.Text(loc, "server.api.settingsNav.libraryLook", "theme", themeName(loc, controls.LibraryLook))
+		} else {
+			appearance = themeName(loc, controls.Look)
+		}
 	}
 
 	tags := messages.Text(loc, "server.api.settingsNav.none")
@@ -51,15 +89,16 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 		tags = messages.Text(loc, "server.api.settingsNav.tagMore", "first", tagNames[0], "count", len(tagNames)-1)
 	}
 
-	permissions, attention := messages.Text(loc, "server.api.settingsNav.asksFirst"), false
-	if unapproved > 0 {
-		permissions, attention = messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), true
-	} else if networkUnrestricted {
-		permissions, attention = messages.Text(loc, "server.api.settingsNav.anySite"), true
-	} else if allowlist > 0 && inferenceApproved {
-		permissions = messages.Text(loc, "server.api.settingsNav.siteAI", "count", allowlist)
-	} else if allowlist > 0 {
-		permissions = messages.Text(loc, "server.api.settingsNav.site", "count", allowlist)
+	permissions, attention := permissionsValue(loc, networkUnrestricted, allowlist, unapproved, otherFeatures, inferenceApproved)
+
+	state := ""
+	switch {
+	case stateProtected:
+		state = messages.Text(loc, "server.api.settingsNav.stateProtected")
+	case stateKnown && stateCount > 0:
+		state = messages.Text(loc, "server.api.settingsNav.keyCount", "count", stateCount)
+	case stateKnown:
+		state = messages.Text(loc, "server.api.settingsNav.empty")
 	}
 
 	actionValue, actionAttention := "", false
@@ -100,7 +139,7 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 			withID(row("security-panel", "ph-shield-check", permissions, attention), "security-summary-text"),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupData"), Rows: []settingsNavRow{
-			withID(row("state-panel", "ph-database", "", false), "state-summary-text"),
+			withID(row("state-panel", "ph-database", state, false), "state-summary-text"),
 			row("assets-panel", "ph-hard-drives", "", false),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupWidgets"), Rows: []settingsNavRow{

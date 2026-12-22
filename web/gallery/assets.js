@@ -22,3 +22,15 @@ document.getElementById('assets-panel')?.addEventListener('click', async event =
     status.classList.add('error');
   }
 });
+
+// With nothing stored there is nothing to export: the empty state is the
+// notice plus Import. The rows partial decides, after every refresh.
+function syncAssetTransfers() {
+  const dying = !!document.querySelector('#assets-rows .assets-empty');
+  const exportButton = document.getElementById('assets-export');
+  const help = document.getElementById('assets-transfer-help');
+  if (exportButton) exportButton.hidden = dying;
+  if (help) help.hidden = dying;
+}
+document.getElementById('assets-rows')?.addEventListener('htmx:after:swap', syncAssetTransfers);
+syncAssetTransfers();

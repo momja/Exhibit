@@ -13,11 +13,12 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 .settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-8);align-items:start}
 .settings-index{min-width:0}
 .settings-title{margin-bottom:var(--space-4)}
-.settings-title .field-label{display:block;margin-bottom:var(--space-2)}
+.settings-title-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-2)}
+.settings-title-head .field-label{margin:0}
 .settings-title input[type=text]{width:100%;min-height:var(--control-height);line-height:1.4;padding:7px 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink)}
 .settings-title input[type=text]:focus{border-color:var(--brand-blue)}
-.settings-nav-group{margin-bottom:var(--space-2)}
-.settings-nav-group-title{font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-muted);padding:var(--space-2) var(--space-4) var(--space-1)}
+.settings-nav-group{margin-bottom:0}
+.settings-nav-group-title{font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-muted);padding:10px var(--space-4) 2px}
 .settings-nav-row{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);color:var(--color-ink);text-decoration:none}
 .settings-nav-row:hover{background:var(--color-hover-fill)}
 .settings-nav-row[aria-current="true"]{background:var(--color-accent-tint)}
@@ -30,7 +31,7 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 .settings-nav-attention{flex:0 0 auto;color:var(--color-warn-strong);font-size:1rem;line-height:1}
 .settings-nav-unsaved{flex:0 0 auto;font-size:.75rem;font-weight:600;color:var(--color-danger-ink)}
 .settings-nav-chevron{flex:0 0 auto;color:var(--color-faint)}
-.settings-delete{margin-top:var(--space-6);padding-top:var(--space-5);border-top:1px solid var(--color-hairline)}
+.settings-delete{margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--color-hairline)}
 .settings-delete .editor-delete{color:var(--color-danger)}
 .settings-delete .editor-delete:hover{color:var(--color-danger-hover);border-color:var(--color-danger);background:var(--color-danger-tint)}
 .settings-section{background:var(--color-panel);border-radius:10px;padding:20px;box-shadow:var(--shadow-panel);min-width:0;scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
@@ -63,7 +64,7 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 /* --- section bodies: security, state, artifact source, gallery widget --
  * Only the edit page's own spacing and each section body's layout live
  * here; the shared panel-body spacing comes from components.css. */
-.security-body{display:flex;flex-direction:column;gap:var(--space-5)}
+.security-body{display:flex;flex-direction:column;gap:var(--space-5);max-width:40rem}
 .security-body h3{font-size:.875rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft);margin-bottom:var(--space-3)}
 .security-features{border-top:1px solid var(--color-hairline);padding-top:var(--space-5)}
 .features-hint{margin-bottom:var(--space-3)}
@@ -279,9 +280,9 @@ input.state-input{max-width:340px}
 /* The artifact's themes wrap into a grid (the library's own picker keeps
  * its scrolling strip); "follow the library" stands apart above them. */
 #presentation-panel .appearance-strip{overflow-x:visible}
-#presentation-panel .appearance-choices{flex-wrap:wrap;width:auto}
-#presentation-panel .appearance-choice{flex:1 1 7rem;max-width:10rem}
-#presentation-panel .library-choice{flex:1 1 100%;max-width:none}
+#presentation-panel .appearance-choices{display:grid;grid-template-columns:repeat(auto-fill,minmax(6.5rem,1fr));width:auto}
+#presentation-panel .library-choice{grid-column:1/-1}
+@media(min-width:860px){#presentation-panel .appearance-choices{grid-template-columns:repeat(4,1fr)}}
 #presentation-panel .library-choice .theme-preview{flex-direction:row;align-items:center;gap:var(--space-3);height:auto;min-height:2.75rem;padding:var(--space-3) var(--space-4);border-style:dashed}
 #presentation-panel .form-help{margin:0;text-wrap:balance}
 .theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
@@ -296,10 +297,16 @@ input.state-input{max-width:340px}
 #actions-panel:has(#actions-panel-body:empty):not(:has(h2)){display:none}
 #actions-panel-body{display:grid;gap:var(--space-3);overflow-wrap:anywhere}
 #actions-panel-body>*{min-width:0;margin:0}
-.action-status-line{font-weight:600}
+.action-status-line{font-weight:600;font-size:1rem}
+#actions-panel-body .panel-body{display:grid;gap:var(--space-4)}
+.action-definition{display:grid;gap:2px}
+.action-warning{background:var(--color-warn-tint);border:1px solid var(--color-warn-tint-border);border-radius:var(--radius-md);padding:var(--space-3);color:var(--color-warn-ink)}
 #actions-panel-body .row,.action-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .action-source summary{list-style:none}
 .action-source summary::-webkit-details-marker{display:none}
 .action-source pre{max-height:18rem;overflow:auto;background:var(--color-ground);padding:var(--space-3)}
 .action-definition{border-top:1px solid var(--color-hairline);padding-top:var(--space-3)}
 #actions-panel:has(#action-protected) ~ #state-panel :is(.state-add,.state-danger-actions,#state-save,#state-cancel){display:none}
+
+.assets-transfer-buttons{margin-top:var(--space-4)}
+.assets-transfers .form-help{margin-top:var(--space-2)}

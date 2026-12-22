@@ -29,11 +29,19 @@ export function hasEditorChanges() {
 }
 
 // The settings index marks the row of every section with unsaved edits, so
-// it asks which registered sections are dirty rather than only whether any
-// is. Names are the registerEditorSection names ('artifact', 'state',
+// it asks which areas are dirty rather than only whether any is. A section
+// may report finer areas with dirtyAreas() (the artifact registration does:
+// title, source, permissions, appearance and glance are separate rows);
+// sections without one report their registration name ('state',
 // 'home-screen').
-export function dirtyEditorSections() {
-  return [...sections.entries()].filter(([, section]) => section.isDirty()).map(([name]) => name);
+export function dirtyEditorAreas() {
+  const areas = [];
+  for (const [name, section] of sections) {
+    if (!section.isDirty()) continue;
+    if (section.dirtyAreas) areas.push(...section.dirtyAreas());
+    else areas.push(name);
+  }
+  return areas;
 }
 
 export function waitForEditorSave() {

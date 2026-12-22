@@ -1308,6 +1308,14 @@ func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID 
 	return state, rows.Err()
 }
 
+func (s *SQLiteStore) CountStateKeys(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM artifact_state WHERE artifact_id=? AND user_id=? AND "+ownedArtifact("artifact_state"),
+		artifactID, int64(userID), int64(ownerID)).Scan(&count)
+	return count, err
+}
+
 func (s *SQLiteStore) SetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key, value string) error {
 	return s.mutateVersionedState(ctx, ownerID, artifactID, userID, &key, &value, 0)
 }

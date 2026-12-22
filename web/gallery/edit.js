@@ -121,7 +121,9 @@ function themeName(look) {
 function renderPresentationPanel() {
   const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  summary.textContent = themeChoices ? themeName(look) : msg('settingsNav.notSupported');
+  summary.textContent = !themeChoices ? msg('settingsNav.notSupported')
+    : !artifactLook ? msg('settingsNav.libraryLook', { theme: themeName(libraryLook) })
+    : themeName(look);
   const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
   if (selected) selected.checked = true;
 }
@@ -316,6 +318,8 @@ function renderSecurityPanel() {
 
   const summaryEl = document.getElementById('security-summary-text');
   const navRow = document.querySelector('[data-settings-row="security-panel"]');
+  // One rule, mirrored from permissionsValue in settingsnav.go: awaiting
+  // sites, then open access (both attention), then whatever is allowed.
   let attention = false;
   if (unapproved.length > 0) {
     summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length });
@@ -323,12 +327,13 @@ function renderSecurityPanel() {
   } else if (networkUnrestricted) {
     summaryEl.textContent = msg('settingsNav.anySite');
     attention = true;
-  } else if (allowlist.length > 0) {
-    summaryEl.textContent = inferenceApproved
-      ? msg('settingsNav.siteAI', { count: allowlist.length })
-      : msg('settingsNav.site', { count: allowlist.length });
   } else {
-    summaryEl.textContent = msg('settingsNav.asksFirst');
+    const parts = [];
+    if (allowlist.length > 0) parts.push(msg('settingsNav.site', { count: allowlist.length }));
+    if (inferenceApproved) parts.push(msg('settingsNav.aiToken'));
+    const others = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved].filter(Boolean).length;
+    if (others > 0) parts.push(msg('settingsNav.featureCount', { count: others }));
+    summaryEl.textContent = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
   }
   navRow?.classList.toggle('is-attention', attention);
   const attentionIcon = navRow?.querySelector('[data-settings-attention]');
@@ -435,7 +440,13 @@ async function save() {
     status.textContent = resp.status === 409
       ? msg("edit.sourceChangedElsewhereYourEditsAre")
       : msg("edit.saveFailed", { reason: data.error || resp.statusText });
-    showSection('source-panel');
+    // Take the person to the section the refusal concerns: a conflict is
+    // about the source, an origin refusal about permissions. Anything
+    // else (a generic or network failure) is already explained by the
+    // header status, so stay where they are.
+    const refusal = String(data.error || '').toLowerCase();
+    if (resp.status === 409) showSection('source-panel');
+    else if (/origin|site|network|allowlist/.test(refusal)) showSection('security-panel');
     return false;
   }
   if ('body' in payload) document.getElementById('body').dataset.revision = data.artifact?.source_revision;
@@ -791,8 +802,26 @@ const widgetPanel = (function() {
   };
 })();
 
+// Which settings rows hold the artifact registration's unsaved edits:
+// exactly the areas whose working copy differs from the confirmed
+// snapshot, so the index marks one row for one change (and the title
+// field itself for a title change).
+function artifactDirtyAreas() {
+  const areas = [];
+  const draft = artifactDraft();
+  if (draft.title !== savedArtifact.title) areas.push('title');
+  if (draft.body !== savedArtifact.body || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) areas.push('source-panel');
+  const permissionKeys = ['allowlist', 'unapproved', 'blocked', 'forgotten', 'downloadsApproved', 'clipboardApproved', 'linksApproved', 'cameraApproved', 'microphoneApproved', 'geolocationApproved', 'inferenceApproved', 'networkUnrestricted'];
+  if (permissionKeys.some(key => JSON.stringify(draft[key]) !== JSON.stringify(savedArtifact[key])) ||
+      networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty ||
+      geolocationApprovedDirty || inferenceApprovedDirty || draft.forgotten.length > 0) areas.push('security-panel');
+  if (draft.artifactLook !== savedArtifact.artifactLook) areas.push('presentation-panel');
+  if (widgetPanel?.isDirty()) areas.push('widget-panel');
+  return areas;
+}
+
 savedArtifact = artifactDraft();
-registerEditorSection('artifact', {isDirty: artifactDirty, save, discard: discardArtifact, saveMessage: () => document.getElementById('status').textContent});
+registerEditorSection('artifact', {isDirty: artifactDirty, dirtyAreas: artifactDirtyAreas, save, discard: discardArtifact, saveMessage: () => document.getElementById('status').textContent});
 renderSecurityPanel();
 // Legacy entry links can use the same-origin referrer on their first request.
 // Record the server's validated answer in the URL before a reload or bookmark.

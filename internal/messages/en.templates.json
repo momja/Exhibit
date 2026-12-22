@@ -1960,10 +1960,6 @@
     "message": "Export assets (ZIP)",
     "description": "On a tool's edit page. Button that downloads the tool's stored files as a ZIP."
   },
-  "templates.edit.exportAssetsHelp": {
-    "message": "Downloads all saved files and a manifest of their source URLs and content types.",
-    "description": "On a tool's edit page. Help under that button."
-  },
   "templates.edit.exportData": {
     "message": "Export data (JSON)",
     "description": "On a tool's edit page. Button that downloads the tool's saved data as a JSON file."
@@ -1991,10 +1987,6 @@
   "templates.edit.importAssetsAria": {
     "message": "Import stored assets (ZIP)",
     "description": "On a tool's edit page. Accessible label of the hidden file input for that ZIP."
-  },
-  "templates.edit.importAssetsHelp": {
-    "message": "Replaces saved files with files from a ZIP exported from this artifact.",
-    "description": "On a tool's edit page. Help under that button."
   },
   "templates.edit.importData": {
     "message": "Import data (JSON)",
@@ -2089,8 +2081,8 @@
     "description": "On a tool's edit page. Error when the tag controls failed to reload."
   },
   "templates.edit.tagStatus": {
-    "message": "Tags save automatically when you add or remove them.",
-    "description": "On a tool's edit page. Note under the tags."
+    "message": "Changes save immediately.",
+    "description": "Status line at the top of the Tags section in artifact settings, telling the owner tag changes do not wait for the header Save button."
   },
   "templates.edit.tags": {
     "message": "Tags",
@@ -3212,8 +3204,8 @@
     "description": "In a tool's permissions popover (the status icons on its card and page). Permission line. {count} is the number of allowed sites."
   },
   "templates.partials.noAssets": {
-    "message": "This artifact stores no assets of its own.",
-    "description": "On the edit page, shown when the tool has no stored files."
+    "message": "No stored files.",
+    "description": "Empty state of the stored files list in artifact settings when the artifact holds no files of its own."
   },
   "templates.partials.noTags": {
     "message": "This artifact has no tags.",
@@ -4179,5 +4171,9 @@
   "templates.settingsNav.label": {
     "message": "Artifact settings",
     "description": "Accessible name of the artifact settings index navigation on the edit page."
+  },
+  "templates.edit.assetsTransferHelp": {
+    "message": "Export downloads a ZIP with a manifest of the files and their source URLs. Import replaces the files with an exported ZIP.",
+    "description": "One line under the Export and Import buttons in the stored files section of artifact settings."
   }
 }

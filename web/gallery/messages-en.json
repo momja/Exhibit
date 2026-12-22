@@ -2711,11 +2711,6 @@
     "other": "{count} sites",
     "description": "Value in the artifact settings index for permissions, how many sites the artifact may contact. {count} is the number."
   },
-  "settingsNav.siteAI": {
-    "one": "{count} site · AI",
-    "other": "{count} sites · AI",
-    "description": "Value in the artifact settings index for permissions when sites are allowed and AI access is allowed too. {count} is the number of sites."
-  },
   "settingsNav.anySite": {
     "message": "Any site",
     "description": "Value in the artifact settings index for permissions when the artifact may contact any website without asking."
@@ -2759,5 +2754,18 @@
   "settingsNav.defaultGlance": {
     "message": "Default",
     "description": "Value in the artifact settings index when no custom gallery glance is saved."
+  },
+  "settingsNav.aiToken": {
+    "message": "AI",
+    "description": "Token in the artifact settings index permissions value when AI access is allowed, joined with other allowed things by a middle dot."
+  },
+  "settingsNav.featureCount": {
+    "one": "{count} feature",
+    "other": "{count} features",
+    "description": "Part of the artifact settings index permissions value counting allowed features other than AI. {count} is the number."
+  },
+  "settingsNav.libraryLook": {
+    "message": "Library · {theme}",
+    "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
   }
 }

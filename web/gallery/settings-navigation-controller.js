@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { dirtyEditorSections } from './editor-session.js';
+import { dirtyEditorAreas } from './editor-session.js';
 import { formatList, msg } from './messages.js';
 
 // The settings shell: an index of section links beside (wide) or above
@@ -17,31 +17,31 @@ import { formatList, msg } from './messages.js';
 //     exhibit:section-shown from the section element. That event replaces
 //     every details-toggle dependency (editor mounting, the saved-data
 //     load, the Home Screen refresh): consumers listen for it, and on
-//     connect they also read document.body.dataset.currentSettingsSection, which
-//     is set before the event fires, so load order cannot strand them.
+//     connect they also read document.body.dataset.currentSettingsSection,
+//     which is set before the event fires, so load order cannot strand
+//     them.
 //   - Unsaved edits survive moving around: sections are only hidden, never
 //     re-rendered, so no editor loses its buffer.
+//   - The Actions section and its row exist only once the panel has
+//     content (a manifest, protection, or the server-disabled state). An
+//     artifact with none hides both, a save that adds a manifest reveals
+//     them, and a deep link to the hidden section falls back like an
+//     unknown fragment.
 //
 // The phone header's back control is borrowed while a section is open: it
-// reads "Settings" and returns to the index with a pushed entry (never a
-// page leave, even on a direct deep link). Wide, it keeps its server label
-// and leaves the page as it always did.
+// reads "Settings" and returns to the index without ever leaving the page.
+// If the section was opened from the index in this session it goes back in
+// history (so Forward reopens the section); on a direct deep link, where
+// no index entry sits behind it, it replaces the current entry instead.
+// Wide, it keeps its server label and leaves the page as it always did.
 export default class SettingsNavigationController extends Controller {
   static targets = ['index'];
-
-  // Registered editor sections and the settings rows they belong to. The
-  // artifact registration covers the title, source, permissions, theme and
-  // glance together, so its rows share its marker; state and Home Screen
-  // save through their own registrations.
-  static dirtyMarks = {
-    'artifact': ['presentation-panel', 'security-panel', 'widget-panel', 'source-panel'],
-    'state': ['state-panel'],
-    'home-screen': ['home-screen'],
-  };
 
   connect() {
     this.sections = [...this.element.querySelectorAll('.settings-section')];
     this.sectionIDs = new Set(this.sections.map(section => section.id));
+    this.available = new Set(this.sectionIDs);
+    this.syncActionsVisibility();
     this.wide = window.matchMedia('(min-width: 860px)');
     this.backLink = document.querySelector('.app-header-back');
     this.backLabel = this.backLink?.querySelector('.app-header-back-label');
@@ -55,7 +55,7 @@ export default class SettingsNavigationController extends Controller {
     window.addEventListener('hashchange', () => this.syncFromURL(true), { signal });
     document.body.addEventListener('exhibit:show-section', event => {
       const id = event.detail?.id;
-      if (this.sectionIDs.has(id)) this.openSection(id, true);
+      if (this.available.has(id)) this.openSection(id, true);
     }, { signal });
     document.body.addEventListener('exhibit:editor-changed', () => this.markUnsaved(), { signal });
     this.element.addEventListener('htmx:after:swap', event => this.syncRowValues(event), { signal });
@@ -64,7 +64,9 @@ export default class SettingsNavigationController extends Controller {
 
     this.element.classList.add('settings-nav-on');
     this.current = this.sectionFromURL();
+    this.openedFromIndex = !this.current;
     this.apply();
+    if (this.current) this.alignSection();
     this.markUnsaved();
     this.syncRowValues();
   }
@@ -75,16 +77,30 @@ export default class SettingsNavigationController extends Controller {
     document.body.dataset.currentSettingsSection = '';
   }
 
+  // Actions joins the available sections only when its panel carries the
+  // status carrier the server renders with real content. Returns whether
+  // availability changed, so a showing section that vanished falls back.
+  syncActionsVisibility() {
+    if (!this.sectionIDs.has('actions-panel')) return false;
+    const hasContent = !!document.querySelector('#actions-panel-body [data-action-status]');
+    const was = this.available.has('actions-panel');
+    if (hasContent) this.available.add('actions-panel');
+    else this.available.delete('actions-panel');
+    const row = this.element?.querySelector('[data-settings-row="actions-panel"]');
+    if (row) row.hidden = !hasContent;
+    return hasContent !== was;
+  }
+
   sectionFromURL() {
     const id = location.hash.slice(1);
-    return this.sectionIDs.has(id) ? id : null;
+    return this.available.has(id) ? id : null;
   }
 
   // The section to show for a state: the requested one, else the source on
   // wide screens, else the index (null).
   effective(id) {
-    if (id) return id;
-    return this.wide.matches ? (this.sectionIDs.has('source-panel') ? 'source-panel' : null) : null;
+    if (id && this.available.has(id)) return id;
+    return this.wide.matches ? (this.available.has('source-panel') ? 'source-panel' : null) : null;
   }
 
   openFromClick(event) {
@@ -106,9 +122,15 @@ export default class SettingsNavigationController extends Controller {
     if (this.wide.matches || !this.current || event.defaultPrevented ||
         event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (this.openedFromIndex) {
+      // The index entry is right behind this section's; going back to it
+      // keeps Forward able to reopen the section.
+      history.back();
+      return;
+    }
     const url = new URL(location.href);
     url.hash = '';
-    history.pushState(history.state, '', url);
+    history.replaceState(history.state, '', url);
     this.show(null, { focusRow: this.current });
   }
 
@@ -120,11 +142,13 @@ export default class SettingsNavigationController extends Controller {
     // puts focus back on the row that was open, mirroring the Settings
     // back control; arriving at a section focuses its heading.
     this.show(next, refocus ? (next ? { focus: true } : { focusRow: previous }) : {});
+    if (next) this.alignSection();
   }
 
   show(id, { focus = false, focusRow = null } = {}) {
     this.current = id;
     this.apply();
+    if (!this.effective(id) && !this.wide.matches) this.openedFromIndex = true;
     if (focusRow && this.wide.matches === false) {
       this.row(focusRow)?.focus({ preventScroll: true });
     } else if (focus) {
@@ -133,8 +157,23 @@ export default class SettingsNavigationController extends Controller {
     }
   }
 
+  // Every section starts at the same offset below the pinned header,
+  // however it was reached: a native fragment jump measures before the
+  // controller has hidden the other sections, so align explicitly.
+  alignSection() {
+    const shown = this.effective(this.current);
+    const section = this.sections.find(candidate => candidate.id === shown);
+    if (!section) return;
+    const header = document.querySelector('.app-header')?.getBoundingClientRect().height || 0;
+    const top = section.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, Math.max(0, top - header - 12));
+  }
+
   apply() {
     const shown = this.effective(this.current);
+    // A section that became unavailable (Actions lost its content) falls
+    // back instead of stranding the current pointer on a hidden panel.
+    if (this.current && !this.available.has(this.current)) this.current = null;
     for (const section of this.sections) section.hidden = section.id !== shown;
     const index = this.indexTarget;
     if (index) index.hidden = !this.wide.matches && !!shown;
@@ -179,9 +218,12 @@ export default class SettingsNavigationController extends Controller {
   }
 
   markUnsaved() {
+    // Areas are fragment ids ('security-panel'), the title's own marker
+    // ('title'), or a registered section name for the two sections that
+    // save entirely on their own ('state', 'home-screen').
     const dirty = new Set();
-    for (const name of dirtyEditorSections()) {
-      for (const id of SettingsNavigationController.dirtyMarks[name] || []) dirty.add(id);
+    for (const area of dirtyEditorAreas()) {
+      dirty.add(area === 'state' ? 'state-panel' : area === 'home-screen' ? 'home-screen' : area);
     }
     for (const marker of this.element.querySelectorAll('[data-settings-unsaved]')) {
       marker.hidden = !dirty.has(marker.dataset.settingsUnsaved);
@@ -227,8 +269,8 @@ export default class SettingsNavigationController extends Controller {
           : status === 'disabled' ? msg('settingsNav.disabled') : msg('settingsNav.reviewRequired');
         this.setAttention('actions-panel', status === 'review');
       }
+      if (this.syncActionsVisibility() && event) this.apply();
     }
     if (event) this.markUnsaved();
   }
 }
-

@@ -491,6 +491,7 @@
   {{if not .Loaded}}
     <p class="form-help">{{msg "templates.partials.loadingAssets"}}</p>
   {{else if .Assets}}
+    <p class="form-help">{{msg "templates.edit.assetsHelp"}} {{msg "templates.edit.assetsImmediate"}}</p>
     <p class="form-help">{{msg "templates.partials.assetsCount" "count" (len .Assets) "bytes" (number .TotalBytes)}}</p>
     <p class="form-help">{{msg "templates.edit.assetsDeleteHelp"}}</p>
     {{range .Assets}}
@@ -503,7 +504,7 @@
       </div>
     {{end}}
   {{else}}
-    <p class="form-help">{{msg "templates.partials.noAssets"}}</p>
+    <p class="form-help assets-empty">{{msg "templates.partials.noAssets"}}</p>
   {{end}}
 </div>
 {{end}}

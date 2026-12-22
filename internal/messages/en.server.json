@@ -2442,11 +2442,6 @@
     "other": "{count} sites",
     "description": "Value in the artifact settings index for permissions, how many sites the artifact may contact. {count} is the number."
   },
-  "server.api.settingsNav.siteAI": {
-    "one": "{count} site · AI",
-    "other": "{count} sites · AI",
-    "description": "Value in the artifact settings index for permissions when sites are allowed and AI access is allowed too. {count} is the number of sites."
-  },
   "server.api.settingsNav.tagMore": {
     "message": "{first} +{count}",
     "description": "Value in the artifact settings index for tags when more than two are attached. {first} is the first tag name; {count} is how many more there are."
@@ -2507,5 +2502,31 @@
   "server.api.settingsNav.groupSourceHistory": {
     "message": "Source & history",
     "description": "Group heading in the artifact settings index on the edit page, grouping related sections."
+  },
+  "server.api.settingsNav.aiToken": {
+    "message": "AI",
+    "description": "Token in the artifact settings index permissions value when AI access is allowed, joined with other allowed things by a middle dot."
+  },
+  "server.api.settingsNav.featureCount": {
+    "one": "{count} feature",
+    "other": "{count} features",
+    "description": "Part of the artifact settings index permissions value counting allowed features other than AI. {count} is the number."
+  },
+  "server.api.settingsNav.libraryLook": {
+    "message": "Library · {theme}",
+    "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
+  },
+  "server.api.settingsNav.keyCount": {
+    "one": "{count} key",
+    "other": "{count} keys",
+    "description": "Value in the artifact settings index counting the artifact's saved-data keys. {count} is the number."
+  },
+  "server.api.settingsNav.empty": {
+    "message": "Empty",
+    "description": "Value in the artifact settings index when the artifact has no saved data."
+  },
+  "server.api.settingsNav.stateProtected": {
+    "message": "Protected",
+    "description": "Value in the artifact settings index when saved data is protected by approved actions and cannot be edited here."
   }
 }

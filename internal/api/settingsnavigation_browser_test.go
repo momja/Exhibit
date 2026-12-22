@@ -120,6 +120,12 @@ func TestSettingsNavigationBrowser(t *testing.T) {
 				}
 				forward()
 				wait(shown("tags-panel"))
+				// The section was opened from the index, so the Settings
+				// back control goes back in history: Forward reopens it.
+				eval(`document.querySelector('.app-header-back').click()`)
+				wait(indexShown)
+				forward()
+				wait(shown("tags-panel"))
 			} else {
 				wait(shown("source-panel"))
 			}
@@ -137,8 +143,12 @@ func TestSettingsNavigationBrowser(t *testing.T) {
 			if width < 860 {
 				eval(`document.querySelector('.app-header-back').click()`)
 				wait(indexShown)
-				check(`location.pathname.endsWith('/edit') && document.body.dataset.currentSettingsSection === ''`,
+				check(`location.pathname.endsWith('/edit') && document.body.dataset.currentSettingsSection === '' && location.hash === ''`,
 					"Settings back on a direct link stays on the page, on the index")
+				// The deep-link entry was replaced, so browser Back leaves
+				// the editor instead of reopening the section.
+				back()
+				wait(`location.pathname === '/search'`)
 			}
 		})
 	}

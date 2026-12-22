@@ -32,7 +32,7 @@
           </label>
           {{end}}
         {{end}}
-        {{if not .Protected}}<p class="form-help">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
+        {{if not .Protected}}<p class="form-help action-warning">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
       {{else}}
         <p>{{msgHTML "templates.actionSettings.checkSource" "declaration" (tag "code" "exhibit-actions") "script" (tag "code" "exhibit-handlers")}}</p>
       {{end}}

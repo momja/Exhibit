@@ -492,11 +492,25 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "load action settings", err)
 		return
 	}
+	// The index row names the saved-data count before the inspector's cold
+	// load; protected data reads as protected instead of a count. A count
+	// query only — values can be megabytes each.
+	stateCount, stateKnown := 0, false
+	if actionView == nil || !actionView.Protected {
+		stateCount, err = ro.cfg.Store.CountStateKeys(r.Context(), store.OwnerID(ownerID), id, store.ViewerID(ownerID))
+		if err != nil {
+			serverError(w, r, "gallery edit state count", err)
+			return
+		}
+		stateKnown = true
+	}
 	page, err := renderEditPage(a, decisions, library, src, ro.widgetSource(r, a), ro.pageCredentials(r), ro.renderURLs(r), canGenerate, generateHint, versions, editorReturn(r, a), editPageInstance{
 		InferenceEnabled: ro.cfg.Inference.Enabled(),
 		HostedActions:    ro.cfg.Actions != nil,
 		ActionSettings:   actionView,
 		LibraryLook:      libraryLook,
+		StateKeys:        stateCount,
+		StateKnown:       stateKnown,
 	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
@@ -1571,6 +1585,10 @@ type editPageInstance struct {
 	// LibraryLook is the owner's default presentation (mct-4egj), resolved
 	// by the caller via GetLibraryLook. Empty inherits to Folio.
 	LibraryLook string
+	// StateKeys/StateKnown are the saved-data key count for the index row,
+	// counted by the caller (see galleryEdit); unknown stays blank.
+	StateKeys  int
+	StateKnown bool
 }
 
 type themeControls struct {
@@ -1594,6 +1612,19 @@ func newThemeControls(src, look, libraryLook string, available bool, hint string
 		CanRunAgent:    available,
 		GenerateHint:   hint,
 	}
+}
+
+// otherFeatures counts the allowed feature grants the Permissions index
+// value names as a count (AI names itself separately). See
+// permissionsValue in settingsnav.go.
+func otherFeatures(a *store.Artifact) int {
+	n := 0
+	for _, allowed := range []bool{a.DownloadsApproved, a.ClipboardApproved, a.LinksApproved, a.CameraApproved, a.MicrophoneApproved, a.GeolocationApproved} {
+		if allowed {
+			n++
+		}
+	}
+	return n
 }
 
 func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library []*store.Tag, src, widgetSrc string, creds pageCredentials, urls renderURLs, canGenerate bool, generateHint string, versions []store.Version, navigation editNavigation, instance ...editPageInstance) (string, error) {
@@ -1637,7 +1668,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HasHome:             hasHome,
 		ThemeControls:       controls,
 		TagPanel:            tagPanel,
-		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), a.InferenceApproved, controls, tagNames, widgetSrc != "", hasHome, len(versions), showActions, navActions),
+		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), otherFeatures(a), a.InferenceApproved, controls, tagNames, widgetSrc != "", hasHome, len(versions), showActions, navActions, inst.StateKeys, inst.StateKnown, inst.ActionSettings != nil && inst.ActionSettings.Protected),
 		Versions:            newVersionViews(creds.locale(), versions),
 		Presets:             color.Presets,
 		DownloadsApproved:   a.DownloadsApproved,

@@ -114,6 +114,9 @@ func TestHostedActionsBrowser(t *testing.T) {
 	poll(`document.querySelector('#note').value===''`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(".r-del"), inFrame)))
 	waitRuns(t, tab, frame, 1, "the app-only removal works from the form")
+	// The protected-data check above left the editor on Saved data; reopen
+	// Actions before pausing from it.
+	require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-settings-row="actions-panel"]').click()`)))
 	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel .btn-sec")), chromedp.KeyEvent(kb.Enter),
 		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel .action-status-text').textContent.includes('Paused') &&
 			!document.querySelector('#actions-panel').hidden && document.querySelector('#actions-panel [role=status]').textContent === 'Actions paused.'`, chromedp.WithPollingTimeout(5*time.Second))))

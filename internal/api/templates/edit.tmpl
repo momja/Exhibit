@@ -30,7 +30,10 @@
          on a phone the index is the page's home; on wider screens the
          same column stands beside the open section. */}}
     <div class="settings-title">
-      <label class="field-label" for="title">{{msg "templates.edit.artifactTitle"}}</label>
+      <div class="settings-title-head">
+        <label class="field-label" for="title">{{msg "templates.edit.artifactTitle"}}</label>
+        <span class="settings-nav-unsaved" data-settings-unsaved="title" hidden>{{msg "templates.settingsNav.unsaved"}}</span>
+      </div>
       <input type="text" id="title" value="{{.Title}}">
     </div>
     <nav class="settings-nav" aria-label="{{msg "templates.settingsNav.label"}}">{{template "settingsNav" .SettingsNav}}</nav>
@@ -226,25 +229,17 @@
   <section class="settings-section" id="assets-panel" aria-labelledby="assets-panel-title">
     <h2 id="assets-panel-title" tabindex="-1">{{msg "templates.edit.storedAssets"}}</h2>
     <div class="panel-body">
-      <p class="form-help">
-        {{msg "templates.edit.assetsHelp"}} {{msg "templates.edit.assetsImmediate"}}
-      </p>
       <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
-      <span id="assets-status" class="text-sm muted" role="status"></span>
-      <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="assets-export" aria-describedby="assets-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportAssets"}}</button>
-        <div>
-          <p class="form-help" id="assets-export-help">{{msg "templates.edit.exportAssetsHelp"}}</p>
+      <div class="assets-transfers">
+        <div class="btn-row assets-transfer-buttons">
+          <button type="button" class="btn btn-sm btn-sec" id="assets-export"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportAssets"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="assets-import"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importAssets"}}</button>
+          <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.importAssetsAria"}}" hidden>
           <span id="assets-export-status" class="text-sm muted" role="status"></span>
-        </div>
-      </div>
-      <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="assets-import" aria-describedby="assets-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importAssets"}}</button>
-        <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.importAssetsAria"}}" hidden>
-        <div>
-          <p class="form-help" id="assets-import-help">{{msg "templates.edit.importAssetsHelp"}}</p>
           <span id="assets-import-status" class="text-sm muted" role="status"></span>
+          <span id="assets-status" class="text-sm muted" role="status"></span>
         </div>
+        <p class="form-help" id="assets-transfer-help">{{msg "templates.edit.assetsTransferHelp"}}</p>
       </div>
     </div>
   </section>
@@ -415,7 +410,7 @@ let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
            aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
         <label class="appearance-choice library-choice">
           <input type="radio" name="artifact-look" value="" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
-          <span class="theme-preview">
+          <span class="theme-preview" data-gallery-theme="{{.LibraryLook}}">
             <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> {{msg "templates.edit.library"}}</span>
             <strong id="library-theme-name">{{themeName .LibraryLook}}</strong>
           </span>
