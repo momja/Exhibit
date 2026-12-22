@@ -22,7 +22,7 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 .settings-title textarea:focus{border-color:var(--brand-blue)}
 .settings-nav-group{margin-bottom:0}
 .settings-nav-group-title{font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-muted);padding:10px var(--space-4) 2px}
-.settings-nav-row{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);color:var(--color-ink);text-decoration:none}
+.settings-nav-row{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4));display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding:var(--space-3) var(--space-4);border-radius:var(--radius-lg);color:var(--color-ink);text-decoration:none}
 .settings-nav-row:hover{background:var(--color-hover-fill)}
 .settings-nav-row[aria-current="true"]{background:var(--color-accent-tint)}
 .settings-nav-icon{flex:0 0 auto;font-size:1.125rem;color:var(--color-muted)}
@@ -63,11 +63,12 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 #status{font-size:0.8125rem;color:var(--color-ink-mid)}
 #scan-result{margin-top:12px;background:var(--color-subtle);border:1px solid var(--color-hairline);border-radius:6px;padding:12px;font-size:0.8125rem;display:none}
 #scan-result code{background:var(--color-ground);padding:1px 5px;border-radius:3px}
+#scan-result h3:focus{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
 
 /* --- section bodies: security, state, artifact source, gallery widget --
  * Only the edit page's own spacing and each section body's layout live
  * here; the shared panel-body spacing comes from components.css. */
-.security-body{display:flex;flex-direction:column;gap:var(--space-5);max-width:40rem}
+.security-body{display:flex;flex-direction:column;gap:var(--space-5);max-width:48rem}
 .security-body h3{font-size:.875rem;line-height:1.5;font-weight:600;color:var(--color-ink-soft);margin-bottom:var(--space-3)}
 .security-features{border-top:1px solid var(--color-hairline);padding-top:var(--space-5)}
 .features-hint{margin-bottom:var(--space-3)}
@@ -123,7 +124,7 @@ input[type=checkbox].feature-switch:checked::before{left:21px;background:var(--c
 .state-row:first-child{border-top:none}
 .state-row.is-deleted .state-key{text-decoration:line-through;opacity:.6}
 .state-row-head{display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-3)}
-.state-key-toggle{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;min-width:0;min-height:44px;padding:var(--space-1) var(--space-2);margin:calc(var(--space-1) * -1) calc(var(--space-2) * -1);border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.state-key-toggle{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;min-width:0;min-height:44px;padding:var(--space-1) var(--space-2);margin:calc(var(--space-1) * -1) calc(var(--space-2) * -1);border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .state-key-toggle:hover{background:var(--color-hover-fill)}
 .state-key-body{margin-top:var(--space-2)}
 .state-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-3)}
@@ -144,12 +145,12 @@ input[type=checkbox].feature-switch:checked::before{left:21px;background:var(--c
 .state-key-toggle[aria-expanded="true"] .details-caret-open,.state-record-toggle[aria-expanded="true"] .details-caret-open{display:inline}
 .state-transfers{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--color-hairline)}
 .state-transfer-buttons{flex-direction:row;margin-top:0}
-.state-transfer-buttons .btn,.assets-transfer-buttons .btn{flex:1 1 0;width:auto}
+.state-transfer-buttons .btn,.assets-transfer-buttons .btn{flex:1 1 0;width:auto;white-space:nowrap}
 .state-transfer-status:empty,.asset-transfer-status:empty{display:none}
 .state-transfer-status{margin-top:var(--space-2)}
 .state-row.is-deleted .state-row-head{flex-wrap:wrap}
 .state-row.is-deleted .state-key{flex:1 1 10rem;min-width:0}
-.state-record-toggle{display:flex;align-items:center;flex:1 1 auto;min-width:0;min-height:44px;padding:var(--space-1) var(--space-2);border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;font-weight:600;text-align:left;cursor:pointer}
+.state-record-toggle{display:flex;align-items:center;gap:var(--space-2);flex:1 1 auto;min-width:0;min-height:44px;padding:var(--space-1) var(--space-2);border:0;border-radius:var(--radius-md);background:transparent;color:inherit;font:inherit;font-weight:600;text-align:left;cursor:pointer}
 .state-record-toggle:hover{background:var(--color-hover-fill)}
 .state-record-name{overflow-wrap:anywhere}
 .state-record-body{padding-left:var(--space-3);border-left:2px solid var(--color-hairline);margin-left:var(--space-2);display:flex;flex-direction:column;gap:var(--space-2)}
@@ -349,6 +350,11 @@ input.state-input{max-width:340px}
 .action-definition{display:grid;gap:2px}
 .action-warning{background:var(--color-warn-tint);border:1px solid var(--color-warn-tint-border);border-radius:var(--radius-md);padding:var(--space-3);color:var(--color-warn-ink)}
 #actions-panel-body .row,.action-source summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.action-access{border:0;padding:0;margin:0;min-width:0;display:grid;gap:var(--space-3)}
+.action-access legend{padding:0}
+.action-source summary{gap:var(--space-2)}
+#actions-panel-body .btn-row{flex-direction:row;align-items:center}
+.action-pending{margin-inline-start:var(--space-2);white-space:nowrap}
 .action-source summary{list-style:none}
 .action-source summary::-webkit-details-marker{display:none}
 .action-source{min-width:0;max-width:100%}
@@ -366,7 +372,8 @@ input.state-input{max-width:340px}
 }
 /* The footer's #status duplicates the header's save outcome word for
  * word: keep it for scripts and screen readers, out of sight. */
-.editor-status-line{visibility:hidden}
+.editor-status-line{display:none}
+.editor-status-line[data-show="true"]{display:block}
 #versions-panel{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
 #version-viewer-slot{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
 .version-viewer-what:focus{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
@@ -383,16 +390,49 @@ input.state-input{max-width:340px}
 /* One row at phone widths: status, then icon buttons (labels return when
  * there is room), secondary to the header Save. */
 @media(max-width:640px){
-  .state-savebar{flex-wrap:nowrap;gap:var(--space-2);padding:var(--space-2) var(--space-3)}
-  .state-savebar .state-savebar-label{display:none}
-  .state-savebar .btn{flex:0 0 auto;width:auto;min-width:44px;padding-inline:var(--space-2)}
-  .state-savebar #state-status{flex:1 1 auto}
+  .state-savebar{flex-wrap:wrap;justify-content:flex-end;gap:var(--space-2);padding:var(--space-2) var(--space-3)}
+  .state-savebar .btn{flex:0 0 auto;width:auto;min-width:44px;padding-inline:var(--space-3)}
+  .state-savebar #state-status{flex:1 1 100%}
 }
 .state-key-toggle .state-key{flex:1 1 auto;min-width:0}
 
 /* The header's save-attention message floats below the bar and would
  * cover the section heading at the top of the page: make room for it in
  * the page flow while it is showing. */
-body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-top) + 8.5rem)}
+body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-top) + var(--save-message-height,0px))}
 
 .state-transfers .form-help{margin-top:var(--space-3)}
+
+/* Index density on small phones: values share the label's line (44px
+ * targets stay), group titles tighten, so the index fits near one screen. */
+@media(max-width:480px){
+  .settings-title{margin-bottom:var(--space-3)}
+  .settings-nav-group-title{padding:5px var(--space-4) 1px;font-size:.6875rem}
+  .settings-nav-row{padding:4px var(--space-3)}
+  .settings-nav-text{flex-wrap:nowrap;gap:2px var(--space-2)}
+  .settings-nav-label{font-size:.875rem;white-space:nowrap}
+  .settings-nav-value{font-size:.8125rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .settings-nav-unsaved{font-size:.6875rem}
+}
+/* Saved-data key row at 320: caret, then name with its type below it,
+ * then delete — one grid, no wrapping heap. */
+@media(max-width:480px){
+  .state-row-head{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;column-gap:var(--space-2)}
+  .state-key-toggle{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:var(--space-2);grid-column:1;min-width:0;margin:0;padding:var(--space-1) 0}
+  .state-key-toggle .state-caret{grid-row:1;grid-column:1}
+  .state-key-toggle .state-key{grid-row:1;grid-column:2}
+  .state-key-toggle .state-type{grid-row:2;grid-column:2;justify-self:start}
+  .state-row-head>.btn{grid-column:3;grid-row:1/span 2}
+  .state-row-head>.spacer{display:none}
+  .state-row.is-deleted .state-row-head{display:flex;flex-wrap:nowrap;align-items:center}
+  .state-row.is-deleted .state-type{display:none}
+  .state-row.is-deleted .state-key{flex:1 1 auto;min-width:0}
+  .state-row.is-deleted .state-row-head .text-sm{flex:0 1 auto}
+  .state-undo{flex:0 0 auto;white-space:nowrap}
+}
+.state-body:has(.state-empty) .state-transfers{border-top:none}
+#state-retry{margin-bottom:var(--space-3)}
+
+@media(max-width:767px){
+  .state-row-head>.state-undo{flex:0 0 auto;width:auto;min-width:44px;padding-inline:var(--space-3)}
+}

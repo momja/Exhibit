@@ -44,6 +44,7 @@
     <nav class="settings-nav" aria-label="{{msg "templates.settingsNav.label"}}">{{template "settingsNav" .SettingsNav}}</nav>
     <div class="settings-delete">
       <button class="btn btn-sec editor-delete" type="button" data-delete-artifact><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.edit.delete"}}</button>
+      <p class="form-help" id="delete-status" role="alert"></p>
     </div>
   </div>
   <div class="settings-sections">
@@ -189,6 +190,8 @@
   <section class="settings-section" id="state-panel" aria-labelledby="state-panel-title">
     <h2 id="state-panel-title" tabindex="-1">{{msg "templates.edit.savedData"}}</h2>
     <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
+      <p class="form-help">{{msg "templates.edit.savedDataSyncs"}}</p>
+      <button type="button" class="btn btn-sm btn-sec" id="state-retry" hidden>{{msg "templates.home.retry"}}</button>
       <div id="state-rows"></div>
       <details class="state-add-details" id="state-add-details">
         <summary>{{template "panelCaret"}} {{msg "templates.edit.addKey"}}</summary>
@@ -213,12 +216,12 @@
       <div class="state-savebar" id="state-savebar">
         <span id="state-status" class="text-sm muted" role="status"></span>
         <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x"></i> <span class="state-savebar-label">{{msg "templates.edit.discardData"}}</span></button>
-        <button type="button" class="btn btn-sm" id="state-save" hidden aria-label="{{msg "templates.edit.saveData"}}"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.saveData"}}</span></button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-save" hidden aria-label="{{msg "templates.edit.saveData"}}"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.saveData"}}</span></button>
       </div>
       <div class="state-transfers">
         <div class="btn-row state-transfer-buttons">
-          <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportData"}}</button>
-          <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importData"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.import"}}</button>
           <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.importSavedAria"}}" hidden>
         </div>
         <p class="form-help state-transfer-status" id="state-export-status" role="status"></p>
@@ -240,10 +243,11 @@
     <h2 id="assets-panel-title" tabindex="-1">{{msg "templates.edit.storedAssets"}}</h2>
     <div class="panel-body">
       <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
+      <p class="form-help">{{msg "templates.edit.assetsCopies"}}</p>
       <div class="assets-transfers">
         <div class="btn-row assets-transfer-buttons">
-          <button type="button" class="btn btn-sm btn-sec" id="assets-export"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportAssets"}}</button>
-          <button type="button" class="btn btn-sm btn-sec" id="assets-import"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importAssets"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="assets-export"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="assets-import"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.import"}}</button>
           <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.importAssetsAria"}}" hidden>
         </div>
         <p class="form-help asset-transfer-status" id="assets-export-status" role="status"></p>
@@ -262,10 +266,10 @@
       <div id="source-network-warnings" hx-get="/partials/network-warnings?artifact={{.ID}}"
            hx-trigger="exhibit:network-warnings-changed from:body"
            hx-swap="innerHTML">{{template "networkWarnings" .NetworkWarnings}}</div>
-      <textarea id="body" aria-label="{{msg "templates.edit.artifactSource"}}" data-revision="{{.SourceRevision}}">{{.Src}}</textarea>
       <div id="scan-result" hx-get="/partials/network-approval?artifact={{.ID}}&amp;mode=edit"
            hx-trigger="exhibit:network-approval-changed from:body"
            hx-swap="innerHTML" hx-sync="this:replace"></div>
+      <textarea id="body" aria-label="{{msg "templates.edit.artifactSource"}}" data-revision="{{.SourceRevision}}">{{.Src}}</textarea>
     </div>
   </section>
 

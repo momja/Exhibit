@@ -1952,17 +1952,9 @@
     "message": "Erase current data",
     "description": "On a tool's edit page. Button that erases all the tool's saved data."
   },
-  "templates.edit.exportAssets": {
-    "message": "Export assets (ZIP)",
-    "description": "On a tool's edit page. Button that downloads the tool's stored files as a ZIP."
-  },
-  "templates.edit.exportData": {
-    "message": "Export data (JSON)",
-    "description": "On a tool's edit page. Button that downloads the tool's saved data as a JSON file."
-  },
   "templates.edit.exportHelp": {
-    "message": "Includes data from connected accounts. Leaves out credentials and unsaved edits. Review before sharing.",
-    "description": "On a tool's edit page. Help under that button."
+    "message": "Exports include connected-account data, but not credentials or unsaved edits. Review before sharing.",
+    "description": "On a tool's edit page. Help under the Export buttons for saved data."
   },
   "templates.edit.externalLinks": {
     "message": "External links",
@@ -1976,21 +1968,13 @@
     "message": "Generate glance",
     "description": "On a tool's edit page. Button that asks the agent to make a glance."
   },
-  "templates.edit.importAssets": {
-    "message": "Import assets (ZIP)",
-    "description": "On a tool's edit page. Button that replaces the stored files from a ZIP."
-  },
   "templates.edit.importAssetsAria": {
     "message": "Import stored assets (ZIP)",
     "description": "On a tool's edit page. Accessible label of the hidden file input for that ZIP."
   },
-  "templates.edit.importData": {
-    "message": "Import data (JSON)",
-    "description": "On a tool's edit page. Button that replaces the saved data from a JSON file."
-  },
   "templates.edit.importHelp": {
-    "message": "Replaces all saved data and discards unsaved data edits.",
-    "description": "On a tool's edit page. Help under that button."
+    "message": "Import replaces all saved data and unsaved edits.",
+    "description": "On a tool's edit page. Help under the Import button for saved data."
   },
   "templates.edit.importSavedAria": {
     "message": "Import saved data (JSON)",
@@ -4140,15 +4124,15 @@
     "description": "Heading of the gallery glance section in artifact settings. The glance is the read-only preview on the artifact's gallery card."
   },
   "templates.actionSettings.agentAccessNote": {
-    "message": "Access changes apply when you save.",
-    "description": "Note under the agent access choices in artifact actions, telling the owner that ticked choices are not applied until the access is saved."
+    "message": "Use Approve actions to apply access.",
+    "description": "Help under the Agent access heading in the App actions panel, before the actions are approved. The button is named Approve actions."
   },
   "templates.settingsNav.label": {
     "message": "Artifact settings",
     "description": "Accessible name of the artifact settings index navigation on the edit page."
   },
   "templates.edit.assetsTransferHelp": {
-    "message": "Use a ZIP exported from this artifact. Replaces all files.",
+    "message": "The ZIP contains the stored files and a manifest of URLs and types. Import replaces all files.",
     "description": "One line under the Export and Import buttons in the stored files section of artifact settings."
   },
   "templates.edit.newKeyType": {
@@ -4164,16 +4148,16 @@
     "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing a blank definition editor to write JSON in."
   },
   "templates.actionSettings.introReview": {
-    "message": "These change {key}. Code changes need approval again.",
-    "description": "Intro in the Actions settings before approval, naming the saved-data key ({key} is a code-formatted key name) that these actions change."
+    "message": "Actions change {key}. Approve again after code changes.",
+    "description": "First line in the App actions panel of a tool's settings page, before the owner approves. {key} is the saved-data key the actions change, shown in code type."
   },
   "templates.actionSettings.introApproved": {
     "message": "Code changes need approval again.",
     "description": "Intro in the Actions settings once these actions are approved."
   },
   "templates.actionSettings.pending": {
-    "message": "Not applied yet.",
-    "description": "Notice in the Actions settings while choices are ticked but not yet applied. The button beside it applies them."
+    "message": "Access changes pending.",
+    "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied."
   },
   "templates.edit.widgetRestoreDefault": {
     "message": "Restore default",
@@ -4182,5 +4166,37 @@
   "templates.home.backToChoices": {
     "message": "Back to choices",
     "description": "Button in the Home Screen widget editor that returns from a chosen starting path (layout or JSON) to the three choices."
+  },
+  "templates.edit.export": {
+    "message": "Export",
+    "description": "On a tool's edit page. Button that downloads saved data or stored files."
+  },
+  "templates.edit.import": {
+    "message": "Import",
+    "description": "On a tool's edit page. Button that replaces saved data or stored files from a file."
+  },
+  "templates.edit.savedDataSyncs": {
+    "message": "Saved data syncs across your devices.",
+    "description": "One line at the top of the saved data section of a tool's edit page."
+  },
+  "templates.edit.assetsCopies": {
+    "message": "Shared and downloaded copies too.",
+    "description": "One line in the stored files section of artifact settings, after the list of stored files. It warns that deleting a stored file also affects copies of the artifact that were shared or downloaded."
+  },
+  "templates.actionSettings.agentAccessNoteApproved": {
+    "message": "Use Save access to apply changes.",
+    "description": "Help under the Agent access heading in the App actions panel, once the actions are approved. The button is named Save access."
+  },
+  "templates.settingsNav.notApplied": {
+    "message": "Not applied",
+    "description": "Marker beside the Actions row in the artifact settings index when access choices are ticked but not yet applied."
+  },
+  "templates.home.discardDraft": {
+    "message": "Discard draft",
+    "description": "Button in the Home Screen choices on a tool's settings page, shown when a draft definition exists. It throws the draft away and uses the saved widget."
+  },
+  "templates.partials.firstTagHelp": {
+    "message": "Tags help you find this artifact again.",
+    "description": "One line in the Tags section of artifact settings when the artifact has no tags yet, under the empty-tags line."
   }
 }

@@ -20,8 +20,9 @@
         {{end}}
         <details class="action-source"><summary>{{template "panelCaret"}} {{msg "templates.actionSettings.reviewCode"}}</summary><pre>{{.Manifest.Program}}</pre></details>
         {{if .HasAgentActions}}
-          <div class="field-label">{{msg "templates.actionSettings.agentAccess"}}</div>
-          <p class="form-help">{{msg "templates.actionSettings.agentAccessNote"}}</p>
+          <fieldset class="action-access" data-action-settings-target="access">
+          <legend class="field-label">{{msg "templates.actionSettings.agentAccess"}}</legend>
+          <p class="form-help">{{if .Active}}{{msg "templates.actionSettings.agentAccessNoteApproved"}}{{else}}{{msg "templates.actionSettings.agentAccessNote"}}{{end}}</p>
           <label class="row"><input type="checkbox" name="modify" {{if .Modify}}checked{{end}}> {{msg "templates.actionSettings.modify"}}</label>
           {{range .Grants}}
           <label class="row">
@@ -31,6 +32,7 @@
             </span>
           </label>
           {{end}}
+          </fieldset>
         {{end}}
         {{if not .Protected}}<p class="form-help action-warning">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
       {{else}}

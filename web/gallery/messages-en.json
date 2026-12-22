@@ -204,8 +204,8 @@
     "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.sourceChangedElsewhereYourEditsAre": {
-    "message": "✗ The source changed elsewhere. Your edits are still here. Copy them before reloading. Then compare and try again.",
-    "description": "On a tool's edit page, status text beside the buttons. Someone else changed the source since the page loaded. The ✗ is decorative."
+    "message": "Source changed elsewhere. Copy your edits before reloading, then compare and retry.",
+    "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
   },
   "edit.theAgentFinishedWithoutSavingA": {
     "message": "✗ The agent didn’t save a glance.",
@@ -236,8 +236,8 @@
     "description": "On a tool's edit page, status text beside the buttons. {origins} is a list of web addresses. 'Permissions' is the section name. A glance is the read-only preview on a gallery card."
   },
   "edit.widgetHtmlCannotBeEmptyChoose": {
-    "message": "✗ Enter the glance HTML or choose Remove to restore the default glance.",
-    "description": "On a tool's edit page, status text beside the buttons. 'Remove' is the button's name. The ✗ is decorative. A glance is the read-only preview on a gallery card."
+    "message": "Enter HTML or choose Restore default.",
+    "description": "On a tool's edit page. Error when saving an empty glance while one is saved. Restore default is a button's label; use the same words."
   },
   "edit.widgetSavePartial": {
     "message": "Artifact saved. Couldn’t save the glance. {reason}",
@@ -1517,8 +1517,8 @@
     "description": "In the share panel. Error."
   },
   "tags.statusHint": {
-    "message": "Tags save automatically when you add or remove them.",
-    "description": "In the tag dialog, status text. Default hint."
+    "message": "Changes save immediately.",
+    "description": "Status line in the Tags section of a tool's settings page, shown before any change and after every tag operation completes. It tells the owner tag changes do not wait for the header Save button."
   },
   "tags.refreshed": {
     "message": "Tags refreshed.",
@@ -2129,12 +2129,8 @@
     "description": "Saved data editor on a tool's edit page. Small lowercase badge."
   },
   "state.deletedOnSave": {
-    "message": "deleted on save",
-    "description": "Saved data editor on a tool's edit page. Note on an entry marked for deletion. Lowercase."
-  },
-  "state.keepKey": {
-    "message": "Keep this key",
-    "description": "Saved data editor on a tool's edit page. Accessible label of the button that undoes a deletion."
+    "message": "Deleted on save",
+    "description": "Saved data editor on a tool's edit page. Note on a row whose deletion is staged until the next save."
   },
   "state.empty": {
     "message": "No saved data.",
@@ -2170,8 +2166,8 @@
     "description": "Saved data editor on a tool's edit page. Error detail. {key} is the entry's name; {status} is an HTTP status code."
   },
   "state.saveError": {
-    "message": "saving \"{key}\": {status}",
-    "description": "Saved data editor on a tool's edit page. Error detail. {key} is the entry's name; {status} is an HTTP status code."
+    "message": "Couldn't save {key}. Try again.",
+    "description": "Saved data editor on a tool's edit page. Error when one key's new value could not be saved. {key} is the key name."
   },
   "state.saved": {
     "message": "✓ Saved. Reload the artifact to use this data.",
@@ -2317,10 +2313,6 @@
     "message": "Your draft is still here. Compare it with the server before saving.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when someone saved while the person was editing."
   },
-  "home.editor.empty": {
-    "message": "No widget yet.",
-    "description": "Status in the Home Screen section of artifact settings when the artifact has no Home Screen widget yet and nothing is being edited."
-  },
   "home.editor.fix": {
     "message": "Fix with agent",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to repair the existing widget."
@@ -2389,10 +2381,6 @@
     "message": "Saving…",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while saving."
   },
-  "home.editor.showingSaved": {
-    "message": "Showing the saved widget and current data.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the preview shows the saved widget."
-  },
   "home.editor.sourceChanged": {
     "message": "The source changed. Reopen the Home Screen section to compare your draft before saving.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after the tool’s code was saved elsewhere on the page."
@@ -2406,8 +2394,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the JSON is empty. “Delete definition” is a button’s label; use the same words."
   },
   "home.editor.valid": {
-    "message": "Valid draft. Review the preview and save when ready.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when unsaved JSON checks out."
+    "message": "Preview ready.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when the preview checks out."
   },
   "home.editor.version": {
     "message": "Version {version}",
@@ -2458,8 +2446,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside the widget. {time} is the local date and time the tool’s data was last saved."
   },
   "home.preview.empty": {
-    "message": "Check the widget JSON to see a preview here.",
-    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Shown in place of the preview when there is no valid widget definition yet. The definition is the widget’s layout."
+    "message": "Check to preview your widget.",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Shown in place of the preview when there is no valid widget definition yet."
   },
   "home.preview.lastRefresh": {
     "message": "Last successful refresh · {time}",
@@ -2807,5 +2795,29 @@
   "state.itemName": {
     "message": "Item {index}",
     "description": "Label for a saved-data list item used as a field name. {index} is the item's 1-based position."
+  },
+  "home.editor.invalidJson": {
+    "message": "Home Screen JSON is invalid. Check the definition.",
+    "description": "In the Home Screen panel of a tool’s settings page. Fixed sentence beside the Check button when the widget definition JSON fails to check. The parser's detail appears beside the editor instead."
+  },
+  "home.editor.replaceDraftConfirm": {
+    "message": "Replace your draft with this layout? Your current draft will be lost.",
+    "description": "Browser confirmation in the Home Screen panel when the owner chooses a layout while a draft definition exists."
+  },
+  "edit.widgetReplaceConfirm": {
+    "message": "Replace your unsaved glance HTML with a generated glance?",
+    "description": "Browser confirmation on a tool's edit page before generating a glance over unsaved glance HTML edits."
+  },
+  "state.undoDelete": {
+    "message": "Undo",
+    "description": "Saved data editor on a tool's edit page. Text button on a row whose deletion is staged, undoing the staging."
+  },
+  "state.recordPositioned": {
+    "message": "{title} ({position})",
+    "description": "Accessible name for a saved-data record whose title another record in the same list shares. {title} is the record's identifying text; {position} is its 1-based position in the list."
+  },
+  "actionSettings.pending": {
+    "message": "Access changes pending.",
+    "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied. Also the header Save explanation for those choices."
   }
 }

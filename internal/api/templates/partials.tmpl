@@ -136,7 +136,7 @@
   <div class="version-viewer-bar" role="status">
     <i class="ph ph-eye" aria-hidden="true"></i>
     <div class="version-viewer-text">
-      <div class="version-viewer-what" tabindex="-1">{{msgHTML "templates.partials.viewing" "version" (tag "strong" (msg "templates.common.versionLabel" "version" .Seq))}} <span class="version-viewer-meta">· {{.Label}}{{if .Message}} — {{.Message}}{{end}} · <time datetime="{{.WhenISO}}">{{.When}}</time></span></div>
+      <h3 class="version-viewer-what" tabindex="-1">{{msgHTML "templates.partials.viewing" "version" (tag "strong" (msg "templates.common.versionLabel" "version" .Seq))}} <span class="version-viewer-meta">· {{.Label}}{{if .Message}} — {{.Message}}{{end}} · <time datetime="{{.WhenISO}}">{{.When}}</time></span></h3>
       <div class="version-viewer-note">{{msg "templates.partials.previewNote"}}</div>
     </div>
     <div class="version-viewer-actions">
@@ -163,7 +163,8 @@
       <button type="button" class="tag-pill-btn" data-action="detach-tag" data-tag-id="{{.ID}}" aria-label="{{msg "templates.partials.removeTagAria" "name" .Name}}" title="{{msg "templates.partials.removeTagTitle"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
       </span>
     </li>{{end}}
-  </ul>{{else}}<p class="text-sm muted">{{msg "templates.partials.noTags"}}</p>{{end}}
+  </ul>{{else}}<p class="text-sm muted">{{msg "templates.partials.noTags"}}</p>
+  <p class="form-help">{{msg "templates.partials.firstTagHelp"}}</p>{{end}}
   <div id="tag-list-error" class="text-sm tag-error" role="alert" hidden></div>
   {{if .Available}}<label for="tag-add-select" class="field-label">{{msg "templates.partials.addExisting"}}</label>
   <div class="tag-add-row text-action-row">

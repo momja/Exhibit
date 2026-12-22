@@ -485,7 +485,7 @@ button.banner-action{background:none;border:0;padding:0;font:inherit;cursor:poin
 /* What it is, then the promise, on two lines of their own: the long label
  * truncates rather than pushing the buttons onto a row of their own. */
 .version-viewer-text{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
-.version-viewer-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.version-viewer-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;font-weight:600;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .version-viewer-meta{color:var(--color-warn-ink)}
 .version-viewer-note{font-size:0.75rem;color:var(--color-warn-ink)}
 .version-viewer-actions{flex:0 0 auto;display:flex;gap:var(--space-3)}
