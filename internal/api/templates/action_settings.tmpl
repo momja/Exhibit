@@ -5,9 +5,9 @@
     {{if .Protected}}<p id="action-protected" class="form-help">{{msg "templates.actionSettings.protected"}}</p>{{end}}
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
     {{else}}
+      <p class="help-tip-line">{{template "helpTipLink" (helpTipLink "actions-help" (msg "templates.actionSettings.about"))}}</p>
       {{if .Manifest}}
         <p>{{msgHTML "templates.actionSettings.intro" "key" (tag "code" .Manifest.Key)}}</p>
-        <p class="help-tip-line">{{template "helpTipLink" (helpTipLink "actions-help" (msg "templates.actionSettings.about"))}}</p>
         {{range $name, $definition := .Manifest.Actions}}
           <div class="action-definition">
             <div><strong>{{$name}}</strong> · {{if $definition.Agents}}{{msg "templates.actionSettings.appAndAgents"}}{{else}}{{msg "templates.actionSettings.appOnly"}}{{end}}</div>

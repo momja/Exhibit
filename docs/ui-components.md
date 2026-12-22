@@ -109,8 +109,9 @@ Then pick the smallest thing that works:
 Every tip has a visible link, named for its subject (“How the pen works”), near
 the control it explains. A tip opens unasked only when a person first uses a
 control whose effect they can't see or could mistake, such as Private or the
-pen. It opens after the control has taken effect and never delays it. Settings
-a person reads before acting, such as Permissions, only get the link.
+pen. It opens on the press itself and never delays or depends on what the press
+does. Settings a person reads before acting, such as Permissions, only get the
+link.
 
 1. Render the [helpTip partial](../internal/api/templates/helptip.tmpl) outside
    every htmx region. Write a heading, an opening sentence, two to four points
