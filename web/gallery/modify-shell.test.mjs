@@ -17,7 +17,7 @@ const SERVICES_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mod
 // The page's elements, built on demand. Only the ids and the four methods the
 // shell actually uses are modelled: querySelector by id, classList, dataset,
 // attributes, listeners and the shape of a rect.
-function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null, motion = { matches: false } } = {}) {
+function buildPage({ width = 390, height = 700, search = '', finePointer = false, storage = {}, observers = null, timers = null, frames = null, mutations = null, colours = null, motion = { matches: false } } = {}) {
   storage ??= null;
   const elements = new Map();
   const documentListeners = {};
@@ -82,7 +82,7 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   function fakeCanvas() {
     const context = new Proxy({}, {
       get: (target, name) => name in target ? target[name]
-        : name === 'createConicGradient' ? () => ({ addColorStop() {} }) : () => {},
+        : name === 'createConicGradient' ? () => ({ addColorStop: (at, colour) => colours?.push(colour) }) : () => {},
       set: (target, name, value) => { target[name] = value; return true; }
     });
     return { width: 0, height: 0, getContext: () => context };
@@ -145,6 +145,11 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   const harness = loadPageScript([], {
     ...manualTimers,
     ...(ResizeObserver ? { ResizeObserver } : {}),
+    ...(mutations ? { MutationObserver: class {
+      constructor(callback) { this.callback = callback; mutations.push(this); }
+      observe(target, options) { this.target = target; this.options = options; }
+      disconnect() {}
+    } } : {}),
     Date: PageDate,
     Event: class { constructor(type) { this.type = type; } },
     localStorage: storage === null
@@ -1059,6 +1064,17 @@ test('under reduced motion the light is drawn still, and follows the setting', a
   assert.equal(running(), 0, 'and stops at once');
   assert.equal(page.byId('modify-glow').classList.contains('modify-glow-settling'), false,
     'a move cut short still leaves the light showing');
+});
+
+test('under reduced motion the still light is drawn again when private mode changes', async () => {
+  const mutations = [], colours = [];
+  const page = await loadShell({ frames: [], mutations, colours, motion: { matches: true, addEventListener() {}, removeEventListener() {} } });
+  await page.root.querySelectorAll('[data-modify-enter]')[0].fire('click');
+  colours.length = 0;
+  page.root.dataset.private = 'true';
+  mutations.find((each) => each.options.attributeFilter?.includes('data-private')).callback();
+  assert.ok(colours.length > 0, 'nothing else would redraw it');
+  assert.ok(colours.every((colour) => colour === 'rgba(112,84,224,1.000)'), 'in the private violet');
 });
 
 test('the light steps aside when a question lifts the picture', async () => {

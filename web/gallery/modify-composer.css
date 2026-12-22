@@ -243,11 +243,11 @@
 
 	#modify-mode[data-intent="modify"] #modify-pill {
 		display: grid;
-		grid-template-columns: var(--modify-hit) var(--modify-hit) 1fr var(--modify-hit) var(--modify-hit);
+		grid-template-columns: var(--modify-hit) var(--modify-hit) var(--modify-hit) 1fr var(--modify-hit) var(--modify-hit);
 		grid-template-areas:
-			"notes notes notes notes notes"
-			"text  text  text  text  text"
-			"done  pen   .     mic   send";
+			"notes notes notes   notes notes notes"
+			"text  text  text    text  text  text"
+			"done  pen   private .     mic   send";
 		align-items: center;
 		column-gap: 4px;
 		row-gap: 4px;
@@ -292,8 +292,16 @@
 
 	#modify-done { grid-area: done; }
 	#modify-pen-toggle { grid-area: pen; }
+	#modify-private-toggle { grid-area: private; }
 	#modify-mic { grid-area: mic; }
 	#modify-send { grid-area: send; }
+}
+
+/* The narrowest phones fit the five full-size controls only without gaps. */
+@media (max-width: 339px) {
+	#modify-mode[data-intent="modify"] #modify-pill {
+		column-gap: 0;
+	}
 }
 
 /* ---------------------------------------------------------------- the chips */

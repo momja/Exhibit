@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -309,7 +310,14 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 		}
 		return
 	}
-	resp, err := ro.streamResponse(s, opts.ResumeSessionID != "" || attached)
+	// The native app's process follows the artifact's setting and has no
+	// toggle, so Modify does not take it over (Exh-uf6a), as the app does not
+	// take over Modify's.
+	if s.OnAnyDevice() {
+		writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
+		return
+	}
+	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached)
 	if err != nil {
 		if !attached {
 			// The caller never learned the ID of the process we created.
@@ -331,11 +339,16 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 	writeJSON(w, status, resp)
 }
 
-func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[string]any, error) {
+func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
 	state := s.AttachmentState()
+	private, revision, err := ro.sessionPrivacy(ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
+		"private_state": private, "privacy_revision": revision,
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
@@ -354,6 +367,20 @@ func (ro *Router) streamResponse(s *agent.Session, includeBaseline bool) (map[st
 	return resp, nil
 }
 
+// sessionPrivacy is what the session's agent is held to about its artifact's
+// saved data now, and the revision of that answer (Exh-uf6a).
+func (ro *Router) sessionPrivacy(ctx context.Context, s *agent.Session) (bool, uint64, error) {
+	return s.StatePrivate(ro.artifactPrivacyDefault(ctx, s))
+}
+
+// artifactPrivacyDefault reads the default a session without its own choice
+// follows: its artifact's setting.
+func (ro *Router) artifactPrivacyDefault(ctx context.Context, s *agent.Session) func() (bool, error) {
+	return func() (bool, error) {
+		return ro.cfg.Store.AgentStatePrivate(ctx, s.OwnerID, s.ArtifactID())
+	}
+}
+
 // agentSessionTicket mints a fresh SSE ticket for an existing session. A ticket
 // is single-use, so every (re)connect needs one; this is the route a client
 // calls when EventSource's automatic retry would otherwise replay a spent one.
@@ -365,7 +392,7 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
-	resp, err := ro.streamResponse(s, !r.URL.Query().Has("since"))
+	resp, err := ro.streamResponse(r.Context(), s, !r.URL.Query().Has("since"))
 	if err != nil {
 		serverError(w, r, "prepare agent stream", err)
 		return
@@ -408,6 +435,12 @@ type agentPromptRequest struct {
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
+	// ExpectPrivateState is what the page's Private toggle showed, or was changing to,
+	// when the person sent this (Exh-uf6a). It changes nothing: a prompt sent
+	// under one privacy is refused if the conversation is held to the other,
+	// so a change that failed, or one the page had not heard of, never
+	// lets a turn start with access the person did not see. Optional.
+	ExpectPrivateState *bool `json:"expect_private_state"`
 }
 
 type agentPromptImage struct {
@@ -420,12 +453,11 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
-	prompt := s.Prompt
-	if r.URL.Query().Get("idle_only") == "1" {
+	idleOnly := r.URL.Query().Get("idle_only") == "1"
+	if idleOnly {
 		if _, ok := agentStreamCursor(w, r, s); !ok {
 			return
 		}
-		prompt = s.PromptIdle
 	}
 	var req agentPromptRequest
 	if !decodeJSON(w, r, &req) {
@@ -457,8 +489,35 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 		descriptors = append(descriptors, descriptor)
 	}
-	if err := prompt(r.Context(), req.Message, images, descriptors, req.TimeZone); err != nil {
+	send := func() error {
+		if idleOnly {
+			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
+		}
+		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
+	}
+	// A prompt sent under one privacy is not started under the other. The
+	// session checks as the prompt reaches the agent, so a change that lands
+	// while it waits refuses it too.
+	if req.ExpectPrivateState != nil {
+		expected := *req.ExpectPrivateState
+		send = func() error {
+			return s.PromptHeldTo(r.Context(), expected, ro.artifactPrivacyDefault(r.Context(), s),
+				idleOnly, req.Message, images, descriptors, req.TimeZone)
+		}
+	}
+	if err := send(); err != nil {
 		switch {
+		case errors.Is(err, agent.ErrPrivacyUnknown):
+			serverError(w, r, "read agent saved-data privacy", err)
+			return
+		case errors.Is(err, agent.ErrPrivacyChanged):
+			private, revision, err := ro.sessionPrivacy(r.Context(), s)
+			if err != nil {
+				serverError(w, r, "read agent saved-data privacy", err)
+				return
+			}
+			writePrivacyChanged(w, r, private, revision)
+			return
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
 			return
@@ -482,6 +541,82 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+}
+
+// writePrivacyChanged refuses a prompt sent under privacy the conversation is
+// no longer held to, and says what it is held to (Exh-uf6a).
+func writePrivacyChanged(w http.ResponseWriter, r *http.Request, private bool, revision uint64) {
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error": messages.Text(requestLocale(r), "server.api.agent.privacyChanged"),
+		"code":  "privacy_changed", "private_state": private, "privacy_revision": revision,
+	})
+}
+
+type agentPrivacyRequest struct {
+	PrivateState *bool `json:"private_state"`
+}
+
+// agentPrivacy is the one way a conversation's private-data choice changes
+// (Exh-uf6a). It applies at once, so turning it on mid-turn refuses the
+// agent's very next read of saved data, and it answers with what the
+// conversation is now held to, which every watching page also hears. A page
+// names the process it is watching (stream_id): a continued conversation
+// keeps its id, and a change meant for the process that ended must not land
+// on the one that replaced it.
+func (ro *Router) agentPrivacy(w http.ResponseWriter, r *http.Request) {
+	s := ro.agentSession(w, r)
+	if s == nil {
+		return
+	}
+	if !privacyStreamNamed(w, r, s) {
+		return
+	}
+	var req agentPrivacyRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.PrivateState == nil {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privateStateRequired"))
+		return
+	}
+	revision, err := s.SetStatePrivate(r.Context(), *req.PrivateState)
+	if errors.Is(err, agent.ErrSessionEnded) || errors.Is(err, agent.ErrNoPrivacyChoice) {
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
+		return
+	}
+	if err != nil {
+		serverError(w, r, "change agent saved-data privacy", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"private_state": *req.PrivateState, "privacy_revision": revision})
+}
+
+// agentPrivacyReport answers what the conversation is held to now (Exh-uf6a),
+// so a page whose change got no answer can learn whether it landed.
+func (ro *Router) agentPrivacyReport(w http.ResponseWriter, r *http.Request) {
+	s := ro.agentSession(w, r)
+	if s == nil || !privacyStreamNamed(w, r, s) {
+		return
+	}
+	private, revision, err := ro.sessionPrivacy(r.Context(), s)
+	if err != nil {
+		serverError(w, r, "read agent saved-data privacy", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"private_state": private, "privacy_revision": revision})
+}
+
+// privacyStreamNamed requires the privacy routes to name the live process as
+// well as the conversation: a continued conversation keeps its id, and a
+// change or report meant for the process that ended must not cross to the
+// one that replaced it. It writes the refusal when they do not.
+func privacyStreamNamed(w http.ResponseWriter, r *http.Request, s *agent.Session) bool {
+	if r.URL.Query().Get("stream_id") == "" {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.privacyStreamRequired"))
+		return false
+	}
+	_, ok := agentStreamCursor(w, r, s)
+	return ok
 }
 
 func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
@@ -547,6 +682,13 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
+		return nil
+	}
+	// The native app's process follows the artifact's setting and has no toggle
+	// (Exh-uf6a), so a browser does not drive it, as the app does not drive a
+	// browser's (mobileSession).
+	if s.OnAnyDevice() && principalFromCtx(r.Context()).Mobile == nil {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 		return nil
 	}
 	return s
@@ -668,6 +810,17 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	if attachment != nil {
 		fmt.Fprintf(w, "event: exhibit_attachment\nid: %d\ndata: %s\n\n", since, attachment)
 		flusher.Flush()
+	}
+	// Every stream opens with what the conversation is held to (Exh-uf6a):
+	// whatever this page missed — a gap, a replaced prefix, a change made
+	// before it subscribed — the toggle starts from the truth. Read after
+	// subscribing, so a later change arrives as an event with a higher
+	// revision. It carries no id: it is ordered by its revision, not the cursor.
+	if private, revision, err := ro.sessionPrivacy(r.Context(), s); err == nil {
+		fmt.Fprintf(w, "data: %s\n\n", agent.PrivacyEvent(private, revision))
+		flusher.Flush()
+	} else {
+		slog.Warn("read agent saved-data privacy for a stream", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 	}
 	streamAgentEvents(w, r, flusher, events, oldest, since)
 }

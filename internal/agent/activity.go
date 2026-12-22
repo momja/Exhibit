@@ -7,6 +7,9 @@ import "time"
 type SessionActivity struct {
 	ID, ArtifactID, Title string
 	UpdatedAt             time.Time
+	// NativeApp marks a run the native app started; a browser cannot attach
+	// to it (Exh-uf6a).
+	NativeApp bool
 }
 
 func (m *Manager) RunningSessions(ownerID int64) []SessionActivity {
@@ -19,7 +22,7 @@ func (m *Manager) RunningSessions(ownerID int64) []SessionActivity {
 		}
 		s.mu.Lock()
 		if !s.closed && !s.stopping && (s.streaming || s.promptInFlight) {
-			out = append(out, SessionActivity{ID: s.ID, ArtifactID: s.ArtifactID(), Title: s.title, UpdatedAt: s.lastActive})
+			out = append(out, SessionActivity{ID: s.ID, ArtifactID: s.ArtifactID(), Title: s.title, UpdatedAt: s.lastActive, NativeApp: s.mobile != nil})
 		}
 		s.mu.Unlock()
 	}

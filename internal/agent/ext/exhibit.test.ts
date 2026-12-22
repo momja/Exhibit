@@ -986,3 +986,43 @@ describe("native Home Screen definitions", () => {
 		}
 	});
 });
+
+describe("private saved data", () => {
+	it("tells the model the data is private instead of passing on a status code", async () => {
+		const pi = makePi();
+		const previous = process.env.EXHIBIT_HOSTED_ACTIONS;
+		try {
+			process.env.EXHIBIT_HOSTED_ACTIONS = "1";
+			exhibitMod.default(pi);
+		} finally {
+			if (previous === undefined) delete process.env.EXHIBIT_HOSTED_ACTIONS;
+			else process.env.EXHIBIT_HOSTED_ACTIONS = previous;
+		}
+		const refusal = { error: "The owner keeps this artifact’s saved data private from agents.", code: "agent_state_private" };
+		const paths = [];
+		const results = await withFetch(async (url) => {
+			paths.push(new URL(url).pathname);
+			return { status: 403, ok: false, text: async () => JSON.stringify(refusal) };
+		}, () => Promise.all([
+			pi.tools.get("get_state").execute("read", {}),
+			pi.tools.get("list_actions").execute("list", {}),
+			pi.tools.get("call_action").execute("call", { name: "log_run", arguments: {}, operation_id: "op", version: "v", revision: 1 }),
+		]));
+		assert.deepEqual(paths, ["/api/artifacts/artifact-1/state", "/api/artifacts/artifact-1/actions", "/api/artifacts/artifact-1/actions"]);
+		for (const result of results) {
+			// A failed call the conversation can name, not a coded action
+			// result the model could act on.
+			assert.equal(result.isError, true);
+			assert.deepEqual(result.details, { exhibit: "state_private" });
+			assert.match(result.content[0].text, /private from agents.*Nothing was read or changed.*Do not retry/);
+		}
+	});
+
+	it("leaves every other failure a thrown error", async () => {
+		const pi = makePi();
+		exhibitMod.default(pi);
+		await withFetch(async () => ({ status: 403, ok: false, text: async () => JSON.stringify({ error: "forbidden" }) }), async () => {
+			await assert.rejects(pi.tools.get("get_state").execute("read", {}));
+		});
+	});
+});

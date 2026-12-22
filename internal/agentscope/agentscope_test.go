@@ -114,3 +114,20 @@ func TestPersistedLibraryGrant(t *testing.T) {
 	require.Equal(t, Scope{OwnerID: 42, Library: true}, g.Scope())
 	require.Empty(t, g.Token(), "resolved grants never retain the bearer")
 }
+
+// A choice made while the artifact's setting is read is the rule from then on,
+// whatever the setting changed to meanwhile (Exh-uf6a).
+func TestAChoiceMadeWhileTheSettingIsReadWins(t *testing.T) {
+	g, err := NewRegistry().Issue(1, "artifact-a", "session-1")
+	require.NoError(t, err)
+	private, err := g.StatePrivate(func() (bool, error) {
+		g.SetStatePrivate(true) // pinned while the setting is read,
+		return false, nil       // which then allowed access
+	})
+	require.NoError(t, err)
+	assert.True(t, private)
+
+	private, err = g.StatePrivate(func() (bool, error) { return false, nil })
+	require.NoError(t, err)
+	assert.True(t, private, "and holds after")
+}

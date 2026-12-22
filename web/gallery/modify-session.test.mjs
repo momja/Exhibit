@@ -56,7 +56,7 @@ function agentApi() {
   const apiFetch = async (url, options = {}) => {
     // The stream cursor (Exh-j8wc) rides as a query; the route is the path.
     const [path, query = ''] = String(url).split('?');
-    const call = { path, query, method: options.method || 'GET', body: options.body };
+    const call = { path, query, method: options.method || 'GET', body: options.body, signal: options.signal };
     calls.push(call);
     if (call.method === 'POST' && path === '/api/agent/sessions') {
       return (overrides.create || (() => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1' })))(call);
@@ -66,6 +66,8 @@ function agentApi() {
     }
     if (call.method === 'POST' && path.endsWith('/prompt')) return answer('prompt', call);
     if (call.method === 'POST' && path.endsWith('/abort')) return answer('abort', call);
+    if (call.method === 'PUT' && path.endsWith('/privacy')) return answer('privacy', call);
+    if (call.method === 'GET' && path.endsWith('/privacy')) return answer('privacyReport', call);
     if (call.method === 'POST' && path.includes('/versions/') && path.endsWith('/restore')) {
       return answer('restore', call);
     }
@@ -189,6 +191,7 @@ async function harness(options = {}) {
     },
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
+    privacy: options.privacy,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
@@ -787,6 +790,390 @@ test('closing the page releases the session and stops reconnecting', async () =>
   await h.session.prepare();
   await h.page.dispatchOnWindow('pagehide');
   assert.equal(h.api.calls.filter(call => call.method === 'DELETE').length, 1);
+  h.dispose();
+});
+
+// --- private saved data (Exh-uf6a) ------------------------------------------
+
+// What modify-privacy.js gives the session: what the person means a message
+// to run under, and the two ways it hears what the server holds the
+// conversation to.
+function privacyStub(intended) {
+  const calls = [];
+  const stub = {
+    calls, intended, enabled: undefined, doubted: false,
+    show(value, at) { return !stub.doubted && (stub.settle(value, at), true); },
+    settle(value, at) { calls.push(['show', value, at]); stub.enabled = value; stub.doubted = false; },
+    adopt(value, at) { calls.push(['adopt', value, at]); stub.doubted = false; },
+    hold() { calls.push(['hold']); },
+    release() { calls.push(['release']); },
+    doubt() { calls.push(['doubt']); stub.doubted = true; }
+  };
+  return stub;
+}
+
+const privacyPuts = h => h.api.calls.filter(call => call.method === 'PUT' && call.path.endsWith('/privacy'));
+const notices = h => h.messages().filter(node => node.classList?.contains('modify-message-notice')).map(node => node.textContent);
+
+test('a press with no conversation starts one and changes that, and prompts cannot change the choice', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', private_state: false, privacy_revision: 0 }),
+    privacy: call => json(200, { private_state: JSON.parse(call.body).private_state, privacy_revision: 1 })
+  } });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?modify=1';
+  await h.session.setPrivate(true);
+  assert.deepEqual(privacyPuts(h).map(call => [call.path, JSON.parse(call.body)]),
+    [['/api/agent/sessions/session-1/privacy', { private_state: true }]]);
+  assert.deepEqual(privacy.calls, [['show', false, 0], ['show', true, 1]], 'the toggle shows what the server reports');
+  assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1',
+    'a conversation holding a choice is named by the address, so a reload comes back to it rather than closing it');
+
+  await h.session.submit(draft('Tidy the layout'));
+  assert.equal(h.api.calls.filter(call => call.method === 'POST' && call.path === '/api/agent/sessions').length, 1,
+    'the send continues the conversation the press started');
+  assert.equal('private_state' in h.api.promptBodies()[0], false);
+  h.dispose();
+});
+
+test('a press and a send made together share one startup', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: {
+    privacy: call => json(200, { private_state: JSON.parse(call.body).private_state, privacy_revision: 1 })
+  } });
+  const changing = h.session.setPrivate(true);
+  const sending = h.session.submit(draft('Tidy the layout'));
+  await changing;
+  await sending;
+  assert.equal(h.api.calls.filter(call => call.method === 'POST' && call.path === '/api/agent/sessions').length, 1);
+  assert.ok(!privacy.calls.some(([kind]) => kind === 'adopt'),
+    'the conversation the press started is the one it was for, so the press is not forgotten');
+  h.dispose();
+});
+
+test('moving to another conversation forgets a lock change made for the last one', async () => {
+  const privacy = privacyStub();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: { privacy: () => answer.promise } });
+  await h.session.submit(draft('Tidy the layout'));
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  h.session.setPrivate(true);
+  await h.settle();
+
+  h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2',
+    private_state: false, privacy_revision: 0 }));
+  assert.equal((await h.session.resume({ conversationId: 'kept-1' })).kind, 'continued');
+  assert.deepEqual(privacy.calls.at(-1), ['adopt', false, 0]);
+  assert.equal((await h.session.submit(draft('Summarize my entries'))).kind, 'accepted',
+    'its first message does not wait for a change meant for another conversation');
+  answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
+  await h.settle();
+  assert.deepEqual(privacy.calls.at(-1), ['adopt', false, 0], 'nor does that change’s answer reach the toggle');
+  h.dispose();
+});
+
+test('a prompt sent while a lock change is on its way waits for it, so its turn is held to it', async () => {
+  const privacy = privacyStub();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: { privacy: () => answer.promise } });
+  await h.session.submit(draft('Tidy the layout'));
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+
+  const changing = h.session.setPrivate(true);
+  await h.settle();
+  const sending = h.session.submit(draft('Summarize my entries'));
+  await h.settle();
+  const order = () => h.api.calls.filter(call => call.path.endsWith('/prompt') || call.path.endsWith('/privacy')).map(call => call.method);
+  assert.deepEqual(order(), ['POST', 'PUT'], 'the second prompt has not left');
+  answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
+  await changing;
+  await sending;
+  assert.deepEqual(order(), ['POST', 'PUT', 'POST']);
+  h.dispose();
+});
+
+test('a change that gets no answer asks what holds, and says it is unknown only when that fails too', async () => {
+  const privacy = privacyStub();
+  const lost = () => Promise.reject(new TypeError('network'));
+  const h = await harness({ privacy, responses: { privacy: lost,
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1' }) } });
+  await h.session.submit(draft('Tidy the layout'));
+
+  h.api.set('privacyReport', () => json(200, { private_state: true, privacy_revision: 2 }));
+  await h.session.setPrivate(true);
+  assert.deepEqual(privacy.calls.at(-1), ['show', true, 2], 'it landed after all');
+  assert.equal(h.api.calls.filter(call => call.method === 'GET' && call.path.endsWith('/privacy'))[0].query,
+    'stream_id=stream-1', 'asked of the same process');
+
+  h.api.set('privacyReport', () => json(200, { private_state: true, privacy_revision: 2 }));
+  await h.session.setPrivate(false);
+  h.api.set('privacyReport', lost);
+  await h.session.setPrivate(false);
+  assert.deepEqual(notices(h), [
+    'Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.',
+    'Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.'
+  ]);
+
+  assert.deepEqual(privacy.calls.at(-1), ['doubt'], 'and the page stops claiming either setting');
+
+  // A proxy's 504 may come after the change was made: unknown, not refused.
+  h.api.set('privacy', () => json(504));
+  h.api.set('privacyReport', () => json(200, { private_state: false, privacy_revision: 3 }));
+  await h.session.setPrivate(false);
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3]);
+  assert.equal(notices(h).length, 2, 'it landed, so nothing more is said');
+  h.dispose();
+});
+
+test('in doubt, a late report asks the server again, and a refused retry is said', async () => {
+  const privacy = privacyStub();
+  const lost = () => Promise.reject(new TypeError('network'));
+  const h = await harness({ privacy, responses: { privacy: lost, privacyReport: lost,
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      private_state: true, privacy_revision: 1 }) } });
+  await h.session.submit(draft('Tidy the layout'));
+  await h.session.setPrivate(false);
+  assert.equal(privacy.doubted, true);
+
+  h.api.set('privacy', () => json(403));
+  await h.session.setPrivate(true);
+  assert.equal(notices(h).length, 2, 'the retry is not silent');
+  assert.match(notices(h).at(-1), /^Exhibit couldn’t confirm whether private mode changed/);
+  assert.equal(privacy.doubted, true, 'a refusal says nothing about the earlier change');
+
+  // The report left before the change landed; asked now, the server says off.
+  h.api.set('privacyReport', () => json(200, { private_state: false, privacy_revision: 2 }));
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  await h.settle();
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 2]);
+  assert.ok(!privacy.calls.slice(privacy.calls.findIndex(([name]) => name === 'doubt'))
+    .some(([name, value]) => name === 'show' && value === true), 'the old report was never shown');
+  h.dispose();
+});
+
+test('leaving the page gives up an attachment that never answers, so a return is not held by it', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy });
+  h.api.set('ticket', call => new Promise((_, reject) =>
+    call.signal.addEventListener('abort', () => reject(new Error('aborted')))));
+  const attaching = h.session.attachExisting('session-9');
+  await h.settle();
+  await h.page.dispatchOnWindow('pagehide', { persisted: true });
+  assert.equal((await attaching).cancelled, true);
+  assert.deepEqual(privacy.calls, [['hold'], ['release']]);
+  h.dispose();
+});
+
+test('a privacy change still on its way when the page closes leaves no timer behind', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: { privacy: () => new Promise(() => {}) } });
+  await h.session.submit(draft('Tidy the layout'));
+  const before = h.ticks.pending();
+  h.session.setPrivate(true);
+  await h.settle();
+  assert.equal(h.ticks.pending(), before + 1, 'the change is timed');
+  h.dispose();
+  assert.equal(h.ticks.pending(), before);
+});
+
+test('a conversation the native app now runs is no longer this page’s, and it stops reconnecting', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Tidy the layout'));
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  h.api.set('ticket', () => json(409, { error: 'This conversation is active on another device.' }));
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  const asked = h.api.tickets().length;
+  assert.equal(h.lastRun().sessionId, null);
+  assert.ok(h.messages().some(node => node.textContent === 'This agent session ended. Your next message starts a new one.'));
+  await h.ticks.advance(60000);
+  await h.settle();
+  assert.equal(h.api.tickets().length, asked, 'no more reconnects');
+  h.dispose();
+});
+
+test('a press keeps its conversation from the moment it is asked for, whatever becomes of the answer', async () => {
+  const privacy = privacyStub();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      private_state: false, privacy_revision: 0 }),
+    privacy: () => answer.promise,
+    privacyReport: () => json(504)
+  } });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1?modify=1';
+  const changing = h.session.setPrivate(true);
+  await h.settle();
+  assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1',
+    'the change may land before its answer comes back, so a reload comes back to the conversation');
+
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  answer.resolve(json(504));
+  await changing;
+  assert.deepEqual(notices(h), [], 'the stream confirmed the change, so nothing is said though both requests failed');
+  assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1');
+  await h.page.dispatchOnWindow('pagehide', { persisted: false });
+  assert.deepEqual(h.api.deletes(), [], 'leaving does not close the conversation, and the choice with it');
+  h.dispose();
+});
+
+test('a prepared conversation shows what it will be held to before anything is sent', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', private_state: false, privacy_revision: 0 })
+  } });
+  assert.equal(await h.session.prepare(), true);
+  assert.deepEqual(privacy.calls, [['show', false, 0]], 'a default changed since the page was drawn reaches the toggle');
+  h.dispose();
+});
+
+test('a privacy change that does not land leaves the toggle as it was and says so', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: { privacy: () => json(404) } });
+  await h.session.submit(draft('Tidy the layout'));
+  await h.session.setPrivate(true);
+  await h.session.setPrivate(false);
+  assert.deepEqual(notices(h), [
+    'Private mode couldn’t be turned on. The Private button shows what the agent can use. Try again.',
+    'Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.'
+  ]);
+  assert.deepEqual(privacy.calls.filter(([kind]) => kind === 'show'), [['show', undefined, undefined]],
+    'nothing unconfirmed is shown: only what the conversation reported when it started');
+  h.dispose();
+});
+
+test('a watching page follows the conversation’s privacy, may protect it, and lets go when it ends', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy, responses: {
+    privacy: call => json(200, { private_state: JSON.parse(call.body).private_state, privacy_revision: 5 })
+  } });
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', private_state: true, privacy_revision: 3 }));
+  await h.session.attachExisting('session-9');
+  assert.deepEqual(privacy.calls, [['hold'], ['adopt', true, 3], ['release']],
+    'the toggle claims nothing until it hears what that conversation is held to');
+
+  h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 4 });
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 4], 'a change from another tab reaches this one');
+
+  await h.session.setPrivate(true);
+  assert.deepEqual(privacyPuts(h).map(call => call.path), ['/api/agent/sessions/session-9/privacy'],
+    'privacy only ever protects, so any page watching may change it');
+  assert.deepEqual(privacy.calls.at(-1), ['show', true, 5]);
+
+  h.emit({ type: 'exhibit_session_closed' });
+  await h.settle();
+  assert.deepEqual(privacy.calls.at(-1), ['adopt', undefined, undefined], 'no conversation: the artifact’s default again');
+  h.dispose();
+});
+
+test('a send whose startup began first still waits for a press made meanwhile', async () => {
+  const privacy = privacyStub();
+  const started = deferred();
+  const h = await harness({ privacy, responses: {
+    create: () => started.promise,
+    privacy: call => json(200, { private_state: JSON.parse(call.body).private_state, privacy_revision: 1 })
+  } });
+  const sending = h.session.submit(draft('Summarize my entries'));
+  await h.settle();
+  const changing = h.session.setPrivate(true);
+  started.resolve(json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+    private_state: false, privacy_revision: 0 }));
+  await changing;
+  await sending;
+  const order = h.api.calls.filter(call => call.path.endsWith('/prompt') || call.path.endsWith('/privacy'));
+  assert.deepEqual(order.map(call => call.method), ['PUT', 'POST'], 'the press lands before the prompt leaves');
+  assert.equal(new URLSearchParams(order[0].query).get('stream_id'), 'stream-1', 'the change names the process it is for');
+  h.dispose();
+});
+
+test('a prompt names what the toggle meant, and one the server refuses for it is kept', async () => {
+  const privacy = privacyStub(true);
+  const h = await harness({ privacy, responses: {
+    prompt: () => json(409, { code: 'privacy_changed', error: 'Private mode changed.', private_state: false, privacy_revision: 3 })
+  } });
+  const result = await h.session.submit(draft('Summarize my entries'));
+  assert.equal(h.api.promptBodies()[0].expect_private_state, true, 'sent meaning private');
+  assert.equal(result.kind, 'rejected');
+  assert.equal(result.message,
+    'This message wasn’t sent, because private mode changed or didn’t switch as shown when you sent it. Check the Private button and send it again.');
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'the toggle shows what the conversation is held to');
+  assert.equal(h.lastRun().phase, 'idle');
+  h.dispose();
+});
+
+test('a queued request keeps what the toggle meant when it was sent', async () => {
+  const privacy = privacyStub(false);
+  const h = await harness({ privacy });
+  await h.session.submit(draft('Tidy the layout'));
+  privacy.intended = true;
+  assert.equal((await h.session.submit(draft('Summarize my entries'))).kind, 'queued');
+  privacy.intended = false;
+  h.echo('Tidy the layout');
+  h.emit({ type: 'agent_settled', ok: true });
+  await h.settle();
+  assert.deepEqual(h.api.promptBodies().map(body => body.expect_private_state), [false, true]);
+  h.dispose();
+});
+
+test('Stop pressed while the conversation starts, or while a lock change settles, keeps the request', async () => {
+  const privacy = privacyStub();
+  const started = deferred();
+  const answer = deferred();
+  const h = await harness({ privacy, responses: { create: () => started.promise, privacy: () => answer.promise } });
+  const starting = h.session.submit(draft('Tidy the layout'));
+  await h.settle();
+  await h.page.byId('modify-stop').click();
+  started.resolve(json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1' }));
+  const first = await starting;
+  assert.equal(first.kind, 'rejected');
+  assert.equal(first.message, 'You stopped this change.');
+  assert.equal(h.api.prompts().length, 0, 'nothing left');
+  assert.equal(h.api.posts('/abort').length, 0, 'and there was nothing to abort');
+
+  const changing = h.session.setPrivate(true);
+  const waiting = h.session.submit(draft('Summarize my entries'));
+  await h.settle();
+  await h.page.byId('modify-stop').click();
+  await h.settle();
+  answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
+  await changing;
+  const second = await waiting;
+  assert.equal(second.message, 'You stopped this change.');
+  assert.equal(h.api.prompts().length, 0);
+  h.dispose();
+});
+
+test('the line that opens a stream says what the conversation is held to', async () => {
+  const privacy = privacyStub();
+  const h = await harness({ privacy });
+  await h.session.submit(draft('Tidy the layout'));
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 2 });
+  assert.deepEqual(privacy.calls.at(-1), ['show', true, 2]);
+  h.stream().deliver({ type: 'exhibit_privacy', private_state: false, privacy_revision: 3 }, { id: 4 });
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'and a change on the stream, which has an id');
+  h.dispose();
+});
+
+test('a private refusal reads as the person’s choice, never as the model’s instruction', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Summarize my entries'));
+  h.echo('Summarize my entries');
+  h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_state', args: {} });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'call-1', isError: true, result: {
+    content: [{ type: 'text', text: 'The owner keeps this artifact’s saved data private from agents. Do not retry.' }],
+    details: { exhibit: 'state_private' }
+  } });
+  const kinds = h.messages().map(node => ['tool', 'notice', 'error'].find(kind => node.classList?.contains('modify-message-' + kind)));
+  assert.deepEqual(kinds.filter(Boolean), ['tool', 'notice']);
+  assert.equal(h.messages().at(-1).textContent, 'Blocked: the agent tried to use saved data while it’s private.');
+  assert.ok(!h.messages().some(node => /Do not retry/.test(node.textContent || '')));
   h.dispose();
 });
 

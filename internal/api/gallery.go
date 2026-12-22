@@ -381,7 +381,9 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		}
 	}
 	if modify && requestedLive != "" && !creds.ReadOnly {
-		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID {
+		// A process the native app is running is not this page's to attach to
+		// (Exh-uf6a): it follows the artifact's setting and has no lock.
+		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID && !session.OnAnyDevice() {
 			liveSession = session.ID
 		}
 	}
@@ -1331,6 +1333,9 @@ type detailPageData struct {
 	// than do nothing. Agent inputs stay suppressed — there is no process to
 	// prompt and no session to continue.
 	ModifyHistory bool
+	// ModifyPrivate is the artifact's default for agents and its saved data
+	// (Exh-uf6a), where the Modify pill's Private toggle starts.
+	ModifyPrivate bool
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1435,6 +1440,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		ModifyConnection:    entry.Connection,
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
+		ModifyPrivate:       modify && a.AgentStatePrivate,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),
 		OpenURL:             openURL(a.ID),
@@ -1494,6 +1500,10 @@ type editPageData struct {
 	ActionSettings    *actionSettings
 	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
 	NetworkUnrestricted bool
+	// AgentStatePrivate is the owner's default for agents and this
+	// artifact's saved data (Exh-uf6a). Its control always shows: a grant
+	// issued earlier keeps working after the instance stops advertising MCP.
+	AgentStatePrivate bool
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1639,6 +1649,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HostedActions:       inst.HostedActions,
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
+		AgentStatePrivate:   a.AgentStatePrivate,
 	})
 }
 

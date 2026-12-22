@@ -167,7 +167,7 @@ function mark(id, number, extra = {}) {
     elements: [], detached: false, ...extra };
 }
 
-async function fixture({ secure = true, recognition = FakeRecognition, connectionId } = {}) {
+async function fixture({ secure = true, recognition = FakeRecognition, connectionId, ResizeObserver } = {}) {
   FakeRecognition.instances = [];
   const elements = new Map();
   const element = id => {
@@ -227,6 +227,7 @@ async function fixture({ secure = true, recognition = FakeRecognition, connectio
 
   const storage = new Map();
   const page = loadPageScript([], {
+    ...(ResizeObserver && { ResizeObserver }),
     SpeechRecognition: recognition,
     isSecureContext: secure,
     navigator: { language: "en-US" },
@@ -395,6 +396,23 @@ test("the field shrinks back to one line once its message is sent", async () => 
   await f.pressSend();
   assert.equal(f.request.value, "");
   assert.equal(f.request.style.height, LINE + "px", "the field is one line again");
+});
+
+test("the field grows when it narrows and its words wrap", async () => {
+  const observers = [];
+  const f = await fixture({ ResizeObserver: class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe(target) { this.target = target; }
+    disconnect() { this.target = null; }
+  } });
+  Object.defineProperty(f.request, "scrollHeight", { get: () => (f.request.clientWidth < 300 ? 48 : 24) });
+  const observer = observers.find(each => each.target === f.request);
+  f.request.clientWidth = 400;
+  observer.callback();
+  assert.equal(f.request.style.height, "24px");
+  f.request.clientWidth = 280;
+  observer.callback();
+  assert.equal(f.request.style.height, "48px", "the second line is not left hidden");
 });
 
 test("a rejected send keeps the draft and says why", async () => {
@@ -737,6 +755,22 @@ test("'scratch that' drops only the unsubmitted spoken words", async () => {
   assert.equal(f.request.value, "Rename", "typed text is kept, spoken words are not");
   assert.equal(f.submissions.length, 0);
   assert.equal(f.captionPart("text").textContent, "Removed only the words you spoke.");
+});
+
+test("cancelling dictation takes back a spoken send and closes the microphone", async () => {
+  const f = await fixture();
+  await f.micButton.click();
+  const recognition = f.lastRecognition();
+  recognition.speak(0, "Rename the heading", true);
+  recognition.speak(1, "send it", true);
+  await settle();
+
+  f.composer.cancelDictation();
+  recognition.speak(2, "send it", true);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal(f.submissions.length, 0);
+  assert.equal(f.request.value, "Rename the heading");
+  assert.equal(f.micButton.getAttribute("aria-pressed"), "false");
 });
 
 test("'send it' sends through the same gate after a cancellable pause", async () => {

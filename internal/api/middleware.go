@@ -259,11 +259,49 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialCannotAccessRoute"))
 		return
 	}
+	if artifactID, ok := savedDataRoute(r.URL.EscapedPath()); ok {
+		private, err := g.StatePrivate(func() (bool, error) {
+			return ro.cfg.Store.AgentStatePrivate(r.Context(), scope.OwnerID, artifactID)
+		})
+		if err != nil {
+			serverError(w, r, "read agent saved-data privacy", err)
+			return
+		}
+		if private {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": messages.Text(requestLocale(r), "server.api.middleware.agentStatePrivate"),
+				"code":  agentStatePrivateCode,
+			})
+			return
+		}
+	}
 	// The grant knows whose credential this is, and every owner-scoped
 	// Store call downstream depends on it — resolved here, on the
 	// Principal, rather than deferred to ownerMiddleware.
 	ctx := withPrincipal(r.Context(), Principal{OwnerID: scope.OwnerID, Kind: PrincipalAgentGrant, Grant: g})
 	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// agentStatePrivateCode tells an agent's tools that the owner withheld the
+// artifact's saved data, so they can say so instead of reporting a fault.
+const agentStatePrivateCode = "agent_state_private"
+
+// savedDataRoute names the artifact whose saved data a request reaches, for
+// the private-data check (Exh-uf6a). Both state and hosted actions count: an
+// action reads and writes the same rows, and its listing and receipts carry
+// their revision and results. Call it only after agentScopeAllows, which has
+// already refused every other shape of path.
+func savedDataRoute(escapedPath string) (artifactID string, ok bool) {
+	rest, ok := artifactsSubPath(escapedPath)
+	if !ok {
+		return "", false
+	}
+	idSeg, sub, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
+	if sub != "state" && sub != "actions" {
+		return "", false
+	}
+	id, err := url.PathUnescape(idSeg)
+	return id, err == nil && id != ""
 }
 
 // agentSubResources are the sub-paths of an artifact an agent session may
@@ -319,16 +357,19 @@ var libraryAgentSubResources = map[string][]string{
 }
 
 // urlParamID returns the decoded path parameter named key, so store lookups
-// resolve the same canonical id that agentScopeAllows already authorized.
-// chi routes off the escaped path (RoutePath falls back to r.URL.RawPath),
-// so chi.URLParam returns the raw, still-percent-encoded segment — exactly
-// what agentScopeAllows unescapes before comparing against scope.ArtifactID.
-// A caller that skipped this and used chi.URLParam directly could authorize
-// against one decoding of an id and look up another. A malformed escape is
-// returned unchanged: it won't match any stored id, so the lookup fails
-// closed as a 404 rather than erroring.
+// resolve the same canonical id that agentScopeAllows already authorized:
+// r.URL.EscapedPath() decoded once. chi routes off r.URL.RawPath when the
+// request has one, and its parameter is then still percent-encoded; without
+// one, chi routes off the already-decoded r.URL.Path, and decoding again
+// would turn an id escaped twice into a different id than the middleware
+// checked (Exh-uf6a). A malformed escape is returned unchanged: it won't
+// match any stored id, so the lookup fails closed as a 404 rather than
+// erroring.
 func urlParamID(r *http.Request, key string) string {
 	raw := chi.URLParam(r, key)
+	if r.URL.RawPath == "" {
+		return raw
+	}
 	if decoded, err := url.PathUnescape(raw); err == nil {
 		return decoded
 	}
@@ -366,9 +407,13 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 
 	// Compare the decoded segment, not the raw path: an id escaped past a
 	// literal-prefix check would otherwise read as a different route.
+	// An id that still carries an escape once decoded names no artifact and
+	// reads differently to whichever code decodes it again, so an agent's
+	// request is refused rather than resolved one way here and another way
+	// downstream.
 	idSeg, sub, hasSub := strings.Cut(rest, "/")
 	id, err := url.PathUnescape(idSeg)
-	if err != nil || id == "" || strings.Contains(id, "/") || (!scope.Library && (scope.ArtifactID == "" || id != scope.ArtifactID)) {
+	if err != nil || id == "" || strings.ContainsAny(id, "/%") || (!scope.Library && (scope.ArtifactID == "" || id != scope.ArtifactID)) {
 		return false
 	}
 

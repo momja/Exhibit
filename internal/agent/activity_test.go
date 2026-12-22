@@ -28,3 +28,20 @@ func TestRunningSessionsArePersonalAndExcludeIdleOrClosed(t *testing.T) {
 	assert.Equal(t, "Change the chart", running[0].Title)
 	assert.Empty(t, manager.RunningSessions(0))
 }
+
+// Activity tells a run the native app started from a browser's (Exh-uf6a): a
+// browser cannot attach to it, so it is not offered as a live conversation.
+func TestRunningSessionsMarkTheNativeAppsRuns(t *testing.T) {
+	registry := agentscope.NewRegistry()
+	manager := &Manager{sessions: map[string]*Session{}}
+	for id, device := range map[string]string{"browser": "", "native": "device-1"} {
+		grant, err := registry.IssueSession(1, "artifact-"+id, id, "", device)
+		require.NoError(t, err)
+		manager.sessions[id] = &Session{ID: id, OwnerID: 1, grant: grant, streaming: true, mobile: newMobileObserver(device, nil)}
+	}
+	native := map[string]bool{}
+	for _, run := range manager.RunningSessions(1) {
+		native[run.ID] = run.NativeApp
+	}
+	assert.Equal(t, map[string]bool{"browser": false, "native": true}, native)
+}

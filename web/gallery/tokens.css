@@ -112,6 +112,17 @@
 	--color-note-tint:#efe6cc;         /* neutral "custom" chip */
 	--color-note-ink:#6f5a28;
 
+	/* Private mode in Modify: the bar's fill and what sits on it, and a
+	 * tinted surface for the conversation. */
+	--color-private:#3d2f86;
+	--color-private-raised:#51429f;    /* a field or hovered control on the fill */
+	--color-private-edge:#8f82d6;
+	--color-on-private:#f7f4ff;
+	--color-on-private-mid:#d9d2f7;
+	--color-private-tint:#e4ddf8;
+	--color-private-surface:#f3effc;   /* the conversation while private */
+	--color-private-tint-ink:#35287a;
+
 	/* Default card tile (components.css): saturation + lightness pairs
 	 * completed by the artifact's --tile-hue, which the server snaps to
 	 * tile.Palette. The plate is opaque so its ink contrast is the same
@@ -291,6 +302,13 @@
 		--color-success-tint-border:#2f5a4c;
 		--color-note-tint:#2b2a3a;
 		--color-note-ink:#d8cba0;
+
+		--color-private:#46379a;
+		--color-private-raised:#5a4bb3;
+		--color-private-edge:#a396ec;
+		--color-private-tint:#352b6b;
+		--color-private-surface:#251f4d;
+		--color-private-tint-ink:#ddd5ff;
 
 		--tile-face-top:38% 30%;
 		--tile-face-bottom:36% 20%;

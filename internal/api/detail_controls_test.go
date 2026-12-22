@@ -166,7 +166,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	// queue's row floats above the bar itself, where the conversation can reach
 	// it too, and the pill is the one row everything is written in.
 	requireIncreasing(t, page, []string{`id="modify-pill"`, `id="modify-done"`, `id="modify-pen-toggle"`,
-		`id="modify-compose"`, `id="modify-request"`, `id="modify-mic"`, `id="modify-send"`,
+		`id="modify-private-toggle"`, `id="modify-compose"`, `id="modify-request"`, `id="modify-mic"`, `id="modify-send"`,
 		`id="modify-draft"`, `id="modify-draft-status"`, `id="modify-voice-disclosure"`})
 	requireIncreasing(t, page, []string{`id="modify-queue-row"`, `id="modify-queue"`, `id="modify-queue-status"`})
 
@@ -174,6 +174,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	for _, hook := range []string{
 		`id="modify-notice"`, `id="modify-status"`, `id="modify-view-changes"`,
 		`id="modify-load-update"`, `id="modify-undo"`, `id="modify-dismiss"`, `id="modify-undo-dialog"`,
+		`id="modify-private-dialog"`, `id="modify-private-about"`,
 	} {
 		assert.Contains(t, page, hook)
 	}

@@ -179,6 +179,22 @@
           </span>
         </label>
         <p class="form-help" id="ai-select-hint">{{msg "templates.edit.aiHint"}}</p>{{end}}
+        {{/* Private saved data (Exh-uf6a): the default for every agent. A
+             Modify conversation starts from it and its owner can change it
+             there; a connected agent or a background job has no such choice,
+             so for them this is the rule. */}}
+        <h3>{{msg "templates.edit.agents"}}</h3>
+        <label class="row">
+          <span class="spacer field-label">{{msg "templates.edit.agentSavedData"}}</span>
+          <span class="feature-select">
+            <select id="agent-state-select" class="select" aria-describedby="agent-state-select-hint">
+              <option value="false">{{msg "templates.edit.agentSavedDataAllowed"}}</option>
+              <option value="true">{{msg "templates.edit.agentSavedDataPrivate"}}</option>
+            </select>
+            <i class="ph ph-caret-down" aria-hidden="true"></i>
+          </span>
+        </label>
+        <p class="form-help" id="agent-state-select-hint">{{msg "templates.edit.agentSavedDataHint"}}</p>
       </div>
     </div>
   </details>
@@ -424,6 +440,7 @@ let microphoneApproved = {{if .MicrophoneApproved}}true{{else}}false{{end}};
 let geolocationApproved = {{if .GeolocationApproved}}true{{else}}false{{end}};
 let inferenceApproved = {{if .InferenceApproved}}true{{else}}false{{end}};
 let networkUnrestricted = {{if .NetworkUnrestricted}}true{{else}}false{{end}};
+let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
 </script>
 <script type="module" src="{{asset "gallery/messages.js"}}"></script>
 <script src="{{asset "gallery/api.js"}}"></script>

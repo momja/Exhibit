@@ -1395,6 +1395,8 @@ download bridge is UX and the sandbox is the wall (§4).
   their own scope, read the bound artifact, state, widget and asset metadata,
   and save the widget with `PUT`. They cannot use the action routes, even when
   the owner has approved Modify. Hosted agents cannot write raw saved data.
+  When the owner keeps the artifact's saved data private, the state and action
+  rows are refused to every agent credential (§5.7).
 
   The sub-resources support the state and widget tools and source reads
   (av-lvi1, av-fafu, av-20fk) — one allowlist entry per shipped tool, named
@@ -1749,6 +1751,67 @@ not private key inputs: guidance forbids requesting credentials there, but a
 user who pastes one into chat sends it to their agent. Password managers may
 still offer to save a key despite autocomplete suppression. See
 [agent-api-connectors.md](agent-api-connectors.md) for lifecycle details.
+
+### 5.7 Private saved data: the owner can take it off the table (Exh-uf6a)
+
+Saved data is often the personal part of an artifact: the journal entries, not
+the journal. The owner can keep it from agents, as the artifact's default
+(`agent_state_private`, set in Edit) or for one Modify conversation (the
+session's choice, which overrides the default either way).
+
+The wall is the API, not the tools. After the route policy above,
+`serveAgentGrant` refuses `/api/artifacts/{id}/state` and
+`/api/artifacts/{id}/actions` — every method — to any agent credential while
+the data is private: Pi sessions, background document jobs, MCP grants and
+mobile sessions alike. The refusal is a 403 with `code: "agent_state_private"`
+(or the route policy's plain 403, for a credential whose scope already
+excludes the route), decided before a handler runs, so nothing is read and
+nothing is written. A choice made while the artifact's setting is being read
+wins over the setting read, so a check never combines an old choice with a
+new setting. The
+route match is exact: the two sub-resources, and nothing longer.
+
+Neither control is reachable by an agent:
+
+- The default is an owner-only PATCH field. An agent credential is refused it,
+  and a browser may set it only from Exhibit's own page (`fromAppPage`), like
+  `network_unrestricted`.
+- The conversation's choice is set only by `PUT
+  /api/agent/sessions/{id}/privacy`, under `/api/agent/sessions`, which no
+  agent credential can reach, and only for a Modify conversation: background
+  jobs and native-app sessions follow the artifact's setting. It is written to the conversation's record before
+  the session's grant, under one lock with transcript saves, so a resumed
+  conversation is held to the latest choice and a choice that could not be
+  kept is not made.
+
+What it does not cover:
+
+- **What the person sends.** Marked elements, snippets and screenshots are
+  shared by the person on purpose and can show saved data.
+- **The source.** An agent can still read and change the code, so it could
+  write code that sends the data somewhere when the owner next opens the
+  artifact. That code runs under the artifact's own network policy (§2), and
+  the change shows up as an agent version; private mode stops the agent
+  reading the data, not the artifact.
+- **Data already read.** Private mode stops reads from now on. Whatever an
+  agent read before it was on stays in that conversation's history: in the
+  turn's context, in Pi's session file, and in the context of a resumed
+  conversation, possibly with another provider. Keep the artifact private
+  before its data is first read if it must never reach a model.
+
+A conversation continued from the native app follows the artifact's setting:
+the app has no lock, so a choice made in Modify is not applied there, though
+it is kept for Modify.
+
+Prompts never carry the choice, so no prompt, however late or refused, can
+change it. Each prompt from the Modify page names the privacy the person saw
+when sending it, and the server refuses one whose conversation is held to the
+other (`409 privacy_changed`), so a lock change that failed or that the page
+had not heard of never starts a turn with access the person did not see.
+Every page on the conversation shows what the server reports, ordered by the
+choice's revision and restated at the start of every stream, so a page never
+shows protection that was not confirmed, and two tabs agree on the latest
+choice.
 
 ## Native app and Home Screen
 

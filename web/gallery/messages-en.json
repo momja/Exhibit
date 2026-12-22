@@ -209,6 +209,10 @@
     "message": "Saved",
     "description": "On a tool's edit page, status text beside the buttons."
   },
+  "edit.agentPrivacyUnconfirmed": {
+    "message": "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.",
+    "description": "On an artifact's edit page, status text beside the buttons. The save went through, but its answer didn't say whether the Agents setting for saved data changed, so that change is still waiting to be saved."
+  },
   "edit.savedReviewNetworkAccessBeforeLeaving": {
     "message": "Saved. Review network access before leaving.",
     "description": "On a tool's edit page, status text beside the buttons. Saved, but the tool now uses new sites to review."
@@ -607,6 +611,10 @@
     "message": "Saved a change to the artifact.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved a change."
   },
+  "modify.conversation.savedDataPrivate": {
+    "message": "Blocked: the agent tried to use saved data while it’s private.",
+    "description": "Notice in Modify's conversation after the agent tried to read or change the artifact's saved data while Private (keep saved data from the agent) was on."
+  },
   "modify.conversation.savedHomeWidget": {
     "message": "Saved the Home Screen widget. Open this artifact in Exhibit on iPhone or iPad to review access.",
     "description": "Modify mode (the agent conversation on a tool’s page). Notice after the agent saved the tool’s iPhone and iPad Home Screen widget; the person approves what the widget may read and change in the Exhibit app."
@@ -856,6 +864,22 @@
   "modify.session.lostTheConnectionToTheAgent": {
     "message": "Lost the connection to the agent. Reconnecting…",
     "description": "Modify mode, a notice or refusal in the conversation."
+  },
+  "modify.session.privacyChangeHeldThisMessage": {
+    "message": "This message wasn’t sent, because private mode changed or didn’t switch as shown when you sent it. Check the Private button and send it again.",
+    "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the Private button showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
+  },
+  "modify.session.privacyUnconfirmed": {
+    "message": "Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.",
+    "description": "Notice in the Modify conversation: the person pressed the Private button, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
+  },
+  "modify.session.privateNotApplied": {
+    "message": "Private mode couldn’t be turned on. The Private button shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The Private button keeps showing the setting the server confirmed."
+  },
+  "modify.session.privateOffNotApplied": {
+    "message": "Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning off Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The Private button keeps showing the setting the server confirmed."
   },
   "modify.session.lostTheConnectionToThisConversation": {
     "message": "Lost the connection to this conversation.",

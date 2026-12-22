@@ -66,6 +66,10 @@ type Grant struct {
 	// prompt is the user's latest message, set by the session as each arrives.
 	// It labels the versions the agent writes while answering it.
 	prompt string
+	// stateChoice is the conversation's own answer to whether its artifact's
+	// saved data is private (Exh-uf6a), made by the owner in Modify. Nil until
+	// they make one, which leaves the artifact's setting in force.
+	stateChoice *bool
 }
 
 // SessionID is the chat this credential belongs to.
@@ -83,6 +87,47 @@ func (g *Grant) Prompt() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.prompt
+}
+
+// SetStatePrivate records the owner's choice, in the conversation this
+// credential belongs to, about the artifact's saved data. Only the owner's
+// browser reaches the route that calls it; an agent credential never does.
+func (g *Grant) SetStatePrivate(private bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.stateChoice = &private
+}
+
+// StateChoice is the conversation's own choice, or nil when it has made none
+// and follows the artifact's setting. The conversation keeps it (Exh-uf6a).
+func (g *Grant) StateChoice() *bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stateChoice == nil {
+		return nil
+	}
+	choice := *g.stateChoice
+	return &choice
+}
+
+// StatePrivate reports whether this credential must be kept from its
+// artifact's saved data. The conversation's choice wins when it has made one;
+// otherwise artifactDefault, the owner's setting for the artifact, decides
+// and is read only then. Library grants and background jobs never make a
+// choice, so for them the artifact's setting is the rule.
+//
+// A choice made while the setting was being read wins too: from the moment it
+// was made it was the rule, whatever the setting changed to after. A choice is
+// never withdrawn, so one still absent afterwards was absent throughout.
+func (g *Grant) StatePrivate(artifactDefault func() (bool, error)) (bool, error) {
+	if choice := g.StateChoice(); choice != nil {
+		return *choice, nil
+	}
+	private, err := artifactDefault()
+	if choice := g.StateChoice(); choice != nil {
+		return *choice, nil
+	}
+	return private, err
 }
 
 // Token is the bearer value handed to the session's subprocess.
