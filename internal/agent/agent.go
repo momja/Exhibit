@@ -402,7 +402,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}()
 	// A continued conversation is held to the choice it made about saved data
 	// (Exh-uf6a), not to whatever the artifact's setting now is. The choice
-	// belongs to Modify: continued from the native app, which has no lock, the
+	// belongs to Modify: continued from the native app, which has no toggle, the
 	// conversation follows the setting, and its saves leave the choice kept.
 	if resume != nil && resume.StatePrivate != nil && opts.MobileDeviceID == "" {
 		grant.SetStatePrivate(*resume.StatePrivate)

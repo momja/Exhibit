@@ -311,7 +311,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	// The native app's process follows the artifact's setting and has no
-	// lock, so Modify does not take it over (Exh-uf6a), as the app does not
+	// toggle, so Modify does not take it over (Exh-uf6a), as the app does not
 	// take over Modify's.
 	if s.OnAnyDevice() {
 		writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
@@ -435,10 +435,10 @@ type agentPromptRequest struct {
 	// TimeZone is the browser's IANA zone at send time, which
 	// get_current_time answers in (Exh-yv8y). Optional.
 	TimeZone string `json:"time_zone"`
-	// ExpectPrivateState is what the page's lock showed, or was changing to,
+	// ExpectPrivateState is what the page's Private toggle showed, or was changing to,
 	// when the person sent this (Exh-uf6a). It changes nothing: a prompt sent
 	// under one privacy is refused if the conversation is held to the other,
-	// so a lock change that failed, or one the page had not heard of, never
+	// so a change that failed, or one the page had not heard of, never
 	// lets a turn start with access the person did not see. Optional.
 	ExpectPrivateState *bool `json:"expect_private_state"`
 }
@@ -684,7 +684,7 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
 		return nil
 	}
-	// The native app's process follows the artifact's setting and has no lock
+	// The native app's process follows the artifact's setting and has no toggle
 	// (Exh-uf6a), so a browser does not drive it, as the app does not drive a
 	// browser's (mobileSession).
 	if s.OnAnyDevice() && principalFromCtx(r.Context()).Mobile == nil {
@@ -813,7 +813,7 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	// Every stream opens with what the conversation is held to (Exh-uf6a):
 	// whatever this page missed — a gap, a replaced prefix, a change made
-	// before it subscribed — the lock starts from the truth. Read after
+	// before it subscribed — the toggle starts from the truth. Read after
 	// subscribing, so a later change arrives as an event with a higher
 	// revision. It carries no id: it is ordered by its revision, not the cursor.
 	if private, revision, err := ro.sessionPrivacy(r.Context(), s); err == nil {

@@ -247,7 +247,7 @@
     "description": "API error: continuing a conversation requires naming its tool. Keep the field names as is."
   },
   "server.api.agent.privacyChanged": {
-    "message": "Private mode changed before this message reached the agent, so it wasn’t sent. Check the lock and send it again.",
+    "message": "Private mode changed before this message reached the agent, so it wasn’t sent. Check the Private button and send it again.",
     "description": "API error: a message to the agent was refused because the conversation's setting for keeping the artifact's saved data private was not what the person's page showed when they sent it."
   },
   "server.api.agent.privacyStreamRequired": {

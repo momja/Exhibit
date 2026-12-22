@@ -39,8 +39,8 @@
  * saved data, and `privacy` (modify-privacy.js) shows what it reports — on a
  * start, an attach, a continue, a ticket, and the `exhibit_privacy` line that
  * opens every stream and follows every change. `setPrivate(enabled)` is the
- * lock's press: it changes the choice of this page's conversation, starting
- * one first if there is none. Each request remembers what the lock meant when
+ * toggle's press: it changes the choice of this page's conversation, starting
+ * one first if there is none. Each request remembers what the toggle meant when
  * the person sent it and the prompt names that (`expect_private_state`); the
  * server refuses a prompt sent under anything else, and the request is held to
  * send again. A press still on its way settles before a prompt leaves, so the
@@ -591,7 +591,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
-    // A lock change still on its way settles first, so a press made before
+    // A privacy change still on its way settles first, so a press made before
     // this left is what the turn runs under. Whether it took is the server's
     // to say: the prompt names what the person meant, below.
     await privacyWrite;
@@ -632,7 +632,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const failure = await response.json().catch(() => ({}));
     if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
-      // The conversation is held to something the lock did not show when the
+      // The conversation is held to something the toggle did not show when the
       // person sent this: show what it is, and keep the request.
       privacy?.show(failure.private_state, failure.privacy_revision);
       return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
@@ -655,11 +655,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return rejectedSwitch(reason);
   }
 
-  // The lock's press. It changes this page's conversation, which starts one
+  // The toggle's press. It changes this page's conversation, which starts one
   // first if there is none, as sending would; a watching page changes the
   // conversation it watches, since privacy only ever protects. The answer, and
   // the event every watching page hears, carry what the server now holds the
-  // conversation to. If the change did not land, the lock keeps showing what
+  // conversation to. If the change did not land, the toggle keeps showing what
   // it showed and the conversation says so.
   //
   // `privacyWrite` is the change on its way, published before anything is
@@ -668,7 +668,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   //
   // A press belongs to the conversation it was made in, or, made with none, to
   // the one it starts. Moving to another conversation, or to none, starts the
-  // lock over (`startPrivacyOver`): the press is forgotten, nothing waits for
+  // toggle over (`startPrivacyOver`): the press is forgotten, nothing waits for
   // it, and a press still waiting for its startup is not made at all.
   let privacyWrite = Promise.resolve();
   let privacyEpoch = 0;
@@ -705,7 +705,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!answer && !refused && current()) ({ answer } = await askPrivacy(id, stream, { method: 'GET' }));
     if (!current()) return;
     if (answer) privacy?.show(answer.private_state, answer.privacy_revision);
-    // Whatever this request's fate, the lock may already show the change:
+    // Whatever this request's fate, the toggle may already show the change:
     // from the answer, the stream, or another tab's press.
     if (privacy?.enabled === enabled) return;
     transcript.addNotice(answer || refused ? privacyNotChanged(enabled) : msg("modify.session.privacyUnconfirmed"));
@@ -749,7 +749,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return startupFailure;
   }
 
-  // A lock press and a send can both need the conversation at once; they
+  // A press and a send can both need the conversation at once; they
   // share one startup rather than each adopting the same session.
   let opening = null;
   function openSession() {
@@ -1488,7 +1488,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (sessionId) return true;
     try {
       const started = await preparation.prepare();
-      // The lock shows what the prepared conversation will be held to while
+      // The toggle shows what the prepared conversation will be held to while
       // it is still the one a send would claim: the default may have changed
       // since the page was drawn.
       if (started && !sessionId && !observing && !disposed) {
@@ -1506,7 +1506,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (refusal) return rejectedSwitch(refusal);
     const entry = buildModifyRequest(draft);
     if (!entry.ok) return { kind: 'rejected', message: entry.reason };
-    // What the person meant this to run under, as the lock stood when they sent
+    // What the person meant this to run under, as the toggle stood when they sent
     // it; a request that waits in the queue keeps it.
     entry.privacyIntent = privacy?.intended;
     // Watching somebody else's run, the one thing this page may still send is
@@ -1924,7 +1924,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     });
     listen(ui.queueSend, 'click', async () => {
       if (!slot || admitted || observing || admissionRefusal()) return;
-      // Sending it again is sending it now, under the lock as it stands.
+      // Sending it again is sending it now, under the toggle as it stands.
       slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);
     });

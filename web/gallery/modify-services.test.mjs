@@ -23,7 +23,7 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // The page as the server renders a conversation link with no agent behind it:
 // #modify-mode carries data-modify-history, and the pill's field and the
 // conversation's foot would be in the document if the stylesheet let them show.
-async function servicesPage({ noAgent = true, modifyPrivate = false, privacyAnswer = null } = {}) {
+async function servicesPage({ storage, noAgent = true, modifyPrivate = false, privacyAnswer = null } = {}) {
   const posts = [];
   let revision = 0;
   const page = loadPageScript([], {
@@ -32,6 +32,7 @@ async function servicesPage({ noAgent = true, modifyPrivate = false, privacyAnsw
     cancelAnimationFrame: () => {},
     visualViewport: null,
     navigator: {},
+    ...(storage && { localStorage: storage }),
     AbortController,
     apiFetch: async (apiPath, options = {}) => {
       // A query names the process a change is for; the route is the path.
@@ -58,10 +59,10 @@ async function servicesPage({ noAgent = true, modifyPrivate = false, privacyAnsw
   // no agent.
   if (noAgent) root.dataset.modifyHistory = "true";
   if (modifyPrivate) root.dataset.modifyPrivate = "true";
-  // testdom keeps no attributes; the lock's pressed state is one.
-  const lock = page.byId("modify-private-toggle"), attributes = new Map();
-  lock.setAttribute = (name, value) => attributes.set(name, String(value));
-  lock.getAttribute = (name) => attributes.get(name) ?? null;
+  // testdom keeps no attributes; the toggle's pressed state is one.
+  const toggle = page.byId("modify-private-toggle"), attributes = new Map();
+  toggle.setAttribute = (name, value) => attributes.set(name, String(value));
+  toggle.getAttribute = (name) => attributes.get(name) ?? null;
   root.ownerDocument = page.document;
 
   // The shell's callbacks: this module only ever tells it things.
@@ -112,45 +113,93 @@ test("the same send on an ordinary Modify page still reaches the session", async
   page.services.dispose();
 });
 
-// Private saved data (Exh-uf6a): the lock starts at the artifact's default and
+// Private saved data (Exh-uf6a): the toggle starts at the artifact's default and
 // otherwise shows only what the server confirmed. A press changes the
 // conversation, starting one if there is none, and prompts carry nothing.
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-test("a press changes the conversation, and the lock shows it once the server has it", async () => {
+test("a press changes the conversation, and the toggle shows it once the server has it", async () => {
   const page = await servicesPage({ noAgent: false, modifyPrivate: true });
-  const lock = page.byId("modify-private-toggle");
-  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  const toggle = page.byId("modify-private-toggle");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
   assert.equal(page.byId("modify-private-note").hidden, false);
 
   assert.equal((await page.send("Tidy the layout")).kind, "accepted");
   const prompt = page.posts.find((call) => call.path.includes("/prompt"));
   assert.equal("private_state" in JSON.parse(prompt.body), false, "a prompt never carries the choice");
 
-  lock.click();
-  assert.equal(lock.getAttribute("aria-busy"), "true", "busy while the change is on its way");
-  assert.equal(lock.getAttribute("aria-pressed"), "true", "and still showing what holds now");
-  lock.click();
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-busy"), "true", "busy while the change is on its way");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true", "and still showing what holds now");
+  toggle.click();
   await flush();
   const changes = page.posts.filter((call) => call.path.endsWith("/privacy"));
   assert.deepEqual(changes.map((call) => [call.method, JSON.parse(call.body)]), [["PUT", { private_state: false }]],
     "a second press while busy is not a second change");
-  assert.equal(lock.getAttribute("aria-pressed"), "false");
-  assert.equal(lock.getAttribute("aria-busy"), "false");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
+  assert.equal(toggle.getAttribute("aria-busy"), "false");
   assert.equal(page.byId("modify-private-note").hidden, true);
   page.services.dispose();
 });
 
+test("Modify looks private exactly while the server says it is", async () => {
+  const page = await servicesPage({ noAgent: false });
+  assert.equal(page.root.dataset.private, "false");
+  page.byId("modify-private-toggle").click();
+  assert.equal(page.root.dataset.private, "false", "a press alone changes no look");
+  await flush();
+  assert.equal(page.root.dataset.private, "true");
+  page.services.privacy.show(false, 9);
+  assert.equal(page.root.dataset.private, "false", "a change from another tab takes the look away too");
+  page.services.dispose();
+});
+
+test("turning private on explains it once in this browser, and the note explains it again", async () => {
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+  const open = async (options) => {
+    const page = await servicesPage({ noAgent: false, storage, ...options });
+    const dialog = page.byId("modify-private-dialog");
+    let shown = 0;
+    Object.assign(dialog, { isConnected: true, open: false, querySelector: () => null,
+      showModal() { shown++; this.open = true; }, close() { this.open = false; } });
+    return { ...page, dialog, toggle: page.byId("modify-private-toggle"), shown: () => shown };
+  };
+
+  const off = await open({ modifyPrivate: true });
+  assert.equal(off.shown(), 0, "a private default opens nothing by itself");
+  off.toggle.click();
+  await flush();
+  assert.equal(off.shown(), 0, "nor does turning it off");
+  off.services.dispose();
+
+  const first = await open();
+  first.toggle.click();
+  assert.equal(first.shown(), 1);
+  await flush();
+  assert.equal(first.root.dataset.private, "true", "the explanation does not hold up the change");
+  first.dialog.close();
+  first.byId("modify-private-about").click();
+  assert.equal(first.shown(), 2);
+  first.services.dispose();
+
+  const later = await open();
+  later.toggle.click();
+  await flush();
+  assert.equal(later.shown(), 0);
+  later.services.dispose();
+});
+
 test("a press with no conversation yet starts one and changes it", async () => {
   const page = await servicesPage({ noAgent: false });
-  const lock = page.byId("modify-private-toggle");
-  lock.click();
+  const toggle = page.byId("modify-private-toggle");
+  toggle.click();
   await flush();
   assert.deepEqual(page.posts.filter((call) => call.method !== "GET").map((call) => [call.method, call.path]), [
     ["POST", "/api/agent/sessions"],
     ["PUT", "/api/agent/sessions/session-1/privacy"]
   ]);
-  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
   page.services.dispose();
 });
 
@@ -162,11 +211,11 @@ test("a press made before the conversation starts still holds a message sent whi
   const page = await servicesPage({ noAgent: false,
     privacyAnswer: (options) => options.method === "GET" ? Promise.resolve(unchanged)
       : new Promise((resolve) => { fail = () => resolve({ ok: false, status: 500, json: async () => ({}) }); }) });
-  const lock = page.byId("modify-private-toggle");
-  lock.click();
+  const toggle = page.byId("modify-private-toggle");
+  toggle.click();
   await flush();
   assert.ok(page.posts.some((call) => call.path.endsWith("/privacy")), "the conversation started and the change left");
-  assert.equal(lock.getAttribute("aria-busy"), "true", "starting the conversation did not forget the press");
+  assert.equal(toggle.getAttribute("aria-busy"), "true", "starting the conversation did not forget the press");
 
   const sending = page.send("Summarize my entries");
   await flush();
@@ -175,27 +224,27 @@ test("a press made before the conversation starts still holds a message sent whi
   const prompt = page.posts.find((call) => call.path.endsWith("/prompt"));
   assert.equal(JSON.parse(prompt.body).expect_private_state, true,
     "sent meaning private, so the server refuses it while the conversation is not");
-  assert.equal(lock.getAttribute("aria-pressed"), "false", "the change failed, and the lock says so");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false", "the change failed, and the toggle says so");
   page.services.dispose();
 });
 
 test("reports settle on the latest choice, whatever order they arrive in", async () => {
   const page = await servicesPage({ noAgent: false });
   const { privacy } = page.services;
-  const lock = page.byId("modify-private-toggle");
+  const toggle = page.byId("modify-private-toggle");
 
   privacy.show(true, 2);
-  assert.equal(lock.getAttribute("aria-pressed"), "true");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true");
   privacy.show(false, 1);
-  assert.equal(lock.getAttribute("aria-pressed"), "true", "an older report does not undo a newer one");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true", "an older report does not undo a newer one");
   privacy.show(false, 3);
-  assert.equal(lock.getAttribute("aria-pressed"), "false");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false");
 
   privacy.show(true, 4);
   privacy.adopt();
-  assert.equal(lock.getAttribute("aria-pressed"), "false", "no conversation: the artifact's default");
+  assert.equal(toggle.getAttribute("aria-pressed"), "false", "no conversation: the artifact's default");
   privacy.adopt(true, 0);
-  assert.equal(lock.getAttribute("aria-pressed"), "true", "another conversation counts its own changes");
+  assert.equal(toggle.getAttribute("aria-pressed"), "true", "another conversation counts its own changes");
   page.services.dispose();
 });
 

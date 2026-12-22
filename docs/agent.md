@@ -692,7 +692,7 @@ Two controls decide it, and the API enforces both in one place
 - **The artifact's default**, `agent_state_private`, set in Edit under
   Permissions → Agents. It applies to every credential that has no conversation
   choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
-  A conversation continued from the native app, which has no lock, follows
+  A conversation continued from the native app, which has no toggle, follows
   the default there even if Modify made a choice; its saves keep that choice
   for when Modify continues it again. While the app's process is live, a
   browser cannot take it over, by continuing the conversation or through a
@@ -700,7 +700,7 @@ Two controls decide it, and the API enforces both in one place
   A page whose conversation the app now runs treats the 409 as the end of its
   session and stops reconnecting, and Activity links such a run to the
   artifact rather than to a conversation a browser cannot open.
-- **The Modify conversation's choice**, the lock in the pill. It overrides the
+- **The Modify conversation's choice**, the Private toggle in the pill. It overrides the
   default in either direction for that session. It changes in one way only,
   `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a
   running turn's next state read is refused) and is under
@@ -710,15 +710,15 @@ Two controls decide it, and the API enforces both in one place
   yet starts one first, as sending would. From the moment a press is sent the
   page keeps its conversation like one that has had a prompt: the address names
   it, so a reload comes back to it rather than closing it, since the change may
-  land before its answer does. An untouched lock changes nothing, so the conversation follows the
+  land before its answer does. An untouched toggle changes nothing, so the conversation follows the
   artifact's current default, and changing that default in Edit tells the pages
   of every live conversation that follows it.
 
-  Prompts never carry the choice, but each says what the lock meant when the
+  Prompts never carry the choice, but each says what the toggle meant when the
   person sent it — what it showed, or what it was changing to — as
   `expect_private_state`. The server refuses a prompt whose conversation is held
   to anything else with `409 privacy_changed` and the privacy it is held to,
-  and the page keeps the message, says why and updates the lock. So a change
+  and the page keeps the message, says why and updates the toggle. So a change
   that failed, a change the page had not heard of, or a default that moved
   never starts a turn under access the person did not see. The page also waits
   for a change on its way before sending, and keeps the message if Stop is
@@ -738,27 +738,35 @@ Two controls decide it, and the API enforces both in one place
   the same choice. A conversation whose process has ended cannot be changed:
   what continues it reads the record.
 
-  The lock shows only what the server reports, never an unconfirmed press:
+  The toggle shows only what the server reports, never an unconfirmed press:
   session starts (a prepared one included, before anything is sent), tickets
   and the change's own answer carry `private_state`
   with a `privacy_revision`, and every page attached to the conversation hears
   an `exhibit_privacy` event with both. Every stream opens with one, read after
   the page subscribed, so whatever it missed — a gap, a replaced prefix, a
-  change made before it attached — the lock starts from the truth and later
+  change made before it attached — the toggle starts from the truth and later
   changes arrive with higher revisions. A page ignores a report older than the
   one it shows, so replies and events arriving in any order, from any tab,
-  settle on the latest. While a change is on its way the lock is busy and shows
+  settle on the latest. While a change is on its way the toggle is busy and shows
   the setting it is changing from. A change the server has not answered in ten
   seconds, or answered with a 5xx a proxy may send after the change was made,
   is treated as unknown, and the page asks what holds
   (`GET …/privacy?stream_id=…`) rather than guess, since it may have landed.
   If the change was refused, or the server reports it did not land, the
-  conversation says so; if the page cannot find out, it says the lock may be
+  conversation says so; if the page cannot find out, it says the toggle may be
   out of date until it hears from the conversation again. A press made with no
   conversation carries over to the one it starts, and one made in a
   conversation the page then leaves is forgotten. Moving to another
   conversation, or to none, starts over from what that conversation reports,
   or the artifact's default.
+
+While private, `modify-privacy.js` sets `data-private="true"` on `#modify-mode`,
+from the same server-confirmed state as the toggle. The stylesheet and the edge
+light key off it: the bar, light, grabber and conversation turn violet, the
+toggle gains the word "Private", and the conversation says what is kept from the
+agent. The first time a person turns it on in a browser, a dialog explains what
+is and is not covered (remembered in `localStorage`); "How it works" in the
+conversation opens it again.
 
 The refusal is a 403 with `code: "agent_state_private"`. The Pi extension and
 the MCP server turn it into one plain instruction: the data is private, nothing

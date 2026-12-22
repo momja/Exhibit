@@ -1,14 +1,16 @@
+import { modalFor } from './modal.js';
+
 /* Private mode in Modify (Exh-uf6a).
  *
  * The pill's Private toggle keeps the artifact's saved data from the agent for
  * this conversation. The server holds the conversation to it — the
  * conversation's own choice, or the artifact's default when it has made none —
- * and this module only shows what the server reports, so the lock never claims
+ * and this module only shows what the server reports, so the toggle never claims
  * a protection the server has not confirmed.
  *
- * Before a conversation reports anything, the lock shows the artifact's
+ * Before a conversation reports anything, the toggle shows the artifact's
  * default, which the server rendered as #modify-mode[data-modify-private].
- * A press asks `onChange(enabled)` to make the change and keeps the lock busy
+ * A press asks `onChange(enabled)` to make the change and keeps the toggle busy
  * until it answers; whatever it confirms arrives through `show`.
  *
  * Reports come from the change's answer, from the stream every watching page
@@ -21,11 +23,20 @@
  * `intended` is what the person means a message sent now to run under: the
  * setting a press is changing to, or else the one shown. A message carries it,
  * and the server refuses one sent under anything else.
+ *
+ * While private, the root carries data-private and the stylesheet and the edge
+ * light give the whole of Modify its private look. The first time a person
+ * turns it on in this browser, a dialog explains what it does and does not
+ * keep from the agent; the conversation's note opens it again.
  */
+const EXPLAINED_KEY = 'exhibit.modify.private-explained';
+
 export function connectModifyPrivacy({ root, onChange }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById?.(id) || null;
   const button = find('modify-private-toggle');
   const note = find('modify-private-note');
+  const about = find('modify-private-about');
+  const dialog = find('modify-private-dialog');
   const artifactDefault = root?.dataset?.modifyPrivate === 'true';
   let enabled = artifactDefault;
   let revision = -1;
@@ -41,7 +52,24 @@ export function connectModifyPrivacy({ root, onChange }) {
     button?.setAttribute?.('aria-pressed', String(enabled));
     button?.setAttribute?.('aria-busy', String(busy));
     if (note) note.hidden = !enabled;
+    if (root?.dataset) root.dataset.private = String(enabled);
   }
+
+  function explain(trigger) {
+    return Boolean(dialog) && modalFor(dialog).show(trigger);
+  }
+
+  function explainOnce() {
+    try {
+      if (window.localStorage?.getItem(EXPLAINED_KEY) === 'shown') return;
+    } catch {
+      // Storage can be unavailable; explaining again is the safe side.
+    }
+    if (!explain(button)) return;
+    try { window.localStorage?.setItem(EXPLAINED_KEY, 'shown'); } catch { /* As above. */ }
+  }
+
+  const explainAgain = () => explain(about);
 
   async function toggle() {
     if (busy) return;
@@ -49,6 +77,7 @@ export function connectModifyPrivacy({ root, onChange }) {
     busy = true;
     target = !enabled;
     render();
+    if (target) explainOnce();
     try {
       await onChange?.(target);
     } finally {
@@ -78,6 +107,7 @@ export function connectModifyPrivacy({ root, onChange }) {
   }
 
   button?.addEventListener?.('click', toggle);
+  about?.addEventListener?.('click', explainAgain);
   render();
   return {
     get enabled() { return enabled; },
@@ -88,6 +118,7 @@ export function connectModifyPrivacy({ root, onChange }) {
     dispose() {
       disposed = true;
       button?.removeEventListener?.('click', toggle);
+      about?.removeEventListener?.('click', explainAgain);
     }
   };
 }

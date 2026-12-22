@@ -104,23 +104,162 @@
    the loudest thing in the pill is the field and the paper plane beside it. */
 /* The pen's state is the control's whole job: off is quiet, down is the accent
    with the glyph knocked out of it. */
-#modify-pen-toggle[aria-pressed="true"],
-#modify-private-toggle[aria-pressed="true"] {
+#modify-pen-toggle[aria-pressed="true"] {
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 #modify-pen-toggle[aria-pressed="true"]:hover,
-#modify-pen-toggle[aria-pressed="true"]:focus-visible,
-#modify-private-toggle[aria-pressed="true"]:hover,
-#modify-private-toggle[aria-pressed="true"]:focus-visible {
+#modify-pen-toggle[aria-pressed="true"]:focus-visible {
   background: var(--brand-blue-hover);
   color: var(--color-on-accent);
 }
-/* While a change to Private is on its way, the lock shows the setting it is
-   changing from and takes no second press. */
+/* While a change to Private is on its way, the toggle shows the setting it
+   is changing from and takes no second press. */
 #modify-private-toggle[aria-busy="true"] {
   cursor: progress;
   opacity: 0.6;
+}
+/* --- private mode (Exh-uf6a) ----------------------------------------------
+ * While the agent is kept from the saved data, everything Modify owns is
+ * violet: the bar, the edge light (its canvas palette is in modify-shell.js),
+ * the grabber and the conversation. The word and the note say it as well, so
+ * colour is never the only sign. modify-privacy.js writes data-private from what
+ * the server reported, so the look claims nothing unconfirmed.
+ *
+ * The bar's controls are drawn from tokens, so giving it other tokens recolours
+ * every one of them, in both colour schemes.
+ */
+#modify-mode[data-private="true"][data-intent="modify"] :is(#pip, .modify-grabber) {
+  --color-panel: var(--color-private);
+  --color-field: var(--color-private-raised);
+  --color-hover-fill: var(--color-private-raised);
+  --color-hairline-strong: var(--color-private-edge);
+  --color-field-border: var(--color-private-edge);
+  --color-ink: var(--color-on-private);
+  --color-ink-soft: var(--color-on-private);
+  --color-ink-mid: var(--color-on-private-mid);
+  --color-placeholder: var(--color-on-private-mid);
+  --color-faint: var(--color-on-private-mid);
+  --color-accent: var(--color-on-private);
+  --brand-blue: var(--color-on-private);
+  --brand-blue-hover: var(--color-on-private-mid);
+  --color-on-accent: var(--color-private);
+  background: var(--color-private);
+  border-color: var(--color-private-edge);
+}
+.modify-private-label {
+  display: none;
+}
+#modify-private-toggle[aria-pressed="true"] {
+  width: auto;
+  padding: 0 14px 0 12px;
+  background: var(--color-private-raised);
+  font-weight: 600;
+}
+#modify-private-toggle[aria-pressed="true"] .modify-private-label {
+  display: inline;
+}
+/* A phone's row has no width to spare for the word, so it goes under the
+   glyph, inside the same 44px target. */
+@media (max-width: 759px) {
+  #modify-private-toggle[aria-pressed="true"] {
+    flex-direction: column;
+    gap: 2px;
+    width: var(--modify-hit);
+    padding: 0;
+    border-radius: var(--radius-lg);
+    font-size: 0.625rem;
+    line-height: 1;
+  }
+}
+#modify-mode[data-private="true"] #modify-glow.modify-glow-static::before {
+  box-shadow:
+    inset 0 0 0 2px var(--color-private-edge),
+    inset 0 0 22px -8px var(--color-private-edge);
+}
+/* Its header, foot and cards are panels too, so the whole surface turns. */
+#modify-mode[data-private="true"] .modify-conversation {
+  --color-panel: var(--color-private-surface);
+}
+.modify-private-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--color-private);
+  color: var(--color-on-private);
+  font-size: var(--text-helper);
+  line-height: var(--line-helper);
+}
+.modify-private-note[hidden] {
+  display: none;
+}
+.modify-private-about {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+/* The words stay in the line; the target around them is a thumb's. */
+.modify-private-about::after {
+  content: "";
+  position: absolute;
+  inset: 50% -8px auto;
+  height: var(--modify-hit);
+  transform: translateY(-50%);
+}
+.modify-private-about:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.modal-dialog.modify-private-dialog h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  outline: none;
+}
+.modify-private-emblem {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--color-private);
+  color: var(--color-on-private);
+  font-size: 1.25rem;
+}
+.modify-private-facts {
+  margin: 16px 0;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  background: var(--color-private-tint);
+  color: var(--color-private-tint-ink);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.modify-private-facts dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.modify-private-facts dt .ph {
+  font-size: 1rem;
+}
+.modify-private-facts dd {
+  margin: 0 0 12px 24px;
+}
+.modify-private-facts dd:last-child {
+  margin-bottom: 0;
 }
 /* The conversation has a word on a wide window and nothing to say on a phone:
    the grabber below is the thumb's way in, and the pill has to fit 320px. */
@@ -653,17 +792,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 .modify-reply-status {
   margin: 0;
   color: var(--color-danger-ink);
-  font-size: var(--text-helper);
-  line-height: var(--line-helper);
-}
-/* Private (Exh-uf6a): a quiet fact about the conversation, not a warning.
-   The lock sits on the first line when the sentence wraps on a phone. */
-.modify-private-note {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 0;
-  color: var(--color-ink-soft);
   font-size: var(--text-helper);
   line-height: var(--line-helper);
 }

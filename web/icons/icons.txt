@@ -37,6 +37,7 @@ ph-dots-three-vertical
 ph-download-simple
 ph-upload-simple
 ph-eye
+ph-eye-slash
 ph-floppy-disk
 ph-frame-corners
 ph-gear
@@ -81,7 +82,6 @@ ph-clock-clockwise
 ph-flask
 ph-github-logo
 ph-lock-key
-ph-lock-simple
 ph-package
 ph-plugs
 ph-plugs-connected

@@ -821,7 +821,7 @@ test('a press with no conversation starts one and changes that, and prompts cann
   await h.session.setPrivate(true);
   assert.deepEqual(privacyPuts(h).map(call => [call.path, JSON.parse(call.body)]),
     [['/api/agent/sessions/session-1/privacy', { private_state: true }]]);
-  assert.deepEqual(privacy.calls, [['show', false, 0], ['show', true, 1]], 'the lock shows what the server reports');
+  assert.deepEqual(privacy.calls, [['show', false, 0], ['show', true, 1]], 'the toggle shows what the server reports');
   assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1',
     'a conversation holding a choice is named by the address, so a reload comes back to it rather than closing it');
 
@@ -866,7 +866,7 @@ test('moving to another conversation forgets a lock change made for the last one
     'its first message does not wait for a change meant for another conversation');
   answer.resolve(json(200, { private_state: true, privacy_revision: 1 }));
   await h.settle();
-  assert.deepEqual(privacy.calls.at(-1), ['adopt', false, 0], 'nor does that change’s answer reach the lock');
+  assert.deepEqual(privacy.calls.at(-1), ['adopt', false, 0], 'nor does that change’s answer reach the toggle');
   h.dispose();
 });
 
@@ -910,8 +910,8 @@ test('a change that gets no answer asks what holds, and says it is unknown only 
   h.api.set('privacyReport', lost);
   await h.session.setPrivate(false);
   assert.deepEqual(notices(h), [
-    'Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.',
-    'Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the lock may not show what the agent can use.'
+    'Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.',
+    'Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the Private button may not show what the agent can use.'
   ]);
 
   // A proxy's 504 may come after the change was made: unknown, not refused.
@@ -985,19 +985,19 @@ test('a prepared conversation shows what it will be held to before anything is s
     create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', private_state: false, privacy_revision: 0 })
   } });
   assert.equal(await h.session.prepare(), true);
-  assert.deepEqual(privacy.calls, [['show', false, 0]], 'a default changed since the page was drawn reaches the lock');
+  assert.deepEqual(privacy.calls, [['show', false, 0]], 'a default changed since the page was drawn reaches the toggle');
   h.dispose();
 });
 
-test('a lock change that does not land leaves the lock as it was and says so', async () => {
+test('a privacy change that does not land leaves the toggle as it was and says so', async () => {
   const privacy = privacyStub();
   const h = await harness({ privacy, responses: { privacy: () => json(404) } });
   await h.session.submit(draft('Tidy the layout'));
   await h.session.setPrivate(true);
   await h.session.setPrivate(false);
   assert.deepEqual(notices(h), [
-    'Private mode couldn’t be turned on. The lock shows what the agent can use. Try again.',
-    'Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.'
+    'Private mode couldn’t be turned on. The Private button shows what the agent can use. Try again.',
+    'Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.'
   ]);
   assert.deepEqual(privacy.calls.filter(([kind]) => kind === 'show'), [['show', undefined, undefined]],
     'nothing unconfirmed is shown: only what the conversation reported when it started');
@@ -1011,7 +1011,7 @@ test('a watching page follows the conversation’s privacy, may protect it, and 
   } });
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', private_state: true, privacy_revision: 3 }));
   await h.session.attachExisting('session-9');
-  assert.deepEqual(privacy.calls, [['adopt', true, 3]], 'the lock shows what that conversation is held to');
+  assert.deepEqual(privacy.calls, [['adopt', true, 3]], 'the toggle shows what that conversation is held to');
 
   h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 4 });
   assert.deepEqual(privacy.calls.at(-1), ['show', false, 4], 'a change from another tab reaches this one');
@@ -1047,7 +1047,7 @@ test('a send whose startup began first still waits for a press made meanwhile', 
   h.dispose();
 });
 
-test('a prompt names what the lock meant, and one the server refuses for it is kept', async () => {
+test('a prompt names what the toggle meant, and one the server refuses for it is kept', async () => {
   const privacy = privacyStub(true);
   const h = await harness({ privacy, responses: {
     prompt: () => json(409, { code: 'privacy_changed', error: 'Private mode changed.', private_state: false, privacy_revision: 3 })
@@ -1056,13 +1056,13 @@ test('a prompt names what the lock meant, and one the server refuses for it is k
   assert.equal(h.api.promptBodies()[0].expect_private_state, true, 'sent meaning private');
   assert.equal(result.kind, 'rejected');
   assert.equal(result.message,
-    'This message wasn’t sent, because private mode changed or didn’t switch as the lock showed when you sent it. Check the lock and send it again.');
-  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'the lock shows what the conversation is held to');
+    'This message wasn’t sent, because private mode changed or didn’t switch as shown when you sent it. Check the Private button and send it again.');
+  assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'the toggle shows what the conversation is held to');
   assert.equal(h.lastRun().phase, 'idle');
   h.dispose();
 });
 
-test('a queued request keeps what the lock meant when it was sent', async () => {
+test('a queued request keeps what the toggle meant when it was sent', async () => {
   const privacy = privacyStub(false);
   const h = await harness({ privacy });
   await h.session.submit(draft('Tidy the layout'));
@@ -1126,7 +1126,7 @@ test('a private refusal reads as the person’s choice, never as the model’s i
   } });
   const kinds = h.messages().map(node => ['tool', 'notice', 'error'].find(kind => node.classList?.contains('modify-message-' + kind)));
   assert.deepEqual(kinds.filter(Boolean), ['tool', 'notice']);
-  assert.equal(h.messages().at(-1).textContent, 'Saved data is private, so the agent didn’t read or change it.');
+  assert.equal(h.messages().at(-1).textContent, 'Blocked: the agent tried to use saved data while it’s private.');
   assert.ok(!h.messages().some(node => /Do not retry/.test(node.textContent || '')));
   h.dispose();
 });

@@ -31,3 +31,9 @@ Pi sessions reach `state` and `actions` on their own artifact through [agentSubR
 - A conversation toggle overrides the default both ways, mid-turn and between turns, survives continuing the conversation, and an agent cannot change either the toggle or the default.
 - Edit page shows and saves the setting; Modify shows the toggle at the artifact's default. Screenshots at 1280 and 320, light and dark.
 - Docs in agent, security and api describe the mode.
+
+## Notes
+
+**2026-12-22T05:37:28Z**
+
+After trying it, the owner found private mode unclear and the lock icon purse-like. While private, Modify is now violet (bar, edge light, conversation), the toggle is a crossed-out eye with the word Private, and the first press explains the mode in a dialog.

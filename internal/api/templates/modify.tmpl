@@ -38,8 +38,10 @@
   <button type="button" class="modify-pill-btn" id="modify-pen-toggle" aria-pressed="false" aria-label="{{msg "templates.modify.pen"}}" title="{{msg "templates.modify.pen"}}"><i class="ph ph-pencil-simple-line" aria-hidden="true"></i></button>
   {{/* Private (Exh-uf6a): while pressed, the agent cannot read or change the
        artifact's saved data. It starts at the artifact's own default and
-       applies to this conversation, the turn already running included. */}}
-  <button type="button" class="modify-pill-btn" id="modify-private-toggle" aria-pressed="false" aria-label="{{msg "templates.modify.private"}}" title="{{msg "templates.modify.privateTitle"}}"><i class="ph ph-lock-simple" aria-hidden="true"></i></button>
+       applies to this conversation, the turn already running included. The
+       word joins the glyph while it is on; the root's data-private changes
+       the look of the rest of Modify with it. */}}
+  <button type="button" class="modify-pill-btn" id="modify-private-toggle" aria-pressed="false" aria-label="{{msg "templates.modify.private"}}" title="{{msg "templates.modify.privateTitle"}}"><i class="ph ph-eye-slash" aria-hidden="true"></i><span class="modify-private-label">{{msg "templates.modify.private"}}</span></button>
   {{/* The field. It is a form so Send submits it; Enter sends through the
        composer's own key handler (a textarea never submits on Enter), with
        Shift+Enter a newline and nothing during IME composition. On a phone the
@@ -210,7 +212,7 @@
     <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">{{msg "templates.modify.reviewMarks"}}</button></p>
     {{/* Said where the person writes, so a private conversation reads as
          one before anything is sent. modify-privacy.js shows it. */}}
-    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-lock-simple" aria-hidden="true"></i> {{msg "templates.modify.privateNote"}}</p>
+    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}} <button type="button" class="modify-private-about" id="modify-private-about">{{msg "templates.modify.privateAbout"}}</button></span></p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
@@ -291,6 +293,29 @@
   </div>
 </dialog>{{end}}
 
+{{/* How private mode works (Exh-uf6a). modify-privacy.js opens it the first time
+     Private is turned on in this browser, and from the conversation's note at
+     any time after. It explains and decides nothing: the press that opened it
+     has already asked for the change. */}}
+{{define "modifyPrivateDialog"}}<dialog id="modify-private-dialog" class="modal-dialog modify-private-dialog" aria-labelledby="modify-private-title" data-controller="modal">
+  {{/* Focus opens on the heading, so a short screen starts at the top. */}}
+  <h2 id="modify-private-title" tabindex="-1" autofocus><i class="ph ph-eye-slash modify-private-emblem" aria-hidden="true"></i>{{msg "templates.modify.privateDialogTitle"}}</h2>
+  <p>{{msg "templates.modify.privateDialogIntro"}}</p>
+  <dl class="modify-private-facts">
+    <dt><i class="ph ph-eye-slash" aria-hidden="true"></i>{{msg "templates.modify.privateHiddenTitle"}}</dt>
+    <dd>{{msg "templates.modify.privateHiddenCopy"}}</dd>
+    <dt><i class="ph ph-paper-plane-right" aria-hidden="true"></i>{{msg "templates.modify.privateSentTitle"}}</dt>
+    <dd>{{msg "templates.modify.privateSentCopy"}}</dd>
+    <dt><i class="ph ph-code" aria-hidden="true"></i>{{msg "templates.modify.privateCodeTitle"}}</dt>
+    <dd>{{msg "templates.modify.privateCodeCopy"}}</dd>
+  </dl>
+  <p>{{msg "templates.modify.privateDialogScope"}}</p>
+  <div class="modal-actions">
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-modal-dismiss>{{msg "templates.modify.privateDialogDone"}}</button>
+  </div>
+</dialog>{{end}}
+
 {{/* An earlier version, looked at before deciding to return to one (Exh-xj41).
      The card in a saved conversation says Preview vN; htmx swaps the existing
      versionViewer fragment into this dialog's slot, and the shared modal
@@ -317,4 +342,4 @@
      can reach it too (the pill is hidden there). The shell measures the bar into
      --modify-bar-height so the row follows a field that grew. */}}
 <div id="modify-queue-row" class="modify-draft">{{template "modifyQueue" .}}</div>
-{{template "modifyUndoDialog" .}}{{template "modifyVersionDialog" .}}{{end}}
+{{template "modifyUndoDialog" .}}{{template "modifyPrivateDialog" .}}{{template "modifyVersionDialog" .}}{{end}}

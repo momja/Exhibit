@@ -612,7 +612,7 @@
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved a change."
   },
   "modify.conversation.savedDataPrivate": {
-    "message": "Saved data is private, so the agent didn’t read or change it.",
+    "message": "Blocked: the agent tried to use saved data while it’s private.",
     "description": "Notice in Modify's conversation after the agent tried to read or change the artifact's saved data while Private (keep saved data from the agent) was on."
   },
   "modify.conversation.savedHomeWidget": {
@@ -866,20 +866,20 @@
     "description": "Modify mode, a notice or refusal in the conversation."
   },
   "modify.session.privacyChangeHeldThisMessage": {
-    "message": "This message wasn’t sent, because private mode changed or didn’t switch as the lock showed when you sent it. Check the lock and send it again.",
-    "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the lock showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
+    "message": "This message wasn’t sent, because private mode changed or didn’t switch as shown when you sent it. Check the Private button and send it again.",
+    "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the Private button showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
   },
   "modify.session.privacyUnconfirmed": {
-    "message": "Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the lock may not show what the agent can use.",
-    "description": "Notice in the Modify conversation: the person pressed the private-mode lock, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
+    "message": "Exhibit couldn’t confirm whether private mode changed. Until it hears from the conversation again, the Private button may not show what the agent can use.",
+    "description": "Notice in the Modify conversation: the person pressed the Private button, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
   },
   "modify.session.privateNotApplied": {
-    "message": "Private mode couldn’t be turned on. The lock shows what the agent can use. Try again.",
-    "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The lock button keeps showing the setting the server confirmed."
+    "message": "Private mode couldn’t be turned on. The Private button shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The Private button keeps showing the setting the server confirmed."
   },
   "modify.session.privateOffNotApplied": {
-    "message": "Private mode couldn’t be turned off. The lock shows what the agent can use. Try again.",
-    "description": "Notice in Modify's conversation when turning off Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The lock button keeps showing the setting the server confirmed."
+    "message": "Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning off Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The Private button keeps showing the setting the server confirmed."
   },
   "modify.session.lostTheConnectionToThisConversation": {
     "message": "Lost the connection to this conversation.",

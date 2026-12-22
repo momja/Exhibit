@@ -790,6 +790,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
     // Pastels wash out over an artifact; the same hues, deeper.
     const palette = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
+    // A private conversation's light is one violet all the way round: the
+    // colours going out is the difference seen from across the artifact.
+    const privatePalette = ['112,84,224'];
     // Widths straddle the line, which runs GLOW_GAP_PX outside the artifact, so
     // the visible bleed is about half of each beyond it: a few pixels at most.
     const layers = [
@@ -924,11 +927,12 @@ export function connectModifyShell({ root, services: initialServices = null }) {
           rect.y + rect.height / 2
         );
         const stops = palette.length;
+        const hues = root.dataset.private === 'true' ? privatePalette : palette;
         for (let stop = 0; stop <= stops; stop++) {
           const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin(run * (0.5 + 0.13 * stop) + stop * 1.9) : 0;
           // The last stop is the first one again, so the gradient has no seam.
           const alpha = 0.55 + 0.45 * Math.sin(run * 0.8 + (stop % stops) * 1.7);
-          gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${palette[stop % stops]},${alpha.toFixed(3)})`);
+          gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${hues[stop % stops % hues.length]},${alpha.toFixed(3)})`);
         }
         context.strokeStyle = gradient;
         context.globalAlpha = layer.alpha;
