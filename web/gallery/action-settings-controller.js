@@ -1,13 +1,41 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { hasEditorChanges } from './editor-session.js';
+import { hasEditorChanges, registerEditorSection } from './editor-session.js';
+import { focusAndReveal } from './focus-reveal.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
 
 export default class extends Controller {
-  static targets = ['summary', 'status', 'pending'];
+  static targets = ['summary', 'status', 'pending', 'access'];
 
   connect() {
     this.element.addEventListener('change', () => this.syncPending());
+    // Unapplied choices are unsaved work for the leave check and header,
+    // but header Save must not apply them silently: it opens this section
+    // and says to use the button here. Discard reverts to confirmed.
+    this.unregister = registerEditorSection('actions-panel', {
+      isDirty: () => !!this.pendingChoices,
+      save: () => {
+        if (this.hasStatusTarget) this.statusTarget.textContent = msg('actionSettings.pending');
+        document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: 'actions-panel' } }));
+        return false;
+      },
+      discard: () => this.discardChoices(),
+      saveMessage: () => msg('actionSettings.pending')
+    });
+  }
+
+  disconnect() {
+    this.unregister?.();
+  }
+
+  discardChoices() {
+    if (this.confirmed) {
+      const modify = this.element.querySelector('input[name=modify]');
+      if (modify && this.confirmed.modify !== null) modify.checked = this.confirmed.modify;
+      this.element.querySelectorAll('input[name=grant]').forEach(box => { box.checked = this.confirmed.grants.includes(box.value); });
+    }
+    this.pendingChoices = null;
+    this.applyPending();
   }
 
   // The choices the server last confirmed, read off the rendered controls
@@ -59,16 +87,17 @@ export default class extends Controller {
     if (this.confirmation) {
       if (this.hasStatusTarget) this.statusTarget.textContent = this.confirmation;
       // Return focus to the section heading, the stable landmark the swap
-      // does not replace, when this section is the one showing.
+      // does not replace, when this section is the one showing — and
+      // reveal it, or it sits off-screen above the scrolled-to button.
       if (document.body.dataset.currentSettingsSection === 'actions-panel') {
-        this.element.closest('section')?.querySelector('h2')?.focus({ preventScroll: true });
+        focusAndReveal(this.element.closest('section')?.querySelector('h2'));
       }
       this.confirmation = '';
     }
   }
 
   save() {
-    if (hasEditorChanges()) {
+    if (hasEditorChanges('actions-panel')) {
       this.statusTarget.textContent = msg('actionSettings.unsavedEdits');
       return;
     }
@@ -85,14 +114,19 @@ export default class extends Controller {
     const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
+    // The whole access fieldset locks with the buttons: a tick made while
+    // the PUT is in flight is not in the submitted choices and must not be
+    // silently cleared by the success path below.
+    if (this.hasAccessTarget) this.accessTarget.disabled = true;
+    const submitted = this.choices();
     this.statusTarget.textContent = msg('actionSettings.saving');
     try {
       const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) + '/actions/approval', {
         method: 'PUT',
         body: JSON.stringify({
           source_revision: source, approval, suspend,
-          modify: !!panel.querySelector('input[name=modify]:checked'),
-          grants: Array.from(panel.querySelectorAll('input[name=grant]:checked'), input => input.value)
+          modify: !!submitted.modify,
+          grants: submitted.grants
         })
       });
       if (!summary.isConnected) return;
@@ -102,16 +136,21 @@ export default class extends Controller {
         this.statusTarget.textContent = result.error || msg('actionSettings.saveFailed');
         return;
       }
-      // Applied: whatever refresh follows renders these as confirmed.
-      this.pendingChoices = null;
+      // Clear only the submitted choices. Anything ticked since (only
+      // possible programmatically now the fieldset is locked) stays
+      // pending against the newly confirmed state.
+      const now = this.choices();
+      this.pendingChoices = this.sameChoices(now, submitted) ? null : now;
       this.confirmation = suspend ? msg('actionSettings.paused') : msg('actionSettings.approved');
       this.statusTarget.textContent = this.confirmation;
+      this.applyPending();
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
       this.statusTarget.textContent = msg('actionSettings.unconfirmed');
     } finally {
       buttons.forEach(button => { button.disabled = false; });
+      if (this.hasAccessTarget) this.accessTarget.disabled = false;
     }
   }
 }

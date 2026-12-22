@@ -26,6 +26,7 @@
 import { apiFetch } from './api-module.js';
 import { withStateOperation } from './state-operations.js';
 import { registerEditorSection, editorChanged } from './editor-session.js';
+import { focusAndReveal } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 (function () {
@@ -229,7 +230,23 @@ import { msg } from './messages.js';
   // Erasing…) lives there, and hiding it mid-operation would swallow the
   // announcement a screen reader — and a sighted owner — is waiting on.
   let operationsInFlight = 0;
+  // Adding a key before the first read succeeds would let a local value
+  // silently replace the server's on retry, so the add controls stay
+  // disabled until then and the failure offers an explicit Retry.
+  function syncAddKeyControls() {
+    const disabled = !loaded;
+    const details = document.getElementById('state-add-details');
+    if (details) details.inert = disabled;
+    for (const id of ['state-add-key', 'state-add-type', 'state-add-btn']) {
+      const control = document.getElementById(id);
+      if (control) control.disabled = disabled;
+    }
+    const retry = document.getElementById('state-retry');
+    if (retry) retry.hidden = loaded || operationsInFlight > 0;
+  }
+
   function syncSaveBar() {
+    syncAddKeyControls();
     // The bar is visible whenever there is a status worth reading or an
     // edit worth deciding on; its buttons appear only for unsaved edits.
     // Visibility never depends on what the status text happens to say.
@@ -254,26 +271,28 @@ import { msg } from './messages.js';
 
   function buildControl(value, node, depth, assign, restructure, label) {
     switch (node.kind) {
-      case 'number': return numberInput(value, assign);
+      case 'number': return numberInput(value, assign, label);
       case 'boolean': return checkbox(value, assign, label);
       case 'list': return buildList(value, node, depth, restructure);
       case 'records': return buildRecords(value, node, depth, restructure);
       case 'object': return buildObject(value, node, depth, restructure);
-      default: return textInput(value, assign);
+      default: return textInput(value, assign, label);
     }
   }
 
-  function textInput(value, assign) {
+  function textInput(value, assign, label) {
     const inp = el('input', 'field state-input');
     inp.type = 'text';
+    if (label) inp.setAttribute('aria-label', label);
     inp.value = value;
     inp.addEventListener('input', () => { assign(inp.value); markDirty(); });
     return inp;
   }
 
-  function numberInput(value, assign) {
+  function numberInput(value, assign, label) {
     const inp = el('input', 'field state-input');
     inp.type = 'number';
+    if (label) inp.setAttribute('aria-label', label);
     inp.step = 'any';
     inp.value = String(value);
     // A cleared or half-typed field ("-", "1e") is not a number yet, so the
@@ -340,11 +359,30 @@ import { msg } from './messages.js';
     return box;
   }
 
+  // A record's stable identity is the record object itself, never its
+  // caption: two records can share a title, and two sibling collections
+  // can hold records with the same title. The caption is only the
+  // accessible name, disambiguated by position when it collides.
+  const recordIds = new WeakMap();
+  let recordSequence = 0;
+  function recordId(record) {
+    if (!recordIds.has(record)) recordIds.set(record, ++recordSequence);
+    return recordIds.get(record);
+  }
+
   function buildRecords(items, node, depth, restructure) {
     const box = el('div', 'state-records');
-    items.forEach((record, i) => {
+    const titles = items.map((record, i) => recordTitle(record, i));
+    const labelFor = (record, i) => {
       const title = recordTitle(record, i);
+      const collisions = items.filter((other, j) => recordTitle(other, j) === title).length;
+      return collisions > 1 ? msg('state.recordPositioned', { title, position: i + 1 }) : title;
+    };
+    items.forEach((record, i) => {
+      const title = titles[i];
+      const label = labelFor(record, i);
       const card = el('div', 'state-record');
+      card.dataset.recordId = recordId(record);
       card.dataset.recordTitle = title;
       const head = el('div', 'state-record-head');
       const toggle = el('button', 'state-record-toggle');
@@ -352,6 +390,7 @@ import { msg } from './messages.js';
       toggle.setAttribute('aria-expanded', 'false');
       const titleEl = el('span', 'state-record-name');
       titleEl.textContent = title;
+      if (label !== title) toggle.setAttribute('aria-label', label);
       toggle.append(caret(), titleEl);
       const body = el('div', 'state-record-body');
       body.hidden = true;
@@ -362,11 +401,11 @@ import { msg } from './messages.js';
       head.appendChild(toggle);
       card.appendChild(head);
       const actions = el('div', 'state-record-actions');
-      const upBtn = moveButton('ph-arrow-up', msg('state.moveUpRecord', { title }), i > 0,
+      const upBtn = moveButton('ph-arrow-up', msg('state.moveUpRecord', { title: label }), i > 0,
         () => { swap(items, i, i - 1); markDirty(); restructure(); });
-      const downBtn = moveButton('ph-arrow-down', msg('state.moveDownRecord', { title }), i < items.length - 1,
+      const downBtn = moveButton('ph-arrow-down', msg('state.moveDownRecord', { title: label }), i < items.length - 1,
         () => { swap(items, i, i + 1); markDirty(); restructure(); });
-      const removeBtn = iconButton('ph-x', msg('state.removeRecordTitle', { title }), 'btn btn-sm btn-sec',
+      const removeBtn = iconButton('ph-x', msg('state.removeRecordTitle', { title: label }), 'btn btn-sm btn-sec',
         () => {
           items.splice(i, 1); markDirty();
           restructure(newRow => {
@@ -386,9 +425,12 @@ import { msg } from './messages.js';
             const fresh = recordTitle(record, i);
             titleEl.textContent = fresh;
             card.dataset.recordTitle = fresh;
-            upBtn.setAttribute('aria-label', msg('state.moveUpRecord', { title: fresh }));
-            downBtn.setAttribute('aria-label', msg('state.moveDownRecord', { title: fresh }));
-            removeBtn.setAttribute('aria-label', msg('state.removeRecordTitle', { title: fresh }));
+            const freshLabel = labelFor(record, i);
+            if (freshLabel !== fresh) toggle.setAttribute('aria-label', freshLabel);
+            else toggle.removeAttribute('aria-label');
+            upBtn.setAttribute('aria-label', msg('state.moveUpRecord', { title: freshLabel }));
+            downBtn.setAttribute('aria-label', msg('state.moveDownRecord', { title: freshLabel }));
+            removeBtn.setAttribute('aria-label', msg('state.removeRecordTitle', { title: freshLabel }));
           }, restructure, col.key);
         body.appendChild(labelledField(col.key, control));
       });
@@ -559,8 +601,11 @@ import { msg } from './messages.js';
     if (entry.deleted) {
       const note = el('span', 'text-sm muted');
       note.textContent = msg('state.deletedOnSave');
-      head.append(key, badge, el('span', 'spacer'), note, iconButton('ph-arrow-counter-clockwise', msg('state.keepKey'),
-        'btn btn-sm btn-sec', () => { entry.deleted = false; render(); markDirty(); }));
+      const undo = el('button', 'btn btn-sm btn-sec state-undo');
+      undo.type = 'button';
+      undo.append(icon('ph-arrow-counter-clockwise'), document.createTextNode(' ' + msg('state.undoDelete')));
+      undo.addEventListener('click', () => { entry.deleted = false; render(); markDirty(); });
+      head.append(key, badge, el('span', 'spacer'), note, undo);
       row.appendChild(head);
       return row;
     }
@@ -582,6 +627,12 @@ import { msg } from './messages.js';
       else entry.deleted = true;
       render();
       markDirty();
+      // The button just used is gone (or the row dropped): land on Undo
+      // for a staged deletion, else the next row's delete control.
+      const rebuilt = [...rowsEl.querySelectorAll('.state-row')].find(candidate => candidate.dataset.key === entry.key);
+      focusAndReveal(rebuilt?.querySelector('.state-undo'));
+      if (!rebuilt) focusAndReveal(document.getElementById('state-add-key'));
+      else if (!rebuilt.querySelector('.state-undo')) focusAndReveal(rebuilt.querySelector('.state-key-toggle'));
     }));
     row.appendChild(head);
 
@@ -595,24 +646,24 @@ import { msg } from './messages.js';
       const focusInfo = container ? {
         label: container.getAttribute?.('aria-label'),
         glyph: (container.querySelector?.('i')?.className || '').split(/\s+/).find(c => c.startsWith('ph' + '-arrow') || c === 'ph' + '-x' || c === 'ph' + '-plus'),
-        recordTitle: recordCard?.dataset.recordTitle,
+        recordId: recordCard?.dataset.recordId,
         fieldLabel: container.closest('.state-field')?.querySelector(':scope > label')?.textContent,
         tag: container.tagName,
       } : null;
       const openRecords = new Set([...row.querySelectorAll('.state-record-toggle')]
         .filter(t => t.getAttribute('aria-expanded') === 'true' ||
           !t.closest('.state-record')?.querySelector(':scope > .state-record-body')?.hidden)
-        .map(t => t.closest('.state-record')?.dataset.recordTitle));
+        .map(t => t.closest('.state-record')?.dataset.recordId));
       const keyOpen = toggle.getAttribute('aria-expanded') === 'true' || !body.hidden;
       const newRow = buildRow(entry);
       row.replaceWith(newRow);
       if (!keyOpen) newRow.querySelector('.state-key-toggle')?.click();
       for (const t of newRow.querySelectorAll('.state-record-toggle')) {
-        if (openRecords.has(t.closest('.state-record')?.dataset.recordTitle)) t.click();
+        if (openRecords.has(t.closest('.state-record')?.dataset.recordId)) t.click();
       }
       if (restoreFocus) restoreFocus(newRow);
       else if (focusInfo) {
-        const scope = (focusInfo.recordTitle && newRow.querySelector(`.state-record[data-record-title="${(window.CSS?.escape || (v => v))(focusInfo.recordTitle)}"]`)) || newRow;
+        const scope = (focusInfo.recordId && [...newRow.querySelectorAll('.state-record')].find(card => card.dataset.recordId === focusInfo.recordId)) || newRow;
         let target = null;
         if (focusInfo.label) {
           target = [...scope.querySelectorAll('button')].find(b =>
@@ -753,7 +804,7 @@ import { msg } from './messages.js';
         const value = serialize(entry);
         const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null } });
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
-        if (!resp.ok) throw new Error(msg('state.saveError', { key: entry.key, status: resp.statusText }));
+        if (!resp.ok) throw new Error(msg('state.saveError', { key: entry.key }));
         entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
@@ -775,6 +826,8 @@ import { msg } from './messages.js';
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus(msg('state.editsDiscarded'));
+    // Discard hides its own button, which would drop focus to <body>.
+    focusAndReveal(document.getElementById('state-panel-title'));
   }
 
   async function eraseAll() {
@@ -809,6 +862,7 @@ import { msg } from './messages.js';
   const addTypeSelect = document.getElementById('state-add-type');
 
   function addKey() {
+    if (!loaded) return;
     const key = addKeyInput.value.trim();
     if (!key) { setStatus(msg('state.keyNameRequired')); return; }
     if (entries.some(e => e.key === key)) { setStatus(msg('state.keyExists', { key })); return; }
@@ -828,6 +882,8 @@ import { msg } from './messages.js';
   }
 
   document.getElementById('state-add-btn').addEventListener('click', addKey);
+  document.getElementById('state-retry')?.addEventListener('click', () => loadState());
+  syncAddKeyControls();
   addKeyInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); addKey(); }
   });

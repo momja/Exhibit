@@ -59,10 +59,20 @@ function connectTags(panel) {
     syncCreate();
   }
 
+  // A refresh swaps the whole body, form fields included: capture the
+  // half-typed new tag (name and colour) before the swap and put it back
+  // after, whatever operation triggered the refresh.
+  let createDraft = null;
   panel.addEventListener('htmx:before:request', event => {
     if (event.target !== fields) return;
     needsRefresh = true;
     createOpen = !!byId('tag-create-details')?.open;
+    const nameEl = byId('tag-add-name');
+    createDraft = nameEl ? {
+      name: nameEl.value,
+      color: byId('tag-add-color-hex')?.value || '',
+      picker: byId('tag-add-color-picker')?.value || ''
+    } : null;
     setPanelPending(true);
   });
   let createOpen = false;
@@ -91,7 +101,21 @@ function connectTags(panel) {
       return;
     }
     if (createOpen) { const details = byId('tag-create-details'); if (details) details.open = true; }
+    if (createDraft) {
+      const nameEl = byId('tag-add-name');
+      if (nameEl) {
+        nameEl.value = createDraft.name;
+        const hex = byId('tag-add-color-hex');
+        if (hex && createDraft.color) hex.value = createDraft.color;
+        const picker = byId('tag-add-color-picker');
+        if (picker) picker.value = createDraft.picker || createDraft.color;
+        byId('tag-add-color-controls')?.dispatchEvent(new CustomEvent('color-picker:refresh'));
+      }
+      createDraft = null;
+      syncCreate();
+    }
     if (retried) status(msg('tags.refreshed'));
+    else if (focusTagID && !modal.open) status();
     for (const [id, message] of retainedErrors) setError(id, message);
     if (!focusTagID || modal.open) return;
     const pencil = [...panel.querySelectorAll('[data-action="edit-tag"]')]

@@ -30,7 +30,8 @@ import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
-import { registerEditorSection, editorChanged, saveEditorChanges } from './editor-session.js';
+import { registerEditorSection, editorChanged, saveEditorChanges, clearSaveIssue, lockEditorSave } from './editor-session.js';
+import { focusAndReveal } from './focus-reveal.js';
 import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------
@@ -279,9 +280,9 @@ originLists.addEventListener('click', function(e) {
   // The lists re-render from the server draft after this click: remember
   // where focus belonged so the swap can put it on the next Allow (or the
   // heading) instead of dropping it on <body>.
-  if (btn.dataset.action === 'allow') {
-    const allows = [...document.querySelectorAll('[data-action="allow"]')];
-    pendingOriginFocus = { origin, index: Math.max(0, allows.indexOf(btn)) };
+  if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove') {
+    const peers = [...document.querySelectorAll(`[data-action="${btn.dataset.action}"]`)];
+    pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action };
   }
   switch (btn.dataset.action) {
     case 'remove': allowlist = allowlist.filter(o => o !== origin); break;
@@ -293,15 +294,17 @@ originLists.addEventListener('click', function(e) {
 });
 document.addEventListener('htmx:after:swap', function(e) {
   if (!pendingOriginFocus || !e.target.closest?.('#security-panel')) return;
-  const allows = [...document.querySelectorAll('[data-action="allow"]')];
+  const peers = [...document.querySelectorAll(`[data-action="${pendingOriginFocus.kind}"]`)];
   // Two regions refresh in parallel (awaiting sites, then the lists): only
-  // act once the clicked origin is actually gone, or the first swap would
-  // focus the stale button the second swap is about to replace.
-  if (allows.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
-  const next = allows[pendingOriginFocus.index] || allows[pendingOriginFocus.index - 1];
+  // act once the clicked origin is actually gone from its peer list, or
+  // the first swap would focus a stale button the second is replacing.
+  if (peers.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
+  const next = peers[pendingOriginFocus.index] || peers[pendingOriginFocus.index - 1];
+  const kind = pendingOriginFocus.kind;
   pendingOriginFocus = null;
-  if (next) next.focus({ preventScroll: true });
-  else document.getElementById('security-panel-title')?.focus({ preventScroll: true });
+  if (next) focusAndReveal(next);
+  else if (kind === 'remove') focusAndReveal(document.getElementById('al-add-input'));
+  else focusAndReveal(document.getElementById('security-panel-title'));
 });
 
 document.getElementById('al-add-btn').addEventListener('click', function() {
@@ -569,8 +572,13 @@ function showApproval() {
   scanDiv.style.display = 'block';
   document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
   showSection('source-panel');
-  scanDiv.scrollIntoView?.({ block: 'nearest' });
 }
+
+// The review arrives by htmx swap ahead of the code editor: reveal its
+// heading and put focus there, so the decision is the first thing seen.
+document.getElementById('scan-result')?.addEventListener('htmx:after:swap', function() {
+  focusAndReveal(this.querySelector('[data-network-review-heading]'));
+});
 
 async function approveOrigins() {
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
@@ -585,21 +593,30 @@ async function approveOrigins() {
     method: 'PATCH',
     body: JSON.stringify({network_allowlist: merged})
   });
-  if (!r.ok) { status.textContent = msg("edit.couldnTUpdateAllowedSites"); return; }
+  if (!r.ok) {
+    status.textContent = msg("edit.couldnTUpdateAllowedSites");
+    const local = document.getElementById('network-approval-status');
+    if (local) local.textContent = status.textContent;
+    return;
+  }
   applySavedAllowlist(previousAllowlist, merged);
   savedArtifact.allowlist = [...merged];
   Object.assign(savedArtifact, originGroups(merged, savedArtifact.blocked));
   renderSecurityPanel();
-  finishEdit();
+  finishEdit(true);
 }
 
-function finishEdit() {
+function finishEdit(returnFocus = false) {
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
   document.getElementById('scan-result').style.display = 'none';
   document.getElementById('status').textContent = msg("edit.saved");
+  // The network decision is made: the header's Needs review was about
+  // this review, so it clears even if other sections are still dirty.
+  clearSaveIssue();
   editorChanged();
+  if (returnFocus) focusAndReveal(document.getElementById('source-panel-title'));
 }
 
 function esc(s) {
@@ -609,20 +626,22 @@ function esc(s) {
 async function deleteArtifact() {
   if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
   const status = document.getElementById('status');
-  status.textContent = msg("edit.deleting");
+  const local = document.getElementById('delete-status');
+  const say = text => { status.textContent = text; if (local) local.textContent = text; };
+  say(msg("edit.deleting"));
   try {
     const resp = await apiFetch('/api/artifacts/' + ID, {
       method: 'DELETE'
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => '');
-      status.textContent = msg("edit.deleteResponseFailed", { reason: txt.trim() || resp.statusText });
+      say(msg("edit.deleteResponseFailed", { reason: txt.trim() || resp.statusText }));
       return;
     }
     document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
     window.location.href = '/';
   } catch (e) {
-    status.textContent = msg("edit.deleteRequestFailed", { reason: e.message });
+    say(msg("edit.deleteRequestFailed", { reason: e.message }));
   }
 }
 
@@ -732,9 +751,11 @@ const widgetPanel = (function() {
     const GENERATE_TIMEOUT_MS = 180000;
 
     generateBtn.addEventListener('click', async function() {
+      // Generation replaces the whole document: unsaved HTML needs a word first.
+      if (src.value !== savedWidget && !confirm(msg("edit.widgetReplaceConfirm"))) return;
       const generationBuffer = src.value;
+      const unlockSave = lockEditorSave();
       generateBtn.disabled = true;
-      saveBtn.disabled = true;
       status.textContent = msg("edit.generatingWidget");
 
       let events = null, timer = null;
@@ -742,8 +763,9 @@ const widgetPanel = (function() {
         if (timer) clearTimeout(timer);
         if (events) events.close();
         generateBtn.disabled = false;
-        saveBtn.disabled = false;
+        unlockSave();
         status.textContent = message;
+        editorChanged();
       }
 
       try {
@@ -867,7 +889,27 @@ titleField.addEventListener('input', () => {
   autosizeTitle();
   editorChanged();
 });
+// scrollHeight lies while the index is hidden (a deep link) and after a
+// resize or a font swap changes wrapping: resize on all three.
+window.addEventListener('resize', autosizeTitle);
+document.fonts?.ready.then(autosizeTitle);
+document.body.addEventListener('exhibit:settings-index-shown', autosizeTitle);
+if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(autosizeTitle);
 autosizeTitle();
+// The footer status line duplicates the header Save outcome: show it for
+// real outcomes (failures, reviews), suppress only the duplicate Saved.
+const statusLine = document.querySelector('.editor-status-line');
+const footerStatus = document.getElementById('status');
+if (statusLine && footerStatus) {
+  const syncStatusLine = () => {
+    const text = footerStatus.textContent.trim();
+    statusLine.dataset.show = text && text !== msg('edit.saved') ? 'true' : 'false';
+  };
+  if (typeof globalThis.MutationObserver === 'function') {
+    new MutationObserver(syncStatusLine).observe(footerStatus, { childList: true, characterData: true, subtree: true });
+  }
+  syncStatusLine();
+}
 // Existing approval controls are rendered by the legacy footprint panel.
 Object.assign(window, {approveOrigins, finishEdit});
 

@@ -9,6 +9,10 @@ document.getElementById('assets-panel')?.addEventListener('click', async event =
   if (!window.confirm(msg('assets.deleteConfirm', { sourceUrl: button.dataset.sourceUrl }))) return;
   const status = document.getElementById('assets-status');
   button.disabled = true;
+  for (const id of ['assets-export-status', 'assets-import-status']) {
+    const sibling = document.getElementById(id);
+    if (sibling) sibling.textContent = '';
+  }
   status.textContent = msg('assets.deleting');
   status.classList.remove('error');
   try {

@@ -8,7 +8,24 @@ export default class UnsavedChangesController extends Controller {
 
   connect() {
     this.modal = modalFor(this.dialogTarget);
+    // The save message floats under the fixed header, so its height is
+    // measured into a custom property the edit page spends as top padding
+    // instead of guessing a fixed allowance that gaps or overlaps.
+    this.messageObserver = new ResizeObserver(() => this.measureSaveMessage());
+    this.messageObserver.observe(this.saveMessageTarget);
     this.restore();
+  }
+
+  disconnect() {
+    this.messageObserver?.disconnect();
+  }
+
+  measureSaveMessage() {
+    const root = document.documentElement;
+    if (!root?.style?.setProperty) return;
+    const target = this.hasSaveMessageTarget ? this.saveMessageTarget : null;
+    const height = target && !target.hidden ? target.offsetHeight : 0;
+    root.style.setProperty('--save-message-height', `${height}px`);
   }
 
   restore() {
@@ -21,17 +38,19 @@ export default class UnsavedChangesController extends Controller {
 
   refresh() {
     const dirty = hasEditorChanges();
-    const { saving, issue } = editorSaveStatus();
+    const { saving, issue, locked } = editorSaveStatus();
     this.statusTarget.dataset.state = saving ? 'saving' : dirty ? (issue ? 'attention' : 'dirty') : 'saved';
     this.statusTarget.textContent = saving ? msg('unsaved.saving') : dirty ? (issue ? msg('unsaved.review') : msg('unsaved.unsaved')) : msg('unsaved.saved');
     const button = this.saveButtonTarget;
     button.classList.toggle('btn-sec', !dirty);
-    button.disabled = saving || !dirty;
+    button.disabled = saving || locked || !dirty;
+    this.measureSaveMessage();
     button.setAttribute('aria-busy', String(saving));
     // Legacy footer statuses include a text glyph. The shared notice supplies
     // its own icon, so keep just the explanation and its recovery instruction.
     this.saveMessageTextTarget.textContent = dirty && !saving ? issue.replace(/^✗\s*(?:Error:\s*)?/, '') : '';
     this.saveMessageTarget.hidden = !dirty || saving || !issue;
+    this.measureSaveMessage();
   }
 
   async save() {

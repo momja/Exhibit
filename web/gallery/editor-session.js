@@ -5,9 +5,31 @@ import { msg } from './messages.js';
 const sections = new Map();
 let saving = null;
 let saveIssue = '';
+let saveLocks = 0;
 
 export function editorSaveStatus() {
-  return { saving: !!saving, issue: saveIssue };
+  return { saving: !!saving, issue: saveIssue, locked: saveLocks > 0 };
+}
+
+// An operation that replaces a working copy wholesale (glance generation,
+// Home Screen generation) owns the header Save button for its whole run:
+// typing during the run must not re-enable Save, and finishing must hand
+// the button's state back to the dirty check instead of forcing it on.
+// The unsaved-changes controller reads the lock on every refresh.
+export function lockEditorSave() {
+  saveLocks++;
+  editorChanged();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    saveLocks = Math.max(0, saveLocks - 1);
+    editorChanged();
+  };
+}
+
+export function clearSaveIssue() {
+  saveIssue = '';
 }
 
 export function editorChanged() {
@@ -24,8 +46,11 @@ export function registerEditorSection(name, section) {
   };
 }
 
-export function hasEditorChanges() {
-  return !!saving || [...sections.values()].some(section => section.isDirty());
+// `except` names the one registered section to ignore: a section asking
+// whether anything else is unsaved (Actions, before it applies its own
+// choices) must not count itself.
+export function hasEditorChanges(except = null) {
+  return !!saving || [...sections.entries()].some(([name, section]) => name !== except && section.isDirty());
 }
 
 // The settings index marks the row of every section with unsaved edits, so

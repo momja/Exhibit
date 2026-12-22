@@ -1,5 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { dirtyEditorAreas } from './editor-session.js';
+import { focusAndReveal, headerOffset } from './focus-reveal.js';
 import { formatList, msg } from './messages.js';
 
 // The settings shell: an index of section links beside (wide) or above
@@ -123,8 +124,10 @@ export default class SettingsNavigationController extends Controller {
   openSection(id, focus) {
     // Showing the section already showing must not push a duplicate entry:
     // a failed save that jumps to the source you are already reading would
-    // otherwise leave a phantom entry for Back to land on.
-    if (this.current === id && location.hash === '#' + id) {
+    // otherwise leave a phantom entry for Back to land on. On a wide
+    // screen the source is already showing implicitly (no fragment), so
+    // asking for it is the same no-op, not a new entry.
+    if (this.effective(this.current) === id && (this.current === id || !this.current)) {
       this.show(id, { focus });
       return;
     }
@@ -172,10 +175,11 @@ export default class SettingsNavigationController extends Controller {
     this.atIndexEntry = !id;
     this.apply();
     if (focusRow && this.wide.matches === false) {
-      this.row(focusRow)?.focus({ preventScroll: true });
+      const row = this.row(focusRow);
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'nearest' });
     } else if (focus) {
-      this.heading(this.effective(id))?.focus({ preventScroll: true });
-      this.alignSection();
+      focusAndReveal(this.heading(this.effective(id)));
     }
   }
 
@@ -186,9 +190,8 @@ export default class SettingsNavigationController extends Controller {
     const shown = this.effective(this.current);
     const section = this.sections.find(candidate => candidate.id === shown);
     if (!section) return;
-    const header = document.querySelector('.app-header')?.getBoundingClientRect().height || 0;
     const top = section.getBoundingClientRect().top + window.scrollY;
-    window.scrollTo(0, Math.max(0, top - header - 12));
+    window.scrollTo(0, Math.max(0, top - headerOffset()));
   }
 
   apply() {
@@ -199,6 +202,10 @@ export default class SettingsNavigationController extends Controller {
     for (const section of this.sections) section.hidden = section.id !== shown;
     const index = this.indexTarget;
     if (index) index.hidden = !this.wide.matches && !!shown;
+    // The title field autosizes against scrollHeight, which is wrong
+    // while the index is hidden: say when it becomes visible so it can
+    // resize itself then, and on every later reveal.
+    if (index && !index.hidden) index.dispatchEvent(new CustomEvent('exhibit:settings-index-shown', { bubbles: true }));
     for (const link of this.element.querySelectorAll('[data-settings-section]')) {
       if (link.dataset.settingsSection === shown) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');

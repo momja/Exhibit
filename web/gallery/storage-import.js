@@ -19,9 +19,19 @@ for (const kind of ['state', 'assets']) {
   });
 }
 
+// One outcome at a time beside a transfer group: a fresh "Imported."
+// clears the stale "Deleted." (and export) messages sitting next to it.
+function clearSiblingStatuses(kind, keep) {
+  for (const id of [`${kind}-export-status`, `${kind}-import-status`, `${kind}-status`]) {
+    const el = document.getElementById(id);
+    if (el && el !== keep) el.textContent = '';
+  }
+}
+
 async function importFile(kind, file, button, input, status) {
   button.disabled = true;
   input.disabled = true;
+  clearSiblingStatuses(kind, status);
   status.textContent = msg('storageImport.importing');
   status.classList.remove('error');
   try {
