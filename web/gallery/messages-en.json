@@ -2767,5 +2767,36 @@
   "settingsNav.libraryLook": {
     "message": "Library · {theme}",
     "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
+  },
+  "state.record": {
+    "message": "Record {index}",
+    "description": "Title of a collapsed saved-data record row when it has no text value to identify it. {index} is the record's 1-based position."
+  },
+  "state.recordCount": {
+    "one": "{count} record",
+    "other": "{count} records",
+    "description": "Count shown beside a saved-data key whose value is a list of records. {count} is the number of records."
+  },
+  "state.itemCount": {
+    "one": "{count} item",
+    "other": "{count} items",
+    "description": "Count shown beside a saved-data key whose value is a plain list. {count} is the number of items."
+  },
+  "state.propertyCount": {
+    "one": "{count} property",
+    "other": "{count} properties",
+    "description": "Count shown beside a saved-data key whose value is an object. {count} is the number of properties."
+  },
+  "state.moveUpRecord": {
+    "message": "Move up {title}",
+    "description": "Accessible name of the button that moves a saved-data record up. {title} identifies the record, usually its first text value."
+  },
+  "state.moveDownRecord": {
+    "message": "Move down {title}",
+    "description": "Accessible name of the button that moves a saved-data record down. {title} identifies the record, usually its first text value."
+  },
+  "state.removeRecordTitle": {
+    "message": "Remove {title}",
+    "description": "Accessible name of the button that removes a saved-data record. {title} identifies the record, usually its first text value."
   }
 }

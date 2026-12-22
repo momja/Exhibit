@@ -210,7 +210,16 @@ import { msg } from './messages.js';
 
   function setStatus(text) {
     statusEl.textContent = text;
+    syncSaveBar();
     editorChanged();
+  }
+
+  // The local Save/Discard pair exists only while the working copy differs
+  // from the last confirmed one — secondary to the header Save, but always
+  // reachable when there is something to decide.
+  function syncSaveBar() {
+    const bar = document.getElementById('state-savebar');
+    if (bar) bar.hidden = !entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
   }
 
   function markDirty() {
@@ -305,23 +314,38 @@ import { msg } from './messages.js';
   function buildRecords(items, node, depth, restructure) {
     const box = el('div', 'state-records');
     items.forEach((record, i) => {
+      const title = recordTitle(record, i);
       const card = el('div', 'state-record');
       const head = el('div', 'state-record-head');
-      const label = el('span', 'text-sm muted');
-      label.textContent = '#' + (i + 1);
-      head.append(label, el('span', 'spacer'),
-        moveButton('ph-arrow-up', msg('state.moveUp'), i > 0,
-          () => { swap(items, i, i - 1); markDirty(); restructure(); }),
-        moveButton('ph-arrow-down', msg('state.moveDown'), i < items.length - 1,
-          () => { swap(items, i, i + 1); markDirty(); restructure(); }),
-        iconButton('ph-x', msg('state.removeRecord'), 'btn btn-sm btn-sec',
-          () => { items.splice(i, 1); markDirty(); restructure(); }));
+      const toggle = el('button', 'state-record-toggle');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', 'false');
+      const titleEl = el('span', 'state-record-name');
+      titleEl.textContent = title;
+      toggle.appendChild(titleEl);
+      const body = el('div', 'state-record-body');
+      body.hidden = true;
+      toggle.addEventListener('click', () => {
+        body.hidden = !body.hidden;
+        toggle.setAttribute('aria-expanded', String(!body.hidden));
+      });
+      head.appendChild(toggle);
       card.appendChild(head);
+      const actions = el('div', 'state-record-actions');
+      actions.append(el('span', 'spacer'),
+        moveButton('ph-arrow-up', msg('state.moveUpRecord', { title }), i > 0,
+          () => { swap(items, i, i - 1); markDirty(); restructure(); }),
+        moveButton('ph-arrow-down', msg('state.moveDownRecord', { title }), i < items.length - 1,
+          () => { swap(items, i, i + 1); markDirty(); restructure(); }),
+        iconButton('ph-x', msg('state.removeRecordTitle', { title }), 'btn btn-sm btn-sec',
+          () => { items.splice(i, 1); markDirty(); restructure(); }));
+      body.appendChild(actions);
       node.columns.forEach(col => {
         const control = buildControl(record[col.key], { kind: typeof record[col.key] },
           depth + 1, v => { record[col.key] = v; }, restructure);
-        card.appendChild(labelledField(col.key, control));
+        body.appendChild(labelledField(col.key, control));
       });
+      card.appendChild(body);
       box.appendChild(card);
     });
     box.appendChild(addButton(msg('state.addRecord'), () => {
@@ -349,13 +373,36 @@ import { msg } from './messages.js';
     return box;
   }
 
+  let fieldSequence = 0;
   function labelledField(name, control) {
     const wrap = el('div', 'state-field');
-    const label = el('span', 'state-field-label');
-    label.textContent = name;
-    label.title = name;
-    wrap.append(label, control);
+    // A bare input or select gets an explicit label association; wrappers
+    // (a checkbox's own label, a container's nested fields) already carry
+    // their labelling, so theirs stays a plain caption.
+    if (control.tagName === 'INPUT' || control.tagName === 'SELECT' || control.tagName === 'TEXTAREA') {
+      control.id = 'state-field-' + (++fieldSequence);
+      const label = el('label', 'state-field-label');
+      label.htmlFor = control.id;
+      label.textContent = name;
+      label.title = name;
+      wrap.append(label, control);
+    } else {
+      const label = el('span', 'state-field-label');
+      label.textContent = name;
+      label.title = name;
+      wrap.append(label, control);
+    }
     return wrap;
+  }
+
+  // A record's identity at a glance: its first useful text value (the
+  // author, the title), never an interior id the person did not choose.
+  function recordTitle(record, index) {
+    // The first text field that says what the record is — an id field names
+    // it only when nothing more useful exists.
+    const usable = Object.entries(record).filter(([, value]) => typeof value === 'string' && value.trim());
+    const named = usable.find(([key]) => !/^(id|_id|key)$/i.test(key)) || usable[0];
+    return named ? named[1] : msg('state.record', { index: index + 1 });
   }
 
   // The same key+type question the top-level add-key row asks, scoped to one
@@ -425,6 +472,14 @@ import { msg } from './messages.js';
 
   // --- rows -------------------------------------------------------------
 
+  function countPhrase(node, value) {
+    if (!node) return '';
+    if (node.kind === 'records') return msg('state.recordCount', { count: value.length });
+    if (node.kind === 'list') return msg('state.itemCount', { count: value.length });
+    if (node.kind === 'object') return msg('state.propertyCount', { count: node.fields.length });
+    return '';
+  }
+
   function buildRow(entry) {
     const node = entry.json ? describe(entry.value, 0) : { kind: 'string' };
     const row = el('div', 'state-row' + (entry.deleted ? ' is-deleted' : ''));
@@ -435,36 +490,47 @@ import { msg } from './messages.js';
     key.textContent = entry.key;
     key.title = entry.key;
     const badge = el('span', 'badge state-type');
-    badge.textContent = node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge');
-    head.append(key, badge, el('span', 'spacer'));
+    const count = countPhrase(node, entry.value);
+    badge.textContent = (node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge')) + (count ? ' · ' + count : '');
 
     if (protectedData()) {
+      head.append(key, badge);
       row.append(head, readOnlyView(entry.value));
       return row;
     }
     if (entry.deleted) {
       const note = el('span', 'text-sm muted');
       note.textContent = msg('state.deletedOnSave');
-      head.append(note, iconButton('ph-arrow-counter-clockwise', msg('state.keepKey'),
+      head.append(key, badge, el('span', 'spacer'), note, iconButton('ph-arrow-counter-clockwise', msg('state.keepKey'),
         'btn btn-sm btn-sec', () => { entry.deleted = false; render(); markDirty(); }));
-    } else {
-      head.appendChild(iconButton('ph-trash', msg('state.deleteKey'), 'btn btn-sm btn-sec', () => {
-        // A key added in this session was never written, so dropping it needs
-        // no server round-trip and leaves nothing to undo on Save.
-        if (entry.saved === null) entries = entries.filter(e => e !== entry);
-        else entry.deleted = true;
-        render();
-        markDirty();
-      }));
+      row.appendChild(head);
+      return row;
     }
+
+    const body = el('div', 'state-key-body');
+    const toggle = el('button', 'state-key-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.append(key, badge);
+    toggle.addEventListener('click', () => {
+      body.hidden = !body.hidden;
+      toggle.setAttribute('aria-expanded', String(!body.hidden));
+    });
+    head.append(toggle, el('span', 'spacer'), iconButton('ph-trash', msg('state.deleteKey'), 'btn btn-sm btn-sec', () => {
+      // A key added in this session was never written, so dropping it needs
+      // no server round-trip and leaves nothing to undo on Save.
+      if (entry.saved === null) entries = entries.filter(e => e !== entry);
+      else entry.deleted = true;
+      render();
+      markDirty();
+    }));
     row.appendChild(head);
 
-    if (!entry.deleted) {
-      const restructure = () => { row.replaceWith(buildRow(entry)); };
-      row.appendChild(node
-        ? buildControl(entry.value, node, 0, v => { entry.value = v; }, restructure)
-        : readOnlyView(entry.value));
-    }
+    const restructure = () => { row.replaceWith(buildRow(entry)); };
+    body.appendChild(node
+      ? buildControl(entry.value, node, 0, v => { entry.value = v; }, restructure)
+      : readOnlyView(entry.value));
+    row.appendChild(body);
     return row;
   }
 
@@ -473,6 +539,7 @@ import { msg } from './messages.js';
     if (!entries.length) rowsEl.appendChild(emptyNotice());
     else entries.forEach(entry => rowsEl.appendChild(buildRow(entry)));
     updateSummary();
+    syncSaveBar();
   }
 
   function emptyNotice() {

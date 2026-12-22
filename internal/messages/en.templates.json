@@ -4175,5 +4175,9 @@
   "templates.edit.assetsTransferHelp": {
     "message": "Export downloads a ZIP with a manifest of the files and their source URLs. Import replaces the files with an exported ZIP.",
     "description": "One line under the Export and Import buttons in the stored files section of artifact settings."
+  },
+  "templates.edit.newKeyType": {
+    "message": "Type of the new key",
+    "description": "Accessible name of the type selector in the Add key disclosure in saved data settings."
   }
 }

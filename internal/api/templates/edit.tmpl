@@ -184,37 +184,35 @@
   <section class="settings-section" id="state-panel" aria-labelledby="state-panel-title">
     <h2 id="state-panel-title" tabindex="-1">{{msg "templates.edit.savedData"}}</h2>
     <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
-      <div id="state-rows"></div>
-      <div class="state-add" id="state-add">
-        <input type="text" id="state-add-key" class="field" placeholder="{{msg "templates.edit.newKey"}}">
-        <select id="state-add-type" class="select">
-          <option value="string">{{msg "templates.edit.typeText"}}</option>
-          <option value="number">{{msg "templates.edit.typeNumber"}}</option>
-          <option value="boolean">{{msg "templates.edit.typeTrueFalse"}}</option>
-          <option value="list">{{msg "templates.edit.typeList"}}</option>
-          <option value="object">{{msg "templates.edit.typeObject"}}</option>
-        </select>
-        <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus"></i> {{msg "templates.edit.addKey"}}</button>
+      <div class="state-toolbar">
+        <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportData"}}</button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importData"}}</button>
+        <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.importSavedAria"}}" hidden>
+        <span id="state-export-status" class="text-sm muted" role="status"></span>
+        <span id="state-import-status" class="text-sm muted" role="status"></span>
       </div>
-      <div class="btn-row state-actions">
+      <p class="form-help" id="state-export-help">{{msg "templates.edit.exportHelp"}}</p>
+      <p class="form-help" id="state-import-help">{{msg "templates.edit.importHelp"}}</p>
+      <div id="state-rows"></div>
+      <details class="state-add-details" id="state-add-details">
+        <summary>{{template "panelCaret"}} {{msg "templates.edit.addKey"}}</summary>
+        <div class="state-add" id="state-add">
+          <label class="sr-only" for="state-add-key">{{msg "templates.edit.newKey"}}</label>
+          <input type="text" id="state-add-key" class="field" placeholder="{{msg "templates.edit.newKey"}}">
+          <select id="state-add-type" class="select" aria-label="{{msg "templates.edit.newKeyType"}}">
+            <option value="string">{{msg "templates.edit.typeText"}}</option>
+            <option value="number">{{msg "templates.edit.typeNumber"}}</option>
+            <option value="boolean">{{msg "templates.edit.typeTrueFalse"}}</option>
+            <option value="list">{{msg "templates.edit.typeList"}}</option>
+            <option value="object">{{msg "templates.edit.typeObject"}}</option>
+          </select>
+          <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus"></i> {{msg "templates.edit.addKey"}}</button>
+        </div>
+      </details>
+      <div class="state-savebar" id="state-savebar" hidden>
         <button type="button" class="btn btn-sm" id="state-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> {{msg "templates.edit.saveData"}}</button>
         <button type="button" class="btn btn-sm btn-sec" id="state-cancel"><i class="ph ph-x"></i> {{msg "templates.edit.discardData"}}</button>
         <span id="state-status" class="text-sm muted" role="status"></span>
-      </div>
-      <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportData"}}</button>
-        <div>
-          <p class="form-help" id="state-export-help">{{msg "templates.edit.exportHelp"}}</p>
-          <span id="state-export-status" class="text-sm muted" role="status"></span>
-        </div>
-      </div>
-      <div class="panel-transfer">
-        <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importData"}}</button>
-        <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.importSavedAria"}}" hidden>
-        <div>
-          <p class="form-help" id="state-import-help">{{msg "templates.edit.importHelp"}}</p>
-          <span id="state-import-status" class="text-sm muted" role="status"></span>
-        </div>
       </div>
       <div class="btn-row state-danger-actions">
         <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning"></i> {{msg "templates.edit.eraseData"}}</button>
