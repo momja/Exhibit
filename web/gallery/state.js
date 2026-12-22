@@ -177,6 +177,14 @@ import { msg } from './messages.js';
     return i;
   }
 
+  // The shared disclosure caret (panelCaret): right while collapsed, down
+  // while open, swapped by the toggle's aria-expanded in edit.css.
+  function caret() {
+    const span = el('span', 'state-caret');
+    span.append(icon('ph-caret-right details-caret-closed'), icon('ph-caret-down details-caret-open'));
+    return span;
+  }
+
   function iconButton(glyph, label, className, onClick) {
     const b = el('button', className);
     b.type = 'button';
@@ -222,8 +230,16 @@ import { msg } from './messages.js';
   // announcement a screen reader — and a sighted owner — is waiting on.
   let operationsInFlight = 0;
   function syncSaveBar() {
+    // The bar is visible whenever there is a status worth reading or an
+    // edit worth deciding on; its buttons appear only for unsaved edits.
+    // Visibility never depends on what the status text happens to say.
     const bar = document.getElementById('state-savebar');
-    if (bar) bar.hidden = operationsInFlight === 0 && !statusEl.textContent.startsWith('✗') && !entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
+    const dirty = entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
+    if (bar) bar.hidden = operationsInFlight === 0 && !dirty && !statusEl.textContent;
+    const saveBtn = document.getElementById('state-save');
+    if (saveBtn) saveBtn.hidden = !dirty;
+    const cancelBtn = document.getElementById('state-cancel');
+    if (cancelBtn) cancelBtn.hidden = !dirty;
   }
 
   function markDirty() {
@@ -236,10 +252,10 @@ import { msg } from './messages.js';
   // (an item added, a property removed), which is also what keeps the inferred
   // form model in step with the value it describes.
 
-  function buildControl(value, node, depth, assign, restructure) {
+  function buildControl(value, node, depth, assign, restructure, label) {
     switch (node.kind) {
       case 'number': return numberInput(value, assign);
-      case 'boolean': return checkbox(value, assign);
+      case 'boolean': return checkbox(value, assign, label);
       case 'list': return buildList(value, node, depth, restructure);
       case 'records': return buildRecords(value, node, depth, restructure);
       case 'object': return buildObject(value, node, depth, restructure);
@@ -276,11 +292,13 @@ import { msg } from './messages.js';
     return inp;
   }
 
-  function checkbox(value, assign) {
+  function checkbox(value, assign, name) {
     const label = el('label', 'state-toggle');
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = !!value;
+    // Named by the property it holds, never by its own true/false text.
+    if (name) box.setAttribute('aria-label', name);
     const text = el('span', 'text-sm muted');
     text.textContent = box.checked ? 'true' : 'false';
     box.addEventListener('change', () => {
@@ -297,13 +315,20 @@ import { msg } from './messages.js';
     items.forEach((item, i) => {
       const row = el('div', 'state-list-row');
       row.appendChild(buildControl(item, { kind: typeof item }, depth + 1,
-        v => { items[i] = v; }, restructure));
-      row.appendChild(moveButton('ph-arrow-up', msg('state.moveUp'), i > 0,
+        v => { items[i] = v; }, restructure, msg('state.itemName', { index: i + 1 })));
+      row.appendChild(moveButton('ph-arrow-up', msg('state.moveUpItem', { position: i + 1 }), i > 0,
         () => { swap(items, i, i - 1); markDirty(); restructure(); }));
-      row.appendChild(moveButton('ph-arrow-down', msg('state.moveDown'), i < items.length - 1,
+      row.appendChild(moveButton('ph-arrow-down', msg('state.moveDownItem', { position: i + 1 }), i < items.length - 1,
         () => { swap(items, i, i + 1); markDirty(); restructure(); }));
-      row.appendChild(iconButton('ph-x', msg('state.removeItem'), 'btn btn-sm btn-sec',
-        () => { items.splice(i, 1); markDirty(); restructure(); }));
+      row.appendChild(iconButton('ph-x', msg('state.removeItemTitle', { position: i + 1 }), 'btn btn-sm btn-sec',
+        () => {
+          items.splice(i, 1); markDirty();
+          restructure(newRow => {
+            const rows = newRow.querySelectorAll('.state-list-row');
+            (rows[Math.min(i, rows.length - 1)]?.querySelector('input,select') ||
+             [...newRow.querySelectorAll('.state-inline-add')].pop())?.focus();
+          });
+        }));
       box.appendChild(row);
     });
     if (!items.length) box.appendChild(hint(msg('state.emptyList')));
@@ -320,13 +345,14 @@ import { msg } from './messages.js';
     items.forEach((record, i) => {
       const title = recordTitle(record, i);
       const card = el('div', 'state-record');
+      card.dataset.recordTitle = title;
       const head = el('div', 'state-record-head');
       const toggle = el('button', 'state-record-toggle');
       toggle.type = 'button';
       toggle.setAttribute('aria-expanded', 'false');
       const titleEl = el('span', 'state-record-name');
       titleEl.textContent = title;
-      toggle.appendChild(titleEl);
+      toggle.append(caret(), titleEl);
       const body = el('div', 'state-record-body');
       body.hidden = true;
       toggle.addEventListener('click', () => {
@@ -336,17 +362,34 @@ import { msg } from './messages.js';
       head.appendChild(toggle);
       card.appendChild(head);
       const actions = el('div', 'state-record-actions');
-      actions.append(el('span', 'spacer'),
-        moveButton('ph-arrow-up', msg('state.moveUpRecord', { title }), i > 0,
-          () => { swap(items, i, i - 1); markDirty(); restructure(); }),
-        moveButton('ph-arrow-down', msg('state.moveDownRecord', { title }), i < items.length - 1,
-          () => { swap(items, i, i + 1); markDirty(); restructure(); }),
-        iconButton('ph-x', msg('state.removeRecordTitle', { title }), 'btn btn-sm btn-sec',
-          () => { items.splice(i, 1); markDirty(); restructure(); }));
+      const upBtn = moveButton('ph-arrow-up', msg('state.moveUpRecord', { title }), i > 0,
+        () => { swap(items, i, i - 1); markDirty(); restructure(); });
+      const downBtn = moveButton('ph-arrow-down', msg('state.moveDownRecord', { title }), i < items.length - 1,
+        () => { swap(items, i, i + 1); markDirty(); restructure(); });
+      const removeBtn = iconButton('ph-x', msg('state.removeRecordTitle', { title }), 'btn btn-sm btn-sec',
+        () => {
+          items.splice(i, 1); markDirty();
+          restructure(newRow => {
+            const records = newRow.querySelectorAll('.state-record');
+            const next = records[Math.min(i, records.length - 1)]?.querySelector('.state-record-toggle');
+            (next || [...newRow.querySelectorAll('.state-inline-add')].pop())?.focus();
+          });
+        });
+      actions.append(el('span', 'spacer'), upBtn, downBtn, removeBtn);
       body.appendChild(actions);
       node.columns.forEach(col => {
         const control = buildControl(record[col.key], { kind: typeof record[col.key] },
-          depth + 1, v => { record[col.key] = v; }, restructure);
+          depth + 1, v => {
+            record[col.key] = v;
+            // The caption is this record's identity: keep it (and the
+            // buttons naming it) current as its title field is edited.
+            const fresh = recordTitle(record, i);
+            titleEl.textContent = fresh;
+            card.dataset.recordTitle = fresh;
+            upBtn.setAttribute('aria-label', msg('state.moveUpRecord', { title: fresh }));
+            downBtn.setAttribute('aria-label', msg('state.moveDownRecord', { title: fresh }));
+            removeBtn.setAttribute('aria-label', msg('state.removeRecordTitle', { title: fresh }));
+          }, restructure, col.key);
         body.appendChild(labelledField(col.key, control));
       });
       card.appendChild(body);
@@ -357,7 +400,13 @@ import { msg } from './messages.js';
       node.columns.forEach(col => { blank[col.key] = zeroFor(col.type); });
       items.push(blank);
       markDirty();
-      restructure();
+      restructure(newRow => {
+        // Open the new record and put focus in its first field.
+        const records = newRow.querySelectorAll('.state-record');
+        const last = records[records.length - 1];
+        last?.querySelector('.state-record-toggle')?.click();
+        last?.querySelector('.state-record-body input, .state-record-body select, .state-record-body textarea')?.focus();
+      });
     }));
     return box;
   }
@@ -366,10 +415,13 @@ import { msg } from './messages.js';
     const box = el('div', 'state-object');
     node.fields.forEach(field => {
       const control = buildControl(obj[field.key], field.node, depth + 1,
-        v => { obj[field.key] = v; }, restructure);
+        v => { obj[field.key] = v; }, restructure, field.key);
       const wrap = labelledField(field.key, control);
-      wrap.appendChild(iconButton('ph-x', msg('state.removeProperty'), 'btn btn-sm btn-sec',
-        () => { delete obj[field.key]; markDirty(); restructure(); }));
+      wrap.appendChild(iconButton('ph-x', msg('state.removePropertyTitle', { name: field.key }), 'btn btn-sm btn-sec',
+        () => {
+          delete obj[field.key]; markDirty();
+          restructure(newRow => newRow.querySelector('.state-adder input')?.focus());
+        }));
       box.appendChild(wrap);
     });
     if (!node.fields.length) box.appendChild(hint(msg('state.noProperties')));
@@ -417,6 +469,7 @@ import { msg } from './messages.js';
     const name = el('input', 'field state-input');
     name.type = 'text';
     name.placeholder = msg('state.newProperty');
+    name.setAttribute('aria-label', msg('state.newProperty'));
     const type = typeSelect(depth + 1);
     const add = () => {
       const key = name.value.trim();
@@ -438,6 +491,7 @@ import { msg } from './messages.js';
 
   function typeSelect(depth) {
     const sel = el('select', 'select state-type-select');
+    sel.setAttribute('aria-label', msg('state.propertyType'));
     const kinds = [['string', msg('state.select.text')], ['number', msg('state.select.number')], ['boolean', msg('state.select.trueFalse')], ['list', msg('state.select.list')]];
     // Only offer a nested object while one would still render as fields.
     if (depth < MAX_OBJECT_DEPTH) kinds.push(['object', msg('state.select.object')]);
@@ -520,7 +574,8 @@ import { msg } from './messages.js';
       body.hidden = !body.hidden;
       toggle.setAttribute('aria-expanded', String(!body.hidden));
     });
-    head.append(toggle, el('span', 'spacer'), iconButton('ph-trash', msg('state.deleteKey'), 'btn btn-sm btn-sec', () => {
+    toggle.prepend(caret());
+    head.append(toggle, el('span', 'spacer'), iconButton('ph-trash', msg('state.deleteKeyTitle', { key: entry.key }), 'btn btn-sm btn-sec', () => {
       // A key added in this session was never written, so dropping it needs
       // no server round-trip and leaves nothing to undo on Save.
       if (entry.saved === null) entries = entries.filter(e => e !== entry);
@@ -530,9 +585,58 @@ import { msg } from './messages.js';
     }));
     row.appendChild(head);
 
-    const restructure = () => { row.replaceWith(buildRow(entry)); };
+    // Rebuilding this row must not strand focus or collapse the record
+    // being worked in: capture what was open and focused, rebuild, then
+    // restore both (the element they belonged to is gone either way).
+    const restructure = restoreFocus => {
+      const active = document.activeElement;
+      const container = active && row.contains(active) ? active : null;
+      const recordCard = container?.closest('.state-record');
+      const focusInfo = container ? {
+        label: container.getAttribute?.('aria-label'),
+        glyph: (container.querySelector?.('i')?.className || '').split(/\s+/).find(c => c.startsWith('ph' + '-arrow') || c === 'ph' + '-x' || c === 'ph' + '-plus'),
+        recordTitle: recordCard?.dataset.recordTitle,
+        fieldLabel: container.closest('.state-field')?.querySelector(':scope > label')?.textContent,
+        tag: container.tagName,
+      } : null;
+      const openRecords = new Set([...row.querySelectorAll('.state-record-toggle')]
+        .filter(t => t.getAttribute('aria-expanded') === 'true' ||
+          !t.closest('.state-record')?.querySelector(':scope > .state-record-body')?.hidden)
+        .map(t => t.closest('.state-record')?.dataset.recordTitle));
+      const keyOpen = toggle.getAttribute('aria-expanded') === 'true' || !body.hidden;
+      const newRow = buildRow(entry);
+      row.replaceWith(newRow);
+      if (!keyOpen) newRow.querySelector('.state-key-toggle')?.click();
+      for (const t of newRow.querySelectorAll('.state-record-toggle')) {
+        if (openRecords.has(t.closest('.state-record')?.dataset.recordTitle)) t.click();
+      }
+      if (restoreFocus) restoreFocus(newRow);
+      else if (focusInfo) {
+        const scope = (focusInfo.recordTitle && newRow.querySelector(`.state-record[data-record-title="${(window.CSS?.escape || (v => v))(focusInfo.recordTitle)}"]`)) || newRow;
+        let target = null;
+        if (focusInfo.label) {
+          target = [...scope.querySelectorAll('button')].find(b =>
+            b.getAttribute('aria-label') === focusInfo.label &&
+            (!focusInfo.glyph || b.querySelector(`.${focusInfo.glyph}`)));
+        }
+        if (!target && focusInfo.fieldLabel) {
+          target = [...scope.querySelectorAll('input,select,textarea')].find(input =>
+            input.id && scope.querySelector(`label[for="${(window.CSS?.escape || (v => v))(input.id)}"]`)?.textContent === focusInfo.fieldLabel);
+        }
+        // The same arrow may now be disabled (a record moved to the end):
+        // focus its opposite arrow in the same record instead of dropping
+        // focus to the page.
+        if (target?.disabled) {
+          const other = [...scope.querySelectorAll('button')].find(b => !b.disabled &&
+            [...b.querySelectorAll('i')].some(i => (i.className || '').includes('arrow-up') || (i.className || '').includes('arrow-down')));
+          if (other) target = other;
+        }
+        (target || scope.querySelector('button,input,select,textarea'))?.focus();
+      }
+    };
+    const control = node ? buildControl(entry.value, node, 0, v => { entry.value = v; }, restructure, entry.key) : null;
     body.appendChild(node
-      ? buildControl(entry.value, node, 0, v => { entry.value = v; }, restructure)
+      ? (control.tagName === 'INPUT' || control.tagName === 'SELECT' ? labelledField(entry.key, control) : control)
       : readOnlyView(entry.value));
     row.appendChild(body);
     return row;
@@ -544,6 +648,13 @@ import { msg } from './messages.js';
     else entries.forEach(entry => rowsEl.appendChild(buildRow(entry)));
     updateSummary();
     syncSaveBar();
+    // An empty artifact offers Import only: nothing to export or erase.
+    const exportBtn = document.getElementById('state-export');
+    if (exportBtn) exportBtn.hidden = !entries.length;
+    const exportHelp = document.getElementById('state-export-help');
+    if (exportHelp) exportHelp.hidden = !entries.length;
+    const eraseBtn = document.getElementById('state-erase');
+    if (eraseBtn) eraseBtn.hidden = !entries.some(e => e.saved !== null);
   }
 
   function emptyNotice() {

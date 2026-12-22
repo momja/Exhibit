@@ -151,3 +151,24 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
     assert.equal(calls, 2);
   });
 }
+
+test('a status with nothing unsaved behind it is still shown, never hidden in the save bar', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({});
+    return new Response(null, { status: 204 });
+  });
+  // No key named: the status lives in the always-rendered bar, not in a
+  // container that collapses while nothing is dirty.
+  await page.add('');
+  assert.match(page.byId('state-status').textContent, /Give the new key a name/);
+  assert.equal(page.byId('state-savebar').hidden, false);
+  // A duplicate name says so in the same visible place.
+  await page.add('taken');
+  await page.add('taken');
+  assert.match(page.byId('state-status').textContent, /already exists/);
+  assert.equal(page.byId('state-savebar').hidden, false);
+  // And a completed save's "Saved" stays readable after the edits clear.
+  await page.byId('state-save').click();
+  assert.match(page.byId('state-status').textContent, /Saved/);
+  assert.equal(page.byId('state-savebar').hidden, false);
+});

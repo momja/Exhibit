@@ -17,7 +17,12 @@
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/theme-picker.css"}}">
 {{/* htmx drives the widget panel's preview swap (av-fafu); self-hosted from
-     the app origin like every other asset, never a CDN. */}}
+     the app origin like every other asset, never a CDN. History is off:
+     htmx would stamp its own history.state and restore swapped regions on
+     popstate, which on this page would refetch (and lose) editor buffers
+     when the settings navigation walks Back. Only the navigation owns
+     this page's history. */}}
+<meta name="htmx-config" content='{"history":false}'>
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
 </head>
 <body data-controller="unsaved-changes" data-editor-return-url="{{.Return.URL}}" data-action="click->unsaved-changes#navigate input->unsaved-changes#refresh change->unsaved-changes#refresh exhibit:editor-changed->unsaved-changes#refresh exhibit:editor-exit->unsaved-changes#allowExit pageshow@window->unsaved-changes#restore beforeunload@window->unsaved-changes#beforeUnload">
@@ -34,7 +39,7 @@
         <label class="field-label" for="title">{{msg "templates.edit.artifactTitle"}}</label>
         <span class="settings-nav-unsaved" data-settings-unsaved="title" hidden>{{msg "templates.settingsNav.unsaved"}}</span>
       </div>
-      <input type="text" id="title" value="{{.Title}}">
+      <textarea id="title" rows="1">{{.Title}}</textarea>
     </div>
     <nav class="settings-nav" aria-label="{{msg "templates.settingsNav.label"}}">{{template "settingsNav" .SettingsNav}}</nav>
     <div class="settings-delete">
@@ -172,7 +177,7 @@
 
   {{if or .HostedActions .ActionSettings}}
   <section class="settings-section" id="actions-panel" aria-labelledby="actions-panel-title">
-    {{if .ActionSettings}}<h2 id="actions-panel-title" tabindex="-1">{{msg "templates.actionSettings.title"}}</h2>{{end}}
+    <h2 id="actions-panel-title" tabindex="-1">{{msg "templates.actionSettings.title"}}</h2>
     <div id="actions-panel-body" data-controller="action-settings"
       hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</div>
   </section>
@@ -184,15 +189,6 @@
   <section class="settings-section" id="state-panel" aria-labelledby="state-panel-title">
     <h2 id="state-panel-title" tabindex="-1">{{msg "templates.edit.savedData"}}</h2>
     <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
-      <div class="state-toolbar">
-        <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportData"}}</button>
-        <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importData"}}</button>
-        <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.importSavedAria"}}" hidden>
-        <span id="state-export-status" class="text-sm muted" role="status"></span>
-        <span id="state-import-status" class="text-sm muted" role="status"></span>
-      </div>
-      <p class="form-help" id="state-export-help">{{msg "templates.edit.exportHelp"}}</p>
-      <p class="form-help" id="state-import-help">{{msg "templates.edit.importHelp"}}</p>
       <div id="state-rows"></div>
       <details class="state-add-details" id="state-add-details">
         <summary>{{template "panelCaret"}} {{msg "templates.edit.addKey"}}</summary>
@@ -209,10 +205,26 @@
           <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus"></i> {{msg "templates.edit.addKey"}}</button>
         </div>
       </details>
-      <div class="state-savebar" id="state-savebar" hidden>
-        <button type="button" class="btn btn-sm" id="state-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> {{msg "templates.edit.saveData"}}</button>
-        <button type="button" class="btn btn-sm btn-sec" id="state-cancel"><i class="ph ph-x"></i> {{msg "templates.edit.discardData"}}</button>
+      {{/* The live status is its own always-rendered element inside the
+           dirty bar: messages like "Give the new key a name" must never
+           sit in a container hiding happens to collapse. The bar shows
+           whenever there is a status to read or edits to decide on; its
+           buttons appear only while edits are unsaved. */}}
+      <div class="state-savebar" id="state-savebar">
         <span id="state-status" class="text-sm muted" role="status"></span>
+        <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x"></i> <span class="state-savebar-label">{{msg "templates.edit.discardData"}}</span></button>
+        <button type="button" class="btn btn-sm" id="state-save" hidden aria-label="{{msg "templates.edit.saveData"}}"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.saveData"}}</span></button>
+      </div>
+      <div class="state-transfers">
+        <div class="btn-row state-transfer-buttons">
+          <button type="button" class="btn btn-sm btn-sec" id="state-export" aria-describedby="state-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportData"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="state-import" aria-describedby="state-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importData"}}</button>
+          <input type="file" id="state-import-file" accept=".json,application/json" aria-label="{{msg "templates.edit.importSavedAria"}}" hidden>
+        </div>
+        <p class="form-help state-transfer-status" id="state-export-status" role="status"></p>
+        <p class="form-help state-transfer-status" id="state-import-status" role="status"></p>
+        <p class="form-help" id="state-export-help">{{msg "templates.edit.exportHelp"}}</p>
+        <p class="form-help" id="state-import-help">{{msg "templates.edit.importHelp"}}</p>
       </div>
       <div class="btn-row state-danger-actions">
         <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning"></i> {{msg "templates.edit.eraseData"}}</button>
@@ -233,10 +245,10 @@
           <button type="button" class="btn btn-sm btn-sec" id="assets-export"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.exportAssets"}}</button>
           <button type="button" class="btn btn-sm btn-sec" id="assets-import"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.importAssets"}}</button>
           <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.importAssetsAria"}}" hidden>
-          <span id="assets-export-status" class="text-sm muted" role="status"></span>
-          <span id="assets-import-status" class="text-sm muted" role="status"></span>
-          <span id="assets-status" class="text-sm muted" role="status"></span>
         </div>
+        <p class="form-help asset-transfer-status" id="assets-export-status" role="status"></p>
+        <p class="form-help asset-transfer-status" id="assets-import-status" role="status"></p>
+        <p class="form-help asset-transfer-status" id="assets-status" role="status"></p>
         <p class="form-help" id="assets-transfer-help">{{msg "templates.edit.assetsTransferHelp"}}</p>
       </div>
     </div>
@@ -284,8 +296,7 @@
       </div>
       <div class="widget-source">
         <label class="field-label" for="widget-src">{{msg "templates.edit.widgetHtml"}}</label>
-        <textarea id="widget-src" data-revision="{{.WidgetRevision}}" spellcheck="false" aria-describedby="widget-source-help">{{.WidgetSrc}}</textarea>
-        <p class="form-help" id="widget-source-help">{{msg "templates.edit.widgetHelp"}}</p>
+        <textarea id="widget-src" data-revision="{{.WidgetRevision}}" spellcheck="false">{{.WidgetSrc}}</textarea>
         {{/* Generate takes no prompt: the button IS the request, and the whole
              instruction lives server-side (agent.GenerateWidgetPrompt, prompts/generate_widget.tmpl
              plus the session's WidgetOnly system prompt), so there is nothing
@@ -293,7 +304,7 @@
              its reason in the title when the agent can't run. */}}
         <div class="btn-row">
           <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} {{msg "templates.edit.enterWidgetManually"}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generateWidget"}}{{end}}</span></button>
-          <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> {{msg "templates.edit.remove"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> {{msg "templates.edit.widgetRestoreDefault"}}</button>
           <span id="widget-status" class="text-sm muted" role="status"></span>
         </div>
       </div>

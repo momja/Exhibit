@@ -10,7 +10,7 @@
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
     {{else}}
       {{if .Manifest}}
-        <p>{{msgHTML "templates.actionSettings.intro" "key" (tag "code" .Manifest.Key)}}</p>
+        {{if .Active}}<p>{{msg "templates.actionSettings.introApproved"}}</p>{{else}}<p>{{msgHTML "templates.actionSettings.introReview" "key" (tag "code" .Manifest.Key)}}</p>{{end}}
         {{range $name, $definition := .Manifest.Actions}}
           <div class="action-definition">
             <div><strong>{{$name}}</strong> · {{if $definition.Agents}}{{msg "templates.actionSettings.appAndAgents"}}{{else}}{{msg "templates.actionSettings.appOnly"}}{{end}}</div>
@@ -38,6 +38,7 @@
       {{end}}
       <div class="btn-row">
         {{if .Manifest}}<button type="button" class="btn" data-action="action-settings#save">{{if .Active}}{{msg "templates.actionSettings.saveAccess"}}{{else}}{{msg "templates.actionSettings.approve"}}{{end}}</button>{{end}}
+        <span class="action-pending" data-action-settings-target="pending" hidden>{{msg "templates.actionSettings.pending"}}</span>
         {{if .CanPause}}<button type="button" class="btn btn-sec" data-action="action-settings#pause">{{msg "templates.actionSettings.pause"}}</button>{{end}}
         <span class="form-help" role="status" data-action-settings-target="status"></span>
       </div>

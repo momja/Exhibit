@@ -291,9 +291,10 @@ func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 	for _, fragment := range []string{"tags-panel", "security-panel", "presentation-panel", "state-panel", "assets-panel", "source-panel", "widget-panel", "home-screen", "versions-panel"} {
 		assert.Contains(t, page, `href="#`+fragment+`"`, fragment)
 	}
-	// The shared caret partial renders the disclosures the sections keep:
-	// New tag, Add key, and the Home Screen definition.
-	assert.Equal(t, 3, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
+	// The shared caret partial renders every disclosure the sections keep:
+	// New tag, Add key, and the Home Screen definition, access, compare,
+	// install and server-definition disclosures.
+	assert.Equal(t, 7, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
 	// Both source fields are real textareas the editor island mounts over, so
 	// the widget source is not a second-class field.
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)
