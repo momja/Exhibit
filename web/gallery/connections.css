@@ -107,6 +107,10 @@
   .connect-row { column-gap: .625rem; }
   .connect-row > .btn { padding-inline: .75rem; }
   .connection-details summary, .connect-label { gap: .625rem; }
+  .connect-recovery-actions { grid-column: 1 / -1; margin-inline-start: 2.625rem; }
   .connect-details-body { margin-left: 0; }
   .connect-field-row { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 22rem) {
+  .connect-page .modal-actions .btn { flex: 1 0 100%; }
 }

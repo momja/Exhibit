@@ -1510,6 +1510,26 @@
     "message": "Remove",
     "description": "On the Connections page (connected accounts and API access for tools). Button that deletes a scheduled refresh."
   },
+  "templates.connections.removeConnection": {
+    "message": "Remove connection",
+    "description": "On Connections, the action and confirmation button for permanently removing an unavailable connection from Exhibit only."
+  },
+  "templates.connections.removeConnectionAria": {
+    "message": "Remove connection for {name}",
+    "description": "Accessible label on Connections for the button that opens the removal dialog. {name} is the unavailable account’s saved label."
+  },
+  "templates.connections.removeImpact": {
+    "message": "This permanently removes the connection and unlinks it from all artifacts. Saved data stays in Exhibit.",
+    "description": "In the confirmation dialog for removing an unavailable connection, explains what happens to artifact links and saved results."
+  },
+  "templates.connections.removeTitle": {
+    "message": "Remove “{name}” from Exhibit?",
+    "description": "Title of the confirmation dialog on Connections. {name} is the saved label of the unavailable account."
+  },
+  "templates.connections.removeWarning": {
+    "message": "The provider may still allow access. To revoke it, go to the provider’s settings.",
+    "description": "Warning before local removal. Exhibit cannot revoke the unavailable account’s authorization at the external service."
+  },
   "templates.connections.replaceSignIn": {
     "message": "Replace the sign-in for {name}?",
     "description": "On Connections after returning from sign-in. {name} is the saved account label."

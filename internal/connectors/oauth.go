@@ -281,21 +281,9 @@ func (e oauthEngine) Authorize(ctx context.Context, req *http.Request, rec *stor
 	return (NativeEngine{}).Authorize(ctx, req, rec, r, c)
 }
 
-func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
-	rec, err := s.cfg.Store.GetConnection(ctx, ownerID, id)
-	if err != nil {
-		return err
-	}
-	lock, _ := s.locks.LoadOrStore(id, &sync.Mutex{})
-	mu := lock.(*sync.Mutex)
-	mu.Lock()
-	defer mu.Unlock()
-	rec, err = s.cfg.Store.GetConnection(ctx, ownerID, id)
-	if err != nil {
-		return err
-	}
-	// Even a local-only deletion relies on the account kind. Verify it before
-	// deciding whether a remote authorization also needs to be revoked.
+func (s *Service) revokeVerified(ctx context.Context, rec *store.ConnectionRecord) error {
+	// Verify the account kind before deciding whether there is a remote
+	// authorization to revoke, even if the saved row claims to be native.
 	policy, c, err := s.readCredential(rec)
 	if err != nil {
 		return err
@@ -334,18 +322,7 @@ func (s *Service) Revoke(ctx context.Context, ownerID int64, id string) error {
 	default:
 		return ErrNeedsReconnect
 	}
-	if err = s.cfg.Store.RevokeConnection(ctx, rec, s.withdrawalFingerprint(rec, policy)); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	for token, b := range s.standins {
-		if b.connectionID == id {
-			delete(s.standins, token)
-		}
-	}
-	s.mu.Unlock()
-	s.locks.Delete(id)
-	return nil
+	return s.cfg.Store.RevokeConnection(ctx, rec, s.withdrawalFingerprint(rec, policy))
 }
 
 // These helpers keep callers' error mapping independent of provider messages.
