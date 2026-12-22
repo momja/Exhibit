@@ -140,6 +140,11 @@
   --color-ink-mid: var(--color-on-private-mid);
   --color-placeholder: var(--color-on-private-mid);
   --color-faint: var(--color-on-private-mid);
+  --color-muted: var(--color-on-private-mid);
+  --color-subtle: var(--color-private-raised);
+  --color-accent-tint: var(--color-private-raised);
+  --color-accent-tint-border: var(--color-private-edge);
+  --color-accent-tint-ink: var(--color-on-private);
   --color-accent: var(--color-on-private);
   --brand-blue: var(--color-on-private);
   --brand-blue-hover: var(--color-on-private-mid);
@@ -177,8 +182,9 @@
     inset 0 0 0 2px var(--color-private-edge),
     inset 0 0 22px -8px var(--color-private-edge);
 }
-/* Its header, foot and cards are panels too, so the whole surface turns. */
-#modify-mode[data-private="true"] .modify-conversation {
+/* Its header, foot and cards are panels too, so the whole surface turns. An
+   older conversation read in History is not this one, and stays plain. */
+#modify-mode[data-private="true"]:not([data-modify-reading-history="true"]) .modify-conversation {
   --color-panel: var(--color-private-surface);
 }
 .modify-private-note {
@@ -215,10 +221,6 @@
   inset: 50% -8px auto;
   height: var(--modify-hit);
   transform: translateY(-50%);
-}
-.modify-private-about:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 3px;
 }
 .modal-dialog.modify-private-dialog h2 {
   display: flex;
@@ -1121,6 +1123,14 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 }
 #modify-mode .modify-field-btn:focus-visible {
   outline-offset: -2px;
+}
+#modify-mode .modify-private-about:focus-visible {
+  outline: 2px solid var(--color-on-private);
+  outline-offset: 3px;
+}
+/* The private grabber's ring is light, so it is drawn on the violet. */
+#modify-mode[data-private="true"][data-intent="modify"] .modify-grabber:focus-visible {
+  outline-offset: -5px;
 }
 /* Forced colors drops box-shadow, and the surface's ring is one: give the
    composer back a real outline there rather than leaving a keyboard user with

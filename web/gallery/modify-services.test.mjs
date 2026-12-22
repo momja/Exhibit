@@ -154,6 +154,27 @@ test("Modify looks private exactly while the server says it is", async () => {
   page.services.dispose();
 });
 
+test("a live conversation looks like nothing in particular until it says what it is held to", async () => {
+  const page = await servicesPage({ noAgent: false, modifyPrivate: true });
+  const { privacy } = page.services;
+  const toggle = page.byId("modify-private-toggle");
+  const look = () => [page.root.dataset.private, toggle.getAttribute("aria-pressed"), toggle.getAttribute("aria-busy")];
+  privacy.hold();
+  assert.deepEqual(look(), ["false", "false", "true"], "the artifact's private default is not claimed for it");
+  toggle.click();
+  await flush();
+  assert.equal(page.posts.length, 0, "and there is nothing yet to change");
+  privacy.adopt(false, 2);
+  privacy.release();
+  assert.deepEqual(look(), ["false", "false", "false"]);
+
+  privacy.adopt();
+  privacy.hold();
+  privacy.release();
+  assert.deepEqual(look(), ["true", "true", "false"], "an attachment that failed leaves the default");
+  page.services.dispose();
+});
+
 test("turning private on explains it once in this browser, and the note explains it again", async () => {
   const kept = new Map();
   const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
@@ -174,7 +195,10 @@ test("turning private on explains it once in this browser, and the note explains
   off.services.dispose();
 
   const first = await open();
+  let dictating = true;
+  first.services.composer.cancelDictation = () => { dictating = false; };
   first.toggle.click();
+  assert.equal(dictating, false, "nothing said behind the dialog is heard");
   assert.equal(first.shown(), 1);
   await flush();
   assert.equal(first.root.dataset.private, "true", "the explanation does not hold up the change");

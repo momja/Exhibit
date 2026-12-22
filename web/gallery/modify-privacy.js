@@ -27,11 +27,16 @@ import { modalFor } from './modal.js';
  * While private, the root carries data-private and the stylesheet and the edge
  * light give the whole of Modify its private look. The first time a person
  * turns it on in this browser, a dialog explains what it does and does not
- * keep from the agent; the conversation's note opens it again.
+ * keep from the agent; the conversation's note opens it again. `onExplain` runs
+ * before it opens, for whatever must not carry on behind it.
+ *
+ * While the page asks a live conversation what it is held to, `hold` keeps the
+ * controls neutral and unpressable rather than showing the artifact's default as
+ * that conversation's; its report, or `release`, ends that.
  */
 const EXPLAINED_KEY = 'exhibit.modify.private-explained';
 
-export function connectModifyPrivacy({ root, onChange }) {
+export function connectModifyPrivacy({ root, onChange, onExplain }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById?.(id) || null;
   const button = find('modify-private-toggle');
   const note = find('modify-private-note');
@@ -41,6 +46,7 @@ export function connectModifyPrivacy({ root, onChange }) {
   let enabled = artifactDefault;
   let revision = -1;
   let busy = false;
+  let held = false;
   let target;
   let press = 0;
   let disposed = false;
@@ -49,14 +55,17 @@ export function connectModifyPrivacy({ root, onChange }) {
   // the controls that replaced these.
   function render() {
     if (disposed) return;
-    button?.setAttribute?.('aria-pressed', String(enabled));
-    button?.setAttribute?.('aria-busy', String(busy));
-    if (note) note.hidden = !enabled;
-    if (root?.dataset) root.dataset.private = String(enabled);
+    const shown = enabled && !held;
+    button?.setAttribute?.('aria-pressed', String(shown));
+    button?.setAttribute?.('aria-busy', String(busy || held));
+    if (note) note.hidden = !shown;
+    if (root?.dataset) root.dataset.private = String(shown);
   }
 
   function explain(trigger) {
-    return Boolean(dialog) && modalFor(dialog).show(trigger);
+    if (!dialog) return false;
+    onExplain?.();
+    return modalFor(dialog).show(trigger);
   }
 
   function explainOnce() {
@@ -72,7 +81,7 @@ export function connectModifyPrivacy({ root, onChange }) {
   const explainAgain = () => explain(about);
 
   async function toggle() {
-    if (busy) return;
+    if (busy || held) return;
     const mine = ++press;
     busy = true;
     target = !enabled;
@@ -93,6 +102,7 @@ export function connectModifyPrivacy({ root, onChange }) {
     if (disposed || typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
     enabled = value;
     revision = at;
+    held = false;
     render();
   }
 
@@ -100,6 +110,7 @@ export function connectModifyPrivacy({ root, onChange }) {
     press++;
     busy = false;
     target = undefined;
+    held = false;
     enabled = artifactDefault;
     revision = -1;
     show(value, at);
@@ -115,6 +126,8 @@ export function connectModifyPrivacy({ root, onChange }) {
     get intended() { return busy ? target : enabled; },
     show,
     adopt,
+    hold() { held = true; render(); },
+    release() { held = false; render(); },
     dispose() {
       disposed = true;
       button?.removeEventListener?.('click', toggle);

@@ -1596,6 +1596,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const readingHistory = root?.dataset?.modifyReadingHistory === 'true';
     const change = beginSwitch(() => readingHistory === (root?.dataset?.modifyReadingHistory === 'true'));
     preparation.discard();
+    privacy?.hold();
     try {
       const response = await apiFetch(sessionPath(target) + '/ticket', { method: 'POST' }).catch(() => null);
       const attached = response?.ok ? await response.json().catch(() => ({})) : null;
@@ -1610,6 +1611,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!response || response.status === 404) return { kind: 'missing' };
       return rejectedSwitch(msg("modify.session.couldNotOpenThatConversation"));
     } finally {
+      privacy?.release();
       finishSwitch(change);
     }
   }

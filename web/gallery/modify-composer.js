@@ -541,12 +541,17 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (!inModifyArtifact) {
       // Leaving Modify, or opening the conversation, ends dictation rather than
       // leaving a microphone open behind another surface.
-      voice.cancel();
-      voiceNotice = '';
-      sendWindowCancelQuietly();
+      cancelDictation();
     }
     paint();
     if (inModifyArtifact && connectionId) autoGrow();
+  }
+
+  // Close the microphone and take back a spoken send. The words stay in the draft.
+  function cancelDictation() {
+    voice.cancel();
+    voiceNotice = '';
+    sendWindowCancelQuietly();
   }
 
   function setMarks(state) {
@@ -612,5 +617,5 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (caption) caption.hidden = true;
   }
 
-  return { setLayout, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
+  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
 }

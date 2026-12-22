@@ -803,7 +803,9 @@ function privacyStub(intended) {
   const stub = {
     calls, intended, enabled: undefined,
     show(value, at) { calls.push(['show', value, at]); stub.enabled = value; },
-    adopt(value, at) { calls.push(['adopt', value, at]); }
+    adopt(value, at) { calls.push(['adopt', value, at]); },
+    hold() { calls.push(['hold']); },
+    release() { calls.push(['release']); }
   };
   return stub;
 }
@@ -1011,7 +1013,8 @@ test('a watching page follows the conversation’s privacy, may protect it, and 
   } });
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live', private_state: true, privacy_revision: 3 }));
   await h.session.attachExisting('session-9');
-  assert.deepEqual(privacy.calls, [['adopt', true, 3]], 'the toggle shows what that conversation is held to');
+  assert.deepEqual(privacy.calls, [['hold'], ['adopt', true, 3], ['release']],
+    'the toggle claims nothing until it hears what that conversation is held to');
 
   h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 4 });
   assert.deepEqual(privacy.calls.at(-1), ['show', false, 4], 'a change from another tab reaches this one');

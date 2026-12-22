@@ -57,7 +57,9 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   // callbacks below reach it through this slot; attachHistory fills it.
   let history = null;
   let session = null;
-  const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled) });
+  const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled),
+    // A microphone left open behind the dialog could still send what it hears.
+    onExplain: () => composer?.cancelDictation() });
   session = connectModifySession({
     root,
     artifactId,

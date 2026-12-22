@@ -739,6 +739,22 @@ test("'scratch that' drops only the unsubmitted spoken words", async () => {
   assert.equal(f.captionPart("text").textContent, "Removed only the words you spoke.");
 });
 
+test("cancelling dictation takes back a spoken send and closes the microphone", async () => {
+  const f = await fixture();
+  await f.micButton.click();
+  const recognition = f.lastRecognition();
+  recognition.speak(0, "Rename the heading", true);
+  recognition.speak(1, "send it", true);
+  await settle();
+
+  f.composer.cancelDictation();
+  recognition.speak(2, "send it", true);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal(f.submissions.length, 0);
+  assert.equal(f.request.value, "Rename the heading");
+  assert.equal(f.micButton.getAttribute("aria-pressed"), "false");
+});
+
 test("'send it' sends through the same gate after a cancellable pause", async () => {
   const f = await fixture();
   await f.micButton.click();
