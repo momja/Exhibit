@@ -14,28 +14,69 @@ import (
 // It travels inside the browser-bound authentication flow, never in a callback
 // redirect URL supplied by the provider.
 type SetupContext struct {
-	RequestID string `json:"request_id,omitempty"`
+	RequestID string       `json:"request_id,omitempty"`
+	Review    *SetupReview `json:"review,omitempty"`
 	// Handoff identifies a tab-local draft. It conveys no authorization.
 	Handoff      string `json:"handoff,omitempty"`
 	ArtifactID   string `json:"artifact_id,omitempty"`
 	ConnectionID string `json:"connection_id,omitempty"`
 }
 
-func (s *Service) validateSetup(ctx context.Context, ownerID int64, setup SetupContext) error {
+// SetupReview identifies a particular owner review, independent of a chat
+// suggestion. The browser cannot supply a return URL or service fingerprint.
+type SetupReview struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Revision string `json:"revision"`
+}
+
+func (s *Service) reviewBinding(artifactID string, review *SetupReview, kind, provider string) (*store.ConnectionSetup, error) {
+	if review == nil {
+		return nil, nil
+	}
+	_, managed := s.managedRequestApp(provider)
+	direct := kind == "oauth" && provider == "github" && s.cfg.OAuthEnabled && s.cfg.GitHub.ClientID != "" && s.cfg.GitHub.ClientSecret != ""
+	if artifactID == "" || provider != review.Provider || (managed && kind != "vendor") || (!managed && !direct) {
+		return nil, store.ErrSetupConflict
+	}
+	return &store.ConnectionSetup{
+		ArtifactID: artifactID, ID: review.ID, Revision: review.Revision, Provider: provider,
+		Fingerprint: s.RequestFingerprint(provider), VerifyAccount: s.matchesConnectionRequest,
+	}, nil
+}
+
+func (s *Service) validateSetup(ctx context.Context, ownerID int64, setup SetupContext, kind, provider string) (*store.ConnectionSetup, error) {
+	if setup.Review != nil {
+		if setup.Handoff != "" || setup.RequestID != "" {
+			return nil, store.ErrSetupConflict
+		}
+		binding, err := s.reviewBinding(setup.ArtifactID, setup.Review, kind, provider)
+		if err != nil {
+			return nil, err
+		}
+		current, err := s.cfg.Store.GetArtifactSetup(ctx, ownerID, setup.ArtifactID)
+		if err != nil {
+			return nil, err
+		}
+		if current.RequestedConnection(binding.ID, binding.Provider, binding.Fingerprint) == nil || current.ReviewRevision() != binding.Revision {
+			return nil, store.ErrSetupConflict
+		}
+		return binding, nil
+	}
 	if setup.Handoff != "" && (setup.ArtifactID == "" || len(setup.Handoff) != 36 || uuid.Validate(setup.Handoff) != nil) {
-		return ErrInvalid
+		return nil, ErrInvalid
 	}
 	if setup.ArtifactID == "" {
-		return nil
+		return nil, nil
 	}
 	a, err := s.cfg.Store.GetArtifactReadableBy(ctx, store.ViewerID(ownerID), setup.ArtifactID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if a == nil {
-		return store.ErrNotFound
+		return nil, store.ErrNotFound
 	}
-	return nil
+	return nil, nil
 }
 
 // ReconnectRequest carries replacement secrets only. A repair cannot change
@@ -107,8 +148,10 @@ func (s *Service) Reconnect(ctx context.Context, ownerID int64, id string, in Re
 // Keep the authenticated policy with the exact record the store must compare
 // before replacing a credential. A pending sign-in never holds the old secret.
 type credentialRepair struct {
-	record *store.ConnectionRecord
-	policy recipe
+	record     *store.ConnectionRecord
+	policy     recipe
+	setup      *store.ConnectionSetup
+	retirement *store.PendingVendorConnection
 }
 
 func (s *Service) prepareRepair(rec *store.ConnectionRecord) (*credentialRepair, credential, error) {
@@ -128,7 +171,15 @@ func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair
 	if err != nil {
 		return nil, err
 	}
-	if err := s.cfg.Store.RepairConnectionForProvider(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy)); err != nil {
+	// Finish fallible metadata reads before committing. Reporting an error
+	// after commit would send the adopted credential through abort cleanup.
+	updatedRecord.Status = "active"
+	updatedRecord.EncryptedSecret = sealed
+	meta, err := s.verifiedMetadata(ctx, &updatedRecord, policy)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.cfg.Store.RepairConnectionForSetup(ctx, rec, sealed, updatedRecord.ExternalRef, s.requestProvider(rec, policy), repair.setup, repair.retirement); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -138,9 +189,5 @@ func (s *Service) repairCredential(ctx context.Context, repair *credentialRepair
 		}
 	}
 	s.mu.Unlock()
-	updated, err := s.cfg.Store.GetConnection(ctx, rec.OwnerID, rec.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.metadata(ctx, updated)
+	return meta, nil
 }

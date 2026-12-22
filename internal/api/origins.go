@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -25,10 +26,11 @@ import (
 type originDecisionRequest struct {
 	Origin   string `json:"origin"`
 	Decision string `json:"decision"`
-	// Source records where the decision came from. Informational only — the
-	// handler defaults it rather than trusting an omitted value, so a row
-	// always says something about its provenance.
-	Source string `json:"source"`
+	// Runtime decisions are initial answers, never replacements of an
+	// existing decision. Settings can deliberately change a previous answer.
+	Source                 string `json:"source"`
+	ExpectedSourceRevision string `json:"expected_source_revision"`
+	ExpectedSetupID        string `json:"expected_setup_id"`
 }
 
 type originDecisionResponse struct {
@@ -69,10 +71,20 @@ func (ro *Router) setOriginDecision(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ownerID := ownerIDFromCtx(r.Context())
-	if !ro.artifactExists(w, r, artifactID, "set origin decision") {
+	if source == "runtime" {
+		if !ro.fromAppPage(r) {
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
+			return
+		}
+		err = ro.cfg.Store.SetRuntimeOriginDecision(r.Context(), ownerID, artifactID, req.ExpectedSourceRevision, req.ExpectedSetupID, normalized, req.Decision)
+	} else {
+		err = ro.cfg.Store.SetOriginDecision(r.Context(), ownerID, artifactID, normalized, req.Decision, source)
+	}
+	if errors.Is(err, store.ErrSetupConflict) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
 		return
 	}
-	if err := ro.cfg.Store.SetOriginDecision(r.Context(), ownerID, artifactID, normalized, req.Decision, source); err != nil {
+	if err != nil {
 		writeArtifactError(w, r, "set origin decision", err)
 		return
 	}

@@ -1,0 +1,146 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
+)
+
+const promptRevisionHeader = "X-Exhibit-Prompt-Revision"
+
+// Only the host page sees this header. It echoes the snapshot when the
+// person answers the prompt, even after another tab has made a decision.
+func (ro *Router) bindRuntimePrompt(w http.ResponseWriter, r *http.Request, id, kind string) bool {
+	revision, err := ro.cfg.Store.RuntimePromptRevision(r.Context(), ownerIDFromCtx(r.Context()), id, kind)
+	if err != nil {
+		writeArtifactError(w, r, "check runtime prompt", err)
+		return false
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set(promptRevisionHeader, revision)
+	return true
+}
+
+func (ro *Router) approveRuntimePrompt(w http.ResponseWriter, r *http.Request, id, kind string) bool {
+	err := ro.commitRuntimePrompt(r.Context(), ownerIDFromCtx(r.Context()), id, kind, r.Header.Get(promptRevisionHeader))
+	if errors.Is(err, store.ErrSetupConflict) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
+		return false
+	}
+	if err != nil {
+		writeArtifactError(w, r, "approve runtime prompt", err)
+		return false
+	}
+	return true
+}
+
+// A runtime prompt can cover only capabilities outside the owner's review.
+// Use its actual items: if all requested services became unavailable, the
+// review no longer offers relay consent for independent API calls. Recipients
+// have no owner setup of their own and choose relay access independently.
+func (ro *Router) commitRuntimePrompt(ctx context.Context, viewer int64, id, kind, revision string) error {
+	setup, err := ro.cfg.Store.GetArtifactSetup(ctx, viewer, id)
+	if err != nil {
+		return err
+	}
+	if setup != nil {
+		a, err := ro.cfg.Store.GetArtifact(ctx, viewer, id)
+		if err != nil {
+			return err
+		}
+		if a == nil {
+			return store.ErrNotFound
+		}
+		review, err := ro.loadReview(ctx, a, setup)
+		if err != nil {
+			return err
+		}
+		if review.covers(kind) {
+			return store.ErrSetupConflict
+		}
+	}
+	return ro.cfg.Store.ApproveRuntimePrompt(ctx, viewer, id, kind, revision, setup.DeclarationRevision())
+}
+
+func (ro *Router) currentReview(ctx context.Context, a *store.Artifact) (*accessReview, error) {
+	setup, err := ro.cfg.Store.GetArtifactSetup(ctx, a.OwnerID, a.ID)
+	if err != nil || setup == nil {
+		return nil, err
+	}
+	return ro.loadReview(ctx, a, setup)
+}
+
+type reviewRequest struct {
+	Revision string `json:"revision"`
+	Item     string `json:"item"`
+	Decision string `json:"decision"`
+}
+
+// The setup ID in an account return URL is a navigation hint. Authority
+// comes from the current owner, the page's viewer channel, and the exact
+// access snapshot rendered to that page. A GET can never consume a prompt.
+func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	id := urlParamID(r, "artifactID")
+	ctx := r.Context()
+	owner := ownerIDFromCtx(ctx)
+	if !ro.mayManageAgentGrants(r) || !ro.fromAppPage(r) ||
+		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Exhibit-State-Channel")) {
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
+		return
+	}
+	load := func() (*accessReview, error) {
+		a, err := ro.cfg.Store.GetArtifact(ctx, owner, id)
+		if err != nil {
+			return nil, err
+		}
+		if a == nil {
+			return nil, store.ErrNotFound
+		}
+		return ro.currentReview(ctx, a)
+	}
+	v, err := load()
+	if err == nil && r.Method == http.MethodPut {
+		var in reviewRequest
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		if v == nil || in.Revision != v.Revision {
+			err = store.ErrSetupConflict
+		} else {
+			var choice store.SetupChoice
+			choice, err = v.choice(in.Item, in.Decision)
+			if err == nil {
+				err = ro.cfg.Store.ApplyArtifactSetup(ctx, owner, id, v.Setup.ID, choice)
+			}
+			if err == nil {
+				applied := v.Setup.ID
+				v, err = load()
+				if err == nil && (v == nil || v.Setup.ID != applied) {
+					err = store.ErrSetupConflict
+				}
+			}
+		}
+	}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
+	case errors.Is(err, store.ErrSetupConflict):
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.accessReview.changed"))
+	case errors.Is(err, errInvalidReview):
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.accessReview.invalid"))
+	case err != nil:
+		serverError(w, r, "load or save artifact access review", err)
+	case v == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodGet && r.URL.Query().Get("check") == "1":
+		// Catch up after a dropped event stream without sending the review.
+		writeJSON(w, http.StatusOK, map[string]string{"id": v.Setup.ID, "revision": v.Revision})
+	default:
+		ro.reviewAccounts(ctx, owner, v)
+		writeNetworkFragment(w, r, "accessReviewItems", v)
+	}
+}

@@ -71,6 +71,12 @@ gallery navigation.
   scrolls by touch and trackpad natively; the controller maps Home and End
   to its start and end, since Chromium moves no caret in a read-only field. Use `.text-action-row`
   for text followed by actions.
+- Use [accessRequests](../internal/api/templates/access_requests.tmpl) for
+  Review access, Connections and Modify. The same account choices, service
+  icons and Review or Reconnect links also appear on the Connections steps.
+  Build choices in [connection_choices.go](../internal/api/connection_choices.go).
+  Keep the return destination on the enclosing page. Dismiss removes an
+  agent suggestion. Decline records an owner decision.
 - Use a labelled native `<dialog class="modal-dialog" data-controller="modal">`
   with `autofocus` and `data-modal-dismiss`. Call
   [modalFor(dialog)](../web/gallery/modal.js) to get the handle.

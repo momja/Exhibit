@@ -105,7 +105,7 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	theme := ro.sourceThemes.Look(r.Context(), ro.cfg.Store, ro.cfg.Blob, a)
 	chrome := portableui.Chrome(theme)
-	writeJSON(w, http.StatusOK, map[string]any{
+	preview := map[string]any{
 		"theme":           theme,
 		"chrome_light":    chrome.Light,
 		"chrome_dark":     chrome.Dark,
@@ -113,7 +113,20 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 		"policy":          policy,
 		"source_revision": store.ContentRevision(a.SourceBlobID),
 		"version_seq":     a.VersionSeq,
-	})
+	}
+	// The app owns the review UI. A new or retired declaration needs a
+	// fresh owner page. Neither the sandbox nor recipients receive its ID.
+	if urls.viewerID == a.OwnerID {
+		setup, err := ro.cfg.Store.GetArtifactSetup(r.Context(), a.OwnerID, id)
+		if err != nil {
+			serverError(w, r, "preview setup", err)
+			return
+		}
+		if setup != nil {
+			preview["setup_id"] = setup.ID
+		}
+	}
+	writeJSON(w, http.StatusOK, preview)
 }
 
 func (ro *Router) connectionDocumentProtected(ctx context.Context, viewer int64, artifact string, publicShare bool) (bool, error) {

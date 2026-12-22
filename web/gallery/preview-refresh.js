@@ -1,4 +1,5 @@
 import { apiFetch } from './api-module.js';
+import { checkPageSetup } from './reviewed-access.js';
 import { applyPageTheme } from './page-theme.js';
 
 // The host CSP pins the render origin and document path. A code edit changes
@@ -36,7 +37,14 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace) {
     const preview = await response.json();
     if (signal.aborted || !frame.isConnected) return 'ignored';
     if (!preview.policy || !preview.source_revision || !Number.isInteger(preview.version_seq)) return 'failed';
-    const current = new URL(frame.dataset.relaySrc || frame.src);
+    // First-open review can outlive the render token. The original URL
+    // pins the destination only. Never mount a newer source in its place.
+    const held = frame.dataset.reviewSrc;
+    if (held && preview.source_revision !== frame.dataset.sourceRevision) return 'new-tab-required';
+    // Setup rows and first-use prompts belong to the surrounding owner
+    // page. Never mount new code under a different or retired review.
+    if (!checkPageSetup(frame, preview.setup_id)) return 'new-tab-required';
+    const current = new URL(held || frame.dataset.relaySrc || frame.src);
     const next = new URL(preview.url);
     if (next.origin !== current.origin || next.pathname !== current.pathname) return 'new-tab-required';
 
@@ -51,7 +59,10 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace) {
     frame.remove();
     document.body.dataset.relayHostPolicyValue = preview.policy;
     frame.dataset.sourceRevision = preview.source_revision;
-    if (frame.dataset.relaySrc) frame.dataset.relaySrc = next.href;
+    if (held) delete frame.dataset.reviewSrc;
+    if (frame.dataset.relaySrc || (held && document.body.dataset.relayHostFrameSelectorValue)) {
+      frame.dataset.relaySrc = next.href;
+    }
     frame.src = next.href;
     // Conversation layout may hide the stage, even while a save waits for it.
     frame.loading = 'eager';

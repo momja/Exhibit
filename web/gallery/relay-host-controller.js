@@ -2,6 +2,7 @@ import { Controller } from '../stimulus/stimulus.js';
 import { viewerFetch } from './api-module.js';
 import { requestRelay } from './relay-request.js';
 import { msg } from './messages.js';
+import { currentPermission, reviewBlocks } from './reviewed-access.js';
 
 // The host pins artifact identity and frame identity. Frame messages supply
 // request data only; they cannot select another artifact or grant themselves
@@ -117,6 +118,7 @@ export default class extends Controller {
       });
       let { response, result } = await requestRelay(send, input.method, controller.signal);
       if (result.code === 'relay_consent_required') {
+        if (reviewBlocks(frame, 'relay')) throw new Error(msg('relay.declined'));
         const consent = this.consentQueue.then(() => this.active && generation === this.generation && !controller.signal.aborted ? this.askConsent(input, controller.signal) : false);
         this.consentQueue = consent.catch(() => false);
         if (!await consent) throw new Error(msg('relay.declined'));
@@ -161,12 +163,19 @@ export default class extends Controller {
 
   async askConsent(input, signal) {
     // Another request may have obtained the needed consent while queued.
-    const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', { signal });
-    if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
-    const grant = await response.json();
-    if (!this.active || signal.aborted) return false;
+    const grant = await currentPermission(async () => {
+      const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
+        signal, headers: { 'X-Exhibit-Relay-Policy': this.policyValue }
+      });
+      if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
+      return { ...await response.json(), revision: response.headers.get('X-Exhibit-Prompt-Revision') };
+    });
+    if (!grant || !this.active || signal.aborted) return false;
     if (grant.allowed) return true;
-    if (!this.hasConsentTarget) return false;
+    // Review access may have opened while this request waited for its turn.
+    if (grant.review_required || !this.hasConsentTarget || reviewBlocks(this.frame, 'relay')) return false;
+    this.promptRevision = grant.revision;
+    this.allowTarget.disabled = false;
     this.destinationTarget.textContent = new URL(input.url).origin;
     this.errorTarget.textContent = '';
     this.returnFocus = document.activeElement;
@@ -181,15 +190,22 @@ export default class extends Controller {
   async approve() {
     const resolve = this.resolveConsent;
     const generation = this.generation;
+    let stale = false;
     this.allowTarget.disabled = true;
     try {
       const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
-        method: 'PUT', body: JSON.stringify({ allowed: true })
+        method: 'PUT', headers: { 'X-Exhibit-Relay-Policy': this.policyValue, 'X-Exhibit-Prompt-Revision': this.promptRevision || '' },
+        body: JSON.stringify({ allowed: true })
       });
+      stale = response.status === 409;
+      if (stale) throw new Error(msg('accessReview.stalePrompt'));
       if (!response.ok) throw new Error(msg('relay.savePermissionFailed'));
       if (this.resolveConsent === resolve && this.generation === generation) this.finishConsent(true);
-    } catch (error) { this.errorTarget.textContent = error.message; }
-    finally { this.allowTarget.disabled = false; }
+    } catch (error) {
+      if (this.resolveConsent === resolve) this.errorTarget.textContent = error.message;
+    } finally {
+      if (this.resolveConsent === resolve) this.allowTarget.disabled = stale;
+    }
   }
 
   decline(event) {

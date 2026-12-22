@@ -3,10 +3,8 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"sort"
 
-	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/scanner"
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -94,31 +92,8 @@ func (ro *Router) networkApprovalPartial(w http.ResponseWriter, r *http.Request)
 	writeNetworkFragment(w, r, "networkApproval", view)
 }
 
-type connectionReview struct {
-	Name      string
-	URL       string
-	Reconnect bool
-}
-
-func (v connectionPageView) reviewAccount(c connectors.Connection) connectionReview {
-	c.Name = v.accountLabel(c)
-	// A custom recipe can cover unrelated apps. Show its destination before
-	// the user chooses an account, even if there is only one match.
-	if host := connectionHost(c.Origins); c.Kind == "native" && host != "" {
-		c.Name += " · " + host
-	}
-	if c.Status == "active" {
-		return connectionReview{Name: c.Name, URL: v.BaseURL + "&connection=" + url.QueryEscape(c.ID) + "#connection-access"}
-	}
-	base := v.BaseURL
-	if c.Kind == "native" {
-		base = v.AdvancedURL
-	}
-	return connectionReview{Name: c.Name, Reconnect: true, URL: base + "&reconnect=" + url.QueryEscape(c.ID) + "#connection-setup"}
-}
-
 func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.Request) {
-	var view []connectionRequestView
+	var view []accessRequest
 	artifactID := r.URL.Query().Get("artifact")
 	requests := ro.cfg.Connections.Requests()
 	if artifactID == "" || requests == nil || !ro.cfg.Relay.Enabled {
@@ -157,16 +132,6 @@ func (ro *Router) agentConnectionRequestsPartial(w http.ResponseWriter, r *http.
 		fragmentServerError(w, r, "load connection request grants", err)
 		return
 	}
-	base := "/connections?artifact=" + url.QueryEscape(artifactID)
-	page := connectionPageView{
-		BaseURL: base, AdvancedURL: base + "&advanced=1", Grants: grants, loc: requestLocale(r),
-		Providers: ro.cfg.Connections.Providers(), VendorProviders: ro.cfg.Connections.VendorProviders(),
-	}
-	page.Connections = connectionCards(accounts)
-	for _, request := range pending {
-		if suggestion := page.requestView(request); !suggestion.Linked {
-			view = append(view, suggestion)
-		}
-	}
-	writeNetworkFragment(w, r, "agentConnectionRequests", view)
+	rows := ro.connectionDirectory().suggestions(requestLocale(r), pending, connectionCards(accounts), grants)
+	writeNetworkFragment(w, r, "agentConnectionRequests", rows)
 }

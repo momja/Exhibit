@@ -115,6 +115,26 @@ func (ro *Router) inferenceViewerMatches(r *http.Request, artifactID string) boo
 	return ro.artifactChannelMatches(r, artifactID, channel)
 }
 
+// Use the same live source for availability, consent and execution. A
+// historical preview has a viewer channel but no live source revision.
+func (ro *Router) inferenceArtifact(w http.ResponseWriter, r *http.Request, viewer store.ViewerID, artifactID string) *store.Artifact {
+	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
+	if err != nil {
+		serverError(w, r, "inference artifact lookup", err)
+		return nil
+	}
+	if a == nil {
+		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
+		return nil
+	}
+	if rev := r.Header.Get("X-Exhibit-Source-Revision"); rev != "" && rev != a.SourceRevision {
+		writeInferenceError(w, http.StatusConflict, inferenceErrorBody{Code: inference.CodeNotApproved,
+			Message: messages.Text(requestLocale(r), "server.api.accessReview.changed")})
+		return nil
+	}
+	return a
+}
+
 func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 	unavailable := inferenceErrorBody{Code: inference.CodeUnavailable, Message: messages.Text(requestLocale(r), "server.inference.unavailableHere")}
 	if !inferencePrincipalAllowed(r.Context()) || !ro.cfg.Inference.Enabled() {
@@ -142,13 +162,8 @@ func (ro *Router) runInference(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viewer := stateViewer(r)
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
-	if err != nil {
-		serverError(w, r, "inference artifact lookup", err)
-		return
-	}
+	a := ro.inferenceArtifact(w, r, viewer, artifactID)
 	if a == nil {
-		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
 	if refusal := ro.inferenceGate(r.Context(), a, viewer); refusal != nil {
@@ -223,13 +238,8 @@ func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 	}
 	allowed := r.Method == http.MethodPut
 	if allowed {
-		a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
-		if err != nil {
-			serverError(w, r, "inference consent lookup", err)
-			return
-		}
+		a := ro.inferenceArtifact(w, r, viewer, artifactID)
 		if a == nil {
-			http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 			return
 		}
 		if a.OwnerID == int64(viewer) {
@@ -266,6 +276,9 @@ type inferencePageState struct {
 	Owner     bool `json:"owner"`
 	Approved  bool `json:"approved"`
 	Consented bool `json:"consented"`
+	// A version preview can be hosted on a page without the owner's
+	// access review. Tell the host where consent belongs, without reasons.
+	ReviewRequired bool `json:"review_required,omitempty"`
 }
 
 // inferenceStateFor builds the page state for one viewer of one artifact.
@@ -302,14 +315,21 @@ func (ro *Router) getInferenceState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.inference.reloadArtifactUseAISignedViewer"))
 		return
 	}
-	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), viewer, artifactID)
-	if err != nil {
-		serverError(w, r, "inference state lookup", err)
-		return
-	}
+	a := ro.inferenceArtifact(w, r, viewer, artifactID)
 	if a == nil {
-		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return
 	}
-	writeJSON(w, http.StatusOK, ro.inferenceStateFor(r.Context(), a, int64(viewer)))
+	state := ro.inferenceStateFor(r.Context(), a, int64(viewer))
+	if state.Owner && !state.Consented && r.Header.Get(inferenceChannelHeader) != "" {
+		setup, err := ro.cfg.Store.GetArtifactSetup(r.Context(), a.OwnerID, artifactID)
+		if err != nil {
+			serverError(w, r, "check AI review", err)
+			return
+		}
+		state.ReviewRequired = setup != nil && setup.AI != nil
+		if !ro.bindRuntimePrompt(w, r, a.ID, "ai") {
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, state)
 }

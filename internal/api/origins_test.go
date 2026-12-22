@@ -222,6 +222,7 @@ func TestSetOriginDecisionAllowWidensAllowlistOnly(t *testing.T) {
 
 	w := doJSON(t, r, "POST", "/api/artifacts/"+id+"/origins", map[string]any{
 		"origin": "https://new.example.com", "decision": "allow", "source": "runtime",
+		"expected_source_revision": contentRevisionForTest(t, r, id),
 	})
 	require.Equal(t, http.StatusOK, w.Code)
 
@@ -244,6 +245,7 @@ func TestSetOriginDecisionBlockNeverReachesAllowlist(t *testing.T) {
 
 	w := doJSON(t, r, "POST", "/api/artifacts/"+id+"/origins", map[string]any{
 		"origin": "https://tracker.example.com", "decision": "block", "source": "runtime",
+		"expected_source_revision": contentRevisionForTest(t, r, id),
 	})
 	require.Equal(t, http.StatusOK, w.Code)
 
@@ -391,4 +393,57 @@ func TestAgentSessionCannotDecideOrigins(t *testing.T) {
 	// The control: a route that IS in reach, so an always-false bug in the
 	// check could not make this test pass.
 	assert.True(t, agentScopeAllows(scope, http.MethodGet, "/api/artifacts/abc/state"))
+}
+
+func TestRuntimeSitePromptRequiresCurrentUndecidedOrigin(t *testing.T) {
+	ro := newTestRouter(t)
+	id := newOriginsArtifact(t, ro, nil)
+	const site = "https://calendar.example.test"
+	revision := contentRevisionForTest(t, ro, id)
+	choose := func(source, decision string) int {
+		return doJSON(t, ro, "POST", "/api/artifacts/"+id+"/origins", map[string]string{
+			"source": "runtime", "expected_source_revision": source, "origin": site, "decision": decision,
+		}).Code
+	}
+	require.Equal(t, 409, choose("", "allow"))
+	w := doJSON(t, ro, http.MethodPatch, "/api/artifacts/"+id, map[string]string{"body": "<p>Updated briefing</p>"})
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, 409, choose(revision, "allow"), "a new source invalidates the prompt")
+	now := contentRevisionForTest(t, ro, id)
+	require.Equal(t, 200, choose(now, "block"))
+	require.Equal(t, 200, choose(now, "block"), "losing the network response is safe")
+	require.Equal(t, 409, choose(now, "allow"), "an older prompt cannot override another tab")
+	decisions, err := ro.cfg.Store.ListOriginDecisions(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Len(t, decisions, 1)
+	require.Equal(t, store.DecisionBlock, decisions[0].Decision)
+}
+
+func TestRuntimeSitePromptRequiresOriginalSetup(t *testing.T) {
+	ro := newTestRouter(t)
+	enableCalendarConnections(ro)
+	token := libraryGrantForSave(t, ro)
+	const body = "<main>Briefing</main>"
+	first := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{"title": "Briefing", "body": body}), 201)
+	id := first.Artifact.ID
+	path := "/api/artifacts/" + id
+	original := readSavedSetup(t, ro, id)
+	readLibrarySave(t, doWithToken(t, ro, "PATCH", path, token, map[string]any{
+		"body": body, "expected_source_revision": first.Artifact.SourceRevision,
+		"expected_setup_revision": original.DeclarationRevision(),
+		"setup":                   map[string]any{"connections": []map[string]string{{"provider": "team-calendar", "reason": "Show meetings."}}},
+	}), 200)
+	choose := func(setupID, site string) int {
+		return doJSON(t, ro, "POST", path+"/origins", map[string]string{
+			"origin": site, "decision": "allow", "source": "runtime",
+			"expected_setup_id": setupID, "expected_source_revision": first.Artifact.SourceRevision,
+		}).Code
+	}
+	const site = "https://calendar.example.test"
+	require.Equal(t, 409, choose(original.ID, site))
+	require.Equal(t, 409, choose("", site))
+	current := ownerReview(t, ro, id)
+	require.True(t, current.NeedsReview())
+	require.Equal(t, "pending", current.Items[1].Status)
+	require.Equal(t, 200, choose(current.Setup.ID, "https://images.example.test"))
 }

@@ -26,7 +26,7 @@ const protectedResourcePath = "/.well-known/oauth-protected-resource"
 // The service has no credential of its own; each session carries its caller's.
 type HTTPConfig struct {
 	BaseURL             string
-	ExhibitPublicURL    string // Core APP_ORIGIN (OAuth issuer), defaulting to BaseURL.
+	ExhibitPublicURL    string // Public app origin for private artifact links and OAuth.
 	PublicURL           string
 	Version             string
 	MaxRequestBodyBytes int64
@@ -47,10 +47,7 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 	if _, err := serviceURL(cfg.BaseURL); err != nil {
 		return nil, fmt.Errorf("EXHIBIT_URL: %w", err)
 	}
-	if cfg.ExhibitPublicURL == "" {
-		cfg.ExhibitPublicURL = cfg.BaseURL
-	}
-	issuer, err := serviceURL(cfg.ExhibitPublicURL)
+	issuer, err := serviceURL(firstNonEmpty(cfg.ExhibitPublicURL, cfg.BaseURL))
 	if err != nil {
 		return nil, fmt.Errorf("EXHIBIT_PUBLIC_URL: %w", err)
 	}
@@ -58,6 +55,12 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 		return nil, fmt.Errorf("EXHIBIT_PUBLIC_URL: must be an origin without a path")
 	}
 	issuer.Path, issuer.RawPath = "", ""
+	// OAuth historically defaults its issuer to the API address. That may
+	// be an internal host, so never use that default for an artifact link.
+	appOrigin := ""
+	if cfg.ExhibitPublicURL != "" {
+		appOrigin = issuer.String()
+	}
 	if cfg.PublicURL == "" {
 		cfg.PublicURL = DefaultPublicURL
 	}
@@ -114,7 +117,7 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 	verifierClient := &http.Client{Timeout: 10 * time.Second, CheckRedirect: noRedirect}
 	toolClient := &http.Client{Timeout: 2 * time.Minute, CheckRedirect: noRedirect}
 	stream := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		return NewWithInstructions(&HTTPAPI{BaseURL: cfg.BaseURL, Token: requestBearer(r), Client: toolClient}, cfg.Version, instructions)
+		return newServer(&HTTPAPI{BaseURL: cfg.BaseURL, Token: requestBearer(r), Client: toolClient}, cfg.Version, instructions, appOrigin, ai)
 	}, &mcp.StreamableHTTPOptions{
 		SessionTimeout:      30 * time.Minute,
 		MaxRequestBodyBytes: cfg.MaxRequestBodyBytes,

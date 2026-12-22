@@ -380,10 +380,14 @@ func urlParamID(r *http.Request, key string) string {
 // once, then get/patch their bound artifact and use agentSubResources. Library
 // grants may list/search/create and use those same routes across their owner's
 // artifacts; downstream owner checks exclude foreign and shared artifacts.
-// Both may inspect their credential. Every other route is refused.
+// Both may inspect their credential. Library grants also have a narrow,
+// read-only service directory. Every other route is refused.
 func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 	if !scope.ValidDocument() {
 		return false
+	}
+	if escapedPath == "/api/agent/connections" {
+		return scope.Library && method == http.MethodGet
 	}
 	if escapedPath == "/api/agent/credential" {
 		return method == http.MethodGet

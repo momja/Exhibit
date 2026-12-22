@@ -41,6 +41,8 @@ func connectionError(w http.ResponseWriter, err error) {
 		message = limit.Error()
 	case errors.Is(err, store.ErrConnectionLimit):
 		message = messages.Text(messages.EnglishUS, "server.api.connections.limitReached")
+	case errors.Is(err, store.ErrSetupConflict):
+		message = messages.Text(messages.EnglishUS, "server.api.connections.reviewChanged")
 	case errors.Is(err, store.ErrNotFound):
 		message = messages.Text(messages.EnglishUS, "server.api.connections.connectionOrArtifactNotFound")
 	}
@@ -135,18 +137,31 @@ func (ro *Router) createConnection(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, c)
 }
 
-// reconnectConnection repairs the same saved identity; only replacement
-// credential fields are accepted so granted destinations cannot change here.
+// A repair accepts either native credentials or an explicit decision on
+// one browser-bound sign-in. Neither can change granted destinations.
 func (ro *Router) reconnectConnection(w http.ResponseWriter, r *http.Request) {
 	s := ro.connectionService(w, r)
 	if s == nil {
 		return
 	}
-	var in connectors.ReconnectRequest
+	var in struct {
+		connectors.ReconnectRequest
+		Replacement string `json:"replacement"`
+		Confirm     *bool  `json:"confirm"`
+	}
 	if !decodeStrictJSON(w, r, &in) {
 		return
 	}
-	c, err := s.Reconnect(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "connectionID"), in)
+	account := urlParamID(r, "connectionID")
+	if in.Replacement != "" || in.Confirm != nil {
+		if in.Replacement == "" || in.Confirm == nil || in.ReconnectRequest != (connectors.ReconnectRequest{}) {
+			connectionError(w, connectors.ErrInvalid)
+			return
+		}
+		ro.decideReplacement(w, r, account, in.Replacement, *in.Confirm)
+		return
+	}
+	c, err := s.Reconnect(r.Context(), ownerIDFromCtx(r.Context()), account, in.ReconnectRequest)
 	if err != nil {
 		connectionError(w, err)
 		return
@@ -173,6 +188,13 @@ func (ro *Router) validConnectionSetup(w http.ResponseWriter, r *http.Request, o
 // Sign-in can start from a page left open while the operator changed
 // providers. Recheck the suggestion before contacting a provider.
 func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setup connectors.SetupContext, kind, provider string) bool {
+	if setup.Review != nil {
+		if setup.RequestID != "" || setup.Handoff != "" || setup.Review.Provider != provider || ro.reviewServiceIdentity(provider) == "" {
+			connectionError(w, store.ErrSetupConflict)
+			return false
+		}
+		return true // The service checks the current declaration and sign-in method.
+	}
 	if setup.RequestID == "" {
 		return true
 	}
@@ -185,8 +207,7 @@ func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setu
 		serverError(w, r, "check connection suggestion", err)
 		return false
 	}
-	s := ro.cfg.Connections
-	app := connectionApps(s.Providers(), s.VendorProviders()).providers.find(provider)
+	app := ro.connectionDirectory().providers.find(provider)
 	for _, req := range pending {
 		if req.ID == setup.RequestID && req.Provider == provider && app.Enabled && app.kind == kind {
 			return true
@@ -201,6 +222,10 @@ func (ro *Router) validSetupRequest(w http.ResponseWriter, r *http.Request, setu
 func connectionSetupURL(setup connectors.SetupContext, q url.Values) string {
 	if setup.ArtifactID != "" {
 		q.Set("artifact", setup.ArtifactID)
+		if setup.Review != nil {
+			q.Set("setup", setup.Review.ID)
+			q.Set("provider", setup.Review.Provider)
+		}
 		if setup.RequestID != "" {
 			q.Set("request", setup.RequestID)
 		}
@@ -209,6 +234,12 @@ func connectionSetupURL(setup connectors.SetupContext, q url.Values) string {
 		}
 	}
 	return "/connections?" + q.Encode()
+}
+
+func setupConnectionURL(artifactID, setupID, provider string) string {
+	return connectionSetupURL(connectors.SetupContext{
+		ArtifactID: artifactID, Review: &connectors.SetupReview{ID: setupID, Provider: provider},
+	}, url.Values{})
 }
 
 func (ro *Router) deleteConnection(w http.ResponseWriter, r *http.Request) {
@@ -261,6 +292,10 @@ func (ro *Router) grantArtifactConnection(w http.ResponseWriter, r *http.Request
 	}
 	var in connectors.GrantRequest
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.Review != nil && ro.reviewServiceIdentity(in.Review.Provider) == "" {
+		connectionError(w, store.ErrSetupConflict)
 		return
 	}
 	g, err := s.Grant(r.Context(), ownerIDFromCtx(r.Context()), a.ID, in)
@@ -361,8 +396,19 @@ func (ro *Router) beginConnectionOAuth(w http.ResponseWriter, r *http.Request) {
 // one-shot state and HttpOnly browser binding provide the round-trip authority;
 // a login-enabled instance additionally requires the original live session.
 func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	// An unverified flow has no trusted return artifact. Browser navigations
+	// can still recover in Connections without echoing any callback input.
+	unverified := func(status int, message string) {
+		if r.Header.Get("Sec-Fetch-Mode") == "navigate" || strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, "/connections?connection_error=interrupted", http.StatusSeeOther)
+			return
+		}
+		writeError(w, status, message)
+	}
 	if ro.cfg.Connections == nil {
-		writeError(w, 404, messages.Text(requestLocale(r), "server.api.connections.experimentalConnectorsDisabled"))
+		unverified(404, messages.Text(requestLocale(r), "server.api.connections.experimentalConnectorsDisabled"))
 		return
 	}
 	owner := defaultOwnerID
@@ -370,37 +416,50 @@ func (ro *Router) connectionOAuthCallback(w http.ResponseWriter, r *http.Request
 		var ok bool
 		owner, ok = ro.sessionUser(r)
 		if !ok {
-			writeError(w, 401, messages.Text(requestLocale(r), "server.api.connections.signAgainBeforeCompletingConnection"))
+			unverified(401, messages.Text(requestLocale(r), "server.api.connections.signAgainBeforeCompletingConnection"))
 			return
 		}
 	}
 	cookie, err := r.Cookie(connectionFlowCookie)
 	if err != nil || cookie.Value == "" {
-		writeError(w, 400, messages.Text(requestLocale(r), "server.api.connections.oauthConnectionDidNotMatchBrowser"))
+		unverified(400, messages.Text(requestLocale(r), "server.api.connections.oauthConnectionDidNotMatchBrowser"))
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: connectionFlowCookie, Value: "", Path: "/api/connections/oauth/github", MaxAge: -1, HttpOnly: true, Secure: ro.cookieSecure(), SameSite: http.SameSiteLaxMode})
 	limits, err := ro.resolveAllowance(r.Context(), owner)
 	if err != nil {
-		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
+		unverified(503, messages.Text(requestLocale(r), "server.api.status.connectionAllowanceUnresolved"))
 		return
 	}
 	c, setup, err := ro.cfg.Connections.CompleteOAuthFor(r.Context(), owner, ro.connectionOAuthBinding(r, cookie.Value), r.URL.Query().Get("state"), r.URL.Query().Get("code"), limits.Connections)
-	w.Header().Set("Cache-Control", "no-store")
+	if setup != nil {
+		http.SetCookie(w, &http.Cookie{Name: connectionFlowCookie, Value: "", Path: "/api/connections/oauth/github", MaxAge: -1, HttpOnly: true, Secure: ro.cookieSecure(), SameSite: http.SameSiteLaxMode})
+	}
+	var replacement *connectors.ReplacementRequired
+	if errors.As(err, &replacement) {
+		http.Redirect(w, r, ro.replacementURL(w, setup, cookie.Value, replacement.ID), http.StatusSeeOther)
+		return
+	}
 	if err != nil {
 		if setup == nil {
-			connectionError(w, err)
+			unverified(connectors.ErrorStatus(err), messages.Text(requestLocale(r), "server.api.connections.oauthConnectionDidNotMatchBrowser"))
 			return
 		}
 		outcome := "failed"
 		if r.URL.Query().Get("error") == "access_denied" {
 			outcome = "cancelled"
 		}
+		if errors.Is(err, store.ErrSetupConflict) {
+			outcome = "stale"
+		}
 		// Keep the sign-in page as a fallback if another tab removed
 		// the account while the person was at GitHub.
 		retry := url.Values{"connection_error": {outcome}, "provider": {"github"}}
 		if setup.ConnectionID != "" {
 			retry.Set("reconnect", setup.ConnectionID)
+		} else if setup.Review != nil {
+			// Keep a failed "add another" attempt on sign-in, even if a
+			// different saved account would otherwise be the only match.
+			retry.Set("add", "1")
 		}
 		http.Redirect(w, r, connectionSetupURL(*setup, retry), http.StatusSeeOther)
 		return
@@ -467,6 +526,13 @@ func (ro *Router) completeConnectionVendor(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	c, ready, setup, err := s.CompleteVendorFor(r.Context(), ownerIDFromCtx(r.Context()), ro.connectionOAuthBinding(r, cookie.Value), in.SessionID, in.Name, allowance.Connections)
+	var replacement *connectors.ReplacementRequired
+	if errors.As(err, &replacement) {
+		writeJSON(w, http.StatusOK, map[string]string{
+			"status": "review_replacement", "return_url": ro.replacementURL(w, setup, cookie.Value, replacement.ID),
+		})
+		return
+	}
 	if err != nil {
 		connectionError(w, err)
 		return

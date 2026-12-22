@@ -38,6 +38,7 @@
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
+import { reviewActive, reviewCovers } from './reviewed-access.js';
 
 
 // Every dismissal path and every answer runs through one install, so a page
@@ -65,6 +66,7 @@ export const networkPrompt = {
 
     let pending = null;
     const queue = [];
+    const review = document.getElementById('access-review');
 
     // Advances to the next queued report, or closes the dialog when the
     // queue is empty. Every dismissal path goes through here, so "next" and
@@ -73,9 +75,11 @@ export const networkPrompt = {
       prompt.close();
     }
     function showNext() {
+      if (reviewActive(review)) { pending = null; return; }
       pending = queue.shift() || null;
-      // Reports from a removed agent preview no longer describe the tool.
-      while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId())) pending = queue.shift() || null;
+      // The review or its setup can change while a report waits in line.
+      while (pending && (pending.frame !== frame() || pending.artifactID !== artifactId() ||
+          reviewCovers(pending.frame, 'site', pending.origin))) pending = queue.shift() || null;
       if (!pending) { if (modal.open) close(); return; }
       document.getElementById('net-origin').textContent = pending.origin;
       document.getElementById('net-directive').textContent = pending.directive ? msg('networkPrompt.blockedBy', { directive: pending.directive }) : '';
@@ -91,6 +95,17 @@ export const networkPrompt = {
     }
     modal.addEventListener('modal:closed', showNext);
     modal.addEventListener('modal:disconnected', () => { pending = null; queue.length = 0; });
+    // Verification can end without showing the review if the tab went
+    // into the background or another dialog opened during the lookup.
+    function resumeReports() {
+      if (pending || !queue.length || document.visibilityState === 'hidden' || document.querySelector('dialog[open]')) return;
+      showNext();
+    }
+    review?.addEventListener('modal:closed', resumeReports);
+    review?.addEventListener('exhibit:review-cancelled', resumeReports);
+    document.addEventListener('visibilitychange', resumeReports);
+    document.addEventListener('close', resumeReports, true);
+    review?.addEventListener('modal:disconnected', () => { queue.length = 0; });
     document.addEventListener('exhibit:preview-replacing', () => {
       pending = null;
       queue.length = 0;
@@ -109,12 +124,19 @@ export const networkPrompt = {
       const origin = req.origin;
       const r = await apiFetch('/api/artifacts/' + encodeURIComponent(id) + '/origins', {
         method: 'POST',
-        body: JSON.stringify({ origin: origin, decision: decision, source: 'runtime' })
+        body: JSON.stringify({ origin, decision, source: 'runtime',
+          expected_source_revision: req.sourceRevision, expected_setup_id: req.setupID })
       }).catch(function () { return null; });
       req.writing = false;
       if (req !== pending || req.frame !== frame() || req.artifactID !== artifactId()) return false;
       document.getElementById('net-never').disabled = false;
       document.getElementById('net-allow').disabled = false;
+      if (r?.status === 409) {
+        document.getElementById('net-never').disabled = true;
+        document.getElementById('net-allow').disabled = true;
+        document.getElementById('net-directive').textContent = msg('networkPrompt.stale');
+        return false;
+      }
       if (!r || !r.ok) { report(msg('networkPrompt.saveFailed', { origin: origin })); return false; }
       return true;
     }
@@ -141,8 +163,9 @@ export const networkPrompt = {
         explain(String(d.origin || ''), String(d.directive || ''));
         return;
       }
-      queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id });
-      if (!pending) showNext();
+      queue.push({ origin: String(d.origin || ''), directive: String(d.directive || ''), frame: f, artifactID: id,
+        sourceRevision: f.dataset.sourceRevision, setupID: document.body.dataset.accessReviewSetupValue });
+      if (!pending && queue.length === 1) showNext();
     });
 
     document.getElementById('net-never').addEventListener('click', async function () {

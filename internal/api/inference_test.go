@@ -174,6 +174,65 @@ func TestInferenceIsUnavailableWhenOff(t *testing.T) {
 	assert.Equal(t, "unavailable/", inferenceCode(t, w))
 }
 
+// A live frame pins its source. Reject stale permission lookups before
+// issuing a prompt, just as we reject calls from the same old document.
+func TestInferenceRejectsPreviousLiveSource(t *testing.T) {
+	in := newGrantedInstance(t)
+	rt := withPlatformInference(t, in.ro)
+	path := "/api/artifacts/" + in.granted + "/inference"
+	for _, step := range []struct {
+		method, url, data string
+		viewer            int64
+		cookie            *http.Cookie
+	}{
+		{http.MethodGet, path, "", in.ownerOne, in.cookieOne},
+		{http.MethodPost, path, `{"kind":"complete","payload":{"prompt":"Summarize"}}`, in.ownerOne, in.cookieOne},
+		{http.MethodGet, path, "", in.ownerTwo, in.cookieTwo},
+		{http.MethodPut, path + "/consent", "", in.ownerTwo, in.cookieTwo},
+	} {
+		req := httptest.NewRequest(step.method, step.url, strings.NewReader(step.data))
+		req.AddCookie(step.cookie)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(inferenceChannelHeader, in.ro.tokens.ArtifactChannel(in.granted, step.viewer))
+		req.Header.Set("X-Exhibit-Source-Revision", "previous")
+		w := httptest.NewRecorder()
+		in.ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusConflict, w.Code, "%s %s: %s", step.method, step.url, w.Body.String())
+		require.Empty(t, w.Header().Get(promptRevisionHeader))
+	}
+	require.Zero(t, rt.calls())
+}
+
+func TestInferencePreviewDefersToCurrentOwnerReview(t *testing.T) {
+	in := newGrantedInstance(t)
+	ro := in.ro
+	rt := withPlatformInference(t, ro)
+	// History uses the same authenticated viewer channel without a live
+	// source revision. The editor has no copy of the current review.
+	state := func(viewer int64, cookie *http.Cookie) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/artifacts/"+in.granted+"/inference", nil)
+		req.AddCookie(cookie)
+		req.Header.Set(inferenceChannelHeader, ro.tokens.ArtifactChannel(in.granted, viewer))
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		require.NotContains(t, w.Body.String(), "Private AI request")
+		return w.Body.String()
+	}
+	require.NotContains(t, state(in.ownerOne, in.cookieOne), "review_required")
+	_, err := ro.cfg.Store.(*store.SQLiteStore).CommitVersion(t.Context(), in.ownerOne, in.granted, store.VersionChange{
+		CheckOnly: true, Setup: &store.ArtifactSetup{AI: &store.SetupAI{Reason: "Private AI request"}},
+	})
+	require.NoError(t, err)
+	require.Contains(t, state(in.ownerOne, in.cookieOne), `"review_required":true`)
+	require.NotContains(t, state(in.ownerTwo, in.cookieTwo), "review_required")
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(t.Context(), in.ownerOne, in.granted, map[string]any{"inference_approved": true}))
+	require.NotContains(t, state(in.ownerOne, in.cookieOne), "review_required")
+	require.NotContains(t, state(in.ownerTwo, in.cookieTwo), "review_required")
+	require.Zero(t, rt.calls())
+}
+
 func TestInferenceStateNeverNamesProviderOrModel(t *testing.T) {
 	in := newGrantedInstance(t)
 	withPlatformInference(t, in.ro)

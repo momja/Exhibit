@@ -169,7 +169,10 @@ func TestRemoteMCPToolsUseTheCoreAPIAndGrantProvenance(t *testing.T) {
 	service := f.service(t, 0)
 	session := connectRemote(t, service.URL+"/mcp", grant.Token)
 	require.Contains(t, remoteCall(t, session, "search_artifacts", map[string]any{"query": "water tracker"}), created.Artifact.ID)
-	require.Contains(t, remoteCall(t, session, "get_artifact", map[string]any{"artifact_id": created.Artifact.ID}), "Water today: 2")
+	read := remoteCall(t, session, "get_artifact", map[string]any{"artifact_id": created.Artifact.ID})
+	require.Contains(t, read, "Water today: 2")
+	require.Contains(t, read, "[Open in Exhibit](http://app.test/artifacts/"+created.Artifact.ID+")")
+	require.NotContains(t, read, f.core.URL)
 	remoteCall(t, session, "edit_artifact", map[string]any{"artifact_id": created.Artifact.ID, "edits": []map[string]string{{"oldText": "Water today: 2", "newText": "Water today: 3"}}})
 	require.Contains(t, remoteCall(t, session, "get_artifact", map[string]any{"artifact_id": created.Artifact.ID}), "Water today: 3")
 	versions, err := f.database.ListVersions(context.Background(), 1, created.Artifact.ID)
@@ -471,4 +474,50 @@ func TestRemoteMCPSDKDiscoversAuthorizationServer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"https://exhibit.example.test"}, metadata.AuthorizationServers)
 	// Authorization-server discovery and consent belong to the next story.
+}
+
+// A core that predates setup may ignore new fields while saving the source.
+// Its private API host must never appear in the handoff, even in a deployment
+// relying on the legacy OAuth issuer default.
+func TestRemoteMCPOlderCoreConfirmsOnlySource(t *testing.T) {
+	const id = "aa30d27b-ab20-42d3-987f-5fa36124da69"
+	var creates atomic.Int64
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/agent/credential":
+			io.WriteString(w, `{"scope":"library","grant_id":"fixture"}`)
+		case "/api/artifacts":
+			creates.Add(1)
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, `{"artifact":{"id":"`+id+`","source_revision":"created"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(core.Close)
+	for _, origin := range []string{"", "https://app.example.test:9443/"} {
+		handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
+			BaseURL: core.URL, ExhibitPublicURL: origin, PublicURL: "https://agent.example.test/mcp",
+			AIKinds: []string{"complete"},
+		})
+		require.NoError(t, err)
+		service := httptest.NewServer(handler)
+		t.Cleanup(service.Close)
+		session := connectRemote(t, service.URL+"/mcp", "fixture-credential")
+		out := remoteCall(t, session, "create_artifact", map[string]any{
+			"title": "Briefing", "body": "<p>Today</p>", "setup": map[string]any{"ai": map[string]any{"reason": "Summarize the selected meetings."}},
+		})
+		assert.Contains(t, out, `"setup_supported":false`)
+		assert.Contains(t, out, "did not confirm setup")
+		assert.NotContains(t, out, core.URL)
+		assert.NotContains(t, out, "agent.example.test")
+		assert.NotContains(t, out, "fixture-credential")
+		if origin == "" {
+			assert.NotContains(t, out, "artifact_url")
+			assert.NotContains(t, out, "Open in Exhibit")
+		} else {
+			assert.Contains(t, out, "[Open in Exhibit]("+origin+"artifacts/"+id+")")
+		}
+	}
+	assert.Equal(t, int64(2), creates.Load(), "no automatic retry against an older core")
 }

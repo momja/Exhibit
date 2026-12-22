@@ -120,6 +120,7 @@ type VersionChange struct {
 	Provenance
 	ExpectedHead           int
 	ExpectedSourceRevision *string
+	ExpectedSetupRevision  *string
 	ExpectedWidgetRevision *string
 	ExpectedHomeRevision   *string
 	Home                   *HomeContent
@@ -127,6 +128,7 @@ type VersionChange struct {
 	// CheckOnly checks preconditions without recording a duplicate version.
 	CheckOnly bool
 	// Metadata bundled with a source save commits in the same transaction.
+	Setup        *ArtifactSetup
 	Updates      map[string]any
 	BodyBlobID   *string
 	WidgetBlobID *string
@@ -350,6 +352,11 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 	if c.ExpectedSourceRevision != nil && *c.ExpectedSourceRevision != ContentRevision(body) {
 		return nil, ErrSourceChanged
 	}
+	if c.ExpectedSetupRevision != nil {
+		if err := checkSetupRevisionTx(ctx, tx, artifactID, *c.ExpectedSetupRevision); err != nil {
+			return nil, err
+		}
+	}
 	if c.ExpectedWidgetRevision != nil && *c.ExpectedWidgetRevision != ContentRevision(widget) {
 		return nil, ErrWidgetChanged
 	}
@@ -360,6 +367,18 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 		// Explicit revalidation changes no content or history and cannot
 		// re-enable suspended grants. Each device still has to review again.
 		if _, err := tx.ExecContext(ctx, `UPDATE artifact_versions SET home_source_id=? WHERE artifact_id=? AND seq=?`, body, artifactID, headSeq); err != nil {
+			return nil, err
+		}
+	}
+	// Restoring a widget or Home Screen also supplies the source blob.
+	// Keep the current requests unless the source changes or the agent
+	// explicitly replaces them, including on an otherwise identical save.
+	previousBody := body
+	if c.BodyBlobID != nil {
+		body = *c.BodyBlobID
+	}
+	if body != previousBody || c.Setup != nil {
+		if err := replaceArtifactSetupTx(ctx, tx, artifactID, body, c.Setup); err != nil {
 			return nil, err
 		}
 	}
@@ -388,9 +407,6 @@ func commitVersionTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID 
 		return nil, err
 	}
 
-	if c.BodyBlobID != nil {
-		body = *c.BodyBlobID
-	}
 	if c.WidgetBlobID != nil {
 		widget = *c.WidgetBlobID
 	}

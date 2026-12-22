@@ -8,6 +8,7 @@ import ActionMenuController from './action-menu-controller.js';
 import ModalController from './modal-controller.js';
 import ColorPickerController from './color-picker-controller.js';
 import CapabilityPopoverController from './capability-popover-controller.js';
+import AccessReviewController from './access-review-controller.js';
 import RelayHostController from './relay-host-controller.js';
 import ConnectionsController from './connections-controller.js';
 import UnsavedChangesController from './unsaved-changes-controller.js';
@@ -48,6 +49,7 @@ application.register('app-header', AppHeaderController);
 import ScrollChromeController from './scroll-chrome-controller.js';
 application.register('scroll-chrome', ScrollChromeController);
 application.register('relay-host', RelayHostController);
+application.register('access-review', AccessReviewController);
 application.register('connections', ConnectionsController);
 
 application.register('artifact-stars', ArtifactStarsController);

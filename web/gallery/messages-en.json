@@ -1,4 +1,16 @@
 {
+  "accessReview.failed": {
+    "message": "Couldn’t confirm your choice. Check access again before retrying.",
+    "description": "A request to save or check artifact permissions failed."
+  },
+  "accessReview.unverified": {
+    "message": "Couldn’t verify your account.",
+    "description": "Exhibit could not confirm the viewer. A retry link opens the artifact again without showing any private requests here."
+  },
+  "accessReview.saved": {
+    "message": "Choice saved.",
+    "description": "Screen reader confirmation of a change to a single permission."
+  },
   "payload.unreadable": {
     "message": "This AI request could not be read.",
     "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. The request could not be read."
@@ -813,10 +825,6 @@
     "message": "Could not tell whether that conversation started. Check before trying again.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
-  "modify.session.dismissFailed": {
-    "message": "Couldn’t dismiss this suggestion. Try again.",
-    "description": "Modify mode (the agent conversation on a tool’s page). Error when dismissing an agent’s connection suggestion failed."
-  },
   "modify.session.earlierReplySaved": {
     "message": "Your earlier reply is saved. Send or clear this draft to restore it.",
     "description": "Modify mode (the agent conversation on a tool’s page). Shown after returning from the Connections page when the reply written before leaving could not be put back because the reply box already holds text."
@@ -1474,6 +1482,14 @@
     "message": "Blocked by {directive}",
     "description": "In the site permission dialog, the technical rule that blocked the request. {directive} is a Content Security Policy directive, e.g. connect-src; keep it as is."
   },
+  "accessReview.stalePrompt": {
+    "message": "The artifact or its access changed. Close this prompt and open the latest version to review access.",
+    "description": "Shown when a first-use AI or server request prompt no longer matches the artifact or a more recent decision."
+  },
+  "networkPrompt.stale": {
+    "message": "The artifact or this site’s access changed. Close this prompt and open the latest version to check access.",
+    "description": "A site request came from an outdated document or another tab already answered it."
+  },
   "networkPrompt.saveFailed": {
     "message": "✗ Failed to save the decision for {origin}",
     "description": "Error in the site permission dialog. {origin} is a web address. The ✗ is decorative."
@@ -1941,6 +1957,10 @@
   "inference.ownerNote": {
     "message": "This artifact uses AI, but its owner has not allowed that. Only the owner can turn it on.",
     "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Shown to someone a tool was shared with whose owner has not allowed AI."
+  },
+  "inference.reviewRequired": {
+    "message": "To enable AI, open the current artifact and choose More actions → Review access.",
+    "description": "Guidance for the owner in an earlier version preview or the AI banner. More actions and Review access are the menu and command on the current artifact."
   },
   "inference.failed": {
     "message": "The AI request failed.",

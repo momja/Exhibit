@@ -1849,53 +1849,26 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return window.confirm(msg('modify.session.confirmReview', { losses: formatList(losses) }));
   }
 
-  async function connectionAction(event) {
+  function reviewConnection(event) {
     const review = event.target.closest('a');
-    if (review) {
-      const row = review.closest('[data-connection-request]');
-      if (!row || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      // Only plain text can survive leaving this live preview. Never discard
-      // a queued change, a mark, or a draft we couldn't save without asking.
-      const draft = find('modify-request')?.value || '';
-      if (!confirmReview()) {
-        event.preventDefault();
-        return;
-      }
-      const ownSession = remembered === sessionId ? sessionId : null;
-      departingReview = rememberConnectionChat(artifact, row.dataset.provider, ownSession, draft);
-      if (departingReview) {
-        const destination = new URL(review.href);
-        destination.searchParams.set('handoff', departingReview);
-        review.href = destination.href;
-      } else if (draft && !window.confirm(msg('modify.session.confirmUnsent'))) {
-        event.preventDefault();
-      }
+    if (!review) return;
+    const row = review.closest('[data-connection-request]');
+    if (!row || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    // Only plain text can survive leaving this live preview. Never discard
+    // a queued change, a mark, or a draft we couldn't save without asking.
+    const draft = find('modify-request')?.value || '';
+    if (!confirmReview()) {
+      event.preventDefault();
       return;
     }
-    const button = event.target.closest('[data-dismiss-connection]');
-    if (!button || button.disabled) return;
-    const row = button.closest('[data-connection-request]');
-    const id = row.dataset.connectionRequest;
-    const feedback = row.querySelector('[role="alert"]');
-    feedback.textContent = '';
-    button.disabled = true;
-    try {
-      const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) +
-        '/connection-requests/' + encodeURIComponent(id), { method: 'DELETE' });
-      if (!response.ok) throw new Error();
-      if (disposed || leaving) return;
-      // Dismissal is complete even if the reconciliation request goes offline.
-      if (button.isConnected) {
-        const section = row.parentElement;
-        row.remove();
-        if (!section.childElementCount) section.remove();
-        if (document.activeElement === document.body) ui.reply?.querySelector('textarea')?.focus();
-      }
-      notifyPage('exhibit:connections-changed');
-    } catch {
-      if (disposed || leaving || !button.isConnected) return;
-      button.disabled = false;
-      feedback.textContent = msg('modify.session.dismissFailed');
+    const ownSession = remembered === sessionId ? sessionId : null;
+    departingReview = rememberConnectionChat(artifact, row.dataset.provider, ownSession, draft);
+    if (departingReview) {
+      const destination = new URL(review.href);
+      destination.searchParams.set('handoff', departingReview);
+      review.href = destination.href;
+    } else if (draft && !window.confirm(msg('modify.session.confirmUnsent'))) {
+      event.preventDefault();
     }
   }
 
@@ -2008,7 +1981,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   listen(ui.returnRestore, 'click', tryEarlierReply);
-  listen(ui.connections, 'click', connectionAction);
+  listen(ui.connections, 'click', reviewConnection);
+  listen(ui.connections, 'connections:dismissed', () => {
+    if (!leaving && document.activeElement === document.body) ui.reply?.querySelector('textarea')?.focus();
+  });
   listen(ui.connections, 'htmx:after:swap', revealConnection);
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);

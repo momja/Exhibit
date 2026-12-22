@@ -89,6 +89,31 @@ func TestArtifactFormatTeachesTheBarOptIn(t *testing.T) {
 	}
 }
 
+// Exh-xqxl: hosted handlers run in a bare QuickJS worker, not a browser.
+// Authoring agents must keep browser and Web APIs out of business logic.
+func TestActionsGuideForbidsBrowserAPIs(t *testing.T) {
+	tmpl := template.Must(template.ParseFS(FS, "actions.tmpl"))
+	var out strings.Builder
+	if err := tmpl.Execute(&out, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, phrase := range []string{
+		"Do not use browser or Web APIs in a handler",
+		"DOM (window, document)",
+		"fetch or XMLHttpRequest",
+		"timers (setTimeout, setInterval)",
+		"localStorage or sessionStorage",
+		"crypto, TextEncoder or TextDecoder, atob or btoa",
+		"URL, console or Intl",
+		"async functions or Promises",
+		"Pass dates and other context as explicit arguments",
+	} {
+		if !strings.Contains(out.String(), phrase) {
+			t.Errorf("actions.tmpl is missing %q", phrase)
+		}
+	}
+}
+
 // Exh-1axc: Exhibit pushes saved-data changes into an open artifact as storage
 // events, which only matters if the artifact the agent writes redraws on them.
 func TestArtifactFormatTeachesLiveRedraw(t *testing.T) {

@@ -109,6 +109,95 @@ test("a blocked origin is prompted for in app chrome, not in the frame", async (
   assert.equal(byId("net-directive").textContent, "Blocked by script-src-elem");
 });
 
+test("manual access review delays unknown sites and covers declared sites itself", async () => {
+  const { byId, postFromFrame, api } = await loadDetail();
+  const review = byId("access-review");
+  review.dataset.opening = "true";
+  const declared = { kind: "site", origin: "https://images.example.test", status: "deferred" };
+  review.querySelectorAll = () => [{ dataset: declared }];
+  await postFromFrame(report(declared.origin));
+  await postFromFrame(report("https://dynamic.example.test"));
+  assert.equal(byId("net-modal").open, false);
+  review.open = true;
+  delete review.dataset.opening;
+  await postFromFrame(report("https://fonts.example.test"));
+  assert.equal(byId("net-modal").open, false);
+
+  declared.status = "approved";
+  review.open = false;
+  await review.dispatchEvent(new CustomEvent("modal:closed"));
+  assert.equal(byId("net-modal").open, true);
+  assert.equal(byId("net-origin").textContent, "https://dynamic.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-origin").textContent, "https://fonts.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+  assert.deepEqual(originCalls(api), []);
+});
+
+test("an interrupted review releases queued sites once the page is visible", async () => {
+  const { byId, postFromFrame, document } = await loadDetail();
+  const review = byId("access-review");
+  review.dataset.opening = "true";
+  await postFromFrame(report("https://dynamic.example.test"));
+  assert.equal(byId("net-modal").open, false);
+  document.visibilityState = "hidden";
+  delete review.dataset.opening;
+  await review.dispatchEvent(new CustomEvent("exhibit:review-cancelled"));
+  assert.equal(byId("net-modal").open, false);
+  document.visibilityState = "visible";
+  await document.dispatchEvent(new CustomEvent("visibilitychange"));
+  assert.equal(byId("net-modal").open, true);
+  assert.equal(byId("net-origin").textContent, "https://dynamic.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+});
+
+test("queued sites wait for the dialog that interrupted a review and keep their order", async () => {
+  const { byId, postFromFrame, document } = await loadDetail();
+  const review = byId("access-review");
+  review.dataset.opening = "true";
+  await postFromFrame(report("https://first.example.test"));
+  delete review.dataset.opening;
+  const query = document.querySelector;
+  document.querySelector = selector => selector === "dialog[open]" ? byId("other-dialog") : query(selector);
+  await review.dispatchEvent(new CustomEvent("exhibit:review-cancelled"));
+  await postFromFrame(report("https://second.example.test"));
+  assert.equal(byId("net-modal").open, false);
+  document.querySelector = query;
+  await document.dispatchEvent(new CustomEvent("close"));
+  assert.equal(byId("net-origin").textContent, "https://first.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-origin").textContent, "https://second.example.test");
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+});
+
+test("a running document's old CSP cannot prompt again for a manually approved site", async () => {
+  const { byId, postFromFrame, api } = await loadDetail();
+  const origin = "https://tasks.example.test";
+  const review = byId("access-review");
+  review.open = false;
+  review.querySelectorAll = () => [{ dataset: { kind: "site", origin, status: "approved" } }];
+  await postFromFrame(report(origin));
+  assert.equal(byId("net-modal").open, false);
+  assert.deepEqual(originCalls(api), []);
+  await postFromFrame(report("https://other.example.test"));
+  assert.equal(byId("net-origin").textContent, "https://other.example.test");
+  assert.equal(byId("net-modal").open, true);
+});
+
+test("replacing the preview forgets site reports waiting behind access review", async () => {
+  const { byId, postFromFrame, document } = await loadDetail();
+  const review = byId("access-review");
+  review.open = true;
+  await postFromFrame(report("https://stale.example.test"));
+  await document.dispatchEvent(new CustomEvent("exhibit:preview-replacing"));
+  review.open = false;
+  await review.dispatchEvent(new CustomEvent("modal:closed"));
+  assert.equal(byId("net-modal").open, false);
+});
+
 test("Allow records an allow decision and reloads the frame under the new CSP", async () => {
   const page = await loadDetail();
   const { byId, frame, api, postFromFrame, capabilitiesChanged } = page;
@@ -124,7 +213,7 @@ test("Allow records an allow decision and reloads the frame under the new CSP", 
   assert.equal(call.method, "POST");
   assert.equal(call.path, `/api/artifacts/${ID}/origins`);
   assert.deepEqual(JSON.parse(call.body), {
-    origin: "https://cdn.example.com", decision: "allow", source: "runtime"
+    origin: "https://cdn.example.com", decision: "allow", source: "runtime", expected_source_revision: "old-source"
   });
 
   // av-mf1x: the approval widens the allowlist the toolbar badge describes,
@@ -355,3 +444,24 @@ for (const protectedPreview of [false, true]) {
     assert.deepEqual(originCalls(api), []);
   });
 }
+
+test("a runtime decision belongs to the document that raised the prompt", async () => {
+  const { byId, frame, api, postFromFrame, capabilitiesChanged, document } = await loadDetail({
+    responses: [{ ok: false, status: 409 }]
+  });
+  frame.dataset.sourceRevision = "source-at-prompt";
+  document.body.dataset.accessReviewSetupValue = "setup-at-prompt";
+  await postFromFrame(report("https://calendar.example.test"));
+  frame.dataset.sourceRevision = "another-source";
+  document.body.dataset.accessReviewSetupValue = "another-setup";
+  await byId("net-allow").click();
+  const [call] = originCalls(api);
+  assert.equal(JSON.parse(call.body).expected_source_revision, "source-at-prompt");
+  assert.equal(JSON.parse(call.body).expected_setup_id, "setup-at-prompt");
+  assert.match(byId("net-directive").textContent, /access changed/);
+  assert.equal(byId("net-allow").disabled, true);
+  assert.equal(byId("net-never").disabled, true);
+  assert.deepEqual(capabilitiesChanged, []);
+  await byId("net-once").click();
+  assert.equal(byId("net-modal").open, false);
+});

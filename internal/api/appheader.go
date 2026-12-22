@@ -109,6 +109,7 @@ type floatingHeaderView struct {
 	HasHome             bool
 	RelayEnabled        bool
 	ConnectionProtected bool
+	ReviewAccess        bool
 	Capability          capabilityView
 }
 

@@ -9,7 +9,7 @@ import { loadPageScript } from './testdom.mjs';
 
 const PIP_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../internal/api/assets/gallery/pip.js');
 
-async function loadControls({ height = 800, reducedMotion = false } = {}) {
+async function loadControls({ height = 800, reducedMotion = false, phone = false } = {}) {
   const listeners = {};
   const frames = [];
   const timers = new Map();
@@ -19,7 +19,10 @@ async function loadControls({ height = 800, reducedMotion = false } = {}) {
   const page = loadPageScript([], {
     innerWidth: 1280, innerHeight: height,
     localStorage: { removeItem: (key) => removed.push(key) },
-    matchMedia: () => ({ matches: reducedMotion }),
+    matchMedia: query => ({
+      matches: query.includes('max-width') ? phone && !reducedMotion : reducedMotion,
+      addEventListener() {}, removeEventListener() {}
+    }),
     addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
     removeEventListener(type, fn) { listeners[type] = (listeners[type] || []).filter(listener => listener !== fn); },
     requestAnimationFrame: (fn) => frames.push(fn),
@@ -31,7 +34,11 @@ async function loadControls({ height = 800, reducedMotion = false } = {}) {
       disconnect() { this.live = false; }
     },
     getComputedStyle: (el) => ({
-      getPropertyValue: (name) => name === '--pip-gap' ? (el.classList.contains('pip-compact') ? '4px' : '12px') : ''
+      getPropertyValue: (name) => {
+        if (name === '--pip-travel') return '40px';
+        if (name === '--pip-gap') return (12 - 8 * progress()) + 'px';
+        return '';
+      }
     })
   }, {
     'pip-info': { hidden: true, offsetWidth: 330 },
@@ -48,6 +55,9 @@ async function loadControls({ height = 800, reducedMotion = false } = {}) {
   body.classList.add('pip-inset');
   const rect = (x, y, width, h) => ({ left: x, top: y, right: x + width, bottom: y + h, width, height: h });
   const pill = page.byId('pip');
+  pill.style.setProperty = (key, value) => { pill.style[key] = value; };
+  pill.style.removeProperty = key => { delete pill.style[key]; };
+  const progress = () => Number(pill.style['--pip-progress'] ?? (pill.classList.contains('pip-compact') ? 1 : 0));
   const pillListeners = {};
   // Listeners on the bar keep their capture flag, so a test can deliver a
   // click to the capture phase first and see whether it was stopped.
@@ -83,7 +93,7 @@ async function loadControls({ height = 800, reducedMotion = false } = {}) {
     return { stopped, prevented };
   }
   return {
-    ...page, dispose, pill, removed, bodyStyle, observers, timers,
+    ...page, dispose, pill, progress, removed, bodyStyle, observers, timers,
     compact: () => pill.classList.contains('pip-compact'),
     setActive: (el) => { active = el; },
     fire: (type, event = {}) => (listeners[type] || []).forEach(fn => fn({ type, ...event })),
@@ -97,6 +107,107 @@ async function loadControls({ height = 800, reducedMotion = false } = {}) {
     clickBar
   };
 }
+
+const drag = (delta, top = 120, remaining = 240) =>
+  ({ __avBar: 'scroll', dir: delta > 0 ? 'down' : 'up', delta, top, remaining });
+
+test('phone drag moves by distance, reverses immediately and settles to the nearer state', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar(drag(18));
+  assert.equal(page.progress(), 18 / 40);
+  await page.bar(drag(5));
+  assert.equal(page.progress(), 23 / 40);
+  await page.bar(drag(-4));
+  assert.equal(page.progress(), 19 / 40);
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 0);
+  await page.bar(drag(24));
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 1);
+  await page.bar(drag(-1));
+  assert.equal(page.progress(), 39 / 40);
+});
+
+test('after a tap near either edge, the bar follows the drag until release', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar({ __avBar: 'use' });
+  await page.bar(drag(10, 10));
+  assert.equal(page.progress(), 1);
+  await page.bar(drag(-1, 9));
+  assert.equal(page.progress(), 39 / 40);
+  await page.bar(drag(-9, 0));
+  assert.equal(page.progress(), 30 / 40);
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 0);
+
+  for (const mode of ['band', 'overlay']) {
+    await page.bar({ __avBar: 'mode', mode });
+    await page.bar(drag(1500, 120, 9));
+    await page.bar({ __avBar: 'settle' });
+    await page.bar({ __avBar: 'use' });
+    await page.bar(drag(-1, 120, 10));
+    assert.equal(page.progress(), 39 / 40);
+    await page.bar({ __avBar: 'settle' });
+    assert.equal(page.progress(), 0);
+  }
+});
+
+test('near the end, a shrinking frame and a fixed-height panel reveal the bar at the same speed', async () => {
+  for (const fixed of [false, true]) {
+    const page = await loadControls({ phone: true });
+    await page.bar(drag(200));
+    for (let y = 5; y <= 40; y += 5) {
+      await page.bar(drag(5, 120, fixed ? 40 - y : 35));
+      assert.equal(page.progress(), (40 - y) / 40);
+    }
+    await page.bar(drag(5, 120, 30));
+    assert.equal(page.progress(), 0);
+  }
+});
+
+test('phone progress respects focus, popups, Modify, and disconnect', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar(drag(25));
+  page.firePill('focusin');
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 0);
+  await page.byId('pip-more').click();
+  await page.bar(drag(20));
+  assert.equal(page.progress(), 0);
+  page.fire('keydown', { key: 'Escape' });
+  page.setActive(page.document.body);
+  await page.bar(drag(20));
+  assert.equal(page.progress(), .5);
+  await page.document.dispatchEvent({ type: 'exhibit:modify-bar-lock', detail: { locked: true } });
+  await page.bar(drag(15));
+  assert.equal(page.progress(), 0);
+  await page.document.dispatchEvent({ type: 'exhibit:modify-bar-lock', detail: { locked: false } });
+  await page.bar(drag(20));
+  page.dispose();
+  assert.equal(page.progress(), 0);
+  assert.equal(page.pill.classList.contains('pip-tracking'), false);
+});
+
+test('replacing a preview releases a held drag even when the new frame never loads', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar(drag(25));
+  assert.equal(page.progress(), 25 / 40);
+  await page.document.dispatchEvent({ type: 'exhibit:preview-replacing' });
+  assert.equal(page.progress(), 0);
+  assert.equal(page.pill.classList.contains('pip-tracking'), false);
+  await page.bar({ __avBar: 'settle' });
+  assert.equal(page.progress(), 0);
+});
+
+test('only valid scroll distances from the artifact can drive the phone bar', async () => {
+  const page = await loadControls({ phone: true });
+  await page.bar(drag(20), {});
+  await page.bar(drag(NaN));
+  await page.bar(drag(25, -1));
+  await page.bar(drag('10'));
+  await page.bar(drag(20, 100, Infinity));
+  assert.equal(page.progress(), 0);
+});
 
 test('scrolling down or using the artifact compacts the bar', async () => {
   for (const message of [{ __avBar: 'scroll', dir: 'down' }, { __avBar: 'use' }]) {

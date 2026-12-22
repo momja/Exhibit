@@ -7,9 +7,8 @@
 -- Only the owner sets it, from Exhibit's own page; an agent never can.
 --
 -- Version numbering: read migration_repair.go's header and technical_stack.md
--- §3 before adding another. 072 is taken by the connector custody branch
--- (Exh-rrjy), so 073 was the next number above every version in flight when
--- this was written; rebase and renumber if main has moved past it.
+-- §3 before adding another. 074 is the next number above main's 073
+-- (artifact setups, Exh-8ymb); rebase and renumber if main has moved past it.
 ALTER TABLE artifacts ADD COLUMN agent_state_private INTEGER NOT NULL DEFAULT 0;
 
 -- A kept conversation remembers its own choice, so continuing it later holds

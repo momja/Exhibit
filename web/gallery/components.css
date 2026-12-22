@@ -189,6 +189,27 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
   .pip.pip-compact{left:22vw;right:22vw}
 }
 
+/* The band loses the height difference plus 8px of gap on each side.
+   The registered length lets the controller read that distance in pixels
+   at any text size. Only a live scroll overrides the normal transitions. */
+@property --pip-travel{syntax:"<length>";inherits:false;initial-value:40px}
+@media (max-width:767px){
+  .pip{--pip-travel:calc(var(--pip-control) + .5rem + 2px - 1.875rem + 16px)}
+  .pip.pip-tracking{
+    --pip-full:calc(1 - var(--pip-progress));
+    --pip-gap:calc(4px + 8px * var(--pip-full));
+    --pip-pad:calc(.25rem * var(--pip-full));
+    --pip-side:calc(12px * var(--pip-full) + 22vw * var(--pip-progress));
+    left:var(--pip-side);right:var(--pip-side);
+    height:calc(1.875rem + (var(--pip-travel) - 16px) * var(--pip-full));
+    transition:none}
+  .pip.pip-tracking>*,.pip.pip-tracking #pip-posture,.pip.pip-tracking .pip-caret{transition:none;pointer-events:none}
+  .pip.pip-tracking>.pip-btn{max-width:calc(var(--pip-control) * var(--pip-full));opacity:var(--pip-full)}
+  .pip.pip-tracking>.pip-sep{max-width:calc(1px * var(--pip-full));margin:0 calc(3px * var(--pip-full));opacity:var(--pip-full)}
+  .pip.pip-tracking #pip-posture,.pip.pip-tracking .pip-caret{max-width:calc(120px * var(--pip-full));opacity:var(--pip-full)}
+  .pip.pip-tracking .pip-title{height:calc(1.875rem + .875rem * var(--pip-full));font-size:calc(.75rem + .0625rem * var(--pip-full));gap:calc(4px * var(--pip-full))}
+}
+
 /* The info card and the ⋮ menu. pip.js sets the side, width and max height. */
 .pip-popup{position:fixed;z-index:40;padding:6px;background:var(--color-panel);border:1px solid var(--color-hairline-strong);border-radius:var(--radius-lg);
   box-shadow:var(--shadow-modal);overflow-y:auto;overscroll-behavior:contain;transform-origin:var(--pip-popup-origin,bottom left);animation:pip-pop .14s ease;outline:none}
@@ -311,6 +332,62 @@ input,select,textarea{font-size:var(--field-font-size)}
   gap: var(--space-3);
 }
 .text-action-row > :first-child { min-width: 0; }
+
+/* Requests in Modify, Connections and Review access adapt to the space
+ * in their panel, including a narrow conversation on a wide screen. */
+.connect-text {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  border: none;
+  padding: .25rem 0;
+  background: transparent;
+  font: 500 .875rem var(--font-sans);
+  color: var(--color-ink);
+  cursor: pointer;
+  text-decoration: none;
+}
+.connect-text:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .2em; }
+.connect-feedback { color: var(--color-success); font-size: var(--text-secondary); }
+.connect-feedback.is-error { color: var(--color-danger-ink); }
+.connect-feedback:empty { display: none; }
+.request-list { container-type: inline-size; }
+.access-request {
+  align-items: start;
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
+  font-size: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.request-copy { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-2); }
+.request-copy > :is(i, .connection-icon) { font-size: 1.5rem; color: var(--color-accent); }
+.request-copy h3 { margin: 0; font-size: .9375rem; font-weight: 600; line-height: 1.5; }
+.request-copy small { margin-inline-start: var(--space-2); font-size: var(--text-helper); color: var(--color-muted); font-weight: 400; }
+.access-request .request-copy p { font-size: inherit; margin: var(--space-1) 0 0; text-wrap: pretty; color: var(--color-ink-mid); }
+.request-copy p.request-reason { color: var(--color-ink-soft); }
+.request-reason span { display: block; font-size: var(--text-helper); font-weight: 600; color: var(--color-muted); }
+.request-actions { display: flex; flex-direction: column; align-items: center; }
+.request-actions:not(:has(*)) { display: none; }
+.request-actions button.connect-text { padding-inline: var(--space-3); color: var(--color-ink-mid); }
+.access-request:has(.connection-choice) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.access-request:has(.connection-choice) .request-actions {
+  margin-inline-start: calc(1.5rem + var(--space-2));
+  flex-flow: row wrap;
+  justify-content: space-between;
+}
+.access-request:has(.connection-choice) button.connect-text { margin-inline-start: auto; }
+.request-saved { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-success); font-weight: 600; }
+.connection-choice { padding-block: var(--space-2); overflow-wrap: anywhere; }
+.connection-choice + .connection-choice { border-top: 1px solid var(--color-hairline); }
+.connection-choice .btn, .request-actions .btn { min-height: 44px; min-width: 6rem; }
+@container (max-width: 30rem) {
+  .access-request { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  .request-actions { margin-inline-start: calc(1.5rem + var(--space-2)); flex-direction: row; gap: var(--space-2); flex-wrap: wrap; }
+}
 
 /* Small inline posture indicator (icon + optional label) — the gallery card
  * badge (av-isb3) and the popover header (av-41se) build on this. Neutral

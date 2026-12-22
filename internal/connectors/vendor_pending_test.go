@@ -113,7 +113,7 @@ func TestStaleManagedRepairCleansOnlyItsReplacement(t *testing.T) {
 	assert.NotContains(t, f.operations, "POST /api/v3.1/connected_accounts/ca_newer/revoke")
 }
 
-func TestManagedRepairCanRetryRetiringPreviousAccount(t *testing.T) {
+func TestManagedRepairRetriesRetiringPreviousAccountAfterRestart(t *testing.T) {
 	s, _ := testService(t)
 	f := newComposioFixture(t, s, "https://api.example.test")
 	ctx := context.Background()
@@ -121,15 +121,26 @@ func TestManagedRepairCanRetryRetiringPreviousAccount(t *testing.T) {
 	require.NoError(t, err)
 	session, err := s.BeginVendorFor(ctx, 1, "notes-cloud", UnlimitedLimits(), "browser", SetupContext{ConnectionID: original.ID})
 	require.NoError(t, err)
-	f.change(func(v *composioFixtureState) { v.RevokeHTTP = http.StatusServiceUnavailable })
 	_, _, err = s.CompleteVendor(ctx, 1, "browser", session.ID, "Notes", UnlimitedLimits())
-	assertComposioFailure(t, err, VendorUpstreamError)
-	assert.Zero(t, f.deletes.Load())
-	f.change(func(v *composioFixtureState) { v.RevokeHTTP = http.StatusOK })
-	repaired, ready, err := s.CompleteVendor(ctx, 1, "browser", session.ID, "Notes", UnlimitedLimits())
+	var pending *ReplacementRequired
+	require.ErrorAs(t, err, &pending)
+	f.change(func(v *composioFixtureState) { v.RevokeHTTP = http.StatusServiceUnavailable })
+	repaired, _, err := s.DecideReplacement(ctx, 1, "browser", original.ID, pending.ID, true)
 	require.NoError(t, err)
-	require.True(t, ready)
-	assert.Equal(t, original.ID, repaired.ID)
+	require.Equal(t, original.ID, repaired.ID)
+	record, err := s.cfg.Store.GetConnection(ctx, 1, original.ID)
+	require.NoError(t, err)
+	require.Equal(t, "ca_fixture", record.ExternalRef)
+	assert.Zero(t, f.deletes.Load())
+	jobs, err := s.cfg.Store.ListPendingVendorConnections(ctx, 1, s.cfg.Now())
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	require.Contains(t, jobs[0].RequestJSON, "ca_old")
+	require.NotContains(t, jobs[0].RequestJSON, "ca_fixture")
+	f.change(func(v *composioFixtureState) { v.RevokeHTTP = http.StatusOK })
+	count, err := New(s.cfg).PruneIdle(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
 	assert.Equal(t, int32(1), f.deletes.Load())
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -265,4 +276,97 @@ func TestAbandonedNangoFlowRetainsOwnershipUntilRemoteSessionExpires(t *testing.
 	pending, err = s.cfg.Store.ListPendingVendorConnections(ctx, 1, time.Time{})
 	require.NoError(t, err)
 	assert.Empty(t, pending)
+}
+
+// A failed confirmation must retire only the unused sign-in. Once confirmed,
+// the old account can be retired only after the replacement and its cleanup
+// record have committed together.
+func TestManagedReplacementKeepsTheRightAccountOnReviewChanges(t *testing.T) {
+	for _, step := range []string{"cancel", "stale", "retiring"} {
+		t.Run(step, func(t *testing.T) {
+			ctx := t.Context()
+			s, _ := testService(t)
+			db := s.cfg.Store
+			const artifact, provider = "briefing", "notes-cloud"
+			f := newComposioFixture(t, s, "https://api.example.test")
+			require.NoError(t, db.PutArtifact(ctx, &store.Artifact{
+				ID: artifact, OwnerID: 1, Title: "Briefing", SourceBlobID: "briefing-source", Tier: store.Tier1,
+				InitialSetup: &store.ArtifactSetup{Connections: []store.SetupConnection{
+					{Provider: provider, Reason: "Show notes", Fingerprint: s.RequestFingerprint(provider)},
+				}},
+			}))
+			work, err := s.saveVendor(ctx, 1, "Work", provider, "tenant:exhibit:1", "ca_old", s.cfg.Vendor.Providers[provider], UnlimitedLimits())
+			require.NoError(t, err)
+			_, err = s.Grant(ctx, 1, artifact, GrantRequest{ConnectionID: work.ID})
+			require.NoError(t, err)
+			require.NoError(t, db.PutRelaySchedule(ctx, store.RelaySchedule{
+				ID: "refresh", ArtifactID: artifact, ViewerID: 1, URL: "https://api.example.test/data",
+				StateKey: "notes", IntervalSeconds: 86400, NextRunAt: time.Now().Unix(), Enabled: true,
+			}, 10))
+			require.NoError(t, db.MarkVendorConnectionReconnect(ctx, 1, work.ID))
+			setup, err := db.GetArtifactSetup(ctx, 1, artifact)
+			require.NoError(t, err)
+			session, err := s.BeginVendorFor(ctx, 1, provider, Limits{}, "browser", SetupContext{
+				ArtifactID: artifact, ConnectionID: work.ID, Review: &SetupReview{ID: setup.ID, Provider: provider, Revision: setup.ReviewRevision()},
+			})
+			require.NoError(t, err)
+			_, _, err = s.CompleteVendor(ctx, 1, "browser", session.ID, "ignored", Limits{})
+			var pending *ReplacementRequired
+			require.ErrorAs(t, err, &pending)
+			change := func() error {
+				return db.SetOriginDecision(ctx, 1, artifact, "https://other.example.test", store.DecisionBlock, "user")
+			}
+			wantSaved, wantRetired := "ca_old", "ca_fixture"
+			if step == "stale" {
+				require.NoError(t, change())
+			}
+			if step == "retiring" {
+				wantSaved, wantRetired = "ca_fixture", "ca_old"
+				f.change(func(state *composioFixtureState) {
+					state.BeforeRevoke = func(path string) {
+						// A second tab changes reviewed access during remote I/O.
+						assert.Contains(t, path, "/ca_old/revoke")
+						assert.NoError(t, change())
+						account, err := db.GetGrantedConnection(ctx, 1, artifact, work.ID)
+						if assert.NoError(t, err) {
+							assert.Equal(t, "ca_fixture", account.ExternalRef)
+						}
+						jobs, err := db.ListPendingVendorConnections(ctx, 1, s.cfg.Now())
+						if assert.NoError(t, err) && assert.Len(t, jobs, 1) {
+							assert.Contains(t, jobs[0].RequestJSON, "ca_old")
+							assert.NotContains(t, jobs[0].RequestJSON, "ca_fixture")
+						}
+					}
+				})
+			}
+			result, _, err := s.DecideReplacement(ctx, 1, "browser", work.ID, pending.ID, step != "cancel")
+			if step == "stale" {
+				require.ErrorIs(t, err, store.ErrSetupConflict)
+			} else {
+				require.NoError(t, err)
+			}
+			if step == "retiring" {
+				require.NotNil(t, result)
+				require.Equal(t, work.ID, result.ID)
+			} else {
+				require.Nil(t, result)
+			}
+			_, _, err = s.DecideReplacement(ctx, 1, "browser", work.ID, pending.ID, true)
+			require.ErrorIs(t, err, store.ErrSetupConflict, "the decision must be single use")
+			kept, err := db.GetGrantedConnection(ctx, 1, artifact, work.ID)
+			require.NoError(t, err)
+			require.Equal(t, wantSaved, kept.ExternalRef)
+			schedules, err := db.ListRelaySchedules(ctx, 1, artifact)
+			require.NoError(t, err)
+			require.Len(t, schedules, 1)
+			require.True(t, schedules[0].Enabled)
+			jobs, err := db.ListPendingVendorConnections(ctx, 1, time.Time{})
+			require.NoError(t, err)
+			assert.Empty(t, jobs)
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			assert.Contains(t, f.operations, "POST /api/v3.1/connected_accounts/"+wantRetired+"/revoke")
+			assert.NotContains(t, f.operations, "POST /api/v3.1/connected_accounts/"+wantSaved+"/revoke")
+		})
+	}
 }

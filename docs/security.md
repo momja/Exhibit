@@ -901,8 +901,8 @@ Five properties of the reporter are load-bearing:
   it would clobber decisions made elsewhere since its page loaded — and could
   express neither a block nor a return to undecided. An **agent session cannot
   reach this route at all**: `agentSubResources` is a deny-by-default
-  allowlist. That refuses this approval route, not every way to change an
-  allowlist: direct agent PATCH still accepts `network_allowlist` (§5.5).
+  allowlist. Pi’s direct PATCH still accepts `network_allowlist`. Library
+  grants cannot set it on create or PATCH (§5.5).
 
 **Where the prompt is, and is not.**
 
@@ -1618,7 +1618,7 @@ that allowlist are refused, including shares, artifact deletion, versions and
 restore, account/admin operations, and pages. The MCP tools are narrower still
 (`agent.md`): they expose no widget deletion or library organization tools.
 
-**The write path is unchanged** (Exh-q6xo). Tools call the HTTP API with the
+**Versioned writes** (Exh-q6xo). Tools call the HTTP API with the
 caller's grant, and source/widget saves carry the revision last read for that
 artifact. A stale revision refuses the save; the agent must read again and
 reapply its change. Every source or widget change is a restorable version with
@@ -1647,11 +1647,36 @@ artifact can steer an external agent into editing other artifacts in the same
 library.** This is accepted residual risk, not something tool-result roles or
 revision checks eliminate. The enforced bounds are the owner's own artifacts,
 owner-approved data operations, restorable source/widget changes, and no share or artifact
-deletion routes. There are no MCP tools for network allowlist or capability
-approvals. That last limit is a tool-surface decision, not an API prohibition:
-an agent bearer can still PATCH `network_allowlist` and capability approval
-fields, just as Pi's bearer can. Source/widget history does not restore those
-approvals. Nor can revocation recall content the external agent already read.
+deletion routes. The HTTP API rejects permission fields even when an agent
+uses its library bearer directly. Source and widget history do not restore
+approvals. Revocation cannot recall content the external agent already read.
+
+**Access suggestions and discovery.** Existing and new grants can read a
+redacted service directory, whether accounts are saved, and the status and
+origins of links on owned artifacts. A linked custom origin can identify a
+private service. The directory excludes unrelated custom destinations,
+private base paths, account names and IDs, credential recipes, stand-ins
+and credentials. Saved artifact code and data remain readable by the grant.
+Discovery does not contact providers or issue credentials.
+
+A validated declaration is saved in the same transaction as the source.
+The owner’s app page labels agent reasons as suggestions and escapes them.
+Exhibit supplies the destinations, service identity and warnings. The page
+waits to start the sandbox on first review. Account choice, each site,
+server requests and AI have separate controls. Neither the private link nor
+a sign-in return parameter grants access. The server verifies the owner,
+page channel, declaration, provider identity and current choices, then
+checks the access snapshot again before committing. A replaced declaration
+invalidates old forms. An owner can revisit a skipped choice without the
+agent. Viewer consent, public sharing and device permission rules continue
+to apply independently.
+
+**Residual risk after edits.** Saved source can exercise permissions already
+granted to that artifact. The declaration cannot suspend, revoke or broaden
+those permissions. Removing a suggestion leaves grants in place. Review the
+code and revoke unneeded permissions before allowing changes to a sensitive
+artifact. A connected agent cannot directly call the relay or spend AI
+credits.
 
 **OAuth obtains the same grant, not a second kind of authority** (Exh-rhlq).
 The core exposes its built-in authorization server only with `MCP_URL` set.

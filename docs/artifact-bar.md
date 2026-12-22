@@ -12,7 +12,7 @@ manner of iOS Safari's address bar. Epic [Exh-i8q4](../.tickets/Exh-i8q4.md); pr
    artifact without asking the user to do anything, and keeping drag on large
    screens would mean two placement systems and two test suites for a feature
    nobody could discover without the grip.
-2. **Two states, full and compact.** Compact is a short strip showing only the
+2. **Two resting states, full and compact.** Compact is a short strip showing only the
    title. The bar compacts when the artifact scrolls down **or is used** (a
    press or a key inside it), so a tool that never scrolls is not left with
    the bar over it. It expands on scroll up, at either end of the scroller,
@@ -98,7 +98,8 @@ and `env()` is always 0 inside the frame by design.
 | Width | phone: window less 12px each side; desktop: content width, centred | phone: 22vw from each side; desktop: title width |
 | Band reserved / `--exhibit-bar` | bar height + 2 × 12px (78px phone) | 38px |
 
-All of it sits above `env(safe-area-inset-bottom)` on the host page. Transitions
+All of it sits above `env(safe-area-inset-bottom)` on the host page. During
+a phone scroll the bar follows the gesture directly. Other transitions
 are 0.32s on `cubic-bezier(.32,.72,0,1)`, near zero under
 `prefers-reduced-motion: reduce`, and the frame's `bottom` animates with the
 same curve so the band and the bar move together.
@@ -113,6 +114,16 @@ same curve so the band and the bar move together.
          ◀─────────────────────────
    scroll 'up' | 'top' | 'end', tap, focusin, mouse enter, popup open
 ```
+
+At phone widths (up to 767px) with motion enabled, each pixel scrolled
+moves the boundary of the reserved band one pixel between these endpoints.
+The bar narrows, the controls fade and the title stays visible. A stationary
+finger holds the intermediate size. After release and 100ms without further
+scrolling, a partial bar settles to the nearer state, favoring full controls
+near either edge. A new tap inside the frame still compacts on release,
+even while the previous scroll is settling. Replacing the preview clears
+a partial drag before the old frame goes away. Desktop and reduced motion
+use the direction changes above.
 
 - Compaction is refused while a popup (info card, ⋮ menu) is open or focus is
   inside the bar.
@@ -159,8 +170,10 @@ the band, which is the artifact affecting only its own presentation.
 
 | Message | When |
 |---|---|
-| `{__avBar: 'scroll', dir: 'down'\|'up'\|'top'\|'end'}` | A scroller with ≥40px of overflow moves ≥3px, or reaches either end (4px tolerance). Sent only when `dir` changes. Captured on `window` so inner scrollers count. A movement of 120px or less within 50ms of the frame's own `resize` is never sent: that is the band moving the page, not the person (see below). |
-| `{__avBar: 'use'}` | `pointerdown` or `keydown` in the frame, at most every 300ms, and not while the page's own scroller is at its end (§3). Resets the last scroll direction so the next scroll up is reported. |
+| `{__avBar: 'scroll', dir}` | Desktop and reduced motion send a changed direction (`down`, `up`, `top`, `end`) after 3px or within 4px of an edge. Scroll capture includes inner panels. |
+| `{__avBar: 'scroll', dir, delta, top, remaining}` | When the host requests tracking, the frame reports each signed change in scroll position and bounded distances to each end. The host uses the same distance clamp as the gallery. |
+| `{__avBar: 'settle'}` | The touch has ended and scroll events have stopped. |
+| `{__avBar: 'use'}` | A press or key, limited to once per 300ms and withheld at the end. During phone tracking a touch reports use on pointer release, so starting a drag leaves the bar alone. |
 | `{__avBar: 'mode', mode: 'overlay'\|'band'}` | Once the DOM is parsed: the first `meta[name="exhibit-bar"]`, `overlay` only on an exact match. |
 
 The host accepts these only when `e.source === frame.contentWindow` for
@@ -171,6 +184,10 @@ origin is opaque, as for the shim's resync). The preamble accepts it only when
 `e.origin === API_ORIGIN && e.source === window.parent`, and only a value of
 type number, finite, in `[0, 400]` (a numeric string is refused), then sets
 `--exhibit-bar` on `document.documentElement` as an inline style.
+
+The host includes `trackScroll: true` in its height messages only for a
+phone with motion enabled. This keeps unused frame scripts and older
+hosts on direction reports.
 
 The host's first message after its controls connect carries `ask: true`, and
 the frame answers it with its `mode` (once its document is parsed). The
@@ -202,8 +219,10 @@ it (Exh-zhq4). Two rules break it:
 
 - A `resize` inside the frame is that motion's own signal: a movement no larger
   than the band can make, within 50ms of one, updates the tracked position and
-  reports nothing. A bigger movement (a page of scrolling, a keyboard step) is
-  never the band and is reported normally.
+  reports nothing. An active phone drag or its momentum continues reporting
+  through the resizes it causes, except at a pinned end. At that end, an
+  upward step accompanied by a finger moving down is a real reversal.
+  Larger jumps are always reported.
 - A scroller the person has taken to its end, and that is still within a band
   of it, does not report a downward movement at all: there is nothing below the
   end to make room for, and the room the band hands back is not the person
@@ -360,6 +379,7 @@ against the prototype in WebKit; the rest are design requirements.
   below the end, a page that stops scrolling and a panel at its own end all
   behave.
 - **Node (`pip.test.mjs`)**, through `testdom.mjs`'s postMessage boundary:
+  phone progress, reversal and settling, including fixed-height panels,
   scroll `down` and `use` compact the bar; `up`, `top` and `end` expand it;
   messages from any other source are ignored; no compaction with a popup open
   or focus inside; a tap on the strip expands without opening the info card;

@@ -175,4 +175,14 @@ func TestConnectionsToChatBrowser(t *testing.T) {
 		wait(`!document.querySelector('.connection-grant') && !!document.querySelector('[aria-label="Link Linear to Team planner"]')`)
 		require.NoError(t, ro.cfg.Store.DeleteOriginDecision(ctx, 1, id, "https://api.linear.app"))
 	}
+
+	// A requested app has a single entry and is still searchable.
+	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, id, "slack", "Show my channels.")
+	require.NoError(t, err)
+	run(chromedp.Navigate(app.URL+"/connections?artifact="+id), chromedp.WaitVisible(chromedp.CSS(".connect-search input")))
+	wait(`!document.activeViewTransition && !!document.querySelector('[aria-label="Review Slack"]')`)
+	run(chromedp.SendKeys(chromedp.CSS(".connect-search input"), "slack"))
+	wait(`document.querySelectorAll('[data-search]:not([hidden])').length === 1 &&
+		document.querySelector('[aria-label="Review Slack"]')?.offsetHeight >= 44 &&
+		document.querySelector('[data-connections-target="noMatches"]').hidden`)
 }

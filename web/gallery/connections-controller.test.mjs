@@ -370,3 +370,52 @@ test('a setup page sends the original suggestion ID before opening the provider'
     assert.deepEqual(page.finished, []);
   }
 });
+
+test('artifact review preserves its setup through sign-in and links only on explicit confirmation', async () => {
+  const page = await setup();
+  const review = { id: 'setup-1', provider: 'calendar', revision: 'current-settings' };
+  const home = '/artifacts/connected-app?review_access=setup-1';
+  Object.assign(page.controller, {
+    reviewIdValue: review.id, reviewProviderValue: review.provider,
+    reviewRevisionValue: review.revision, reviewUrlValue: home,
+    returnUrlValue: '/connections?artifact=connected-app&setup=setup-1&provider=calendar',
+  });
+  page.window.location.href += '?handoff=another-conversation&return_to=https://outside.example.test';
+  page.controller.setupFinished('work');
+  const approval = new URL(page.window.location.href);
+  assert.equal(approval.pathname, '/connections');
+  assert.equal(approval.searchParams.get('connection'), 'work');
+  assert.equal(approval.searchParams.get('setup'), review.id);
+  assert.equal(approval.searchParams.has('handoff'), false);
+  assert.equal(page.calls.length, 0);
+  await page.grant({ connection: 'work' });
+  assert.deepEqual(page.calls.map(call => call.data), [{ connection_id: 'work', review }]);
+  assert.equal(page.window.location.href, home);
+});
+
+test('managed reconnect pauses after sign-in and requires an explicit choice for this account', async () => {
+  for (const confirm of [true, false]) {
+    const review = '/connections?reconnect=old&replace=decision';
+    const applied = '/connections?connection=old&connected=1';
+    const cancelled = '/artifacts/connected-app?review_access=review';
+    const page = await setup([
+      Response.json({ session_id: 'private-session', url: 'https://provider.example/authorize' }),
+      Response.json({ status: 'review_replacement', return_url: review }),
+      Response.json(confirm ? { status: 'connected', return_url: applied } : { status: 'cancelled' }),
+    ]);
+    let closed = false;
+    page.window.open = () => ({ location: { replace() {} }, close() { closed = true; } });
+    await page.reconnect({ connectionId: 'old', connectionKind: 'vendor', provider: 'team', connectionName: 'Work' });
+    assert.equal(closed, true);
+    assert.equal(page.window.location.href, review);
+    assert.equal(page.calls.length, 2);
+    assert.equal(page.calls[1].path, '/api/connections/vendor/complete');
+    await page.controller.replace({ currentTarget: {
+      dataset: { connectionId: 'old', replacement: 'decision', confirm: String(confirm) }, href: cancelled,
+    } });
+    assert.deepEqual(page.calls[2], {
+      path: '/api/connections/old/reconnect', method: 'POST', data: { replacement: 'decision', confirm },
+    });
+    assert.equal(page.window.location.href, confirm ? applied : cancelled);
+  }
+});

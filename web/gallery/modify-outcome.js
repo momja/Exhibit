@@ -556,7 +556,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   async function clickLoadUpdate() {
     if (busy()) return;
-    // Only a changed frame-src boundary requires a fresh page. Never reopen
+    // Changed frame boundaries or setup require a fresh page. Never reopen
     // this conversation's saved_session, live or transcript parameters.
     if (lastRefresh === 'new-tab-required') {
       window.open('/artifacts/' + encodeURIComponent(artifactId), '_blank', 'noopener,noreferrer');

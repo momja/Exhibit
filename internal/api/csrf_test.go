@@ -192,6 +192,9 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/{artifactID}/state"},
 	// The change notice an open page listens on (Exh-1axc): a read-only stream.
 	{route: "/api/artifacts/{artifactID}/state/events"},
+	{route: "/api/agent/connections"},
+	// Reading a review never records presentation or a decision.
+	{route: "/api/artifacts/{artifactID}/setup"},
 	{route: "/api/artifacts/{artifactID}/connections"},
 	{route: "/api/artifacts/{artifactID}/agent-connections"},
 	{route: "/api/artifacts/{artifactID}/relay-bundle"},
