@@ -213,7 +213,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // Three independent values (design §1) written to the root's data attributes,
   // which is what the stylesheet keys off. Only this module writes them.
   let laidOutSurface = null;
-  let settleTimer = 0;
   let lastKeyboardInset = 0;
   function applyState() {
     // Whatever takes the conversation away mid-drag (a question settling, a
@@ -224,7 +223,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       peekHold = null;
     }
     // A change of surface moves the artifact; its light waits until it lands.
-    if (laidOutSurface !== null && laidOutSurface !== state.surface) settleGlow();
+    if (laidOutSurface !== null && laidOutSurface !== state.surface) glow.settle();
     laidOutSurface = state.surface;
     root.dataset.intent = state.intent;
     root.dataset.surface = state.surface;
@@ -320,21 +319,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // tucked or dragged picture, and starts again where it left off.
   function syncGlowSeen() {
     glow.setUnseen(isTucked() || Boolean(root.classList?.contains?.('modify-float-dragging')));
-  }
-
-  function settleGlow() {
-    // Under reduced motion the artifact is already where it is going.
-    if (motion?.matches) return;
-    elements.glow?.classList?.add('modify-glow-settling');
-    clearTimeout(settleTimer);
-    // The stage's transitionend lays out again and shows the light; this is
-    // the fallback for a move that ends without one (no change).
-    settleTimer = setTimeout(showGlow, SURFACE_SETTLE_MS);
-  }
-
-  function showGlow() {
-    clearTimeout(settleTimer);
-    elements.glow?.classList?.remove('modify-glow-settling');
   }
 
   // The stage's own box, before any transform: the light is laid over the same
@@ -729,7 +713,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // the keyboard or a growing reply row pushes it): its light steps aside
     // for the move and comes back when the stage lands, as for any other.
     if (isThumbnail() && !floatDrag) {
-      if (lastPictureBox && !sameBox(lastPictureBox, box)) settleGlow();
+      if (lastPictureBox && !sameBox(lastPictureBox, box)) glow.settle();
       lastPictureBox = box;
     } else {
       lastPictureBox = null;
@@ -777,7 +761,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // Under prefers-reduced-motion it is the same light in the same place, held
   // still and drawn only when the layout changes: motion supplements the words
   // and controls, it is never the only way to know what happened.
-  const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const glow = createEdgeGlow();
 
   function createEdgeGlow() {
@@ -788,6 +771,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       try { return canvas?.getContext?.('2d') || null; } catch { return null; }
     });
     const draws = contexts.every(Boolean) && typeof window.requestAnimationFrame === 'function';
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const still = () => Boolean(motion?.matches);
 
     // Pastels wash out over an artifact; the same hues, deeper.
@@ -817,6 +801,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     let run = 0;
     let lastTick = 0;
     let lastDraw = -Infinity;
+    let settleTimer = 0;
     // Idle, the light is a slow drift that 30 frames a second draws as well as
     // 120; the entrance, a pulse and a working agent get every frame.
     const IDLE_FRAME_MS = 30;
@@ -908,8 +893,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       const reveal = 1 - Math.pow(1 - clamp(elapsed / REVEAL_MS, 0, 1), 3);
       // A capture's pulse is the same swell the entrance uses, briefly, so a
       // mark registers in the light as well as in the ink.
-      const pulse = held ? 0 : Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
-      const swell = 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working && !held ? 0.15 : 0);
+      const pulse = Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
+      const swell = held ? 1 : 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working ? 0.15 : 0);
       layers.forEach((layer, index) => {
         const context = contexts[index];
         if (!context) return;
@@ -990,10 +975,26 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       lastTick = 0;
     }
 
+    // Out of sight while the artifact moves under it.
+    function settle() {
+      // Under reduced motion the artifact is already where it is going.
+      if (still()) return;
+      container?.classList?.add('modify-glow-settling');
+      clearTimeout(settleTimer);
+      // The stage's transitionend lays out again and shows the light; this is
+      // the fallback for a move that ends without one (no change).
+      settleTimer = setTimeout(show, SURFACE_SETTLE_MS);
+    }
+
+    function show() {
+      clearTimeout(settleTimer);
+      container?.classList?.remove('modify-glow-settling');
+    }
+
     // The setting can change while Modify is open.
     listen(motion, 'change', () => {
       // Turning it on cancels a move in flight, so nothing else shows the light.
-      if (still()) showGlow();
+      if (still()) show();
       stop();
       schedule();
     });
@@ -1001,6 +1002,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     return {
       measure,
       surround,
+      settle,
+      show,
       enter() {
         lit = true;
         enteredAt = clock();
@@ -1466,7 +1469,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     peekHold = elements.transcript?.scrollTop ?? 0;
     savePlacement();
     if (state.surface === 'conversation') {
-      settleGlow();
+      glow.settle();
       layout();
     }
   }
@@ -1504,7 +1507,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       root.classList?.add('modify-float-dragging');
       syncGlowSeen();
-      settleGlow();
+      glow.settle();
     }
     event.preventDefault?.();
     drag.box = { ...drag.start, x: drag.start.x + dx, y: drag.start.y + dy };
@@ -1539,7 +1542,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // The release that follows a cancelled drag is not a tap either, and the
       // light waits for the picture to land back in its corner.
       suppressClickUntil = Date.now() + CLICK_SUPPRESSION_MS;
-      settleGlow();
+      glow.settle();
       layout();
     }
   }
@@ -1872,7 +1875,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(elements.stage, 'transitionend', (event) => {
     if (event.target !== elements.stage) return;
     layout();
-    showGlow();
+    glow.show();
   });
   listen(document, 'visibilitychange', () => {
     const hidden = document.visibilityState === 'hidden';
@@ -2006,7 +2009,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     glow.exit();
     cancelPull();
     dropFloatDrag();
-    showGlow();
+    glow.show();
     setNoticeActionsInert(false);
     if (peekFrame) window.cancelAnimationFrame?.(peekFrame);
     stopFollowing?.();
