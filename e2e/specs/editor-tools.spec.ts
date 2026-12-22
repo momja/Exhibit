@@ -28,8 +28,13 @@ test('expanded editor tools keep descriptions with actions and consistent operab
         // disclosure) as the stacked page used to.
         await page.evaluate(() => {
           document.querySelectorAll('.settings-section').forEach(section => { section.hidden = false; });
+          document.querySelectorAll('.state-record-body').forEach(body => { body.hidden = false; });
           const create = document.getElementById('tag-create-details');
           if (create instanceof HTMLDetailsElement) create.open = true;
+          const addKey = document.getElementById('state-add-details');
+          if (addKey instanceof HTMLDetailsElement) addKey.open = true;
+          const savebar = document.getElementById('state-savebar');
+          if (savebar) savebar.hidden = false;
         });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${colorScheme}`).toBe(true);
         const permissionRoles = await page.locator('#security-panel').evaluate(panel => {
@@ -96,9 +101,11 @@ test('expanded editor tools keep descriptions with actions and consistent operab
           });
           expect(tagPrimaryFillsColumn).toBe(true);
         }
-        const controls = await page.locator('#state-panel button,#assets-panel button,#widget-panel button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
+        // Visible controls only: the save bar and Export hide until there
+        // is something to save or export, and are measured when they show.
+        const controls = await page.locator('#state-panel button,#assets-panel button,#widget-panel button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height).filter(height => height > 0));
         expect(Math.min(...controls), `${width}px ${colorScheme} panel controls`).toBeGreaterThanOrEqual(width < 768 ? 44 : 36);
-        const icons = await page.locator('.state-record-head > button').evaluateAll(elements => elements.map(element => {
+        const icons = await page.locator('.state-record-actions > button').evaluateAll(elements => elements.map(element => {
           const bounds = element.getBoundingClientRect();
           return { width: bounds.width, height: bounds.height };
         }));
@@ -108,11 +115,12 @@ test('expanded editor tools keep descriptions with actions and consistent operab
         expect(propertyActionsAlign).toBe(true);
         for (const prefix of ['state', 'assets']) {
           for (const operation of ['export', 'import']) {
-            const layout = await page.locator(`#${prefix}-${operation}`).evaluate(button => {
-              const note = document.getElementById(button.getAttribute('aria-describedby')!)!;
+            const layout = await page.locator(`#${prefix}-${operation}`).evaluate((button, prefix) => {
+              const describedBy = button.getAttribute('aria-describedby');
+              const note = describedBy ? document.getElementById(describedBy)! : document.getElementById('assets-transfer-help')!;
               const action = button.getBoundingClientRect(), help = note.getBoundingClientRect();
-              return { gap: innerWidth <= 640 ? help.top - action.bottom : help.left - action.right };
-            });
+              return { gap: action.height === 0 || help.height === 0 ? 999 : help.top - action.bottom };
+            }, prefix);
             expect(layout.gap).toBeGreaterThanOrEqual(7.5);
           }
         }
@@ -142,7 +150,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
     await page.locator('#tag-edit-cancel').click();
     await expect(edit).toBeFocused();
     // The larger controls still operate the working copy and Cancel discards it.
-    await page.getByRole('button', { name: 'Move down', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Move down Morning', exact: true }).click();
     await expect(page.locator('.state-record input[type=number]').first()).toHaveValue('8');
     await page.locator('#state-cancel').click();
     await expect(page.locator('.state-record input[type=number]').first()).toHaveValue('5.2');

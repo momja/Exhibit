@@ -152,7 +152,7 @@ input.state-input{max-width:340px}
 .state-record{border:1px solid var(--color-hairline);border-radius:var(--radius-md);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-2)}
 .state-record-head{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .state-move{padding:3px var(--space-2)}
-:is(.state-row-head,.state-field,.state-list-row,.state-record-head,.asset-row)>.btn{flex:0 0 36px;width:36px;min-width:36px;height:36px;min-height:36px;padding:0}
+:is(.state-row-head,.state-field,.state-list-row,.state-record-head,.state-record-actions,.asset-row)>.btn{flex:0 0 36px;width:36px;min-width:36px;height:36px;min-height:36px;padding:0}
 .state-inline-add{align-self:flex-start}
 .state-adder{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .state-adder .state-input{max-width:180px}
@@ -285,7 +285,7 @@ input.state-input{max-width:340px}
 @media(max-width:767px){.tag-create{width:100%;max-width:none}}
 @media(max-width:767px){
   .settings-section .panel-body .btn{min-height:44px}
-  :is(.state-row-head,.state-field,.state-list-row,.state-record-head,.asset-row)>.btn{flex-basis:44px;width:44px;min-width:44px;height:44px}
+  :is(.state-row-head,.state-field,.state-list-row,.state-record-head,.state-record-actions,.asset-row)>.btn{flex-basis:44px;width:44px;min-width:44px;height:44px}
   .tag-pill-btn{flex-basis:44px;width:44px;min-width:44px;height:44px}
   .tag-create>.btn{align-self:stretch;width:100%}
 }
