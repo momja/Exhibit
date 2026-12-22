@@ -86,10 +86,15 @@ func TestArtifactSetupUpgradeAndRestart(t *testing.T) {
 	// permissions and built-in suggestions usable by the previous release.
 	require.NoError(t, reopened.UpdateArtifact(ctx, alice, "old", map[string]any{"inference_approved": true}))
 	require.NoError(t, goose.DownTo(reopened.db, "migrations", 72))
-	oldArtifact, err := reopened.GetArtifact(ctx, alice, "old")
-	require.NoError(t, err)
-	require.True(t, oldArtifact.InferenceApproved)
-	require.Equal(t, "source", oldArtifact.SourceBlobID)
+	// Read the row directly: the rolled-back schema also lacks columns added
+	// after 073, which GetArtifact would ask for.
+	var inferenceApproved bool
+	var sourceBlobID string
+	require.NoError(t, reopened.db.QueryRowContext(ctx,
+		`SELECT inference_approved, source_blob_id FROM artifacts WHERE owner_id = ? AND id = ?`, alice, "old").
+		Scan(&inferenceApproved, &sourceBlobID))
+	require.True(t, inferenceApproved)
+	require.Equal(t, "source", sourceBlobID)
 	require.NoError(t, reopened.UpdateArtifact(ctx, alice, "old", map[string]any{"inference_approved": false}))
 	requests, err = reopened.ListArtifactConnectionRequests(ctx, alice, "old")
 	require.NoError(t, err)
