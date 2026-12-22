@@ -61,7 +61,7 @@ function usable(el) {
   // (its own `disabled` property stays false), except in the
   // fieldset's first legend.
   const fieldset = typeof el.closest === 'function' ? el.closest('fieldset[disabled]') : null;
-  if (fieldset) {
+  if (fieldset && fieldset.tagName === 'FIELDSET') {
     const legend = [...(fieldset.children || [])].find(child => child.tagName === 'LEGEND');
     if (!legend || !legend.contains?.(el)) return false;
   }

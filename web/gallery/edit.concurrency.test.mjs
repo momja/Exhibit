@@ -118,7 +118,7 @@ test('a widget conflict preserves its buffer and read token', async()=>{
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
  assert.equal(p.byId('widget-status').textContent,'','the shared save carries the report in the header, not the local line');
- assert.match(outcome.message,/Copy them before reloading/,'the glance outcome carries its own reason to the session');
+ assert.match(outcome.message,/Copy your edits, then reload/,'the glance outcome carries its own reason to the session');
  assert.equal(p.timers.length,0);
 });
 
@@ -200,7 +200,7 @@ test('a conflicting widget removal leaves the editor intact', async()=>{
  assert.equal(p.api.calls[0].method,'DELETE');
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
- assert.match(p.byId('widget-status').textContent,/Copy them before reloading/);
+ assert.match(p.byId('widget-status').textContent,/Copy your edits, then reload/);
 });
 
 test('typing while a source save is pending keeps the later draft dirty', async()=>{

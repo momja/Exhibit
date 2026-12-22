@@ -2625,10 +2625,6 @@
     "message": "Couldn't save permissions.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the server refused the change without giving a reason."
   },
-  "actionSettings.saving": {
-    "message": "Saving…",
-    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Status while the permission change is saved."
-  },
   "actionSettings.unconfirmed": {
     "message": "Change unconfirmed. Reload to check permissions.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the connection failed, so the change may or may not have been saved."

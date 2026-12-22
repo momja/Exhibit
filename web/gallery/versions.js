@@ -110,7 +110,7 @@ import { focusAndReveal } from './focus-reveal.js';
       setStatus(msg('versions.restore.failed', { error: message }), true);
       // On the index the Versions status is hidden away: report the
       // failure in the header message too, where the owner is.
-      if (panel.hidden || !panel.getClientRects().length) {
+      if (panel.hidden || typeof panel.getClientRects !== 'function' || !panel.getClientRects().length) {
         announceEditorNotice(msg('versions.restore.failed', { error: message }));
       } else {
         focusAndReveal(btn);
