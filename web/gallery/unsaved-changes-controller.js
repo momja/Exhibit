@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { modalFor } from './modal.js';
-import { hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus } from './editor-session.js';
+import { hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus, focusEditorIssue } from './editor-session.js';
+import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 export default class UnsavedChangesController extends Controller {
@@ -46,15 +47,23 @@ export default class UnsavedChangesController extends Controller {
     button.disabled = saving || locked || !dirty;
     this.measureSaveMessage();
     button.setAttribute('aria-busy', String(saving));
-    // Legacy footer statuses include a text glyph. The shared notice supplies
-    // its own icon, so keep just the explanation and its recovery instruction.
-    this.saveMessageTextTarget.textContent = dirty && !saving ? issue.replace(/^✗\s*(?:Error:\s*)?/, '') : '';
+    // The session's report is already the whole sentence (section plus
+    // reason); the shared notice supplies its own icon.
+    this.saveMessageTextTarget.textContent = dirty && !saving ? issue : '';
     this.saveMessageTarget.hidden = !dirty || saving || !issue;
     this.measureSaveMessage();
   }
 
   async save() {
     await saveEditorChanges();
+    // A clean save disables this button under the keyboard user and drops
+    // focus to <body>: land on the showing section's heading (or the
+    // title field on the index) once the operation has settled.
+    if (!hasEditorChanges() && (document.activeElement === document.body || document.activeElement === this.saveButtonTarget)) {
+      const section = document.body.dataset.currentSettingsSection
+        ? document.getElementById(document.body.dataset.currentSettingsSection) : null;
+      recoverFocus(section?.querySelector('h2'), document.getElementById('title'));
+    }
   }
 
   navigate(event) {
@@ -104,8 +113,11 @@ export default class UnsavedChangesController extends Controller {
     if (saved === undefined) return; // The dialog was removed during this save.
     if (saved) this.leave();
     else {
+      // Close first, then land on the failing section: closing alone
+      // would hand focus back to the link that opened this dialog (often
+      // View artifact), which must not look like the destination now.
       this.modal.close();
-      document.getElementById('status').scrollIntoView({block: 'nearest'});
+      focusEditorIssue();
     }
   }
 

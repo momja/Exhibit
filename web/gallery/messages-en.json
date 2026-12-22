@@ -139,13 +139,13 @@
     "message": "Couldn’t update allowed sites.",
     "description": "On a tool's edit page, status text beside the buttons."
   },
+  "edit.networkApprovalUnconfirmed": {
+    "message": "Couldn't confirm the site permissions. Review them before trying again.",
+    "description": "On the artifact settings page. Error beside the network review buttons when approving sites could not reach the server, so the outcome is unknown."
+  },
   "edit.deleteConfirm": {
     "message": "Delete “{title}”? Its versions, saved data, and share links will be deleted. This cannot be undone.",
     "description": "Browser confirmation before deleting a tool. {title} is the tool's title."
-  },
-  "edit.deleteRequestFailed": {
-    "message": "Couldn’t delete the artifact: {reason}",
-    "description": "On a tool's edit page, status text beside the buttons. {reason} is the technical reason."
   },
   "edit.deleteResponseFailed": {
     "message": "Couldn’t delete the artifact: {reason}",
@@ -164,7 +164,7 @@
     "description": "On a tool's edit page, status text beside the buttons. A glance is the read-only preview on a gallery card."
   },
   "edit.lostTheConnectionToTheAgent": {
-    "message": "✗ Lost connection to the agent.",
+    "message": "Lost connection to the agent.",
     "description": "On an artifact’s edit page, status text beside the buttons. Glance generation failed. The ✗ is decorative."
   },
   "edit.regenerate": {
@@ -172,7 +172,7 @@
     "description": "Button on the edit page that asks the agent to make the glance again."
   },
   "edit.removeThisArtifactSCustomWidget": {
-    "message": "Remove the custom glance? The gallery card will show the default glance.",
+    "message": "Restore the default glance? This removes the custom HTML and discards any unsaved glance edits.",
     "description": "Browser confirmation before removing a tool's glance. 'Gallery' is the person's library."
   },
   "edit.removed": {
@@ -195,10 +195,6 @@
     "message": "Saved",
     "description": "On a tool's edit page, status text beside the buttons."
   },
-  "edit.savedReviewNetworkAccessBeforeLeaving": {
-    "message": "Saved. Review network access before leaving.",
-    "description": "On a tool's edit page, status text beside the buttons. Saved, but the tool now uses new sites to review."
-  },
   "edit.saving": {
     "message": "Saving…",
     "description": "On a tool's edit page, status text beside the buttons."
@@ -208,11 +204,11 @@
     "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
   },
   "edit.theAgentFinishedWithoutSavingA": {
-    "message": "✗ The agent didn’t save a glance.",
+    "message": "The agent didn’t save a glance.",
     "description": "On an artifact’s edit page, status text beside the buttons. Glance generation ended without a glance. The ✗ is decorative."
   },
   "edit.timedOutWaitingForTheAgent": {
-    "message": "✗ Timed out waiting for the agent. Try again or enter the glance HTML yourself.",
+    "message": "Timed out waiting for the agent. Try again or enter the glance HTML yourself.",
     "description": "On an artifact’s edit page, status text beside the buttons. Glance generation took too long. The ✗ is decorative. A glance is the read-only preview on a gallery card."
   },
   "edit.title": {
@@ -224,7 +220,7 @@
     "description": "Title used when the title field is left empty."
   },
   "edit.widgetChangedElsewhereYourEditsAre": {
-    "message": "✗ The glance changed elsewhere. Your edits are still here. Copy them before reloading. Then compare and try again.",
+    "message": "The glance changed elsewhere. Your edits are still here. Copy them before reloading. Then compare and try again.",
     "description": "On a tool's edit page, status text beside the buttons. Someone else changed the glance since the page loaded. The ✗ is decorative."
   },
   "edit.widgetGenerated": {
@@ -238,10 +234,6 @@
   "edit.widgetHtmlCannotBeEmptyChoose": {
     "message": "Enter HTML or choose Restore default.",
     "description": "On a tool's edit page. Error when saving an empty glance while one is saved. Restore default is a button's label; use the same words."
-  },
-  "edit.widgetSavePartial": {
-    "message": "Artifact saved. Couldn’t save the glance. {reason}",
-    "description": "On a tool's edit page, status text beside the buttons. {reason} is the server's error message. A glance is the read-only preview on a gallery card."
   },
   "edit.widgetSavedBlocked": {
     "message": "Glance saved. It can’t reach {origins}. To allow these sites, open Permissions.",
@@ -1200,9 +1192,33 @@
     "message": "Some changes were not saved. Check the messages in the editor before leaving.",
     "description": "Shown when leaving the editor and some sections could not save."
   },
-  "editorSession.saveFailed": {
-    "message": "Could not save: {error}",
-    "description": "Shown when leaving the editor and saving failed. {error} is the reason."
+  "editorSession.failed": {
+    "message": "Couldn't save {section}: {reason}",
+    "description": "Header message after a failed Save in the artifact settings. {section} is the settings index label of the section that failed; {reason} is that section's own failure sentence."
+  },
+  "editorSession.savedThenFailed": {
+    "message": "Saved: {saved}. Couldn't save {section}: {reason}",
+    "description": "Header message when an earlier section saved in the same Save but a later one failed. {saved} is a formatted list of the index labels that saved; {section} is the failed section's index label; {reason} is its failure sentence."
+  },
+  "editorSession.applyActions": {
+    "message": "Apply access changes in Actions.",
+    "description": "Header message when everything else saved but access choices in the Actions section are ticked and not yet applied."
+  },
+  "editorSession.savedThenApplyActions": {
+    "message": "Saved: {saved}. Apply access changes in Actions.",
+    "description": "Header message when other sections saved but access choices in the Actions section are ticked and not yet applied. {saved} is a formatted list of the index labels that saved."
+  },
+  "editorSession.reviewNetwork": {
+    "message": "Review network access before leaving.",
+    "description": "Header message when a source save succeeded but the sites it now uses still need the owner's review before leaving."
+  },
+  "editorSession.savedThenReviewNetwork": {
+    "message": "Saved: {saved}. Review network access before leaving.",
+    "description": "Header message when other sections saved but network access for the new source still needs review before leaving. {saved} is a formatted list of the index labels that saved."
+  },
+  "editorSession.unreachable": {
+    "message": "Couldn't reach Exhibit. Try again.",
+    "description": "Error shown when the browser could not reach the Exhibit server at all, in place of the browser's own network error wording."
   },
   "sessionPreparation.timeout": {
     "message": "The agent took too long to start. Send your message again.",
@@ -1425,7 +1441,7 @@
     "description": "In the duplicate dialog. Submit button after an error."
   },
   "assets.deleteConfirm": {
-    "message": "Delete {sourceUrl}?\n\nThis cannot be undone. If the artifact still loads that file, it will stop working. Shared and downloaded copies lose it too.",
+    "message": "Delete {sourceUrl}?\n\nThis cannot be undone. Shared and downloaded copies that use this file may stop working.",
     "description": "Browser confirmation before deleting a stored file on the edit page. {sourceUrl} is the file's original address. Keep the blank line."
   },
   "assets.deleting": {
@@ -2162,8 +2178,8 @@
     "description": "Saved data editor on a tool's edit page. Status."
   },
   "state.deleteError": {
-    "message": "deleting \"{key}\": {status}",
-    "description": "Saved data editor on a tool's edit page. Error detail. {key} is the entry's name; {status} is an HTTP status code."
+    "message": "Couldn't delete \"{key}\". Try again.",
+    "description": "Saved data editor on a tool's edit page. Error when deleting one saved key fails. {key} is the entry's name."
   },
   "state.saveError": {
     "message": "Couldn't save {key}. Try again.",
@@ -2377,6 +2393,18 @@
     "message": "Widget saved. Newer edits are still in your draft.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after saving while the person kept typing."
   },
+  "home.editor.saveFailed": {
+    "message": "Couldn't save the Home Screen widget. Your draft is still here.",
+    "description": "In the Home Screen panel of artifact settings. Error beside the Save button when saving the widget definition fails."
+  },
+  "home.editor.fixJsonError": {
+    "message": "Fix the JSON error in Definition JSON.",
+    "description": "In the Home Screen panel of artifact settings. Error beside the Check button when the server reports the definition JSON is invalid."
+  },
+  "home.editor.checkFailed": {
+    "message": "Couldn't check the preview. Your draft is safe. Try again.",
+    "description": "In the Home Screen panel of artifact settings. Error beside the Check button when checking the preview fails for a server or network reason rather than invalid JSON."
+  },
   "home.editor.saving": {
     "message": "Saving…",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while saving."
@@ -2532,6 +2560,18 @@
   "actionSettings.approved": {
     "message": "Actions approved.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Confirmation after the owner approved the tool’s actions."
+  },
+  "actionSettings.accessSaved": {
+    "message": "Access saved.",
+    "description": "In the App actions panel of artifact settings. Confirmation after Save access applied already-approved access choices."
+  },
+  "actionSettings.conflict": {
+    "message": "Actions changed elsewhere. Reload, then try again.",
+    "description": "In the App actions panel of artifact settings. Error when the actions changed on the server since this page loaded."
+  },
+  "actionSettings.choicesDropped": {
+    "message": "Those access choices no longer apply, so they were dropped.",
+    "description": "In the App actions panel of artifact settings. Shown once when ticked access choices belonged to actions or grants that a refresh no longer offers."
   },
   "actionSettings.paused": {
     "message": "Actions paused.",
@@ -2796,10 +2836,6 @@
     "message": "Item {index}",
     "description": "Label for a saved-data list item used as a field name. {index} is the item's 1-based position."
   },
-  "home.editor.invalidJson": {
-    "message": "Home Screen JSON is invalid. Check the definition.",
-    "description": "In the Home Screen panel of a tool’s settings page. Fixed sentence beside the Check button when the widget definition JSON fails to check. The parser's detail appears beside the editor instead."
-  },
   "home.editor.replaceDraftConfirm": {
     "message": "Replace your draft with this layout? Your current draft will be lost.",
     "description": "Browser confirmation in the Home Screen panel when the owner chooses a layout while a draft definition exists."
@@ -2815,9 +2851,5 @@
   "state.recordPositioned": {
     "message": "{title} ({position})",
     "description": "Accessible name for a saved-data record whose title another record in the same list shares. {title} is the record's identifying text; {position} is its 1-based position in the list."
-  },
-  "actionSettings.pending": {
-    "message": "Access changes pending.",
-    "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied. Also the header Save explanation for those choices."
   }
 }

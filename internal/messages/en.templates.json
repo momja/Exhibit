@@ -1973,7 +1973,7 @@
     "description": "On a tool's edit page. Accessible label of the hidden file input for that ZIP."
   },
   "templates.edit.importHelp": {
-    "message": "Import replaces all saved data and unsaved edits.",
+    "message": "Import replaces saved data and discards unsaved data edits.",
     "description": "On a tool's edit page. Help under the Import button for saved data."
   },
   "templates.edit.importSavedAria": {
@@ -2065,7 +2065,7 @@
     "description": "On a tool's edit page. Heading of the tags section."
   },
   "templates.edit.themeHelp": {
-    "message": "Shared and downloaded copies too.",
+    "message": "Shared and downloaded copies use this theme too.",
     "description": "One line under the theme picker in artifact settings. The artifact's chosen theme also applies to copies of the artifact that were shared with other people or downloaded."
   },
   "templates.edit.themeLabel": {
@@ -2109,7 +2109,7 @@
     "description": "On a tool's edit page. Heading of the version history section."
   },
   "templates.edit.versionsHelp": {
-    "message": "Restoring also replaces saved data. The current version stays in history.",
+    "message": "Restoring replaces code, widgets and saved data. The current version stays in history.",
     "description": "Help at the top of the versions section in artifact settings, warning what a restore replaces."
   },
   "templates.edit.widgetHtml": {
@@ -2117,7 +2117,7 @@
     "description": "On a tool's edit page. Label of the glance source field."
   },
   "templates.edit.widgetPreview": {
-    "message": "The gallery card can show saved data. Tap it to open the artifact.",
+    "message": "This read-only preview can show saved data. Select the card to open the artifact.",
     "description": "Help under the gallery glance preview in artifact settings. A glance may display the artifact's saved data."
   },
   "templates.editOrigins.allow": {
@@ -2177,7 +2177,7 @@
     "description": "Button in that dialog that stays in the editor."
   },
   "templates.editVersionRows.leaveBody": {
-    "message": "Leaving without saving discards your edits.",
+    "message": "Leaving discards your remaining unsaved edits. Changes already saved will stay.",
     "description": "Explanation in that dialog."
   },
   "templates.editVersionRows.leaveTitle": {
@@ -3764,7 +3764,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Who may run one action: only the tool itself."
   },
   "templates.actionSettings.approvalNote": {
-    "message": "Approving permanently turns off direct edits to saved data. Forms must save through actions.",
+    "message": "Direct editing is permanently locked. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Warning before the first approval."
   },
   "templates.actionSettings.approve": {
@@ -3800,7 +3800,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Status beside the title when approved actions are paused."
   },
   "templates.actionSettings.protected": {
-    "message": "Direct editing is locked. You can still import a backup or restore a version.",
+    "message": "Direct editing is permanently locked. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Note when direct edits to saved data are turned off."
   },
   "templates.actionSettings.removesRecord": {
@@ -3972,7 +3972,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Follows a sentence explaining why the AI agent cannot write the widget."
   },
   "templates.home.editorIntro": {
-    "message": "Show saved data on an iPhone or iPad.",
+    "message": "Show saved data on your iPhone or iPad Home Screen.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the library. A glance is the read-only preview on a gallery card."
   },
   "templates.home.editorTitle": {
@@ -3984,7 +3984,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
   },
   "templates.home.generateNote": {
-    "message": "May use your agent allowance.",
+    "message": "Only changes the saved widget. May use your agent allowance.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the Generate button. The allowance is the person’s spending limit for the AI agent."
   },
   "templates.home.guideApp": {
@@ -4008,7 +4008,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that keeps the person’s unsaved changes."
   },
   "templates.home.layoutHelp": {
-    "message": "Match its keys and fields to your saved data.",
+    "message": "After choosing, edit the JSON to match your saved data's keys.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help beside the example layouts."
   },
   "templates.home.manageSchedules": {
@@ -4116,7 +4116,7 @@
     "description": "Marker beside a settings row whose section has edits that are not saved yet."
   },
   "templates.edit.featuresHint": {
-    "message": "Off asks first.",
+    "message": "When off, the artifact asks before using a feature.",
     "description": "Line above the feature switches in artifact permissions, telling the owner what off means."
   },
   "templates.edit.cardGlance": {
@@ -4124,16 +4124,20 @@
     "description": "Heading of the gallery glance section in artifact settings. The glance is the read-only preview on the artifact's gallery card."
   },
   "templates.actionSettings.agentAccessNote": {
-    "message": "Use Approve actions to apply access.",
+    "message": "Approving also applies these choices.",
     "description": "Help under the Agent access heading in the App actions panel, before the actions are approved. The button is named Approve actions."
   },
   "templates.settingsNav.label": {
     "message": "Artifact settings",
     "description": "Accessible name of the artifact settings index navigation on the edit page."
   },
-  "templates.edit.assetsTransferHelp": {
-    "message": "The ZIP contains the stored files and a manifest of URLs and types. Import replaces all files.",
-    "description": "One line under the Export and Import buttons in the stored files section of artifact settings."
+  "templates.edit.assetsExportHelp": {
+    "message": "The ZIP includes stored files and a list of their URLs and types.",
+    "description": "On a tool's edit page. Help under the Export button for stored files: what the downloaded ZIP contains."
+  },
+  "templates.edit.assetsImportHelp": {
+    "message": "Import replaces stored files with a ZIP exported from this artifact.",
+    "description": "On a tool's edit page. Help under the Import button for stored files, including when no files are stored yet."
   },
   "templates.edit.newKeyType": {
     "message": "Type of the new key",
@@ -4156,7 +4160,7 @@
     "description": "Intro in the Actions settings once these actions are approved."
   },
   "templates.actionSettings.pending": {
-    "message": "Access changes pending.",
+    "message": "Not applied yet.",
     "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied."
   },
   "templates.edit.widgetRestoreDefault": {
@@ -4180,7 +4184,7 @@
     "description": "One line at the top of the saved data section of a tool's edit page."
   },
   "templates.actionSettings.agentAccessNoteApproved": {
-    "message": "Use Save access to apply changes.",
+    "message": "Save access applies these choices.",
     "description": "Help under the Agent access heading in the App actions panel, once the actions are approved. The button is named Save access."
   },
   "templates.settingsNav.notApplied": {

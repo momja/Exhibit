@@ -96,8 +96,12 @@ gallery navigation.
   For [long forms](../internal/api/templates/duplicate.tmpl) put a fieldset
   inside the scrolling `.modal-body`. A fieldset itself may refuse to scroll.
 - Register editor sections with [editor-session.js](../web/gallery/editor-session.js)
-  using `isDirty`, `save` and `discard`. Return `true` only on save success.
-  Call `editorChanged()` for updates without an input event. Edits made
+  using `isDirty`, `save` and `discard`. `save` returns `true` on success,
+  a failure outcome `{message, focus}` captured when it fails, or a
+  `{pending: true, message}` outcome for work its own button must finish;
+  the session turns that one outcome into the header report and focus
+  landing, so sections never read a shared status element back. Call
+  `editorChanged()` for updates without an input event. Edits made
   during a save stay dirty.
 
 ## Testing
