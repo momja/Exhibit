@@ -136,7 +136,7 @@ test('a stale validation response is dropped; a fresh one reports once by Check'
   targets.sourceTarget.value = '{"title":"Draft"}';
   controller.request = async () => { const e = new Error('duplicate key "schema"'); e.status = 422; throw e; };
   await controller.validate();
-  assert.equal(targets.checkIssueTarget.textContent, 'Fix the JSON error in Definition JSON.');
+  assert.equal(targets.checkIssueTarget.textContent, 'Fix the error in Definition JSON, then save.');
   assert.equal(targets.checkIssueTarget.hidden, false);
   assert.equal(targets.definitionIssueTarget.textContent, 'duplicate key "schema"', 'parser detail sits beside the editor');
   assert.equal(targets.statusTarget.textContent, '', 'the error is printed once, not also in the status line');
@@ -213,7 +213,7 @@ test('a validation save failure points at Definition JSON with the parser detail
   targets.sourceTarget.value = '{"title":}';
   controller.request = async () => { const e = new Error('bad json at line 1'); e.status = 422; throw e; };
   const outcome = await controller.save();
-  assert.equal(outcome.message, 'Fix the JSON error in Definition JSON.');
+  assert.equal(outcome.message, 'Fix the error in Definition JSON, then save.');
   assert.equal(targets.definitionIssueTarget.textContent, 'bad json at line 1');
   assert.equal(targets.definitionIssueTarget.hidden, false);
   const focus = outcome.focus();

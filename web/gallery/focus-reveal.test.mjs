@@ -46,3 +46,21 @@ test('a control in a hidden container falls back to the visible heading, not the
   assert.equal(reveal.focusAndReveal(trigger), true);
   assert.equal(page.document.activeElement, heading);
 });
+
+test('recoverFocus does not steal focus from a person typing elsewhere', async () => {
+  const { page, reveal, visible } = await setup();
+  const typing = visible(page.byId('title'));
+  const button = visible(page.byId('home-save'));
+  typing.focus();
+  assert.equal(page.document.activeElement, typing);
+  assert.equal(reveal.recoverFocus(button, null, button), false, 'a finishing operation leaves the typist alone');
+  assert.equal(page.document.activeElement, typing);
+});
+
+test('recoverFocus returns focus when the starter lost it to the operation', async () => {
+  const { page, reveal, visible } = await setup();
+  const button = visible(page.byId('home-screen-title'));
+  // Nothing holds focus: the disabled starter dropped it to <body>.
+  assert.equal(reveal.recoverFocus(button, null, button), true);
+  assert.equal(page.document.activeElement, button);
+});

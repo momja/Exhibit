@@ -19,6 +19,8 @@ async function setup(apiFetch) {
   const grants = [{ value: 'g1', checked: true }, { value: 'g2', checked: false }];
   const summary = { dataset: { artifact: 'a1', source: 'rev1', approval: 'gen1' }, isConnected: true };
   const status = { textContent: '' };
+  const dropped = { textContent: '', hidden: true };
+  const retry = { hidden: true };
   const pending = { hidden: true };
   const access = { disabled: false };
   const element = {
@@ -32,12 +34,12 @@ async function setup(apiFetch) {
   element.grantBoxes = grants;
   Object.defineProperty(controller, 'element', { value: element });
   Object.assign(controller, {
-    summaryTarget: summary, statusTarget: status, pendingTarget: pending, accessTarget: access,
-    hasStatusTarget: true, hasPendingTarget: true, hasAccessTarget: true,
+    summaryTarget: summary, statusTarget: status, pendingTarget: pending, accessTarget: access, droppedTarget: dropped, retryTarget: retry,
+    hasStatusTarget: true, hasPendingTarget: true, hasAccessTarget: true, hasDroppedTarget: true, hasRetryTarget: true,
   });
   controller.connect();
   controller.summaryTargetConnected(summary);
-  return { controller, modify, grants, summary, status, pending, element, access, page, session };
+  return { controller, modify, grants, summary, status, pending, dropped, retry, element, access, page, session };
 }
 
 const tick = async (element) => {
@@ -129,7 +131,7 @@ test('own-button sections are asked last, whatever the registration order', asyn
 });
 
 test('choices for grants that no longer exist are dropped once, not left pending forever', async () => {
-  const { controller, grants, pending, status, summary } = await setup();
+  const { controller, grants, pending, status, dropped, retry, summary } = await setup();
   grants[1].checked = true;
   controller.syncPending();
   assert.equal(pending.hidden, false);
@@ -139,7 +141,9 @@ test('choices for grants that no longer exist are dropped once, not left pending
   controller.summaryTargetConnected(summary);
   assert.equal(controller.pendingChoices, null, 'the vanished grant takes its pending choice with it');
   assert.equal(pending.hidden, true);
-  assert.equal(status.textContent, 'Your unapplied access choices were removed because the actions changed.', 'the drop is said once, beside the controls');
+  assert.equal(dropped.textContent, 'An agent is no longer available. Its access choice was removed.', 'the drop is said once, beside the heading');
+  assert.equal(dropped.hidden, false);
+  assert.equal(status.textContent, '', 'not repeated at the foot of the panel');
 });
 
 test('applying choices clears the kept header report for good: a later tick does not revive it', async () => {
@@ -164,6 +168,7 @@ test('applying choices clears the kept header report for good: a later tick does
 test('with no Actions section left to show it in, the dropped notice is the page-level message', async () => {
   const { controller, session } = await setup();
   controller.hasStatusTarget = false;
+  controller.hasDroppedTarget = false;
   controller.announceDropped();
   assert.equal(session.editorSaveStatus().notice,
     'Your unapplied access choices were removed because the actions changed.',
@@ -178,4 +183,30 @@ test('a new pending tick clears the previous approval confirmation', async () =>
   grants[1].checked = true;
   controller.syncPending();
   assert.equal(status.textContent, '', 'the stale confirmation does not sit over unapplied choices');
+});
+
+test('a failed Actions refresh keeps the pending choices, releases the lock and offers Retry', async () => {
+  const { controller, grants, status, retry, element } = await setup();
+  grants[1].checked = true;
+  controller.syncPending();
+  let released = false;
+  controller.pendingUnlock = () => { released = true; };
+  controller.refreshContext = 'approved';
+  const afterRequest = element._listeners['htmx:after:request'][0];
+  const finallyRequest = element._listeners['htmx:finally:request'][0];
+  const prevented = { value: false };
+  afterRequest({ detail: { ctx: { response: { status: 503 }, hx: {} } }, preventDefault() { prevented.value = true; } });
+  assert.equal(prevented.value, true, 'the 503 fragment never swaps in as if it were policy');
+  finallyRequest({ detail: { ctx: { status: 'issuing', response: { status: 503 } } } });
+  assert.equal(released, true, 'the freeze is released on failure');
+  assert.equal(controller.pendingChoices.grants.join(','), 'g1,g2', 'the pending choice is still here');
+  assert.equal(status.textContent, "Actions approved. Couldn't refresh this section. Try again.");
+  assert.equal(retry.hidden, false, 'Retry is offered');
+  // An aborted refresh (transport error) takes the same path.
+  controller.refreshContext = null;
+  status.textContent = '';
+  element._listeners['htmx:error'][0]({});
+  finallyRequest({ detail: { ctx: { status: 'error: TypeError' } } });
+  assert.equal(status.textContent, "Couldn't refresh Actions. Your access choices are still here.");
+  assert.equal(controller.pendingChoices.grants.join(','), 'g1,g2');
 });

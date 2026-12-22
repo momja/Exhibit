@@ -312,12 +312,16 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 	require.Equal(t, 204, put.Code, put.Body.String())
 	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
 	page.wait(`!!document.querySelector('#action-protected')`)
+	// Round 6 (B3): the stranded draft stays visible as read-only text
+	// labelled not saved, below the confirmed server value.
 	page.wait(`document.querySelector('#state-panel').textContent.includes('server value') &&
-		!document.querySelector('#state-panel').textContent.includes('DRAFT VALUE')`)
+		document.querySelector('#state-panel').textContent.includes('DRAFT VALUE') &&
+		document.querySelector('#state-panel').textContent.includes('Not saved')`)
 	// Discard stays available, with a clear message, and the server
 	// value was never replaced by the draft.
 	page.wait(`(() => { const c = document.getElementById('state-cancel'); return c && !c.hidden && c.getClientRects().length > 0; })()`)
-	require.Contains(t, page.text("#state-status"), "protected")
+	require.Contains(t, page.text("#state-status"), "Saved data is now protected, so these edits can't be saved. Copy what you need, then discard them.")
+	require.Contains(t, page.text("[data-unsaved-changes-target=\"saveMessageText\"]"), "Saved data is now protected, so these edits can't be saved.")
 	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id2)
 	require.NoError(t, err)
 	require.Equal(t, `"server value"`, state["demo"])

@@ -173,3 +173,27 @@ test('pending access choices are reported only once everything else saved', asyn
   assert.equal(await session.saveEditorChanges(), false);
   assert.match(session.editorSaveStatus().issue, /^Saved: Title\. Apply access changes in Actions\.$/);
 });
+
+test('while frozen, the freeze message outranks an older issue and the issue returns after', async () => {
+  const { session } = await setup();
+  section(session, 'state', {
+    label: 'Saved data',
+    save: () => ({ message: 'key "note" was refused. Try again.', focus: () => null }),
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.match(session.editorSaveStatus().shown, /key "note" was refused/);
+  const unlock = session.lockEditorSave({ freeze: 'Restoring version 3\u2026' });
+  assert.equal(session.editorSaveStatus().shown, 'Restoring version 3\u2026', 'the running freeze speaks while it runs');
+  unlock();
+  assert.match(session.editorSaveStatus().shown, /key "note" was refused/, 'the older issue returns afterwards');
+});
+
+test('a standalone failure reason is reported whole, with no section wrapper', async () => {
+  const { session } = await setup();
+  section(session, 'artifact', {
+    label: 'Permissions',
+    save: () => ({ message: "Couldn't reset the block on https://x.example. Try again.", standalone: true, focus: () => null }),
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.equal(session.editorSaveStatus().issue, "Couldn't reset the block on https://x.example. Try again.");
+});
