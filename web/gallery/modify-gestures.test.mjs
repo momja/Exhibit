@@ -195,3 +195,13 @@ for (const [split, profile] of Object.entries(SPLITS)) {
     }
   });
 }
+
+test('a flat ring along a full-width row is a circle, and an underline is not', () => {
+  const ring = (width, height) => Array.from({ length: 80 }, (_, i) => {
+    const angle = TAU * i / 80;
+    return { x: 500 + width / 2 * Math.cos(angle), y: 200 + height / 2 * Math.sin(angle) };
+  });
+  const gesture = points => geometry.classifyStrokes([geometry.strokeOf(points)]).gesture;
+  assert.equal(gesture(ring(900, 34)), 'circle');
+  assert.notEqual(gesture(ring(900, 8)), 'circle');
+});

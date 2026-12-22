@@ -21,6 +21,8 @@ function scene(populate, { width = 450, height = 400, devicePixelRatio = 1, pict
   function element(id, rect, parentElement, tagName = 'DIV') {
     const node = {
       id, nodeType: 1, tagName, parentElement, children: [], classList: [], textContent: id,
+      // A leaf with words shows only them; any other element paints its box.
+      get childNodes() { return node.words ? [{ nodeType: 3, data: id, box: node.words }] : node.children; },
       getBoundingClientRect: () => rect,
       contains(other) {
         for (; other; other = other.parentElement) if (other === node) return true;
@@ -53,6 +55,10 @@ function scene(populate, { width = 450, height = 400, devicePixelRatio = 1, pict
   const window = { parent, innerWidth: width, innerHeight: height, devicePixelRatio, addEventListener: (_, handler) => handlers.push(handler) };
   const document = {
     body, documentElement,
+    createRange() {
+      let text;
+      return { selectNodeContents(node) { text = node; }, getBoundingClientRect: () => text.box };
+    },
     createElement(tag) {
       if (picture.createElement) return picture.createElement(tag);
       assert.equal(tag, 'canvas');
@@ -70,7 +76,10 @@ function scene(populate, { width = 450, height = 400, devicePixelRatio = 1, pict
       });
     },
   };
-  const getComputedStyle = picture.getComputedStyle ?? (node => ({ visibility: node.visibility ?? 'visible', opacity: '1' }));
+  const getComputedStyle = picture.getComputedStyle ?? (node => ({
+    visibility: node.visibility ?? 'visible', opacity: '1', overflow: 'visible', boxShadow: 'none', backgroundImage: 'none',
+    backgroundColor: node.words || node.unpainted ? 'rgba(0, 0, 0, 0)' : 'white',
+  }));
   runInNewContext(script, { window, document, getComputedStyle, performance, setTimeout, clearTimeout, ...picture.globals });
   return {
     get pictureSource() { return pictureSource; },
@@ -250,28 +259,60 @@ test('lasso names the image or the whole figure according to whether the caption
   assert.deepEqual(targets(captureEllipse(frame, 200, 330, 200, 182)), ['figure']);
 });
 
-test('a nearly enclosed wrapper loses when a visible child is left out', () => {
-  const rowWith = omitted => scene(add => {
-    const row = add('row', box(20, 100, 360, 60));
-    add('chosen', box(27, 108, 260, 44), row, 'BUTTON');
-    if (omitted) add('omitted', box(340, 108, 32, 44), row, 'BUTTON').visibility = omitted;
-  });
-  const whole = captureEllipse(rowWith(false), 169, 130, 170, 96);
-  assert.deepEqual(targets(whole), ['row']);
-  assert.ok(whole.elements[0].coverage >= 0.8);
-  assert.deepEqual(targets(captureEllipse(rowWith('visible'), 169, 130, 170, 96)), ['chosen']);
-  assert.deepEqual(targets(captureEllipse(rowWith('hidden'), 169, 130, 170, 96)), ['row']);
-});
-
-test('a notch that leaves out a child near a corner keeps the wrapper from winning', () => {
-  const frame = scene(add => {
+test('a notch that leaves out a visible child keeps the wrapper from winning', () => {
+  const frameWith = visibility => scene(add => {
     const wrapper = add('wrapper', box(40, 40, 320, 320));
     add('chosen', box(60, 70, 160, 80), wrapper);
-    add('omitted', box(265, 260, 30, 30), wrapper);
+    add('omitted', box(265, 260, 30, 30), wrapper).visibility = visibility;
   });
   const notch = polygon([40, 40], [360, 40], [360, 360], [305, 360], [305, 245],
     [255, 245], [255, 360], [40, 360]);
-  assert.deepEqual(targets(frame.capture(box(40, 40, 320, 320), notch)), ['chosen']);
+  const capture = visibility => targets(frameWith(visibility).capture(box(40, 40, 320, 320), notch));
+  assert.deepEqual(capture('visible'), ['chosen']);
+  assert.deepEqual(capture('hidden'), ['wrapper']);
+});
+
+test('a ring that stops short of the last child names the ones it holds', () => {
+  const frame = scene(add => {
+    const row = add('row', box(20, 100, 360, 60));
+    add('chosen', box(27, 108, 260, 44), row, 'BUTTON');
+    add('omitted', box(340, 108, 32, 44), row, 'BUTTON');
+  });
+  assert.deepEqual(targets(captureEllipse(frame, 169, 130, 170, 96)), ['chosen']);
+});
+
+test('a ring around short text in a full-width block names that text alone', () => {
+  const frame = scene(add => {
+    const card = add('card', box(16, 40, 418, 120));
+    add('title', box(32, 56, 386, 24), card, 'H3').words = box(32, 58, 90, 20);
+    add('text', box(32, 88, 386, 20), card, 'P').words = box(32, 90, 340, 16);
+  });
+  const reply = captureEllipse(frame, 77, 68, 58, 22);
+  assert.deepEqual(targets(reply), ['title']);
+  assert.equal(reply.elements[0].coverage, 1);
+});
+
+test('a ring around a row names the row, even when its ends are clipped', () => {
+  const frame = scene(add => {
+    const list = add('list', box(16, 40, 418, 180), undefined, 'UL');
+    for (let i = 0; i < 3; i++) {
+      const row = add('row-' + i, box(16, 40 + 60 * i, 418, 60), list, 'LI');
+      row.unpainted = true;
+      add('date-' + i, box(30, 60 + 60 * i, 70, 20), row, 'SPAN');
+      add('note-' + i, box(130, 50 + 60 * i, 150, 40), row, 'SPAN');
+      add('delete-' + i, box(392, 58 + 60 * i, 24, 24), row, 'BUTTON');
+    }
+  });
+  assert.deepEqual(targets(captureEllipse(frame, 223, 130, 210, 34)), ['row-1']);
+});
+
+test('two rows of a list that runs off the screen are not the whole list', () => {
+  const frame = scene(add => {
+    const list = add('list', box(16, 280, 418, 1200), undefined, 'UL');
+    for (let i = 0; i < 20; i++) add('row-' + i, box(16, 280 + 60 * i, 418, 60), list, 'LI');
+  });
+  assert.deepEqual(targets(frame.capture(box(8, 274, 434, 126),
+    polygon([10, 276], [440, 276], [440, 400], [10, 400]))), ['row-0', 'row-1']);
 });
 
 test('an ellipse around a dense grid can clip its corners and still name the grid', () => {
@@ -410,20 +451,25 @@ test('malformed outlines yield no targets and the message remains origin and sou
 // depend on the machine running the test.
 test('picture work stops during style copying and still replies with the target', () => {
   let now = 0, styled = 0;
-  let serialized = false;
+  let cloned = false, serialized = false;
   const frame = scene(add => {
     const card = add('card', box(30, 60, 300, 240));
     for (let i = 0; i < 30; i++) add('row-' + i, box(40, 70 + i * 7, 280, 7), card);
-    card.cloneNode = () => ({
-      children: card.children.map(() => ({ children: [], setAttribute() {} })),
-      setAttribute() {},
-      style: { setProperty() {} },
-    });
+    card.cloneNode = () => {
+      cloned = true;
+      return {
+        children: card.children.map(() => ({ children: [], setAttribute() {} })),
+        setAttribute() {},
+        style: { setProperty() {} },
+      };
+    };
   }, { picture: {
     getComputedStyle() {
-      now += 100;
-      styled++;
-      return [];
+      if (cloned) {
+        now += 100;
+        styled++;
+      }
+      return Object.assign([], { visibility: 'visible', opacity: '1', backgroundColor: 'white' });
     },
     globals: {
       performance: { now: () => now },
