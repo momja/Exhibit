@@ -6,6 +6,12 @@ export function apiFetch(path, options) {
   return window.apiFetch(path, options);
 }
 
+// Do not follow a login redirect as if it were an authenticated response.
+export function lostViewer(response) {
+  return response.type === 'opaqueredirect' || response.redirected ||
+    [401, 403, 404].includes(response.status);
+}
+
 export function apiEventSource(path, ticket) {
   return window.apiEventSource(path, ticket);
 }

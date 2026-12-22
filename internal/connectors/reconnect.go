@@ -10,13 +10,17 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
+// ReviewHandoff routes a built-in suggestion back to the artifact's review.
+// Like a draft marker, it conveys no authorization and is never a URL.
+const ReviewHandoff = "review"
+
 // SetupContext is a server-validated destination and optional existing account.
 // It travels inside the browser-bound authentication flow, never in a callback
 // redirect URL supplied by the provider.
 type SetupContext struct {
 	RequestID string       `json:"request_id,omitempty"`
 	Review    *SetupReview `json:"review,omitempty"`
-	// Handoff identifies a tab-local draft. It conveys no authorization.
+	// Handoff identifies a tab-local draft or the artifact review.
 	Handoff      string `json:"handoff,omitempty"`
 	ArtifactID   string `json:"artifact_id,omitempty"`
 	ConnectionID string `json:"connection_id,omitempty"`
@@ -63,7 +67,8 @@ func (s *Service) validateSetup(ctx context.Context, ownerID int64, setup SetupC
 		}
 		return binding, nil
 	}
-	if setup.Handoff != "" && (setup.ArtifactID == "" || len(setup.Handoff) != 36 || uuid.Validate(setup.Handoff) != nil) {
+	if setup.Handoff != "" && (setup.ArtifactID == "" || (setup.Handoff != ReviewHandoff &&
+		(len(setup.Handoff) != 36 || uuid.Validate(setup.Handoff) != nil))) {
 		return nil, ErrInvalid
 	}
 	if setup.ArtifactID == "" {

@@ -108,9 +108,9 @@ func TestNetworkWarningsAndConnectionRequestsSlotIntoTheModifyConversation(t *te
              hx-get="/partials/network-warnings?artifact=`+id+`"
              hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"
              hx-swap="innerHTML" hx-sync="this:replace"`)
-	assert.Contains(t, page, `id="agent-connection-requests" class="modify-notice-slot"
+	assert.Contains(t, page, `id="agent-connection-requests" class="modify-notice-slot" data-connections-target="requestList"
              hx-get="/partials/agent-connection-requests?artifact=`+id+`"
-             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body, connections:resume"
              hx-swap="innerHTML" hx-sync="this:replace"`)
 
 	// Inside the live conversation, after the transcript, so a notice never

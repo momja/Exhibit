@@ -54,6 +54,7 @@ type connectionPageView struct {
 	Advanced         bool
 	CustomEnabled    bool
 	BaseURL          string
+	RepairBaseURL    string
 	AdvancedURL      string
 	WorkspaceURL     string
 	SelectedProvider string
@@ -80,6 +81,7 @@ type connectionPageView struct {
 	Requests         []accessRequest
 	ReviewRequest    *store.ArtifactConnectionRequest
 	ArtifactReview   *artifactConnectionReview
+	ReviewURL        string
 	ReplacementKey   string
 	ExpiredRequest   bool
 	Warnings         []scanner.Warning
@@ -226,7 +228,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			if requestErr != nil {
 				return v, requestErr
 			}
-			v.Requests = v.Directory.suggestions(v.loc, requests, v.Connections, v.Grants)
+			v.Requests = v.Directory.suggestions(v.loc, requests, v.Connections, v.Grants, "")
 		}
 		if v.IsOwner && !reviewingSetup && r.URL.Query().Get("connection") != "" {
 			body, err := ro.readBlobString(r.Context(), v.Artifact.SourceBlobID)
@@ -256,6 +258,9 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 		err = ro.prepareReplacement(r, &v)
 		return v, err
 	}
+	if v.IsOwner && q.Get("handoff") == connectors.ReviewHandoff {
+		v.returnToReview("connections")
+	}
 	// Older Review links may have a return marker but no service binding.
 	fromChat := q.Get("handoff") != "" && v.Setup != nil && !v.SetupFailed && v.Reconnect == nil
 	if id := q.Get("request"); id != "" || fromChat {
@@ -264,6 +269,17 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 			v.ExpiredRequest = true
 			return v, nil
 		}
+	}
+	// A saved account can become inactive after the Review link was
+	// rendered. Keep the verified suggestion on each step of its repair,
+	// without adding it to ordinary directory links or cancellation.
+	v.RepairBaseURL = v.BaseURL
+	if v.ReviewRequest != nil || v.ReviewURL != "" {
+		setup := connectors.SetupContext{ArtifactID: v.Artifact.ID, Handoff: q.Get("handoff")}
+		if v.ReviewRequest != nil {
+			setup.RequestID = v.ReviewRequest.ID
+		}
+		v.RepairBaseURL = connectionSetupURL(setup, url.Values{})
 	}
 	if q.Get("reconnect") != "" && v.Reconnect == nil {
 		if !v.SetupFailed || v.Setup == nil {
@@ -277,7 +293,7 @@ func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error
 	} else if q.Get("connected") != "" && v.Preview != nil && !v.Preview.RecoveryRequired {
 		v.Notice = messages.Text(requestLocale(r), "server.api.connectionsPage.connected")
 	}
-	if v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced {
+	if v.ReviewURL == "" && (v.Setup != nil || v.Reconnect != nil || v.Preview != nil || v.Advanced) {
 		v.Header.Back = &appHeaderBack{URL: v.BaseURL, Label: messages.Text(requestLocale(r), "server.api.connectionsPage.back")}
 	}
 	err = ro.prepareReplacement(r, &v)

@@ -54,7 +54,7 @@ func TestConnectorCostCountersAreOperatorOnlyAndSurviveDisabledEngines(t *testin
 				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 				if base == "/connections" {
 					assert.Contains(t, w.Body.String(), `id="connection-workspace"`)
-					assert.Contains(t, w.Body.String(), `hx-trigger="exhibit:connections-changed from:body"`)
+					assert.Contains(t, w.Body.String(), `hx-trigger="exhibit:connections-changed from:body, connections:resume"`)
 				}
 				for _, text := range []string{"operator-provider", "other-provider", "Operator only", "/api/admin/connector-usage"} {
 					if tc.visible {

@@ -175,9 +175,9 @@
              hx-get="/partials/network-warnings?artifact={{.ID | urlquery}}"
              hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"
              hx-swap="innerHTML" hx-sync="this:replace"></div>
-        <div id="agent-connection-requests" class="modify-notice-slot"
+        <div id="agent-connection-requests" class="modify-notice-slot" data-connections-target="requestList"
              hx-get="/partials/agent-connection-requests?artifact={{.ID | urlquery}}"
-             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body"
+             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body, connections:resume"
              hx-swap="innerHTML" hx-sync="this:replace"></div>
       </div>
     </div>

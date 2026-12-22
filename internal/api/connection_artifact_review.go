@@ -13,13 +13,20 @@ import (
 // conversation, even if a tab still has a draft for the same service.
 type artifactConnectionReview struct {
 	connectors.SetupReview
-	ReturnURL string
-	Request   accessRequest
+	Request accessRequest
+}
+
+func (v *connectionPageView) returnToReview(id string) {
+	v.ReviewURL = "/artifacts/" + url.PathEscape(v.Artifact.ID)
+	if id != "" {
+		v.ReviewURL += "?review_access=" + url.QueryEscape(id)
+	}
+	v.Header.Back.URL = v.ReviewURL
 }
 
 func (v connectionPageView) CancelURL() string {
-	if v.ArtifactReview != nil {
-		return v.ArtifactReview.ReturnURL
+	if v.ReviewURL != "" {
+		return v.ReviewURL
 	}
 	return v.BaseURL
 }
@@ -45,11 +52,12 @@ func (ro *Router) reviewServiceIdentity(provider string) string {
 }
 
 func (v *connectionPageView) prepareArtifactReview(q url.Values, setup *store.ArtifactSetup, fingerprint string) {
-	review := &artifactConnectionReview{ReturnURL: "/artifacts/" + url.PathEscape(v.Artifact.ID)}
+	review := &artifactConnectionReview{}
+	var id string
 	if setup != nil {
-		review.ReturnURL += "?review_access=" + url.QueryEscape(setup.ID)
+		id = setup.ID
 	}
-	v.Header.Back.URL = review.ReturnURL
+	v.returnToReview(id)
 	v.ArtifactReview, v.ExpiredRequest = review, true
 	v.Preview, v.Reconnect = nil, nil
 	v.AgentEnabled = false

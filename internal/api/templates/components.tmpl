@@ -103,7 +103,7 @@
        hx-swap="innerHTML">{{template "capabilityPopover" .Capability}}</div>
 </div>
 <div class="pip-popup pip-menu action-menu" id="pip-menu" hidden>
-  {{if .ReviewAccess}}<button type="button" id="review-access-open" aria-haspopup="dialog" aria-controls="access-review" data-action="access-review#open"><i class="ph ph-shield-check" aria-hidden="true"></i> {{msg "templates.accessReview.heading"}}</button>{{end}}
+  {{if .CanReview}}<button type="button" id="review-access-open"{{if not .ReviewAccess}} hidden{{end}} aria-haspopup="dialog" aria-controls="access-review" data-action="access-review#open"><i class="ph ph-shield-check" aria-hidden="true"></i> {{msg "templates.accessReview.heading"}}</button>{{end}}
   {{if or .HasHome (not .ReadOnly)}}<button type="button" aria-haspopup="dialog" data-action="floating-header#home" id="home-install"><i class="ph ph-squares-four" aria-hidden="true"></i> <span>{{msg "templates.common.homeScreen"}}<small class="action-menu-help" data-home-status>{{if .HasHome}}{{msg "templates.common.homeAvailable"}}{{else}}{{msg "templates.common.homeCreate"}}{{end}}</small></span></button>{{end}}
   <button type="button" id="direct-open-toolbar"{{if .ConnectionProtected}} disabled title="{{msg "templates.common.connectedDataUnavailable"}}"{{end}}><i class="ph ph-arrow-square-out" aria-hidden="true"></i> {{if .ConnectionProtected}}{{msg "templates.common.connectedPreviewOnly"}}{{else}}{{msg "templates.common.openInNewTab"}}{{end}}</button>
   {{if or .RelayEnabled .ConnectionProtected}}<a href="/connections?artifact={{.ID}}"><i class="ph ph-plugs-connected" aria-hidden="true"></i> {{if .RelayEnabled}}{{msg "templates.common.connections"}}{{else}}{{msg "templates.common.savedData"}}{{end}}</a>{{end}}

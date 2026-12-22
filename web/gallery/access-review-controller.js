@@ -1,16 +1,11 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { apiFetch } from './api-module.js';
+import { apiFetch, lostViewer } from './api-module.js';
+import { visibleSuggestion } from './connection-requests.js';
 import { eventScope } from './event-scope.js';
 import { modalFor } from './modal.js';
 import { msg } from './messages.js';
 import { refreshPreview } from './preview-refresh.js';
 import { checkPageSetup, removeReview, reviewActive } from './reviewed-access.js';
-
-// Do not follow a login redirect as if it were a review fragment.
-function lostViewer(response) {
-  return response.type === 'opaqueredirect' || response.redirected ||
-    [401, 403, 404].includes(response.status);
-}
 
 // Only the first review holds the frame. A running tool may have unsaved
 // input, so a later permission change or source edit offers a fresh tab.
@@ -31,11 +26,27 @@ export default class extends Controller {
       else this.suspend();
     });
     if (!this.dialog) return;
+    this.button = this.element.querySelector('#review-access-open');
+    this.suggestions = this.dialog.hasAttribute('data-suggestions');
+    const connectionsChanged = () => {
+      this.connectionsVersion = {};
+      this.check();
+    };
+    this.events.on(document.body, 'exhibit:connections-changed', connectionsChanged);
+    this.events.on(document.body, 'exhibit:connection-requested', connectionsChanged);
+    this.events.on(document, 'connections:refused', () => this.forgetReview());
+    // Native close is non-bubbling. Recheck after any competing prompt,
+    // including one that opened while the foreground check was in flight.
+    this.events.on(document, 'close', () => {
+      if (this.waiting) this.resume();
+    }, true);
     this.modal = modalFor(this.dialog);
     this.events.on(this.dialog, 'modal:before-close', event => this.beforeClose(event));
     this.events.on(this.dialog, 'modal:closed', () => this.finish());
     this.events.on(document, 'prerenderingchange', () => this.present());
     if (!this.held) {
+      // Linking the final suggestion can leave nothing to reopen.
+      this.clearReviewURL();
       this.latestTarget.target = '_blank';
       this.latestTarget.rel = 'noopener noreferrer';
     }
@@ -51,6 +62,7 @@ export default class extends Controller {
   // An account can change in another tab. Keep even an open dialog out of
   // view until a fresh check returns for this visit to the foreground.
   suspend() {
+    this.waiting = false;
     this.visit = null;
     if (this.dialog?.open) {
       this.dialog.inert = true;
@@ -59,8 +71,9 @@ export default class extends Controller {
   }
 
   resume() {
+    this.waiting = false;
     if (this.held && !this.dialog.open) this.present();
-    else this.check();
+    else this.check({ returning: true });
   }
 
   get held() { return Boolean(this.frame.dataset.reviewSrc); }
@@ -69,16 +82,37 @@ export default class extends Controller {
   get rows() { return [...this.content.querySelectorAll('[data-kind]')]; }
   get headers() { return { 'X-Exhibit-State-Channel': this.frame.dataset.artifactChannel }; }
 
-  get canPresent() {
-    return this.held && !this.dialog.open && !this.stale && !document.prerendering && document.visibilityState === 'visible';
+  canPresent() {
+    if (reviewActive(this.dialog) || this.stale || document.prerendering || document.visibilityState !== 'visible') return false;
+    this.waiting = !this.held && !!document.querySelector('dialog[open]');
+    return !this.waiting;
   }
 
-  async present() {
-    if (!this.canPresent) return;
+  newRequests() {
+    // A live conversation can cover an Exhibit suggestion, including one
+    // on a manifest row. It cannot answer a new manifest decision.
+    const shown = new Set();
+    if (!this.held) {
+      for (const row of document.querySelectorAll('#agent-connection-requests [data-connection-request]')) {
+        if (visibleSuggestion(row.querySelector('h3'))) shown.add(row.dataset.connectionRequest);
+      }
+    }
+    return new Set(this.rows
+      .filter(row => row.hasAttribute('data-new') || (row.dataset.unseenRequest && !shown.has(row.dataset.unseenRequest)))
+      .map(row => row.dataset.key));
+  }
+
+  async present(returning = false) {
+    if ((!this.held && !returning) || !this.canPresent()) return;
     // A background tab may still hold the requests another tab answered.
     // Check before opening, then recheck visibility before recording seen.
-    if (!await this.check({ opening: true }) || !this.canPresent) return;
-    this.original = this.resumeValue ? null : new Set(this.rows.filter(row => row.hasAttribute('data-new')).map(row => row.dataset.key));
+    if (!await this.check({ opening: true }) || !this.canPresent()) return;
+    this.original = this.held && this.resumeValue ? null : this.newRequests();
+    if (!this.rows.length || this.original?.size === 0) {
+      if (this.held) this.finish();
+      return;
+    }
+    if (returning) this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
     this.show();
     // Only a foreground dialog counts as seen. Remember that even if the
     // tab is closed without answering. This grants no permissions.
@@ -94,7 +128,7 @@ export default class extends Controller {
     // verify the viewer. Keep the review private until the check returns.
     dialog.dataset.opening = 'true';
     try {
-      if (!await this.check({ opening: true }) || document.querySelector('dialog[open]')) return;
+      if (!await this.check({ opening: true }) || document.querySelector('dialog[open]') || !this.rows.length) return;
       this.original = null;
       this.doneTarget.textContent = this.doneTarget.dataset.doneLabel;
       this.show();
@@ -116,6 +150,20 @@ export default class extends Controller {
     this.dialog.querySelector('h3')?.focus();
   }
 
+  updateSuggestions(pending) {
+    this.suggestions = Boolean(pending);
+    if (this.button) this.button.hidden = !pending && !this.dialog.querySelector('[data-kind]:not([data-connection-request])');
+  }
+
+  dismissed() {
+    this.updateSuggestions(this.content.querySelector('[data-connection-request]'));
+    if (!this.dialog.open || this.dialog.inert) return;
+    this.arrange();
+    const next = this.rows.find(row => !row.hidden);
+    if (!next) this.modal.close();
+    else next.querySelector('h3')?.focus();
+  }
+
   arrange() {
     let hidden = false;
     for (const row of this.rows) {
@@ -123,7 +171,8 @@ export default class extends Controller {
       hidden ||= row.hidden;
     }
     this.allTarget.hidden = !hidden;
-    this.laterTarget.hidden = Boolean(this.changed || !this.held || !this.content.querySelector('[data-unanswered]'));
+    const pending = this.content.querySelector('[data-unanswered]:not([hidden]), [data-connection-request]:not([hidden])');
+    this.laterTarget.hidden = this.changed || !pending || (!this.held && !this.original);
     this.doneTarget.hidden = !this.laterTarget.hidden;
   }
 
@@ -143,8 +192,17 @@ export default class extends Controller {
 
   reviewURL() {
     const url = new URL(location.href);
-    url.searchParams.set('review_access', this.setupValue);
+    url.searchParams.set('review_access', this.setupValue || 'connections');
     return url.href;
+  }
+
+  clearReviewURL() {
+    const url = new URL(location.href);
+    if (url.searchParams.has('review_access')) {
+      url.searchParams.delete('review_access');
+      history.replaceState(history.state, '', url);
+    }
+    return url;
   }
 
   // Removing a review must never run its normal close handler. That would
@@ -156,7 +214,8 @@ export default class extends Controller {
     this.request = null;
     const resume = this.held && this.dialog.open && this.reviewURL();
     removeReview(this.frame, this.dialog);
-    this.element.querySelector('#review-access-open')?.remove();
+    this.element.querySelector('#agent-connection-requests')?.remove();
+    this.button?.remove();
     const reopen = () => {
       if (resume && resume !== location.href) location.replace(resume);
       else location.reload();
@@ -190,13 +249,14 @@ export default class extends Controller {
 
   async beforeClose(event) {
     if (this.dialog.inert || this.denied) { event.preventDefault(); return; }
-    if (this.stale || this.failed || !this.content.querySelector('[data-unanswered]')) return;
+    if (this.stale || this.failed || !this.content.querySelector('[data-unanswered]:not([hidden])')) return;
     event.preventDefault();
     const saved = await this.modal.run(() => this.save('defer', ''));
     if (this.events && saved) this.modal.close();
   }
 
   async save(decision, item) {
+    const connections = this.connectionsVersion;
     const request = this.request = new AbortController();
     const timer = setTimeout(() => request.abort(), 15000);
     try {
@@ -229,9 +289,11 @@ export default class extends Controller {
       clearTimeout(timer);
       if (this.request === request) {
         this.request = null;
-        // The tab may have returned while this write was still in flight.
-        // Check against the saved revision before showing the dialog again.
-        if (this.events && this.dialog?.inert) await this.check();
+        // A tab switch or a concurrent dismissal needs a fresh account
+        // list. Keep the saved consent revision and never replay the write.
+        if (this.events && (this.dialog?.inert || connections !== this.connectionsVersion)) {
+          await this.check({ opening: this.dialog.open });
+        }
       }
     }
   }
@@ -242,9 +304,7 @@ export default class extends Controller {
       if (this.granted) this.offerUpdate(true);
       return;
     }
-    const url = new URL(location.href);
-    url.searchParams.delete('review_access');
-    history.replaceState(history.state, '', url);
+    const url = this.clearReviewURL();
     // The site's CSP, connection policy, and host bridges must all see
     // the same grants. No code or user input exists in this frame yet.
     if (this.granted || this.stale) { location.replace(url); return; }
@@ -271,16 +331,18 @@ export default class extends Controller {
       return false;
     }
     window.htmx.swap({ sourceElement: this.dialog, target: this.itemsTarget, text, swap: 'innerHTML settle:0' });
+    this.updateSuggestions(root.querySelector('[data-connection-request], [data-unseen-request]'));
     return true;
   }
 
-  async check({ opening = false, retry = true } = {}) {
+  async check({ opening = false, returning = false, retry = true } = {}) {
     if (!this.frame || this.denied || document.visibilityState !== 'visible') return false;
     const presenting = opening || this.dialog?.inert;
     if (presenting && this.request) return false; // save() resumes the check.
-    const refreshAccounts = presenting && !!this.dialog?.querySelector('[data-kind="connection"] a');
+    const refreshAccounts = presenting && (this.suggestions || !!this.dialog?.querySelector('[data-kind="connection"] a'));
     const contentType = refreshAccounts ? 'text/html' : 'application/json';
     const revision = this.revision;
+    const connections = this.connectionsVersion;
     const events = this.events;
     const visit = this.visit ??= {};
     // Every refusal in this visit matters. Only the latest presentation
@@ -302,20 +364,39 @@ export default class extends Controller {
       if (!response.ok) throw new Error();
       const current = response.status === 204 ? null : await (refreshAccounts ? response.text() : response.json());
       if (latest()) {
+        // A dismissal can finish after the server rendered these rows.
+        // Drop stale status checks. For an open or a return to the
+        // foreground, fetch the remaining services again.
+        if (connections !== this.connectionsVersion) {
+          return (presenting || returning) && this.check({ opening, returning, retry });
+        }
         // A decision may change the revision, never the setup ID. An edit
         // that replaces the setup wins even while a save is in flight.
         const unchanged = !this.request && revision === this.revision;
         if (refreshAccounts && current !== null) {
-          if (unchanged && this.replaceItems(current, revision) && this.dialog.open) this.arrange();
+          if (unchanged && this.replaceItems(current, revision) && this.dialog.open) {
+            if (this.original) for (const key of this.newRequests()) this.original.add(key);
+            this.arrange();
+          }
         } else if (!checkPageSetup(this.frame, current?.id) || (unchanged && revision && current?.revision !== revision)) {
           this.outdated();
+        } else if (this.dialog && unchanged) {
+          this.updateSuggestions(current?.suggestions);
+          // A tab may have started with only an AI or site declaration.
+          // Fetch any newly discovered accounts before choosing visible rows.
+          if (presenting && current?.suggestions) return this.check({ opening, returning, retry });
+          if (!current) {
+            for (const row of this.rows) row.remove();
+          } else if (returning && current.missed && !this.dialog.open) {
+            return this.present(true);
+          }
         }
       }
     } catch {
       // A failed check cannot identify the viewer. Retry a transient
       // read once before offering a way back without showing cached data.
       if (!presenting || !latest()) return false;
-      if (retry) return this.check({ opening, retry: false });
+      if (retry) return this.check({ opening, returning, retry: false });
       this.forgetReview({ offline: true });
       return false;
     }
@@ -323,6 +404,7 @@ export default class extends Controller {
     if (this.dialog?.inert) {
       this.dialog.style.removeProperty('display');
       this.dialog.inert = false;
+      if (this.content && !this.rows.some(row => !row.hidden)) this.modal.close();
     }
     return true;
   }

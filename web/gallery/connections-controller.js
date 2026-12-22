@@ -1,4 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
+import { connectionRequests, requestFormFetch } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -8,25 +9,61 @@ export default class extends Controller {
     artifactId: String, returnUrl: String, requestId: String,
     reviewId: String, reviewProvider: String, reviewRevision: String, reviewUrl: String,
   };
-  static targets = ['provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
+  static targets = ['requestList', 'suggestion', 'provider', 'fields', 'createForm', 'createError', 'feedback', 'destination', 'destinationHost', 'group', 'noMatches', 'chat', 'cancel', 'createWarning', 'createWarningText', 'confirmButton'];
 
-  connect() { this.lifetime = new AbortController(); }
+  connect() {
+    this.lifetime = new AbortController();
+    // Repairing a linked account can resolve its suggestion before
+    // sign-in returns. Its review still belongs to the artifact owner.
+    this.formFetch = this.requestIdValue || this.reviewUrlValue
+      ? requestFormFetch(this.element, this.artifactIdValue, this.requestIdValue, this.lifetime)
+      : null;
+    // The first Modify response may still be in flight when the tab hides.
+    if (this.hasRequestListTarget) this.watchRequests();
+  }
 
   disconnect() {
     this.lifetime.abort();
+    this.observer?.disconnect();
+    this.observer = null;
     this.clearCreateWarning();
   }
+
+  watchRequests() {
+    if (this.observer) return this.observer;
+    const panel = this.element.querySelector('#connection-workspace, #agent-connection-requests');
+    this.observer = connectionRequests(this.artifactIdValue, panel, () => {
+      // Retire the swap target itself. A directory response rendered
+      // before this refusal could otherwise restore the private rows.
+      this.lifetime.abort();
+      this.observer?.disconnect();
+      panel?.remove();
+      this.feedbackTarget.textContent = msg('accessReview.unverified');
+      this.dispatch('refused');
+    });
+    return this.observer;
+  }
+
+  suggestionTargetConnected(heading) { this.watchRequests().observe(heading); }
+  suggestionTargetDisconnected(heading) { this.observer?.unobserve(heading); }
 
   // Only carry the current suggestion through setup and approval. Leaving
   // through the normal directory links deliberately ends this handoff.
   get handoff() {
-    if (this.reviewUrlValue) return undefined;
+    if (this.reviewIdValue) return undefined;
     return new URL(window.location.href).searchParams.get('handoff') || undefined;
   }
 
   get review() {
     if (!this.reviewIdValue) return undefined;
     return { id: this.reviewIdValue, provider: this.reviewProviderValue, revision: this.reviewRevisionValue };
+  }
+
+  get signInContext() {
+    return {
+      artifact_id: this.artifactIdValue, review: this.review,
+      request_id: this.requestIdValue || undefined,
+    };
   }
 
   accountURL(id) {
@@ -113,7 +150,8 @@ export default class extends Controller {
 
   async request(path, options = {}) {
     const { signal } = this.lifetime;
-    const response = await viewerFetch(path, { ...options, signal });
+    const send = this.formFetch || this.observer?.fetch || viewerFetch;
+    const response = await send(path, { ...options, signal });
     const data = response.status === 204 ? null : await response.json().catch(() => null);
     // Disconnect can also happen after fetch resolves, during JSON parsing.
     signal.throwIfAborted();
@@ -170,12 +208,7 @@ export default class extends Controller {
       if (vendorWindow) vendorWindow.opener = null;
       try {
         if (data.recipe === 'github') {
-          const result = await this.request('/api/connections/oauth/github/begin', {
-            method: 'POST',
-            body: JSON.stringify({ name: data.name, artifact_id: this.artifactIdValue,
-              review: this.review, handoff: this.handoff, request_id: this.requestIdValue || undefined }),
-          });
-          window.location.assign(result.url);
+          await this.beginGitHub(data.name);
           return;
         }
         if (data.recipe === 'vendor') {
@@ -236,15 +269,19 @@ export default class extends Controller {
     });
   }
 
+  async beginGitHub(name, connectionID) {
+    const result = await this.request('/api/connections/oauth/github/begin', {
+      method: 'POST',
+      body: JSON.stringify({ ...this.signInContext, name, connection_id: connectionID, handoff: this.handoff }),
+    });
+    window.location.assign(result.url);
+  }
+
   reconnect(event) {
     this.action(event, async () => {
       const { connectionId, connectionKind, provider, connectionName } = event.currentTarget.dataset;
-      const context = { artifact_id: this.artifactIdValue, connection_id: connectionId, review: this.review };
       if (connectionKind === 'oauth') {
-        const result = await this.request('/api/connections/oauth/github/begin', {
-          method: 'POST', body: JSON.stringify({ ...context, name: connectionName, handoff: this.handoff }),
-        });
-        window.location.assign(result.url);
+        await this.beginGitHub(connectionName, connectionId);
       } else if (connectionKind === 'vendor') {
         const popup = window.open('about:blank', '_blank');
         if (!popup) throw new Error(msg('connections.popupReconnect'));
@@ -362,10 +399,11 @@ export default class extends Controller {
 
   dismissRequest(event) {
     this.action(event, async () => {
-      const row = event.currentTarget.closest('[data-connection-request]');
-      await this.request(this.artifactPath('/connection-requests/' + encodeURIComponent(row.dataset.connectionRequest)), { method: 'DELETE' });
-      // The delete is final even if the following htmx refresh fails.
-      if (row.isConnected) {
+      const id = event.currentTarget.closest('[data-connection-request]').dataset.connectionRequest;
+      if (!await this.watchRequests().dismiss(id, this.lifetime.signal)) return;
+      // Modify and Review access can both be mounted when the delete
+      // finishes. Reconcile the exact request in every current list.
+      for (const row of document.querySelectorAll(`[data-connection-request="${CSS.escape(id)}"]`)) {
         const list = row.parentElement;
         row.remove();
         this.dispatch('dismissed', { target: list });
@@ -383,8 +421,7 @@ export default class extends Controller {
     const { signal } = this.lifetime;
     const result = await this.request('/api/connections/vendor/begin', {
       method: 'POST',
-      body: JSON.stringify({ provider: data.vendor_provider, artifact_id: this.artifactIdValue,
-        connection_id: data.connection_id, review: this.review, request_id: this.requestIdValue || undefined,
+      body: JSON.stringify({ ...this.signInContext, provider: data.vendor_provider, connection_id: data.connection_id,
         handoff: data.connection_id ? this.handoff : undefined }),
     });
     popup.location.replace(result.url);
