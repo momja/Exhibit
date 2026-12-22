@@ -1,0 +1,39 @@
+---
+id: Exh-9q99
+status: open
+deps: []
+links: []
+created: 2026-12-22T23:21:47Z
+type: feature
+priority: 1
+assignee: Max Omdal
+tags: [store, performance, sqlite]
+---
+# Stop slow database reads from blocking every other request
+
+OpenSQLite caps its pool at one connection, so every read waits for every other read as well as for writes. One slow gallery listing or search delays sessions, renders and saved data for every account. SQLite in WAL mode allows reads to run beside each other and beside one writer, but the store does not use that.
+
+A one-off benchmark on the dev VM (4 cores, about 2,000 artifacts with 10 KB of synthetic search text each) read saved state while three searches looped. With one connection the median was 42 ms and p95 127 ms. With four it was 0.05 ms and 0.4 ms. Idle reads took 0.04 ms. These figures are indicative, from single runs.
+
+## Design
+
+Keep the existing one-connection pool as the only writer. Add a second pool of four query_only connections for standalone reads, opened after migrations finish.
+
+- Every transaction and write stays on the writer, so write concurrency does not change and there is no new SQLITE_BUSY retry logic. Raising the existing cap instead would let two transactions read the same state and then both try to write.
+- A WAL read sees one committed snapshot. A read that starts after a commit sees that commit, which is what makes revoked sessions and grants take effect at once.
+- Move only the hot reads: gallery listings and search, sessions, artifact lookup, render reads and saved state. Move others when measurements justify it.
+- Reads that decide a write inside the store (ownership checks, state targets for writes) stay on the writer.
+- Four connections matches the VM's cores and lets a quick read run beside a slow one on a single shared CPU. It is a constant, not a setting. Look at the pool's WaitCount and WaitDuration before raising it.
+
+Out of scope, each worth its own ticket: indexing the gallery listing, narrowing the full-text update trigger, bounding concurrent large writes, and metrics. This change stops a slow listing from blocking others; it does not make the listing faster.
+
+## Acceptance Criteria
+
+- Hot reads complete while a write transaction is open and while other reads are in progress.
+- A read that starts after a commit returns the committed data, including revoked sessions and grants.
+- The read pool rejects writes.
+- Every write and transaction still uses the single writer connection.
+- Both pools close with the store.
+- Store tests pass with the race detector, and the full Go suite passes.
+- Architecture docs describe the two pools and which one a new query belongs on.
+
