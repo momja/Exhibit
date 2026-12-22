@@ -308,5 +308,6 @@ input.state-input{max-width:340px}
 .action-definition{border-top:1px solid var(--color-hairline);padding-top:var(--space-3)}
 #actions-panel:has(#action-protected) ~ #state-panel :is(.state-add,.state-danger-actions,#state-save,#state-cancel){display:none}
 
-.assets-transfer-buttons{margin-top:var(--space-4)}
+.assets-transfer-buttons{margin-top:var(--space-4);flex-direction:row}
+.assets-transfer-buttons .btn{flex:1 1 0;width:auto}
 .assets-transfers .form-help{margin-top:var(--space-2)}

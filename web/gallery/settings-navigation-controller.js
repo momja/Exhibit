@@ -255,7 +255,7 @@ export default class SettingsNavigationController extends Controller {
     }
     if (!event || event.target.id === 'assets-rows') {
       const rows = document.querySelectorAll('#assets-rows .asset-row').length;
-      const count = document.querySelector('#assets-rows .form-help')?.textContent.trim();
+      const count = document.querySelector('#assets-rows .assets-count')?.textContent.trim();
       const value = this.value('assets-panel');
       if (value && count) value.textContent = rows ? count : msg('settingsNav.none');
     }
