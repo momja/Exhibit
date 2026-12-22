@@ -1052,9 +1052,12 @@ test('under reduced motion the light is drawn still, and follows the setting', a
   motion.matches = false;
   changed();
   assert.equal(running(), 1, 'motion allowed again: the light runs');
+  await page.byId('modify-float').fire('click');
   motion.matches = true;
   changed();
   assert.equal(running(), 0, 'and stops at once');
+  assert.equal(page.byId('modify-glow').classList.contains('modify-glow-settling'), false,
+    'a move cut short still leaves the light showing');
 });
 
 test('the light steps aside when a question lifts the picture', async () => {

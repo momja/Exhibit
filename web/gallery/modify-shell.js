@@ -992,6 +992,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
 
     // The setting can change while Modify is open.
     listen(motion, 'change', () => {
+      // Turning it on cancels a move in flight, so nothing else shows the light.
+      if (still()) showGlow();
       stop();
       schedule();
     });
