@@ -31,7 +31,7 @@ import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges, clearSaveIssue, lockEditorSave } from './editor-session.js';
-import { focusAndReveal } from './focus-reveal.js';
+import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------
@@ -423,8 +423,8 @@ function discardArtifact() {
 // the index row it belongs to, and where focus should land once the
 // session has opened that row. The session composes the one header
 // report from these; nothing is mirrored into a footer line.
-function failure(message, area, focus) {
-  return { message, area, focus: focus || (() => document.getElementById(area + '-title') || document.getElementById('title')) };
+function failure(message, area, focus, standalone = false) {
+  return { message, standalone, area, focus: focus || (() => document.getElementById(area + '-title') || document.getElementById('title')) };
 }
 
 async function save() {
@@ -535,7 +535,7 @@ async function save() {
   // would show an origin as undecided that the next render still suppresses.
   const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
   renderSecurityPanel();
-  if (forgottenFailure) return failure(forgottenFailure, 'security-panel');
+  if (forgottenFailure) return failure(forgottenFailure, 'security-panel', undefined, true);
   if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty())) {
     const widgetOutcome = await widgetPanel.save();
     if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
@@ -733,9 +733,10 @@ const widgetPanel = (function() {
     // A widget shares the artifact's allowlist, so an origin missing from it
     // is already blocked at render — a fact to report, not a pending
     // approval. The allowlist panel above is where it would be granted.
-    status.textContent = (data.unapproved_origins || []).length
-      ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
-      : msg("edit.saved");
+    status.textContent = src.value !== submitted ? msg("edit.savedWithEdits")
+      : (data.unapproved_origins || []).length
+        ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
+        : msg("edit.saved");
     setHasWidget(true);
     refreshPreview();
     editorChanged();
@@ -804,10 +805,12 @@ const widgetPanel = (function() {
         status.textContent = message;
         editorChanged();
         // The button was disabled for the whole run, which dropped
-        // focus to <body> when it was disabled; recover it here, in the
-        // one place every terminal path (saved, refused, timed out,
-        // lost) passes through.
-        focusAndReveal(generateBtn);
+        // focus to <body> when it was disabled; recover it here, in
+        // the one place every terminal path passes through — subject
+        // to the shared rule: a person typing elsewhere through the
+        // end of the generation keeps their focus (and their Space
+        // does not restart a paid generation).
+        recoverFocus(generateBtn, null, generateBtn);
       }
 
       try {

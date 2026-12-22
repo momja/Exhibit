@@ -104,7 +104,7 @@
          editor views: whichever Generate button is active, its allowance
          note, Stop control and progress stay beside it. */}}
     <div class="home-actions home-generation" data-home-editor-target="generation">
-      <p class="form-help">{{if .ThemeControls.CanRunAgent}}{{msg "templates.home.generateNote"}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
+      <p class="form-help" data-home-editor-target="generationNote">{{if .ThemeControls.CanRunAgent}}{{if .HasHome}}{{msg "templates.home.generateNoteSaved"}}{{else}}{{msg "templates.home.generateNote"}}{{end}}{{else}}{{if .ThemeControls.GenerateHint}}{{.ThemeControls.GenerateHint}} {{end}}{{msg "templates.home.editInstead"}}{{end}}</p>
       <p class="form-help" role="status" data-home-editor-target="generationStatus"></p>
       <button class="btn btn-sec" type="button" data-home-editor-target="cancel" data-action="home-editor#cancel" hidden>{{msg "templates.home.stop"}}</button>
     </div>

@@ -1,7 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
-import { editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
-import { focusAndReveal } from './focus-reveal.js';
+import { announceEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { modalFor } from './modal.js';
 import { drawPreview, drawAccess } from './home-preview.js';
 import { generateHome } from './home-generation.js';
@@ -32,7 +32,7 @@ export default class extends Controller {
     'checkIssue', 'backToChoices', 'generation', 'generationStatus', 'definitionIssue',
     'previewBlock', 'saveRow', 'discardDraft', 'saveStatus',
     'conflict', 'difference', 'remote', 'compatibility', 'confirm',
-    'versions', 'comparison', 'comparisonNote', 'current', 'earlier', 'reuse'
+    'versions', 'comparison', 'comparisonNote', 'current', 'earlier', 'reuse', 'generationNote'
   ];
 
   connect() {
@@ -48,7 +48,18 @@ export default class extends Controller {
       if (this.base && this.base.source_revision !== document.getElementById('body')?.dataset.revision) {
         this.clearPreview();
         this.statusTarget.textContent = msg('home.editor.sourceChanged');
-        if (!this.dirty() && !this.busy) this.refresh();
+        if (!this.dirty() && !this.busy) {
+          // Read the widget back against the new source revision: a
+          // save that landed both may have left it incompatible, and
+          // "Saved" alone would hide that.
+          this.refresh().then(() => {
+            if (this.base?.body && this.base.compatible === false) {
+              const text = msg('home.editor.sourceSavedConfirm');
+              this.statusTarget.textContent = text;
+              announceEditorNotice(text);
+            }
+          });
+        }
       }
     }, { signal: this.lifetime.signal });
     // The settings navigation shows this section and announces it; that
@@ -196,6 +207,7 @@ export default class extends Controller {
   }
 
   edit() {
+    this.setSaveStatus('');
     if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
     if (this.hasDefinitionIssueTarget) { this.definitionIssueTarget.textContent = ''; this.definitionIssueTarget.hidden = true; }
     this.clearPreview();
@@ -323,6 +335,10 @@ export default class extends Controller {
   async run(work, kind = 'misc') {
     if (this.busy || this.lifetime.signal.aborted) return false;
     const { signal } = this.lifetime;
+    // Whoever held focus when this operation started owns the right
+    // to get it back at the end — and only they: typing elsewhere
+    // during the run is never overridden (focus-reveal's rule).
+    const starter = document.activeElement;
     this.busy = true;
     this.update();
     const operation = (async () => { await work(signal); return !signal.aborted; })();
@@ -356,7 +372,7 @@ export default class extends Controller {
           const companion = this.focusCompanion;
           this.focusAfterRun = null;
           this.focusCompanion = null;
-          focusAndReveal(target, companion);
+          recoverFocus(target, null, starter, companion);
         }
         if (this.pendingHistory) this.history();
       }
@@ -409,7 +425,19 @@ export default class extends Controller {
     this.comparisonTarget.hidden = true;
     if (!unchanged) this.confirmTarget.checked = false;
     const summary = document.querySelector('[data-home-summary]');
-    if (summary) summary.textContent = current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
+    const needsReviewRow = !!current.body && this.needsCheck && !current.compatible;
+    if (summary) summary.textContent = needsReviewRow ? msg('home.editor.needsReview')
+      : current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
+    const row = document.querySelector('[data-settings-row="home-screen"]');
+    if (row) {
+      row.classList.toggle('is-attention', needsReviewRow);
+      const attention = row.querySelector('[data-settings-attention]');
+      if (attention) attention.hidden = !needsReviewRow;
+    }
+    if (this.hasGenerationNoteTarget) {
+      this.generationNoteTarget.textContent = current.body
+        ? msg('home.editor.generateNoteSaved') : msg('home.editor.generateNote');
+    }
     for (const label of this.element.querySelectorAll('[data-home-editor-target="generateLabel"]')) {
       label.textContent = current.body ? msg('home.editor.fix') : msg('home.editor.generate');
     }
@@ -438,13 +466,25 @@ export default class extends Controller {
 
   keep() {
     if (this.busy || !this.newer) return;
+    // What the draft still needs decides where keeping it lands:
+    // text that differs from the server is edited in the definition
+    // (open, editor showing — never the choices, which would hide
+    // both the draft and the tick the next Save asks for); text that
+    // already matches the server is missing only the confirmation,
+    // so the checkbox itself takes focus.
+    const onlyConfirmation = this.sourceTarget.value === (this.newer.body || '');
     this.adopt(this.newer, true);
-    // Keeping the draft against the newer server version is a choice
-    // to keep editing it: land in the definition, not on <body>.
-    this.definitionDetailsTarget.open = true;
-    if (this.effectiveMode === 'layout') this.mode = 'json';
-    this.update();
-    focusAndReveal(this.sourceTarget, this.hasDefinitionIssueTarget ? this.definitionIssueTarget : null);
+    if (onlyConfirmation && this.needsCheck) {
+      this.update();
+      focusAndReveal(this.confirmTarget);
+    } else if (this.sourceTarget.value.trim()) {
+      this.mode = 'json';
+      this.definitionDetailsTarget.open = true;
+      this.update();
+      focusAndReveal(this.sourceTarget, this.hasDefinitionIssueTarget ? this.definitionIssueTarget : null);
+    } else {
+      this.update();
+    }
     this.validate();
   }
 
@@ -462,6 +502,7 @@ export default class extends Controller {
 
   async save(origin) {
     if (!this.base || this.busy || this.newer) return false;
+    const starter = document.activeElement;
     // The shared header Save passes { shared: true }; this section's
     // own button passes its click event. Only the latter writes the
     // local line beside Save — the session composes the header report
@@ -472,14 +513,16 @@ export default class extends Controller {
     // focus; the same words also sit beside Save for the local button.
     // suppressNextOpen keeps the session's section-opening from
     // refreshing the result away (see open()).
-    const refused = message => {
+    const refused = (message, el = this.saveTarget) => {
       if (local) this.setSaveStatus(message);
       this.suppressNextOpen = true;
-      return { message, focus: () => ({ el: this.saveTarget, also: local ? this.saveStatusTarget : null }) };
+      return { message, focus: () => ({ el, also: local ? this.saveStatusTarget : null }) };
     };
     if (this.needsCheck && !this.confirmTarget.checked) {
-      return refused(msg('home.editor.confirmFirst'));
+      return refused(msg('home.editor.confirmFirst'), this.confirmTarget);
     }
+    // A stale check error must not sit beside this save's own result.
+    if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
     const body = this.sourceTarget.value;
     if (!body.trim()) return refused(msg('home.editor.useDelete'));
     const confirmed = this.confirmTarget.checked;
@@ -531,20 +574,19 @@ export default class extends Controller {
         };
       }
       // Under the section's own button nobody else lands this focus:
-      // the run disabled Save mid-flight and dropped it to <body>.
+      // the run disabled Save mid-flight and dropped it to <body> —
+      // unless the owner typed elsewhere meanwhile (the shared rule).
       if (local) {
         const focused = outcome.focus();
-        focusAndReveal(focused?.el || focused, focused?.also);
+        const el = focused?.el || focused;
+        recoverFocus(el, null, starter, focused?.also);
       }
       return outcome;
     }
-    if (this.dirty()) {
-      this.suppressNextOpen = true;
-      return {
-        message: msg('home.editor.savedWithEdits'),
-        focus: () => ({ el: this.sourceTarget, also: this.saveStatusTarget }),
-      };
-    }
+    // Newer typing during the save is not a failure: the submitted
+    // text saved, the newer text stays an unsaved draft, and Save
+    // continues with the other sections instead of stopping.
+    if (this.dirty()) recoverFocus(this.sourceTarget, null, starter, this.saveStatusTarget);
     return true;
   }
 
@@ -583,6 +625,8 @@ export default class extends Controller {
   validate() {
     if (!this.base || this.newer || !this.sourceTarget.value.trim()) return;
     this.setGenerationStatus('');
+    // pressed Check itself: its focus returns when the check settles
+    if (document.activeElement === this.previewTarget) this.focusAfterRun = this.previewTarget;
     return this.run(() => this.preview(), 'preview');
   }
 
@@ -668,10 +712,11 @@ export default class extends Controller {
     }
     // Stop has hidden itself and Generate holds its final enabled state:
     // put focus on the visible Generate trigger (the other copy may
-    // sit inside the hidden choices) instead of leaving it on <body>.
+    // sit inside the hidden choices) — but only if focus is not with
+    // a person typing somewhere else (Stop was the starter here).
     const buttons = [...this.element.querySelectorAll('[data-home-editor-target="generate"]')];
     const trigger = buttons.find(button => !button.hidden && button.getClientRects?.().length) || buttons.find(button => !button.hidden);
-    if (trigger) focusAndReveal(trigger);
+    if (trigger) recoverFocus(trigger, null, this.cancelTarget);
   }
 
   cancel() {
