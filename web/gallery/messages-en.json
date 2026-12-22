@@ -2860,10 +2860,6 @@
     "message": "Restoring version {seq}…",
     "description": "Status in the Versions panel of a tool’s settings page while the chosen version is being restored. {seq} is the version number."
   },
-  "settingsNav.noTags": {
-    "message": "Add a tag to find this artifact again.",
-    "description": "Value in the artifact settings index for the Tags row when the artifact has no tags."
-  },
   "unsaved.leaveLocked": {
     "message": "Wait for the agent to finish, or stop it, then save.",
     "description": "In the leave dialog on a tool’s settings page. Shown when saving to leave is refused because an agent generation is still running."

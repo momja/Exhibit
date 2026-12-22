@@ -308,7 +308,7 @@ export default class SettingsNavigationController extends Controller {
       const names = [...document.querySelectorAll('#tag-edit-list .tag-pill-label')].map(el => el.textContent.trim()).filter(Boolean);
       const value = this.value('tags-panel');
       if (value && (names.length || document.querySelector('#tag-panel, #tags-panel'))) {
-        value.textContent = !names.length ? msg('settingsNav.noTags')
+        value.textContent = !names.length ? msg('settingsNav.none')
           : names.length <= 2 ? formatList(names)
           : msg('settingsNav.tagMore', { first: names[0], count: names.length - 1 });
       }

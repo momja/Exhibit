@@ -3175,8 +3175,8 @@
     "description": "Empty state of the stored files list in artifact settings when the artifact holds no files of its own."
   },
   "templates.partials.noTags": {
-    "message": "This artifact has no tags.",
-    "description": "In the tag dialog. Shown when the tool has no tags."
+    "message": "Add a tag to find this artifact again.",
+    "description": "In the Tags section of a tool’s settings page. Shown in the empty state when the tool has no tags yet."
   },
   "templates.partials.notShared": {
     "message": "Not shared with anyone yet.",
@@ -4186,10 +4186,6 @@
   "templates.home.discardDraft": {
     "message": "Discard draft",
     "description": "Button in the Home Screen choices on a tool's settings page, shown when a draft definition exists. It throws the draft away and uses the saved widget."
-  },
-  "templates.partials.firstTagHelp": {
-    "message": "Tags help you find this artifact again.",
-    "description": "One line in the Tags section of artifact settings when the artifact has no tags yet, under the empty-tags line."
   },
   "templates.edit.discardShort": {
     "message": "Discard",

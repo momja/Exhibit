@@ -154,7 +154,7 @@ func TestTagPanelPartial(t *testing.T) {
 
 	w := get(id)
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "This artifact has no tags.")
+	assert.Contains(t, w.Body.String(), "Add a tag to find this artifact again.")
 	assert.Contains(t, w.Body.String(), `<option value="`+tag.ID+`">charts</option>`)
 
 	require.Equal(t, http.StatusNoContent, doJSON(t, r, "POST", "/api/tags/"+tag.ID+"/artifacts/"+id, nil).Code)
