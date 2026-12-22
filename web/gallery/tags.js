@@ -3,6 +3,7 @@
  */
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
+import { focusAndReveal } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 const panel = document.getElementById('tags-panel');
@@ -185,9 +186,11 @@ function connectTags(panel) {
   }
 
   async function detach(tagID) {
+    let failed = false;
     await runPanel(msg('tags.removing'), async () => {
       const response = await request('/api/tags/' + encodeURIComponent(tagID) + '/artifacts/' + encodeURIComponent(artifactID), 'DELETE');
       if (!response?.ok) {
+        failed = true;
         setError('tag-list-error', await errorOf(response, msg('tags.removeFailed')));
         status();
         return;
@@ -195,6 +198,13 @@ function connectTags(panel) {
       status(msg('tags.removed'));
       refresh(tagID);
     });
+    // The panel lock disabled the remove button mid-flight and reset
+    // it on failure: put focus back on it (with its error, if any).
+    if (failed) {
+      focusAndReveal(
+        panel.querySelector(`[data-action="detach-tag"][data-tag-id="${tagID}"]`),
+        byId('tag-list-error'));
+    }
   }
 
   async function attach(tagID) {

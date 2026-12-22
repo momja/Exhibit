@@ -28,7 +28,7 @@ async function setup() {
     'form', 'source', 'status', 'size', 'preview', 'save', 'remove', 'tile', 'dialog', 'deleteIssue',
     'choices', 'editorBody', 'definitionDetails', 'loadIssue', 'loadMessage', 'starterRow', 'starter',
     'generate', 'generateLabel', 'cancel', 'accessPanel', 'access', 'checkIssue', 'backToChoices',
-    'generation', 'generationStatus', 'definitionIssue', 'previewBlock', 'saveRow', 'discardDraft',
+    'generation', 'generationStatus', 'definitionIssue', 'previewBlock', 'saveRow', 'discardDraft', 'saveStatus',
     'conflict', 'difference', 'remote', 'compatibility', 'confirm', 'versions',
     'comparison', 'comparisonNote', 'current', 'earlier', 'reuse',
   ]) targets[name + 'Target'] = fakeTarget();
@@ -44,6 +44,7 @@ async function setup() {
     hasCheckIssueTarget: true, hasGenerationTarget: true, hasBackToChoicesTarget: true,
     hasDefinitionIssueTarget: true, hasGenerationStatusTarget: true,
     hasPreviewBlockTarget: true, hasSaveRowTarget: true, hasDiscardDraftTarget: true,
+    hasSaveStatusTarget: true,
     generateValue: false, busy: false,
     base: { body: '', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true },
     starters: [{ kind: 'water', title: 'Water', body: '{"title":"Water"}' }],
@@ -133,11 +134,77 @@ test('a stale validation response is dropped; a fresh one reports once by Check'
   assert.equal(targets.definitionIssueTarget.hidden, true);
 
   targets.sourceTarget.value = '{"title":"Draft"}';
-  controller.request = async () => { throw new Error('duplicate key "schema"'); };
+  controller.request = async () => { const e = new Error('duplicate key "schema"'); e.status = 422; throw e; };
   await controller.validate();
-  assert.equal(targets.checkIssueTarget.textContent, 'Home Screen JSON is invalid. Check the definition.');
+  assert.equal(targets.checkIssueTarget.textContent, 'Fix the JSON error in Definition JSON.');
   assert.equal(targets.checkIssueTarget.hidden, false);
   assert.equal(targets.definitionIssueTarget.textContent, 'duplicate key "schema"', 'parser detail sits beside the editor');
   assert.equal(targets.statusTarget.textContent, '', 'the error is printed once, not also in the status line');
   assert.equal(targets.previewTarget.focused, true, 'focus returns to Check');
+});
+
+test('a failed Check distinguishes a service failure from a JSON validation response', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { ...controller.base, body: '{"title":"Saved"}' };
+  controller.lifetime = new AbortController();
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
+  await controller.validate();
+  assert.equal(targets.checkIssueTarget.textContent, "Couldn't check the preview. Your draft is safe. Try again.");
+  assert.equal(targets.checkIssueTarget.hidden, false);
+  assert.equal(targets.definitionIssueTarget.hidden, true, 'no parser detail for a service failure');
+  assert.equal(targets.statusTarget.textContent, '', 'the checking status does not linger over the failure');
+});
+
+test('a confirm-only save clears the confirmation instead of staying unsaved forever', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: false };
+  controller.needsCheck = true;
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  controller.validate = () => {};
+  targets.sourceTarget.value = controller.base.body;
+  targets.confirmTarget.checked = true;
+  assert.equal(controller.dirty(), true, 'only the unticked confirmation is outstanding');
+  controller.request = async () => ({ ...controller.base, compatible: true });
+  assert.equal(await controller.save(), true);
+  assert.equal(targets.confirmTarget.checked, false, 'a successful PUT consumes the confirmation');
+  assert.equal(controller.needsCheck, false);
+  assert.equal(controller.dirty(), false);
+});
+
+test('a failed save reports beside Save, never as load or preview status', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  targets.statusTarget.textContent = 'Checking the saved widget…';
+  controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
+  const outcome = await controller.save();
+  assert.notEqual(outcome, true);
+  assert.equal(targets.saveStatusTarget.textContent, "Couldn't save the Home Screen widget. Your draft is still here.");
+  assert.equal(targets.saveStatusTarget.hidden, false);
+  assert.notEqual(targets.statusTarget.textContent, "Couldn't save the Home Screen widget. Your draft is still here.");
+  assert.equal(controller.suppressNextOpen, true, 'opening the section to show this error must not refresh it away');
+});
+
+test('focus deferred to the end of an operation lands after controls settle', async () => {
+  const { controller, targets } = await setup();
+  controller.lifetime = new AbortController();
+  controller.focusAfterRun = targets.saveTarget;
+  await controller.run(async () => {});
+  assert.equal(targets.saveTarget.focused, true);
+});
+
+test('the generation group stays beside its trigger in layout mode while a run is active', async () => {
+  const { controller, targets } = await setup();
+  const layoutButton = fakeTarget(), jsonButton = fakeTarget();
+  controller.element.querySelectorAll = sel => sel.includes('chooseLayout') ? [layoutButton, jsonButton] : [];
+  controller.mode = 'layout';
+  controller.generation = {};
+  controller.update();
+  assert.equal(targets.generationTarget.hidden, false, 'the group never hides mid-run');
+  assert.equal(layoutButton.disabled, true, 'Start from a layout is disabled while generating');
+  assert.equal(jsonButton.disabled, true, 'Write JSON is disabled while generating');
 });

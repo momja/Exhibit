@@ -30,6 +30,38 @@ async function inspector(apiFetch, unprotected = false) {
     element.setAttribute = (name, value) => attributes.set(name, String(value));
     element.getAttribute = name => attributes.get(name) ?? null;
     element.removeAttribute = name => attributes.delete(name);
+    // Class/tag descendant queries over the fake tree, enough for the
+    // restructure callbacks that locate a record inside its collection.
+    const simple = (node, part) => {
+      const [tag, ...classes] = part.split('.');
+      if (tag && node.id !== tag && node.tagName?.toLowerCase() !== tag.toLowerCase()) return false;
+      return classes.every(c => (node.className || '').split(' ').includes(c));
+    };
+    element.querySelectorAll = sel => {
+      const found = [];
+      const walk = (node, chain) => {
+        for (const child of node.children || []) {
+          const next = [...chain, child];
+          for (const part of sel.split(',').map(s => s.trim().split(/\s+/))) {
+            let at = 0;
+            for (const entry of next) if (at < part.length && simple(entry, part[at])) at++;
+            if (at === part.length && simple(child, part[part.length - 1])) { found.push(child); break; }
+          }
+          walk(child, next);
+        }
+      };
+      walk(element, [element]);
+      return found;
+    };
+    element.querySelector = sel => element.querySelectorAll(sel)[0] ?? null;
+    element.replaceWith = replacement => {
+      const parent = element.parent;
+      if (!parent) return;
+      const at = parent.children.indexOf(element);
+      if (at >= 0) parent.children[at] = replacement;
+      replacement.parent = parent;
+      element.parent = null;
+    };
     return element;
   };
   await page.loadModule(fileURLToPath(new URL('state.js', assets)));
@@ -248,4 +280,118 @@ test('the routine unsaved status is marked live-only; real results are not', asy
   await page.byId('state-save').click();
   await settle();
   assert.equal(page.byId('state-status').dataset.routine, 'false');
+});
+
+test('undoing a staged deletion recomputes dirtiness instead of leaving an empty unsaved bar', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({ keep: '"v"' });
+    return new Response(null, { status: 204 });
+  }, true);
+  const findByClass = (root, cls) => {
+    let found = null;
+    const walk = node => {
+      for (const child of node.children || []) {
+        if ((child.className || '').split(' ').includes(cls)) found = child;
+        walk(child);
+      }
+    };
+    walk(root);
+    return found;
+  };
+  const del = findByClass(page.byId('state-rows'), 'btn') && [...page.byId('state-rows').children].length ? null : null;
+  // Stage the deletion through the row's delete button, then undo it.
+  let deleteButton = null;
+  const walkAll = node => {
+    for (const child of node.children || []) {
+      if (child.getAttribute?.('aria-label') === 'Delete key keep') deleteButton = child;
+      walkAll(child);
+    }
+  };
+  walkAll(page.byId('state-rows'));
+  assert.ok(deleteButton, 'the delete control exists');
+  await deleteButton.click();
+  assert.match(page.byId('state-status').textContent, /Unsaved changes/);
+  const undo = findByClass(page.byId('state-rows'), 'state-undo');
+  assert.ok(undo, 'the staged row offers Undo');
+  await undo.click();
+  assert.equal(page.byId('state-status').textContent, '', 'nothing is outstanding after the undo');
+  assert.equal(page.byId('state-savebar').hidden, true, 'the floating bar goes away with the dirtiness');
+});
+
+test('editing a record title refreshes collision labels of its siblings', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({
+      items: JSON.stringify([{ title: 'Same', n: 1 }, { title: 'Same', n: 2 }]),
+    });
+    throw new Error('unexpected');
+  }, true);
+  const cards = [];
+  const walk = node => {
+    for (const child of node.children || []) {
+      if ((child.className || '').split(' ').includes('state-record')) cards.push(child);
+      walk(child);
+    }
+  };
+  walk(page.byId('state-rows'));
+  const findIn = (root, pred) => {
+    let found = null;
+    const search = node => {
+      for (const child of node.children || []) {
+        if (!found && pred(child)) found = child;
+        search(child);
+      }
+    };
+    search(root);
+    return found;
+  };
+  const toggleOf = card => findIn(card, n => (n.className || '').split(' ').includes('state-record-toggle'));
+  assert.match(toggleOf(cards[1]).getAttribute('aria-label') || '', /Same \(2\)/);
+  const titleInput = findIn(cards[0], n => n.id === 'input');
+  titleInput.value = 'Unique';
+  await titleInput.dispatchEvent({ type: 'input' });
+  assert.equal(toggleOf(cards[1]).getAttribute('aria-label'), null,
+    'the sibling label drops its position once the collision is gone');
+  assert.equal(toggleOf(cards[0]).getAttribute('aria-label'), null);
+});
+
+test('adding a record focuses the new record in its own collection, not a sibling one', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({
+      obj: JSON.stringify({ a: [{ title: 'A' }], b: [{ title: 'B' }] }),
+    });
+    throw new Error('unexpected');
+  }, true);
+  const addButtons = [];
+  const walk = node => {
+    for (const child of node.children || []) {
+      if ((child.className || '').split(' ').includes('state-inline-add')) addButtons.push(child);
+      walk(child);
+    }
+  };
+  walk(page.byId('state-rows'));
+  assert.ok(addButtons.length >= 2, 'both collections offer Add record');
+  await addButtons[0].click(); // collection a's button, first in the row
+  // The fake DOM tracks focus per element rather than on the document.
+  let active = null;
+  const findFocused = node => {
+    for (const child of node.children || []) {
+      if (child.focused) active = child;
+      findFocused(child);
+    }
+  };
+  findFocused(page.byId('state-rows'));
+  assert.ok(active, 'focus landed somewhere');
+  assert.equal(active.value, '', 'focus is in the blank new record, not in B');
+  const pathTo = (node, target, trail) => {
+    if (node === target) return trail;
+    for (const child of node.children || []) {
+      const hit = pathTo(child, target, [...trail, child]);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const path = pathTo(page.byId('state-rows'), active, []);
+  const card = path.find(n => (n.className || '').split(' ').includes('state-record'));
+  assert.ok(card, 'focus is inside a record');
+  assert.notEqual(card.dataset.recordTitle, 'B', 'the sibling collection did not steal the new record');
 });

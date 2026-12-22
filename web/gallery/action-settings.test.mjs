@@ -117,8 +117,8 @@ test('own-button sections are asked last, whatever the registration order', asyn
   // The controller's own registration is replaced here by a plain section
   // that refuses like Approve does; the state-like section must still run.
   session.registerEditorSection('actions-panel', {
-    saveLast: true, isDirty: () => true,
-    save: () => { calls.push('actions'); return false; }, saveMessage: () => 'pending',
+    saveLast: true, isDirty: () => true, label: 'Actions',
+    save: () => { calls.push('actions'); return { pending: true, message: 'Apply access changes in Actions.', focus: () => null }; },
   });
   session.registerEditorSection('state', {
     isDirty: () => true,
@@ -126,4 +126,28 @@ test('own-button sections are asked last, whatever the registration order', asyn
   });
   assert.equal(await session.saveEditorChanges(), false);
   assert.deepEqual(calls, ['state', 'actions'], 'others save first, then it stops at Actions');
+});
+
+test('choices for grants that no longer exist are dropped once, not left pending forever', async () => {
+  const { controller, grants, pending, status, summary } = await setup();
+  grants[1].checked = true;
+  controller.syncPending();
+  assert.equal(pending.hidden, false);
+  // A refresh arrives where g2 is no longer offered: keep only g1, confirmed.
+  grants.splice(1, 1);
+  grants[0].checked = true;
+  controller.summaryTargetConnected(summary);
+  assert.equal(controller.pendingChoices, null, 'the vanished grant takes its pending choice with it');
+  assert.equal(pending.hidden, true);
+  assert.match(status.textContent, /no longer appl/, 'the drop is said once, beside the controls');
+});
+
+test('a new pending tick clears the previous approval confirmation', async () => {
+  const { controller, grants, status } = await setup();
+  controller.confirmation = 'Actions approved.';
+  controller.lastConfirmation = 'Actions approved.';
+  status.textContent = 'Actions approved.';
+  grants[1].checked = true;
+  controller.syncPending();
+  assert.equal(status.textContent, '', 'the stale confirmation does not sit over unapplied choices');
 });

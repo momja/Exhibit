@@ -87,10 +87,6 @@ mountEditorWhenOpen('widget-panel', 'widget-src');
 // navigation controller's job: it reads the fragment at connect and shows
 // the named section. There is nothing to do here beyond that.
 
-function showSection(id) {
-  document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id } }));
-}
-
 // --- security panel: allowlist + capabilities (working copy, applied on Save) ---
 // All edits here mutate the in-memory allowlist/unapproved/downloadsApproved/
 // clipboardApproved copies and re-render; nothing hits the API until the one
@@ -280,7 +276,7 @@ originLists.addEventListener('click', function(e) {
   // The lists re-render from the server draft after this click: remember
   // where focus belonged so the swap can put it on the next Allow (or the
   // heading) instead of dropping it on <body>.
-  if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove') {
+  if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove' || btn.dataset.action === 'forget') {
     const peers = [...document.querySelectorAll(`[data-action="${btn.dataset.action}"]`)];
     pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action };
   }
@@ -301,8 +297,15 @@ document.addEventListener('htmx:after:swap', function(e) {
   if (peers.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
   const next = peers[pendingOriginFocus.index] || peers[pendingOriginFocus.index - 1];
   const kind = pendingOriginFocus.kind;
+  const origin = pendingOriginFocus.origin;
   pendingOriginFocus = null;
-  if (next) focusAndReveal(next);
+  if (kind === 'forget') {
+    // Ask again moves the site back to awaiting: focus the Allow
+    // button now carrying this origin, or the section heading.
+    const row = [...document.querySelectorAll('.allowlist-row')].find(candidate => candidate.dataset.origin === origin);
+    focusAndReveal(row?.querySelector('[data-action="allow"]') || document.getElementById('security-panel-title'));
+  }
+  else if (next) focusAndReveal(next);
   else if (kind === 'remove') focusAndReveal(document.getElementById('al-add-input'));
   else focusAndReveal(document.getElementById('security-panel-title'));
 });
@@ -416,13 +419,20 @@ function discardArtifact() {
   renderSecurityPanel();
 }
 
+// A failure outcome for the shared session: the reason captured here,
+// the index row it belongs to, and where focus should land once the
+// session has opened that row. The session composes the one header
+// report from these; nothing is mirrored into a footer line.
+function failure(message, area, focus) {
+  return { message, area, focus: focus || (() => document.getElementById(area + '-title') || document.getElementById('title')) };
+}
+
 async function save() {
   const submitted = artifactDraft();
   const title = document.getElementById('title').value.trim();
   const body  = document.getElementById('body').value;
-  const status = document.getElementById('status');
-  if (!body.trim()) { status.textContent = msg("edit.htmlSourceRequired"); return false; }
-  status.textContent = msg("edit.saving");
+  const firstDirtyArea = () => artifactDirtyAreas()[0] || 'source-panel';
+  if (!body.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
   document.getElementById('scan-result').style.display = 'none';
   document.getElementById('source-network-warnings').hidden = false;
   const payload = {
@@ -456,23 +466,28 @@ async function save() {
       delete payload.expected_source_revision;
     }
   }
-  const resp = await apiFetch('/api/artifacts/' + ID, {
-    method: 'PATCH',
-    body: JSON.stringify(payload)
-  });
-  const data = await resp.json().catch(() => ({}));
+  let resp;
+  try {
+    resp = await apiFetch('/api/artifacts/' + ID, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  } catch {
+    return failure(msg('editorSession.unreachable'), firstDirtyArea());
+  }
+  const data = (await resp.json?.().catch(() => ({}))) || {};
   if (!resp.ok) {
-    status.textContent = resp.status === 409
-      ? msg("edit.sourceChangedElsewhereYourEditsAre")
-      : msg("edit.saveFailed", { reason: data.error || resp.statusText });
-    // Take the person to the section the refusal concerns: a conflict is
-    // about the source, an origin refusal about permissions. Anything
-    // else (a generic or network failure) is already explained by the
-    // header status, so stay where they are.
-    const refusal = String(data.error || '').toLowerCase();
-    if (resp.status === 409) showSection('source-panel');
-    else if (/origin|site|network|allowlist/.test(refusal)) showSection('security-panel');
-    return false;
+    if (resp.status === 409) {
+      return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel');
+    }
+    const reason = data.error || resp.statusText;
+    // An origin refusal concerns Permissions; anything else is reported
+    // against the first outstanding area, which is where the header
+    // message sends the person.
+    const area = /origin|site|network|allowlist/.test(String(reason).toLowerCase()) ? 'security-panel' : firstDirtyArea();
+    // The session wraps this in "Couldn't save <section>:", so the
+    // reason itself stays unwrapped.
+    return failure(reason, area);
   }
   if ('body' in payload) document.getElementById('body').dataset.revision = data.artifact?.source_revision;
   // PATCH overrides blocks only for submitted allow decisions. A queued Forget
@@ -518,13 +533,12 @@ async function save() {
   // leaves every decision exactly as it was. A forget that fails is reported
   // rather than swallowed: the row is already gone from the panel, so silence
   // would show an origin as undecided that the next render still suppresses.
-  const originsSaved = submitted.forgotten.length === 0 || await forgetBlockedOrigins(status, submitted);
+  const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
   renderSecurityPanel();
-  if (!originsSaved) return false;
-  if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty()) && !(await widgetPanel.save())) {
-    status.textContent = msg("edit.widgetSavePartial", { reason: document.getElementById('widget-status').textContent });
-    showSection('widget-panel');
-    return false;
+  if (forgottenFailure) return failure(forgottenFailure, 'security-panel');
+  if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty())) {
+    const widgetOutcome = await widgetPanel.save();
+    if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
   }
   // If the edited body changed the network footprint, the server re-ran the
   // scan and returned it. Re-run the explicit-approval flow so the user can
@@ -532,18 +546,20 @@ async function save() {
   // never seeded from the scan; only the origins the user selects are written.
   if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) {
     showApproval();
-    status.textContent = msg("edit.savedReviewNetworkAccessBeforeLeaving");
     editorChanged();
-    return false;
+    // Saved as far as it can go: a pending review, reported by the
+    // session ahead of pending access choices. Focus lands via the
+    // review heading's own swap listener when the review arrives.
+    return { pending: true, kind: 'review', message: msg('editorSession.reviewNetwork'), area: 'source-panel', focus: () => document.querySelector('[data-network-review-heading]') };
   }
   finishEdit();
   return true;
 }
 
 // Deletes each forgotten block decision through the per-origin route. Returns
-// false (and says which origin) on the first failure, leaving the rest in
-// `forgotten` so a retried Save picks up where this one stopped.
-async function forgetBlockedOrigins(status, submitted) {
+// the failure sentence (naming the origin) on the first failure, leaving the
+// rest in `forgotten` so a retried Save picks up where this one stopped.
+async function forgetBlockedOrigins(submitted) {
   // An origin the user forgot and then re-added to the allowlist is not
   // forgotten — the PATCH just wrote it as an allow decision, and deleting it
   // here would silently undo the newer of the two answers.
@@ -556,14 +572,11 @@ async function forgetBlockedOrigins(status, submitted) {
       '/origins?origin=' + encodeURIComponent(origin), {
       method: 'DELETE'
     }).catch(() => null);
-    if (!r || !r.ok) {
-      status.textContent = msg("edit.resetBlockFailed", { origin });
-      return false;
-    }
+    if (!r || !r.ok) return msg("edit.resetBlockFailed", { origin });
     forgotten = forgotten.filter(o => o !== origin);
     Object.assign(savedArtifact, originGroups(savedArtifact.allowlist, savedArtifact.blocked.filter(o => o !== origin)));
   }
-  return true;
+  return null;
 }
 
 function showApproval() {
@@ -571,7 +584,8 @@ function showApproval() {
   document.getElementById('source-network-warnings').hidden = true;
   scanDiv.style.display = 'block';
   document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
-  showSection('source-panel');
+  // The shared session opens this section and focuses the review; this
+  // path is also reached from a plain Save, whose outcome carries both.
 }
 
 // The review arrives by htmx swap ahead of the code editor: reveal its
@@ -582,21 +596,30 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
 
 async function approveOrigins() {
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
-  const status = document.getElementById('status');
-  status.textContent = msg("edit.applying");
+  // The one live result for this operation sits beside its buttons.
+  // A lost connection must say the outcome is unconfirmed here — the
+  // old code never caught the rejection and sat on "Applying…".
+  const status = document.getElementById('network-approval-status');
+  const say = text => { if (status) status.textContent = text; };
+  say(msg("edit.applying"));
   // Union with the allowlist already written by save() above — a bare
   // overwrite would drop origins the security panel approved that the new
   // body's footprint doesn't happen to reference.
   const merged = Array.from(new Set([...allowlist, ...selected]));
   const previousAllowlist = [...allowlist];
-  const r = await apiFetch('/api/artifacts/' + ID, {
-    method: 'PATCH',
-    body: JSON.stringify({network_allowlist: merged})
-  });
+  let r;
+  try {
+    r = await apiFetch('/api/artifacts/' + ID, {
+      method: 'PATCH',
+      body: JSON.stringify({network_allowlist: merged})
+    });
+  } catch {
+    say(msg('edit.networkApprovalUnconfirmed'));
+    return;
+  }
   if (!r.ok) {
-    status.textContent = msg("edit.couldnTUpdateAllowedSites");
-    const local = document.getElementById('network-approval-status');
-    if (local) local.textContent = status.textContent;
+    const data = (await r.json?.().catch(() => ({}))) || {};
+    say(data.error || msg("edit.couldnTUpdateAllowedSites"));
     return;
   }
   applySavedAllowlist(previousAllowlist, merged);
@@ -611,9 +634,8 @@ function finishEdit(returnFocus = false) {
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
   document.getElementById('scan-result').style.display = 'none';
-  document.getElementById('status').textContent = msg("edit.saved");
-  // The network decision is made: the header's Needs review was about
-  // this review, so it clears even if other sections are still dirty.
+  // The network decision is made: the header's pending review report
+  // clears even if other sections are still dirty.
   clearSaveIssue();
   editorChanged();
   if (returnFocus) focusAndReveal(document.getElementById('source-panel-title'));
@@ -625,24 +647,25 @@ function esc(s) {
 
 async function deleteArtifact() {
   if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
-  const status = document.getElementById('status');
+  // Beside the button only: the API's own error wording if it sent one,
+  // never raw JSON and never the browser's "Failed to fetch".
   const local = document.getElementById('delete-status');
-  const say = text => { status.textContent = text; if (local) local.textContent = text; };
+  const say = text => { if (local) local.textContent = text; };
   say(msg("edit.deleting"));
+  let resp;
   try {
-    const resp = await apiFetch('/api/artifacts/' + ID, {
-      method: 'DELETE'
-    });
-    if (!resp.ok) {
-      const txt = await resp.text().catch(() => '');
-      say(msg("edit.deleteResponseFailed", { reason: txt.trim() || resp.statusText }));
-      return;
-    }
-    document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
-    window.location.href = '/';
-  } catch (e) {
-    say(msg("edit.deleteRequestFailed", { reason: e.message }));
+    resp = await apiFetch('/api/artifacts/' + ID, { method: 'DELETE' });
+  } catch {
+    say(msg('editorSession.unreachable'));
+    return;
   }
+  if (!resp.ok) {
+    const data = (await resp.json?.().catch(() => ({}))) || {};
+    say(data.error || msg("edit.deleteResponseFailed", { reason: resp.statusText }));
+    return;
+  }
+  document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
+  window.location.href = '/';
 }
 
 // --- gallery widget panel (av-fafu) ----------------------------------------
@@ -678,66 +701,77 @@ const widgetPanel = (function() {
   async function saveWidget() {
     const submitted = src.value;
     const body = submitted.trim();
+    const refused = message => {
+      status.textContent = message;
+      return { message, focus: () => src };
+    };
     if (!body) {
       if (!hasWidget) { savedWidget = submitted; return true; }
-      status.textContent = msg("edit.widgetHtmlCannotBeEmptyChoose");
-      return false;
+      return refused(msg("edit.widgetHtmlCannotBeEmptyChoose"));
     }
     status.textContent = msg("edit.saving");
+    let r;
     try {
-      const r = await apiFetch('/api/artifacts/' + ID + '/widget', {
+      r = await apiFetch('/api/artifacts/' + ID + '/widget', {
         method: 'PUT',
         body: JSON.stringify({body: body, expected_widget_revision: src.dataset.revision})
       });
-      if (!r.ok) {
-        status.textContent = r.status === 409
-          ? msg("edit.widgetChangedElsewhereYourEditsAre")
-          : '✗ ' + ((await r.text().catch(() => '')).trim() || r.statusText);
-        return false;
-      }
-      const data = await r.json();
-      src.dataset.revision = data.widget_revision;
-      savedWidget = submitted;
-      // A widget shares the artifact's allowlist, so an origin missing from it
-      // is already blocked at render — a fact to report, not a pending
-      // approval. The allowlist panel above is where it would be granted.
-      status.textContent = (data.unapproved_origins || []).length
-        ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
-        : msg("edit.saved");
-      setHasWidget(true);
-      refreshPreview();
-      editorChanged();
-      return true;
-    } catch (e) {
-      status.textContent = '✗ ' + e.message;
-      return false;
+    } catch {
+      return refused(msg('editorSession.unreachable'));
     }
+    if (!r.ok) {
+      if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
+      const data = (await r.json?.().catch(() => ({}))) || {};
+      return refused(data.error || msg("edit.saveFailed", { reason: r.statusText }));
+    }
+    const data = (await r.json?.().catch(() => ({}))) || {};
+    src.dataset.revision = data.widget_revision;
+    savedWidget = submitted;
+    // A widget shares the artifact's allowlist, so an origin missing from it
+    // is already blocked at render — a fact to report, not a pending
+    // approval. The allowlist panel above is where it would be granted.
+    status.textContent = (data.unapproved_origins || []).length
+      ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
+      : msg("edit.saved");
+    setHasWidget(true);
+    refreshPreview();
+    editorChanged();
+    return true;
   }
 
   removeBtn.addEventListener('click', async function() {
     if (!confirm(msg("edit.removeThisArtifactSCustomWidget"))) return;
+    // Only replace what was sent: HTML typed while the DELETE is in
+    // flight is newer than the submitted buffer and stays here, dirty
+    // against the now-default saved glance instead of being wiped.
+    const submitted = src.value;
     status.textContent = msg("edit.removing");
+    let r;
     try {
-      const r = await apiFetch('/api/artifacts/' + ID + '/widget', {
+      r = await apiFetch('/api/artifacts/' + ID + '/widget', {
         method: 'DELETE',
         headers: { 'If-Match': src.dataset.revision }
       });
-      if (!r.ok) {
-        status.textContent = r.status === 409
-          ? msg("edit.widgetChangedElsewhereYourEditsAre")
-          : '✗ ' + ((await r.text().catch(() => '')).trim() || r.statusText);
-        return;
-      }
-      src.dataset.revision = r.headers.get('X-Widget-Revision');
-      setSource('widget-src', '');
-      savedWidget = '';
-      status.textContent = msg("edit.removed");
-      setHasWidget(false);
-      refreshPreview();
-      editorChanged();
-    } catch (e) {
-      status.textContent = '✗ ' + e.message;
+    } catch {
+      status.textContent = msg('editorSession.unreachable');
+      return;
     }
+    if (!r.ok) {
+      if (r.status === 409) {
+        status.textContent = msg("edit.widgetChangedElsewhereYourEditsAre");
+      } else {
+        const data = (await r.json?.().catch(() => ({}))) || {};
+        status.textContent = data.error || msg("edit.saveFailed", { reason: r.statusText });
+      }
+      return;
+    }
+    src.dataset.revision = r.headers.get('X-Widget-Revision');
+    if (src.value === submitted) setSource('widget-src', '');
+    savedWidget = '';
+    status.textContent = msg("edit.removed");
+    setHasWidget(false);
+    refreshPreview();
+    editorChanged();
   });
 
   // --- Generate with the agent ---------------------------------------------
@@ -766,6 +800,11 @@ const widgetPanel = (function() {
         unlockSave();
         status.textContent = message;
         editorChanged();
+        // The button was disabled for the whole run, which dropped
+        // focus to <body> when it was disabled; recover it here, in the
+        // one place every terminal path (saved, refused, timed out,
+        // lost) passes through.
+        focusAndReveal(generateBtn);
       }
 
       try {
@@ -773,8 +812,8 @@ const widgetPanel = (function() {
           method: 'POST'
         });
         if (!r.ok) {
-          const data = await r.json().catch(() => ({}));
-          finish('✗ ' + (data.error || r.statusText));
+          const data = (await r.json?.().catch(() => ({}))) || {};
+          finish(data.error || msg("edit.saveFailed", { reason: r.statusText }));
           return;
         }
         const started = await r.json();
@@ -801,12 +840,14 @@ const widgetPanel = (function() {
               const got = await apiFetch('/api/artifacts/' + ID + '/widget');
               if (got.ok) {
                 const snapshot = await got.json();
-                if (src.value === generationBuffer) {
-                  setSource('widget-src', snapshot.body || '');
-                  src.dataset.revision = snapshot.widget_revision;
-                  savedWidget = snapshot.body || '';
-                  editorChanged();
-                }
+                // The server's revision and saved baseline always move
+                // to what the agent wrote; the visible buffer is only
+                // replaced when nothing newer was typed over it, so
+                // in-flight typing survives as a dirty draft.
+                src.dataset.revision = snapshot.widget_revision;
+                savedWidget = snapshot.body || '';
+                if (src.value === generationBuffer) setSource('widget-src', snapshot.body || '');
+                editorChanged();
               }
             } catch (err) { /* the tile still rendered; the source can be re-read */ }
             setHasWidget(true);
@@ -821,7 +862,7 @@ const widgetPanel = (function() {
           }
           // The usage-policy guardrail (av-gust) refused the request.
           if (ev.type === 'exhibit_guard_blocked') {
-            finish('✗ ' + ev.message);
+            finish(ev.message || msg("edit.theAgentFinishedWithoutSavingA"));
             return;
           }
           // The turn ended without a widget: the model declined, errored, or
@@ -833,8 +874,8 @@ const widgetPanel = (function() {
         events.onerror = function() {
           finish(msg("edit.lostTheConnectionToTheAgent"));
         };
-      } catch (e) {
-        finish('✗ ' + e.message);
+      } catch {
+        finish(msg('editorSession.unreachable'));
       }
     });
   }
@@ -864,7 +905,7 @@ function artifactDirtyAreas() {
 }
 
 savedArtifact = artifactDraft();
-registerEditorSection('artifact', {isDirty: artifactDirty, dirtyAreas: artifactDirtyAreas, save, discard: discardArtifact, saveMessage: () => document.getElementById('status').textContent});
+registerEditorSection('artifact', {isDirty: artifactDirty, dirtyAreas: artifactDirtyAreas, save, discard: discardArtifact});
 renderSecurityPanel();
 // Legacy entry links can use the same-origin referrer on their first request.
 // Record the server's validated answer in the URL before a reload or bookmark.
@@ -896,20 +937,8 @@ document.fonts?.ready.then(autosizeTitle);
 document.body.addEventListener('exhibit:settings-index-shown', autosizeTitle);
 if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(autosizeTitle);
 autosizeTitle();
-// The footer status line duplicates the header Save outcome: show it for
-// real outcomes (failures, reviews), suppress only the duplicate Saved.
-const statusLine = document.querySelector('.editor-status-line');
-const footerStatus = document.getElementById('status');
-if (statusLine && footerStatus) {
-  const syncStatusLine = () => {
-    const text = footerStatus.textContent.trim();
-    statusLine.dataset.show = text && text !== msg('edit.saved') ? 'true' : 'false';
-  };
-  if (typeof globalThis.MutationObserver === 'function') {
-    new MutationObserver(syncStatusLine).observe(footerStatus, { childList: true, characterData: true, subtree: true });
-  }
-  syncStatusLine();
-}
+// There is no footer status line any more: the header carries the one
+// Save report, and each section keeps its own line beside its controls.
 // Existing approval controls are rendered by the legacy footprint panel.
 Object.assign(window, {approveOrigins, finishEdit});
 

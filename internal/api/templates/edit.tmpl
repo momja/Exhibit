@@ -191,9 +191,8 @@
     <h2 id="state-panel-title" tabindex="-1">{{msg "templates.edit.savedData"}}</h2>
     <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
       <p class="form-help">{{msg "templates.edit.savedDataSyncs"}}</p>
-      <button type="button" class="btn btn-sm btn-sec" id="state-retry" hidden>{{msg "templates.home.retry"}}</button>
       <div id="state-rows"></div>
-      <details class="state-add-details" id="state-add-details">
+      <details class="state-add-details" id="state-add-details" hidden>
         <summary>{{template "panelCaret"}} {{msg "templates.edit.addKey"}}</summary>
         <div class="state-add" id="state-add">
           <label class="sr-only" for="state-add-key">{{msg "templates.edit.newKey"}}</label>
@@ -215,6 +214,7 @@
            buttons appear only while edits are unsaved. */}}
       <div class="state-savebar" id="state-savebar">
         <span id="state-status" class="text-sm muted" role="status"></span>
+        <button type="button" class="btn btn-sm btn-sec" id="state-retry" hidden>{{msg "templates.home.retry"}}</button>
         <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x"></i> <span class="state-savebar-label">{{msg "templates.edit.discardShort"}}</span></button>
         <button type="button" class="btn btn-sm btn-sec" id="state-save" hidden aria-label="{{msg "templates.edit.saveData"}}"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.saveData"}}</span></button>
       </div>
@@ -245,14 +245,15 @@
       <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
       <div class="assets-transfers">
         <div class="btn-row assets-transfer-buttons">
-          <button type="button" class="btn btn-sm btn-sec" id="assets-export"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export"}}</button>
-          <button type="button" class="btn btn-sm btn-sec" id="assets-import"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.import"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="assets-export" aria-describedby="assets-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="assets-import" aria-describedby="assets-import-help"><i class="ph ph-upload-simple" aria-hidden="true"></i> {{msg "templates.edit.import"}}</button>
           <input type="file" id="assets-import-file" accept=".zip,application/zip" aria-label="{{msg "templates.edit.importAssetsAria"}}" hidden>
         </div>
         <p class="form-help asset-transfer-status" id="assets-export-status" role="status"></p>
         <p class="form-help asset-transfer-status" id="assets-import-status" role="status"></p>
         <p class="form-help asset-transfer-status" id="assets-status" role="status"></p>
-        <p class="form-help" id="assets-transfer-help">{{msg "templates.edit.assetsTransferHelp"}}</p>
+        <p class="form-help" id="assets-export-help">{{msg "templates.edit.assetsExportHelp"}}</p>
+        <p class="form-help" id="assets-import-help">{{msg "templates.edit.assetsImportHelp"}}</p>
       </div>
     </div>
   </section>
@@ -342,7 +343,6 @@
 
   </div>
 </div>
-<div class="editor-status-line"><span id="status"></span></div>
 </main>
 {{template "editorLeaveDialog"}}
 {{/* Confirms switching the allowlist off (Exh-rxbp). Outside every htmx

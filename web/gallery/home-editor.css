@@ -62,7 +62,7 @@
 .home-editor details[open]>summary .details-caret-closed{display:none}
 .home-editor details[open]>summary .details-caret-open{display:inline}
 
-.home-back-row{margin-bottom:var(--space-4)}
+.home-back-row{margin-bottom:16px}
 .home-generation{flex:1 1 100%}
 .home-generation [data-home-editor-target="generationStatus"]:empty{display:none}
 
@@ -71,3 +71,4 @@
 .home-actions.home-back-row>*{width:auto}
 .home-starter label{display:flex;flex-direction:column;gap:var(--space-2);flex:1 1 12rem}
 #home-status{margin:0}
+.home-save-status{margin:0}

@@ -60,10 +60,9 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 }
 [hidden]{display:none!important}
 .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
-#status{font-size:0.8125rem;color:var(--color-ink-mid)}
 #scan-result{margin-top:12px;background:var(--color-subtle);border:1px solid var(--color-hairline);border-radius:6px;padding:12px;font-size:0.8125rem;display:none}
 #scan-result code{background:var(--color-ground);padding:1px 5px;border-radius:3px}
-#scan-result h3:focus{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
+#scan-result h3:focus{outline:2px solid var(--color-accent);outline-offset:-2px;border-radius:var(--radius-sm)}
 
 /* --- section bodies: security, state, artifact source, gallery widget --
  * Only the edit page's own spacing and each section body's layout live
@@ -155,7 +154,8 @@ input[type=checkbox].feature-switch:checked::before{left:21px;background:var(--c
 .state-record-name{overflow-wrap:anywhere}
 .state-record-body{padding-left:var(--space-2);border-left:2px solid var(--color-hairline);margin-left:var(--space-1);display:flex;flex-direction:column;gap:var(--space-2)}
 .state-key{font-size:0.8125rem;font-weight:600;overflow-wrap:anywhere}
-.state-type{font-size:0.6875rem;color:var(--color-muted);flex-shrink:0}
+.state-type{font-size:0.6875rem;color:var(--color-muted);flex-shrink:0;white-space:nowrap}
+.state-undo{flex:0 0 auto;white-space:nowrap}
 .state-input{font-size:var(--field-font-size);padding:5px var(--space-3)}
 input.state-input{max-width:340px}
 .state-toggle{display:inline-flex;align-items:center;gap:var(--space-2);min-height:var(--control-height);font-size:0.8125rem}
@@ -175,6 +175,7 @@ input.state-input{max-width:340px}
 .state-record-head{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .state-move{padding:3px var(--space-2)}
 :is(.state-row-head,.state-field,.state-list-row,.state-record-head,.state-record-actions,.asset-row)>.btn{flex:0 0 36px;width:36px;min-width:36px;height:36px;min-height:36px;padding:0}
+.state-row-head>.state-undo{flex:0 0 auto;width:auto;min-width:44px;padding-inline:var(--space-3);white-space:nowrap}
 .state-inline-add{align-self:flex-start}
 .state-adder{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .state-adder .state-input{max-width:180px}
@@ -293,7 +294,6 @@ input.state-input{max-width:340px}
 
 
 /* History is a list of facts and actions, so every row can wrap independently. */
-.editor-status-line{min-height:1.5em;margin-top:var(--space-4);font-size:.8125rem;color:var(--color-ink-mid)}
 @media(max-width:640px){
   .version-row{grid-template-columns:2.5rem minmax(0,1fr)}
   .version-when{grid-column:2;white-space:normal;overflow-wrap:anywhere}
@@ -370,16 +370,12 @@ input.state-input{max-width:340px}
 @media(max-width:600px){
   .app-header{gap:var(--space-2)}
 }
-/* The footer's #status duplicates the header's save outcome word for
- * word: keep it for scripts and screen readers, out of sight. */
-.editor-status-line{display:none}
-.editor-status-line[data-show="true"]{display:block}
 #versions-panel{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
 #version-viewer-slot{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
-.version-viewer-what:focus{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
+.version-viewer-what:focus{outline:2px solid var(--color-accent);outline-offset:-2px;border-radius:var(--radius-sm)}
 .assets-transfer-buttons{margin-top:var(--space-4);flex-direction:row}
 .assets-transfer-buttons .btn{flex:1 1 0;width:auto}
-.assets-transfers .form-help{margin-top:var(--space-2)}
+.assets-transfers .form-help{margin-top:var(--space-3)}
 
 /* Disclosure carets on this page (actions code, Add key, New tag) follow
  * the same open/closed pair as the shared panel summaries. */
@@ -412,6 +408,8 @@ body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-to
 /* Index density on small phones: values share the label's line (44px
  * targets stay), group titles tighten, so the index fits near one screen. */
 @media(max-width:480px){
+  main{padding-top:10px}
+  .settings-title textarea{padding:4px 10px}
   .settings-title{margin-bottom:var(--space-3)}
   .settings-nav-group-title{padding:5px var(--space-4) 1px;font-size:.6875rem}
   .settings-nav-row{padding:4px var(--space-3)}
@@ -433,11 +431,13 @@ body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-to
   .state-row.is-deleted .state-row-head{display:flex;flex-wrap:nowrap;align-items:center}
   .state-row.is-deleted .state-type{display:none}
   .state-row.is-deleted .state-key{flex:1 1 auto;min-width:0}
+  .state-row-head:not(:has(.state-key-toggle)){display:flex;align-items:center}
+  .state-row-head:not(:has(.state-key-toggle)) .state-key{flex:1 1 auto;min-width:0}
   .state-row.is-deleted .state-row-head .text-sm{flex:0 1 auto}
   .state-undo{flex:0 0 auto;white-space:nowrap}
 }
 .state-body:has(.state-empty) .state-transfers{border-top:none}
-#state-retry{margin-bottom:var(--space-3)}
+#state-retry{flex:0 0 auto}
 
 @media(max-width:767px){
   .state-row-head>.state-undo{flex:0 0 auto;width:auto;min-width:44px;padding-inline:var(--space-3)}
@@ -446,5 +446,5 @@ body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-to
 /* The hidden Erase group must not leave its divider behind in empty data. */
 .state-danger-actions:has(#state-erase[hidden]){display:none}
 /* Stored assets paragraphs get the section's normal spacing. */
-#assets-rows>p{margin-bottom:var(--space-3)}
+#assets-rows p{margin-bottom:var(--space-3)}
 #assets-rows{margin-bottom:var(--space-5)}

@@ -26,7 +26,7 @@
 import { apiFetch } from './api-module.js';
 import { withStateOperation } from './state-operations.js';
 import { registerEditorSection, editorChanged } from './editor-session.js';
-import { focusAndReveal } from './focus-reveal.js';
+import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 (function () {
@@ -217,14 +217,19 @@ import { msg } from './messages.js';
     return s;
   }
 
-  function setStatus(text) {
+  // Whether a status is the routine dirty notice is stated by its
+  // setter, never guessed back from its wording: phone CSS keeps the
+  // routine notice live-only so the dirty bar stays one row, while real
+  // messages (errors, results) stay visible on a row of their own.
+  function setStatus(text, routine = false) {
     statusEl.textContent = text;
-    // The routine dirty message duplicates the header status; phone CSS
-    // keeps it live-only so the dirty bar stays one row. Real messages
-    // (errors, results) stay visible, on a row of their own if needed.
-    statusEl.dataset.routine = text === msg('state.unsaved') ? 'true' : 'false';
+    statusEl.dataset.routine = routine ? 'true' : 'false';
     syncSaveBar();
     editorChanged();
+  }
+
+  function stateDirty() {
+    return entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
   }
 
   // The local Save/Discard pair exists only while the working copy differs
@@ -240,7 +245,9 @@ import { msg } from './messages.js';
   function syncAddKeyControls() {
     const disabled = !loaded;
     const details = document.getElementById('state-add-details');
-    if (details) details.inert = disabled;
+    // Add key is not offered at all until the first read lands: a key
+    // added blind could silently replace the server's value on retry.
+    if (details) { details.inert = disabled; details.hidden = disabled; }
     for (const id of ['state-add-key', 'state-add-type', 'state-add-btn']) {
       const control = document.getElementById(id);
       if (control) control.disabled = disabled;
@@ -255,7 +262,7 @@ import { msg } from './messages.js';
     // edit worth deciding on; its buttons appear only for unsaved edits.
     // Visibility never depends on what the status text happens to say.
     const bar = document.getElementById('state-savebar');
-    const dirty = entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
+    const dirty = stateDirty();
     if (bar) bar.hidden = operationsInFlight === 0 && !dirty && !statusEl.textContent;
     const saveBtn = document.getElementById('state-save');
     if (saveBtn) saveBtn.hidden = !dirty;
@@ -263,8 +270,13 @@ import { msg } from './messages.js';
     if (cancelBtn) cancelBtn.hidden = !dirty;
   }
 
+  // Dirtiness is computed from the working copy, never assumed: undoing
+  // a staged deletion (or retyping the saved value) returns to clean,
+  // and the routine notice and bar go away with it.
   function markDirty() {
-    setStatus(msg('state.unsaved'));
+    if (stateDirty()) setStatus(msg('state.unsaved'), true);
+    else if (statusEl.dataset.routine === 'true') setStatus('');
+    else { syncSaveBar(); editorChanged(); }
   }
 
   // --- controls ---------------------------------------------------------
@@ -373,9 +385,33 @@ import { msg } from './messages.js';
     if (!recordIds.has(record)) recordIds.set(record, ++recordSequence);
     return recordIds.get(record);
   }
+  const collectionIds = new WeakMap();
+  let collectionSequence = 0;
+  function collectionId(items) {
+    if (!collectionIds.has(items)) collectionIds.set(items, ++collectionSequence);
+    return collectionIds.get(items);
+  }
 
   function buildRecords(items, node, depth, restructure) {
     const box = el('div', 'state-records');
+    box.dataset.collectionId = collectionId(items);
+    const cardEls = [];
+    // A title edit can create or resolve a caption collision, which
+    // renames siblings too: refresh every record's labels in this
+    // collection, not just the edited one's.
+    const refreshLabels = () => {
+      cardEls.forEach(({ record: sibling, index, card, toggle, titleEl, upBtn, downBtn, removeBtn }) => {
+        const title = recordTitle(sibling, index);
+        const label = labelFor(sibling, index);
+        titleEl.textContent = title;
+        card.dataset.recordTitle = title;
+        if (label !== title) toggle.setAttribute('aria-label', label);
+        else toggle.removeAttribute('aria-label');
+        upBtn.setAttribute('aria-label', msg('state.moveUpRecord', { title: label }));
+        downBtn.setAttribute('aria-label', msg('state.moveDownRecord', { title: label }));
+        removeBtn.setAttribute('aria-label', msg('state.removeRecordTitle', { title: label }));
+      });
+    };
     const titles = items.map((record, i) => recordTitle(record, i));
     const labelFor = (record, i) => {
       const title = recordTitle(record, i);
@@ -411,30 +447,31 @@ import { msg } from './messages.js';
         () => { swap(items, i, i + 1); markDirty(); restructure(); });
       const removeBtn = iconButton('ph-x', msg('state.removeRecordTitle', { title: label }), 'btn btn-sm btn-sec',
         () => {
+          const successor = items[i + 1] || items[i - 1];
           items.splice(i, 1); markDirty();
           restructure(newRow => {
-            const records = newRow.querySelectorAll('.state-record');
-            const next = records[Math.min(i, records.length - 1)]?.querySelector('.state-record-toggle');
-            (next || [...newRow.querySelectorAll('.state-inline-add')].pop())?.focus();
+            // The successor is found by its own id inside this
+            // collection, never by position across the whole row: a
+            // sibling collection's records come later in the row.
+            const collection = [...newRow.querySelectorAll('.state-records')]
+              .find(candidate => String(candidate.dataset.collectionId) === String(collectionId(items)));
+            const next = successor && collection && [...collection.querySelectorAll('.state-record')]
+              .find(card => String(card.dataset.recordId) === String(recordId(successor)))
+              ?.querySelector('.state-record-toggle');
+            (next || collection?.querySelector('.state-inline-add'))?.focus();
           });
         });
       actions.append(el('span', 'spacer'), upBtn, downBtn, removeBtn);
+      cardEls.push({ record, index: i, card, toggle, titleEl, upBtn, downBtn, removeBtn });
       body.appendChild(actions);
       node.columns.forEach(col => {
         const control = buildControl(record[col.key], { kind: typeof record[col.key] },
           depth + 1, v => {
             record[col.key] = v;
-            // The caption is this record's identity: keep it (and the
-            // buttons naming it) current as its title field is edited.
-            const fresh = recordTitle(record, i);
-            titleEl.textContent = fresh;
-            card.dataset.recordTitle = fresh;
-            const freshLabel = labelFor(record, i);
-            if (freshLabel !== fresh) toggle.setAttribute('aria-label', freshLabel);
-            else toggle.removeAttribute('aria-label');
-            upBtn.setAttribute('aria-label', msg('state.moveUpRecord', { title: freshLabel }));
-            downBtn.setAttribute('aria-label', msg('state.moveDownRecord', { title: freshLabel }));
-            removeBtn.setAttribute('aria-label', msg('state.removeRecordTitle', { title: freshLabel }));
+            // The caption is this record's identity: keep it, every
+            // sibling's collision label, and the buttons naming them
+            // current as its title field is edited.
+            refreshLabels();
           }, restructure, col.key);
         body.appendChild(labelledField(col.key, control));
       });
@@ -447,11 +484,15 @@ import { msg } from './messages.js';
       items.push(blank);
       markDirty();
       restructure(newRow => {
-        // Open the new record and put focus in its first field.
-        const records = newRow.querySelectorAll('.state-record');
-        const last = records[records.length - 1];
-        last?.querySelector('.state-record-toggle')?.click();
-        last?.querySelector('.state-record-body input, .state-record-body select, .state-record-body textarea')?.focus();
+        // Open the new record — found by its id in this collection, so
+        // a sibling collection later in the row cannot steal the focus
+        // — and put focus in its first field.
+        const collection = [...newRow.querySelectorAll('.state-records')]
+          .find(candidate => String(candidate.dataset.collectionId) === String(collectionId(items)));
+        const created = collection && [...collection.querySelectorAll('.state-record')]
+          .find(card => String(card.dataset.recordId) === String(recordId(blank)));
+        created?.querySelector('.state-record-toggle')?.click();
+        created?.querySelector('.state-record-body input, .state-record-body select, .state-record-body textarea')?.focus();
       });
     }));
     return box;
@@ -608,7 +649,15 @@ import { msg } from './messages.js';
       const undo = el('button', 'btn btn-sm btn-sec state-undo');
       undo.type = 'button';
       undo.append(icon('ph-arrow-counter-clockwise'), document.createTextNode(' ' + msg('state.undoDelete')));
-      undo.addEventListener('click', () => { entry.deleted = false; render(); markDirty(); });
+      undo.addEventListener('click', () => {
+        entry.deleted = false;
+        render();
+        markDirty();
+        // The Undo button itself is replaced by the restored row:
+        // land on that row's toggle instead of <body>.
+        const rebuilt = [...rowsEl.querySelectorAll('.state-row')].find(candidate => candidate.dataset.key === entry.key);
+        focusAndReveal(rebuilt?.querySelector('.state-key-toggle'));
+      });
       head.append(key, badge, el('span', 'spacer'), note, undo);
       row.appendChild(head);
       return row;
@@ -703,11 +752,8 @@ import { msg } from './messages.js';
     else entries.forEach(entry => rowsEl.appendChild(buildRow(entry)));
     updateSummary();
     syncSaveBar();
-    // An empty artifact offers Import only: nothing to export or erase.
-    const exportBtn = document.getElementById('state-export');
-    if (exportBtn) exportBtn.hidden = !entries.length;
-    const exportHelp = document.getElementById('state-export-help');
-    if (exportHelp) exportHelp.hidden = !entries.length;
+    // Export stays offered even when empty (the old page offered it):
+    // an empty JSON file is a usable backup start. Erase needs data.
     const eraseBtn = document.getElementById('state-erase');
     if (eraseBtn) eraseBtn.hidden = !entries.some(e => e.saved !== null);
   }
@@ -801,7 +847,7 @@ import { msg } from './messages.js';
       for (const entry of doomed) {
         const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw } });
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
-        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key, status: resp.statusText }));
+        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
         entry.saved = null; // A later conflict must not repeat this deletion.
       }
       for (const entry of changed) {
@@ -813,9 +859,10 @@ import { msg } from './messages.js';
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
     } catch (err) {
-      setStatus('✗ ' + err.message);
+      const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
+      setStatus('✗ ' + message);
       render();
-      return false;
+      return { message };
     }
     entries = entries.filter(e => !e.deleted);
     render();
@@ -886,7 +933,16 @@ import { msg } from './messages.js';
   }
 
   document.getElementById('state-add-btn').addEventListener('click', addKey);
-  document.getElementById('state-retry')?.addEventListener('click', () => loadState());
+  document.getElementById('state-retry')?.addEventListener('click', async () => {
+    await loadState();
+    // The Retry button hid itself when the read landed (or stays for
+    // the next try): recover focus onto what replaced it.
+    if (loaded) {
+      recoverFocus(document.getElementById('state-add-details')?.querySelector('summary'), document.getElementById('state-panel-title'));
+    } else {
+      recoverFocus(document.getElementById('state-retry'), document.getElementById('state-panel-title'));
+    }
+  });
   syncAddKeyControls();
   addKeyInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); addKey(); }
@@ -919,13 +975,8 @@ import { msg } from './messages.js';
   if (document.body.dataset.currentSettingsSection === 'state-panel' ||
       (!document.body.dataset.currentSettingsSection && location.hash === '#state-panel')) loadState();
   registerEditorSection('state', {
-    isDirty: () => entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry)),
-    save: async () => {
-      const result = await withStateOperation(saveState);
-      if (!result) document.getElementById('status').textContent = statusEl.textContent;
-      return result;
-    },
-    discard: cancelEdits,
-    saveMessage: () => statusEl.textContent
+    isDirty: stateDirty,
+    save: () => withStateOperation(saveState),
+    discard: cancelEdits
   });
 })();

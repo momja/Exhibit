@@ -32,7 +32,7 @@ document.getElementById('assets-panel')?.addEventListener('click', async event =
 function syncAssetTransfers() {
   const dying = !!document.querySelector('#assets-rows .assets-empty');
   const exportButton = document.getElementById('assets-export');
-  const help = document.getElementById('assets-transfer-help');
+  const help = document.getElementById('assets-export-help');
   if (exportButton) exportButton.hidden = dying;
   if (help) help.hidden = dying;
 }

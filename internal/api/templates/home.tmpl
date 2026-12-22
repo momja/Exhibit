@@ -88,6 +88,7 @@
         <button class="btn" type="button" data-home-editor-target="save" data-action="home-editor#save">{{msg "templates.home.save"}}</button>
         <button class="btn btn-sec" type="button" data-home-editor-target="generate" disabled data-action="home-editor#generate"><i class="ph ph-sparkle" aria-hidden="true"></i> <span data-home-editor-target="generateLabel">{{msg "templates.home.generate"}}</span></button>
       </div>
+      <p class="form-help home-save-status" role="status" data-home-editor-target="saveStatus" hidden></p>
       <details class="home-definition-details" data-home-editor-target="definitionDetails">
         <summary>{{template "panelCaret"}} {{msg "templates.home.definition"}}</summary>
         <div class="home-source">

@@ -24,7 +24,7 @@ test('Home Screen offers Retry only when loading fails', async ({ page, api, art
   await editor.locator('[data-home-editor-target="definitionDetails"] > summary').click();
   await source.fill('{"schema":1,"schema":2}');
   await editor.getByRole('button', { name: 'Check and preview' }).click();
-  await expect(editor.locator('[data-home-editor-target="checkIssue"]')).toContainText('Home Screen JSON is invalid. Check the definition.');
+  await expect(editor.locator('[data-home-editor-target="checkIssue"]')).toContainText('Fix the JSON error in Definition JSON.');
   await expect(editor.locator('[data-home-editor-target="definitionIssue"]')).toContainText(/duplicate/i);
   await expect(retry).toBeHidden();
 });

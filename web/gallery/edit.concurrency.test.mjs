@@ -53,11 +53,11 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  assert.equal(p.api.calls[1].path,'/api/artifacts/art-1/widget');
  assert.equal(JSON.parse(p.api.calls[1].body).body,'<b>my tile</b>');
  assert.equal(p.timers.length,0);
- assert.equal(p.byId('status').textContent,'Saving…');
+ assert.equal(p.byId('widget-status').textContent,'Saving…');
  finishWidget(widgetSaved);
  await saving;
  assert.equal(refreshed,1);
- assert.equal(p.byId('status').textContent,'Saved');
+ assert.equal(p.byId('widget-status').textContent,'Saved');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v2');
  assert.equal(p.shownSummary(),'Custom');
  assert.equal(p.timers.length,0);
@@ -66,9 +66,9 @@ test('the page Save persists both documents and stays in the editor', async()=>{
 
 test('an empty default widget is left absent', async()=>{
  const p=await load([sourceSaved],' \n ');
- await p.context.save();
+ assert.equal(await p.context.save(),true);
  assert.equal(p.api.calls.length,1);
- assert.equal(p.byId('status').textContent,'Saved');
+ assert.equal(p.context.artifactDirty(),false,'the clean result is reported by the header, not a footer line');
  assert.equal(p.timers.length,0);
 });
 
@@ -79,7 +79,6 @@ test('Save and leave accepts whitespace typed into an empty default widget', asy
  assert.equal(await p.context.saveEditorChanges(),true);
  assert.equal(p.context.artifactDirty(),false);
  assert.deepEqual(p.api.calls.map(call=>call.method),['PATCH']);
- assert.equal(p.byId('status').textContent,'Saved');
 });
 
 test('the page Save creates a newly written widget', async()=>{
@@ -92,13 +91,13 @@ test('the page Save creates a newly written widget', async()=>{
 
 test('a source conflict preserves edits and sends no follow-up requests', async()=>{
  const p=await load([conflict]);
- await p.context.save();
+ const outcome=await p.context.save();
+ assert.match(outcome.message,/Copy your edits before reloading/);
  assert.equal(p.api.calls.length,1);
  assert.equal(JSON.parse(p.api.calls[0].body).expected_source_revision,'source-v1');
  assert.equal(p.byId('body').value,'<p>my source</p>');
  assert.equal(p.byId('body').dataset.revision,'source-v1');
  assert.equal(p.byId('title').value,'Draft title');
- assert.match(p.byId('status').textContent,/Copy your edits before reloading/);
 });
 
 test('success remembers the source token returned for the submitted bytes', async()=>{
@@ -112,14 +111,14 @@ test('success remembers the source token returned for the submitted bytes', asyn
 
 test('a widget conflict preserves its buffer and read token', async()=>{
  const p=await load([sourceSaved,conflict]);
- await p.context.save();
+ const outcome=await p.context.save();
+ assert.equal(outcome.area,'widget-panel');
  assert.equal(p.api.calls.length,2);
  assert.equal(JSON.parse(p.api.calls[1].body).expected_widget_revision,'widget-v1');
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
  assert.match(p.byId('widget-status').textContent,/Copy them before reloading/);
- assert.match(p.byId('status').textContent,/Artifact saved\. Couldn’t save the glance/);
- assert.match(p.byId('status').textContent,/Copy them before reloading/);
+ assert.match(outcome.message,/Copy them before reloading/,'the glance outcome carries its own reason to the session');
  assert.equal(p.timers.length,0);
 });
 
@@ -132,8 +131,9 @@ test('a second widget save uses the first save response token', async()=>{
 
 test('a failed widget save preserves edits and does not navigate', async()=>{
  const p=await load([sourceSaved,{ok:false,status:500,text:async()=>'Storage unavailable'}]);
- await p.context.save();
- assert.match(p.byId('status').textContent,/Storage unavailable/);
+ const outcome=await p.context.save();
+ assert.match(p.byId('widget-status').textContent,/Storage unavailable|Couldn’t save/);
+ assert.notEqual(outcome,true);
  assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
  assert.equal(p.timers.length,0);
@@ -163,7 +163,7 @@ test('new network warnings require review even when the origin footprint is unch
  let warnings=0,reviews=0;
  p.document.body.addEventListener('exhibit:network-warnings-changed',()=>warnings++);
  p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
- assert.equal(await p.context.save(),false);
+ assert.equal((await p.context.save()).pending,true);
  assert.equal(p.context.artifactDirty(),true,'warning review keeps Save and leave from navigating');
  assert.equal(warnings,1);
  assert.equal(reviews,1);
@@ -177,9 +177,10 @@ test('new network warnings require review even when the origin footprint is unch
 test('clearing an existing widget requires explicit removal', async()=>{
  const p=await load([sourceSaved]);
  p.byId('widget-src').value='';
- await p.context.save();
+ const outcome=await p.context.save();
  assert.equal(p.api.calls.length,1);
- assert.match(p.byId('status').textContent,/choose Restore default/);
+ assert.match(outcome.message,/choose Restore default/);
+ assert.match(p.byId('widget-status').textContent,/choose Restore default/);
  assert.equal(p.timers.length,0);
 });
 
@@ -189,7 +190,7 @@ test('Save after removing a widget keeps the default tile', async()=>{
  await p.context.save();
  assert.deepEqual(p.api.calls.map(call=>call.method),['DELETE','PATCH']);
  assert.equal(p.shownSummary(),'Default');
- assert.equal(p.byId('status').textContent,'Saved');
+ assert.equal(p.context.artifactDirty(),false);
 });
 
 test('a conflicting widget removal leaves the editor intact', async()=>{
@@ -228,7 +229,7 @@ test('a successful save clears dirtiness without redirecting', async()=>{
 test('a source conflict leaves unsaved edits dirty', async()=>{
  const p=await load([conflict]);
  p.byId('body').value='<p>unsaved draft</p>';
- assert.equal(await p.context.save(),false);
+ assert.notEqual(await p.context.save(),true);
  assert.equal(p.context.artifactDirty(),true);
 });
 

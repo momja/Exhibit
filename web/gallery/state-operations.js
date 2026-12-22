@@ -1,6 +1,6 @@
 // A replacement must wait for every request in an inspector save, and the
 // inspector must finish reloading before another mutation can start.
-import { focusAndReveal } from './focus-reveal.js';
+import { recoverFocus } from './focus-reveal.js';
 
 let busy = false;
 
@@ -9,9 +9,10 @@ export async function withStateOperation(operation) {
   busy = true;
   const controls = document.getElementById('state-controls');
   // Disabling the fieldset drops focus from the button that started the
-  // operation to <body>. Remember it, and put it back (revealed) after:
-  // if the operation hid that button (a clean Save bar), land on the
-  // section heading instead of nowhere.
+  // operation to <body>. Remember it, and recover it (revealed) once the
+  // operation has finished and controls hold their final state: if the
+  // operation hid that button (a clean Save bar), land on the section
+  // heading instead of nowhere.
   const active = typeof controls?.contains === 'function' && controls.contains(document.activeElement) ? document.activeElement : null;
   if (controls) controls.disabled = true;
   try {
@@ -19,8 +20,7 @@ export async function withStateOperation(operation) {
   } finally {
     if (controls) controls.disabled = false;
     busy = false;
-    if (active?.isConnected && !active.disabled && !active.hidden && active.offsetParent !== null) focusAndReveal(active);
-    else if (active) focusAndReveal(document.getElementById('state-panel-title'));
+    recoverFocus(active, document.getElementById('state-panel-title'));
   }
 }
 

@@ -245,10 +245,10 @@ test("a failed forget is reported rather than passed off as a clean save", async
     ]
   });
   page.clickRow("forget", BLOCKED);
-  await saveButton(page)();
+  const outcome = await saveButton(page)();
 
-  assert.match(page.byId("status").textContent, /could not remove the block on/,
-    "the row is already gone from the panel; silence would show it as undecided");
+  assert.match(outcome.message, /could not remove the block on/,
+    "the row is already gone from the panel; the outcome must say so, not pass as a clean save");
 });
 
 test("an origin forgotten and then re-allowed keeps the allow", async () => {
