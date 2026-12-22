@@ -1,6 +1,6 @@
 ---
 id: Exh-31wx
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T18:00:48Z
@@ -15,4 +15,3 @@ On a phone, draw a freehand annotation in Modify and remove its selection chip. 
 ## Acceptance Criteria
 
 Removing a chip clears its stroke, number and highlights immediately, including for a single mark and the most recent of several. Other marks and active gestures still render correctly. Cover the sequence with a regression test and verify in a browser.
-
