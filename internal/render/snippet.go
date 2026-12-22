@@ -286,7 +286,13 @@ const modifyCaptureTemplate = `
     var vw = window.innerWidth || 0, vh = window.innerHeight || 0;
     if (!(x >= 0) || !(y >= 0) || !(x < vw) || !(y < vh)) return null;
     var node = document.elementFromPoint(x, y);
+    if (isTransparent(node)) node = document.elementsFromPoint(x, y).filter(function(under) { return !isTransparent(under); })[0];
     return isSurface(node) ? null : node;
+  }
+
+  // A fully transparent element takes the pointer, but a person sees past it.
+  function isTransparent(node) {
+    return !!node && typeof node.checkVisibility === 'function' && !node.checkVisibility({ opacityProperty: true, checkOpacity: true });
   }
 
   // coverage is how much of the element's own box the queried box covers: 1 for
@@ -464,11 +470,13 @@ const modifyCaptureTemplate = `
   var LEFT_OUT_SMALL_REACH = 0.60;
   var LEFT_OUT_SMALL_SHARE = 0.10;
   // Limits on the work one ring can ask of an artifact, however large or deep.
-  // Past them a subtree is taken as its box, and children no probe found are
-  // not looked for.
+  // Past them a subtree is taken as its box, and an element with children not
+  // looked at is not taken to be complete. Hit tests are the slow part: one can
+  // take over a millisecond on a large page.
   var MAX_LASSO_LIT = 800;
   var MAX_LASSO_MEASURED = 1500;
   var MAX_LASSO_CHILD_CHECKS = 384;
+  var MAX_LASSO_CHILD_PROBES = 32;
   var MAX_LASSO_DEPTH = 200;
   var MAX_OUTLINE_MEASURED = 500;
 
@@ -621,7 +629,7 @@ const modifyCaptureTemplate = `
         }
         if (box) boxes.push(box);
       }
-      if (!boxes.length) return null;
+      if (!boxes.length) return shown && hasGeneratedContent(node) ? own : null;
       var extent = unionBoxes(boxes);
       return style.overflow === 'visible' || !own ? extent : intersectBoxes(extent, own);
     }
@@ -634,6 +642,13 @@ const modifyCaptureTemplate = `
       return known.get(node);
     }
     return extentOf;
+  }
+
+  function hasGeneratedContent(node) {
+    return ['::before', '::after'].some(function(part) {
+      var content = getComputedStyle(node, part).content;
+      return !!content && !/^(none|normal)$/.test(content);
+    });
   }
 
   function isWords(node) {
@@ -653,10 +668,14 @@ const modifyCaptureTemplate = `
   // held says that nothing the element shows was left outside.
   function enclosures(lit, polygon, bounds) {
     var extentOf = visibleExtents(MAX_LASSO_MEASURED), known = new Map();
-    var checks = MAX_LASSO_CHILD_CHECKS, depth = 0;
-    // A child between the probes still counts if it is what shows at its middle.
+    var checks = MAX_LASSO_CHILD_CHECKS, probes = MAX_LASSO_CHILD_PROBES, depth = 0;
+    var litChildren = new Map();
+    lit.forEach(function(node) {
+      var siblings = litChildren.get(node.parentElement);
+      if (siblings) siblings.push(node);
+      else litChildren.set(node.parentElement, [node]);
+    });
     function isShowing(child, overlap) {
-      if (lit.has(child)) return true;
       var node = hitAt(overlap.x + overlap.width / 2, overlap.y + overlap.height / 2);
       return !!node && child.contains(node);
     }
@@ -664,25 +683,30 @@ const modifyCaptureTemplate = `
       var extent = extentOf(node), visible = extent && clipRect(extent);
       var overlap = visible && intersectBoxes(visible, bounds);
       var coverage = overlap ? outlineAreaInBox(overlap, polygon) / areaOf(extent) : 0;
-      var parts = [], omits = false, leavesOut = false, children = depth > MAX_LASSO_DEPTH ? [] : node.children;
-      for (var i = 0; i < children.length; i++) {
-        var child = children[i];
-        if (!lit.has(child) && checks-- <= 0) continue;
-        var seen = extentOf(child);
-        if (!seen && !lit.has(child)) continue;
-        var inRing = seen && intersectBoxes(seen, bounds);
-        if (!lit.has(child) && !inRing) {
-          omits = true;
-          continue;
-        }
-        if (inRing && !isShowing(child, inRing)) continue;
-        var inside = enclosure(child);
+      var parts = [], omits = false, leavesOut = false;
+      function include(child) {
+        var inside = enclosure(child), seen = extentOf(child);
         if (!inside.held) {
           omits = true;
           leavesOut = leavesOut || inside.leavesOut || (!!seen && isLeftOut(seen, bounds));
         }
         (inside.whole ? [inside.whole] : inside.parts).forEach(function(part) { parts.push(part); });
       }
+      if (depth <= MAX_LASSO_DEPTH) (litChildren.get(node) || []).forEach(include);
+      // A child between the probes still counts if it is what shows at its middle.
+      var children = node.children, i = 0;
+      for (; i < children.length && checks > 0 && depth <= MAX_LASSO_DEPTH; i++) {
+        if (lit.has(children[i])) continue;
+        checks--;
+        var seen = extentOf(children[i]), inRing = seen && intersectBoxes(seen, bounds);
+        if (!seen) continue;
+        if (!inRing || probes <= 0) omits = true;
+        else {
+          probes--;
+          if (isShowing(children[i], inRing)) include(children[i]);
+        }
+      }
+      if (i < children.length) omits = true;
       var covered = !!extent && !leavesOut && coverage >= lassoThreshold(extent, polygon);
       // An oval can cut the empty ends off a row and still hold all of it.
       var complete = parts.length > 1 && !omits && !Array.prototype.some.call(node.childNodes, isWords);
@@ -950,7 +974,7 @@ const modifyCaptureTemplate = `
     for (var i = 0; i < outlinePairs.length; i++) {
       var pair = outlinePairs[i], box = pair.box;
       if (!pair.node || !pair.node.isConnected) { box.style.display = 'none'; continue; }
-      var r = extentOf(pair.node);
+      var r = extentOf(pair.node) || cleanRect(pair.node.getBoundingClientRect());
       if (!r || r.y + r.height < 0 || r.y > height) { box.style.display = 'none'; continue; }
       box.style.display = 'block';
       box.style.left = r.x + 'px';

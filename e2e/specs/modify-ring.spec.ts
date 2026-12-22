@@ -100,20 +100,47 @@ async function outlines(frame: any): Promise<Box[]> {
   return read();
 }
 
+test('dense rows do not turn a ring around two of them into the whole list', async ({ page }) => {
+  const cells = '<i style="float:left;width:4px;height:4px;background:#999"></i>'.repeat(300);
+  const rows = Array.from({ length: 20 }, (_, i) => `<div id="row-${i}" style="height:40px;overflow:hidden;background:#eee">${i < 2 ? cells : 'Row'}</div>`).join('');
+  const { ids } = await ring(page, `<div id="list" style="padding-top:608px">${rows}</div>`, { x: 8, y: 616, width: 384, height: 68 });
+  expect(ids).not.toContain('list');
+  expect(ids).toContain('row-0');
+});
+
+test('a ring sees past fully transparent elements', async ({ page }) => {
+  const box = { x: 100, y: 100, width: 100, height: 40 };
+  const covered = await ring(page, `<b id="target" ${at(100, 100, 100, 40, 'background:#ccc')}>Target</b><div id="overlay" style="position:fixed;inset:0;opacity:0;background:red"></div>`, box);
+  expect(covered.ids).toEqual(['target']);
+  const hidden = await ring(page, `<div id="parent" style="opacity:0"><button id="ghost" ${at(100, 100, 100, 40)}>Ghost</button></div>`, box);
+  expect(hidden.ids).toEqual([]);
+});
+
+test('an element that shows only generated content is highlighted', async ({ page }) => {
+  const { ids, frame } = await ring(page, `<style>#save::before{content:"Save"}</style><div id="save" ${at(100, 100, 100, 40)}></div>`,
+    { x: 100, y: 100, width: 100, height: 40 });
+  expect(ids).toEqual(['save']);
+  await highlight(page);
+  expect(await outlines(frame)).toHaveLength(1);
+});
+
 // The host gives up on an answer after 750 ms. Time varies by machine, so this
-// bounds the layout reads, which is what grows with a large artifact.
+// bounds the layout reads and hit tests, which are what grow.
 test('a huge or very deep artifact costs a bounded amount of work', async ({ page }) => {
   const count = `<script>window.reads = 0; const measure = Element.prototype.getBoundingClientRect;
-    Element.prototype.getBoundingClientRect = function () { reads++; return measure.call(this); };</script>`;
+    Element.prototype.getBoundingClientRect = function () { reads++; return measure.call(this); };
+    window.hits = 0; const hit = document.elementFromPoint; document.elementFromPoint = function (x, y) { hits++; return hit.call(this, x, y); };</script>`;
   const target = '<b id="target" style="position:fixed;left:100px;top:100px;width:80px;height:30px;background:#ccc">Target</b>';
   const box = { x: 100, y: 100, width: 80, height: 30 };
   for (const build of [
     `list.innerHTML = '${target}' + '<p>Row</p>'.repeat(25000)`,
+    `list.style.paddingTop = 0; list.innerHTML = '<div style="position:fixed;left:100px;top:100px;width:80px;height:30px" id="target">' + '<i style="float:left;width:3px;height:1px;background:#999"></i>'.repeat(700) + '</div>' + '<p style="position:relative">Row</p>'.repeat(2700)`,
     `let at = list; for (let i = 0; i < 1000; i++) at = at.appendChild(document.createElement('div')); at.innerHTML = '${target}'`,
   ]) {
     const { ids, frame } = await ring(page, `${count}<div id="list" style="padding-top:200px"></div>
       <script>{ const list = document.getElementById('list'); ${build} }</script>`, box);
     expect(ids).toEqual(['target']);
     expect(await frame.evaluate(() => (window as any).reads)).toBeLessThan(5000);
+    expect(await frame.evaluate(() => (window as any).hits)).toBeLessThanOrEqual(169 + 32);
   }
 });
