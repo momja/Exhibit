@@ -542,6 +542,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		ID:                id,
 		OwnerID:           opts.OwnerID,
 		StreamID:          streamID,
+		StartedAt:         time.Now(),
 		provider:          opts.Provider,
 		model:             opts.Model,
 		paidBy:            paidByFor(opts.PlatformPaid),
@@ -850,6 +851,7 @@ type Session struct {
 	// StreamID identifies this process. A conversation ID can be reused when
 	// History starts a new process, whose events begin again at sequence 1.
 	StreamID           string
+	StartedAt          time.Time
 	mobile             *mobileObserver
 	transcriptBaseline []TranscriptMessage
 

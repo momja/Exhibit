@@ -21,6 +21,7 @@ func TestRunningThemeUpdateFindsOnlyAnUnfinishedJob(t *testing.T) {
 		{"starting", 1, "a", agentscope.ThemeSource, func(s *Session) { s.prepared = true }, true},
 		{"streaming", 1, "a", agentscope.ThemeSource, func(s *Session) { s.streaming = true }, true},
 		{"settled", 1, "a", agentscope.ThemeSource, func(s *Session) { s.settled = true }, false},
+		{"refused by the guardrail", 1, "a", agentscope.ThemeSource, func(s *Session) { s.prepared, s.guardBlocked = true, true }, false},
 		{"stopping", 1, "a", agentscope.ThemeSource, func(s *Session) { s.stopping = true }, false},
 		{"closed", 1, "a", agentscope.ThemeSource, func(s *Session) { s.closed = true }, false},
 		{"another owner", 2, "a", agentscope.ThemeSource, func(*Session) {}, false},

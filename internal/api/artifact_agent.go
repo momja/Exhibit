@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/messages"
@@ -80,7 +82,10 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 		writeAgentCreateError(w, r, "create artifact agent session", err)
 		return
 	}
-	if err := s.Prompt(r.Context(), prompt, nil, nil, ""); err != nil {
+	// The session is already visible to other pages as a background job, so a
+	// page that leaves during startup must not cancel it. Prompt has its own
+	// time limit.
+	if err := s.Prompt(context.WithoutCancel(r.Context()), prompt, nil, nil, ""); err != nil {
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)
@@ -106,7 +111,10 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 }
 
 // themeUpdateJob names the running theme update a settings page can follow.
-type themeUpdateJob struct{ SessionID, StreamID string }
+type themeUpdateJob struct {
+	SessionID, StreamID string
+	ElapsedMS           int64
+}
 
 func (ro *Router) runningThemeUpdate(ownerID int64, artifactID string) *themeUpdateJob {
 	if ro.cfg.Agent == nil {
@@ -116,7 +124,7 @@ func (ro *Router) runningThemeUpdate(ownerID int64, artifactID string) *themeUpd
 	if s == nil {
 		return nil
 	}
-	return &themeUpdateJob{SessionID: s.ID, StreamID: s.StreamID}
+	return &themeUpdateJob{SessionID: s.ID, StreamID: s.StreamID, ElapsedMS: time.Since(s.StartedAt).Milliseconds()}
 }
 
 // All background actions use the same agent configuration and availability hint.

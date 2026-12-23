@@ -20,7 +20,8 @@ func (m *Manager) RunningThemeUpdate(ownerID int64, artifactID string) *Session 
 }
 
 // A theme update runs one prompt, so it is at work from the moment it exists
-// until that run settles. Waiting for streaming instead would miss startup.
+// until that run settles or the guardrail refuses it, which emits no settle.
+// Waiting for streaming instead would miss startup.
 func (m *Manager) runningThemeUpdateLocked(ownerID int64, artifactID string) *Session {
 	for _, s := range m.sessions {
 		if s.OwnerID != ownerID {
@@ -31,7 +32,7 @@ func (m *Manager) runningThemeUpdateLocked(ownerID int64, artifactID string) *Se
 			continue
 		}
 		s.mu.Lock()
-		running := !s.settled && !s.closed && !s.stopping
+		running := !s.settled && !s.guardBlocked && !s.closed && !s.stopping
 		s.mu.Unlock()
 		if running {
 			return s

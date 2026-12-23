@@ -462,7 +462,7 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
 {{$chrome := themeChrome .EffectiveLook}}
 <div id="artifact-theme-result"
      data-effective-look="{{.EffectiveLook}}" data-chrome-light="{{$chrome.Light}}" data-chrome-dark="{{$chrome.Dark}}">
-  {{if .SupportsThemes}}
+  {{if and .SupportsThemes (not .Job)}}
     <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
       <div class="appearance-choices" role="radiogroup" id="artifact-themes" data-theme-update-target="picker" aria-label="{{msg "templates.edit.themeLabel"}}"
            aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
@@ -484,10 +484,11 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
     </div>
     <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.themeHelp"}}</p>
   {{else}}
-    <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.noThemeSupport"}}</p>
+    {{if not .SupportsThemes}}<p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.noThemeSupport"}}</p>{{end}}
     {{/* A running update outlives the page, so the server draws it for a page
-         opened later. theme-update-controller.js follows the job named here. */}}
-    <div class="theme-update-action" data-theme-update-target="action"{{with .Job}} data-session-id="{{.SessionID}}" data-stream-id="{{.StreamID}}"{{end}}>
+         opened later, even once the agent has saved and is finishing.
+         theme-update-controller.js follows the job named here. */}}
+    <div class="theme-update-action" data-theme-update-target="action"{{with .Job}} data-session-id="{{.SessionID}}" data-stream-id="{{.StreamID}}" data-elapsed="{{.ElapsedMS}}"{{end}}>
       <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if or .Job (not .CanRunAgent)}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.edit.updateArtifact"}}</button>
       <div class="form-help" id="theme-agent-hint" role="status">
         <span data-theme-update-target="hint"{{if .Job}} hidden{{end}}>{{if .CanRunAgent}}{{msg "templates.edit.runsAgent"}}{{else}}{{.GenerateHint}}{{end}}</span>

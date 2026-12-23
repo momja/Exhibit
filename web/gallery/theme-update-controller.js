@@ -3,6 +3,8 @@ import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
 import { msg } from './messages.js';
 
+const SLOW_AFTER = 180000;
+
 export default class extends Controller {
   static targets = ['action', 'button', 'hint', 'progress', 'working', 'slow', 'leave', 'status', 'picker'];
   static values = { url: String };
@@ -10,12 +12,16 @@ export default class extends Controller {
   // The controls are redrawn whenever the source changes. Carry this page's
   // run onto the new markup, or pick up one the server says is running.
   actionTargetConnected(action) {
-    const { sessionId, streamId } = action.dataset;
     if (this.running) {
       this.showProgress();
-    } else if (sessionId) {
-      this.follow({ session_id: sessionId, stream_id: streamId });
+    } else if (action.dataset.sessionId) {
+      this.follow(action.dataset);
     }
+  }
+
+  connect() {
+    // Put back in the page mid-run: the stream was closed, so ask the server.
+    if (this.running) this.awaitResult();
   }
 
   disconnect() {
@@ -38,7 +44,8 @@ export default class extends Controller {
       return;
     }
     this.waitingForSave = false;
-    this.begin({ accepted: false });
+    this.reconnecting = false;
+    this.begin();
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
@@ -53,10 +60,10 @@ export default class extends Controller {
   }
 
   // Follow a job this page did not start. Its stream replays what was missed.
-  async follow(started) {
-    this.begin({ accepted: true });
+  async follow({ sessionId, streamId, elapsed }) {
+    this.begin({ accepted: true, elapsed: Number(elapsed) });
     try {
-      const job = artifactJobURLs(started);
+      const job = artifactJobURLs({ session_id: sessionId, stream_id: streamId });
       const response = await apiFetch(job.ticket, { method: 'POST' });
       if (response.status === 404) {
         // It ended after the page was drawn. The saved document has the result.
@@ -71,10 +78,17 @@ export default class extends Controller {
     }
   }
 
-  begin({ accepted }) {
+  begin({ accepted = false, elapsed = 0 } = {}) {
     this.running = true;
     this.accepted = accepted;
-    this.slow = false;
+    this.slow = elapsed >= SLOW_AFTER;
+    clearTimeout(this.timer);
+    if (!this.slow) {
+      this.timer = setTimeout(() => {
+        this.slow = true;
+        if (this.hasActionTarget) this.showProgress();
+      }, SLOW_AFTER - elapsed);
+    }
     this.statusTarget.textContent = '';
     this.showProgress();
   }
@@ -95,6 +109,7 @@ export default class extends Controller {
     if (this.hasActionTarget) this.showProgress();
     this.events = apiEventSource(job.events, ticket);
     this.events.onmessage = ({ data }) => {
+      this.reconnecting = false;
       const event = JSON.parse(data);
       if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
         this.complete(job);
@@ -103,11 +118,19 @@ export default class extends Controller {
         apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
       }
     };
-    this.events.onerror = () => this.stopWatching(msg('themeUpdate.lostContact'));
-    this.timer = setTimeout(() => {
-      this.slow = true;
-      if (this.hasActionTarget) this.showProgress();
-    }, 180000);
+    this.events.onerror = () => this.reconnect();
+  }
+
+  // Another tab may have finished and closed the job, or the connection may
+  // have dropped. The server knows which. Ask once until events flow again.
+  reconnect() {
+    this.events.close();
+    if (this.reconnecting) {
+      this.stopWatching(msg('themeUpdate.lostContact'));
+      return;
+    }
+    this.reconnecting = true;
+    this.awaitResult();
   }
 
   complete(job) {
@@ -135,6 +158,11 @@ export default class extends Controller {
 
   afterRefresh() {
     if (!this.awaitingResult) return;
+    if (this.hasActionTarget && this.actionTarget.dataset.sessionId) {
+      this.awaitingResult = false;
+      this.follow(this.actionTarget.dataset);
+      return;
+    }
     // The saved document, rather than the agent's reply, determines success.
     if (!this.hasPickerTarget) {
       this.finish(msg('themeUpdate.noSupport'));

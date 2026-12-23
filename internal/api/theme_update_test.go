@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,30 +142,22 @@ func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
 // follows it to its result instead of starting a second one.
 func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 	h := newPiHarness(t)
-	hold := make(chan struct{})
-	finish := sync.OnceFunc(func() { close(hold) })
-	t.Cleanup(finish)
-	model := h.llm.inner
-	h.llm.inner = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-hold:
-			model.ServeHTTP(w, r)
-		case <-r.Context().Done():
-		}
-	})
+	step, finish := holdModel(t, h)
 	app := httptest.NewServer(h.router)
 	t.Cleanup(app.Close)
 	id := createArtifact(t, h.router, map[string]any{"title": "Reading list", "body": "<html><body><h1>Reading list</h1></body></html>"})
 	settings := app.URL + "/artifacts/" + id + "/edit#presentation-panel"
 	update := "/api/artifacts/" + id + "/themes/update"
-	running := `(() => {
-		const button = document.querySelector('[data-theme-update-target=button]');
-		const status = document.querySelector('#theme-agent-hint');
-		return button?.disabled && status.innerText.includes('Adding theme support') &&
-			status.innerText.includes('You can leave this page') && !status.innerText.includes('Runs the agent') &&
-			status.querySelector('.boil-strip').getAnimations()[0]?.playState === 'running' &&
-			!document.querySelector('[data-theme-update-target=status]').textContent;
-	})()`
+	running := func(status string) string {
+		return `(() => {
+			const button = document.querySelector('[data-theme-update-target=button]');
+			const status = document.querySelector('#theme-agent-hint');
+			return button?.disabled && status.innerText.includes('` + status + `') &&
+				status.innerText.includes('You can leave this page') && !status.innerText.includes('Runs the agent') &&
+				status.querySelector('.boil-strip').getAnimations()[0]?.playState === 'running' &&
+				!document.querySelector('[data-theme-update-target=status]').textContent;
+		})()`
+	}
 
 	b := newModalBrowser(t, 390)
 	b.run(chromedp.Navigate(settings))
@@ -172,13 +166,29 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 	require.Equal(t, http.StatusConflict, doJSON(t, h.router, "POST", update, nil).Code)
 
 	// This tab was drawn before the job began, so its button is still live.
+	// Its first stream fails, so it must ask the server and connect again.
+	b.eval(`{
+		const connect = window.apiEventSource;
+		window.streams = 0;
+		window.apiEventSource = (path, ticket) =>
+			connect(window.streams++ ? path : path.replace(/sessions\/[^/]+/, 'sessions/gone'), ticket);
+	}`)
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
-	b.wait(running)
+	b.wait(`window.streams === 2 && ` + running("Adding theme support"))
 
 	b.run(chromedp.Navigate(app.URL + "/activity"))
 	b.run(chromedp.Navigate(settings))
-	b.wait(running)
+	b.wait(running("Adding theme support"))
 	b.capture("Exh-vpq8", 390)
+
+	// The agent has saved but is still working, four minutes in.
+	step()
+	waitForBody(t, h.router, id, func(body string) bool { return strings.Contains(body, "exhibit-ui-v1") }, "the agent to save")
+	h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id).StartedAt = time.Now().Add(-4 * time.Minute)
+	b.run(chromedp.Navigate(app.URL + "/activity"))
+	b.run(chromedp.Navigate(settings))
+	b.wait(running("Still adding theme support"))
+	b.check(`!document.querySelector('#presentation-panel').innerText.includes('support themes yet')`)
 
 	finish()
 	require.Eventually(t, func() bool {
@@ -186,4 +196,61 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 		return err == nil && ok
 	}, 35*time.Second, 100*time.Millisecond)
 	require.Equal(t, `<html><body class="exhibit-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
+}
+
+// A controller taken out of the page loses its stream. Put back, it asks the
+// server rather than claiming the agent is still at work.
+func TestThemeUpdateReconnectBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	_, finish := holdModel(t, h)
+	app := httptest.NewServer(h.router)
+	t.Cleanup(app.Close)
+	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<main>Notes</main>"})
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.wait(`document.querySelector('#theme-agent-hint').innerText.includes('You can leave')`)
+	b.eval(`window.root = document.querySelector('[data-controller=theme-update]'); window.home = root.parentNode; root.remove()`)
+	finish()
+	require.Eventually(t, func() bool { return h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id) == nil }, 30*time.Second, 50*time.Millisecond)
+	b.eval(`home.append(root)`)
+	b.wait(`!document.querySelector('#theme-agent-hint').innerText.includes('Adding') && !document.querySelector('[data-theme-update-target=button]').disabled`)
+}
+
+// Other pages see the job as soon as its process starts, so the page that
+// asked for it can leave before the agent has accepted the prompt.
+func TestThemeUpdateSurvivesACancelledStart(t *testing.T) {
+	h := newPiHarness(t)
+	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<html><body>Notes</body></html>"})
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	request := httptest.NewRequest("POST", "/api/artifacts/"+id+"/themes/update", nil).WithContext(ctx)
+	request.Header.Set("Authorization", "Bearer "+h.router.cfg.AuthToken)
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		h.router.ServeHTTP(httptest.NewRecorder(), request)
+	}()
+	require.Eventually(t, func() bool { return h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id) != nil }, 20*time.Second, time.Millisecond)
+	leave()
+	<-answered
+	waitForBody(t, h.router, id, func(body string) bool { return strings.Contains(body, "exhibit-ui-v1") }, "the update to finish without its page")
+}
+
+// holdModel stops every model request until step lets one through or finish
+// releases them all.
+func holdModel(t *testing.T, h *piHarness) (step, finish func()) {
+	t.Helper()
+	steps := make(chan struct{})
+	finish = sync.OnceFunc(func() { close(steps) })
+	t.Cleanup(finish)
+	model := h.llm.inner
+	h.llm.inner = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-steps:
+			model.ServeHTTP(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	return func() { steps <- struct{}{} }, finish
 }
