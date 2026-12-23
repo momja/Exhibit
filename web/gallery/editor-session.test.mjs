@@ -231,7 +231,7 @@ test('a named clear withdraws only that section\'s issue', async () => {
   const { session } = await setup();
   section(session, 'home-screen', {
     label: 'Home Screen',
-    save: () => ({ message: 'Fix the error in Definition JSON, then save.', focus: () => null }),
+    save: () => ({ message: 'Fix the error in Edit JSON, then save.', focus: () => null }),
   });
   assert.equal(await session.saveEditorChanges(), false);
   assert.notEqual(session.editorSaveStatus().issue, '');

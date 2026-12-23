@@ -21,6 +21,7 @@ function fakeTarget() {
 
 async function setup() {
   const page = loadPageScript([], { CustomEvent });
+  const session = await page.loadModule(new URL('../../internal/api/assets/gallery/editor-session.js', import.meta.url).pathname);
   const { default: Controller } = await page.loadModule(script);
   const controller = Object.create(Controller.prototype);
   const targets = {};
@@ -51,7 +52,7 @@ async function setup() {
     idValue: 'tool',
   });
   controller.update();
-  return { controller, targets };
+  return { controller, targets, page, session };
 }
 
 test('Start from a layout shows the picker and preview only, JSON closed, with a way back', async () => {
@@ -69,6 +70,59 @@ test('Start from a layout shows the picker and preview only, JSON closed, with a
   controller.backToChoices();
   assert.equal(targets.choicesTarget.hidden, false, 'back returns to the choices');
   assert.equal(targets.editorBodyTarget.hidden, true, 'the editor path closes again');
+});
+
+test('using a layout shows the collapsed Edit JSON disclosure with the inserted definition', async () => {
+  const { controller, targets } = await setup();
+  controller.validate = () => {};
+  controller.chooseLayout();
+  targets.starterTarget.value = 'water';
+  controller.insert();
+  assert.equal(targets.sourceTarget.value, '{"title":"Water"}');
+  assert.equal(targets.starterRowTarget.hidden, true, 'the picker steps aside');
+  assert.equal(targets.definitionDetailsTarget.hidden, false, 'the definition disclosure is offered');
+  assert.equal(targets.definitionDetailsTarget.open, false, 'and stays collapsed');
+  assert.equal(targets.saveRowTarget.hidden, false, 'Save shows as before');
+});
+
+test('the check-the-widget reminder is said once: in Home status while Home is open, in the header while it is hidden', async () => {
+  const { controller, targets, page, session } = await setup();
+  controller.lifetime = new AbortController();
+  controller.element.isConnected = true;
+  controller.settleOutstanding = async () => ({ status: 'none', data: null, adopted: false });
+  const current = { body: '{"title":"Saved"}', source_revision: 'r2', home_widget_revision: 'w1', compatible: false };
+  controller.request = async () => current;
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', compatible: true };
+  targets.sourceTarget.value = '{"title":"Saved"}';
+  page.document.body.dataset.currentSettingsSection = 'home-screen';
+  await controller.readbackAfterSourceSave();
+  assert.equal(targets.statusTarget.textContent, 'Source saved. Check that the Home Screen widget still works.');
+  assert.equal(session.editorSaveStatus().notice, '', 'no header duplicate while Home shows it');
+  targets.statusTarget.textContent = '';
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', compatible: true };
+  page.document.body.dataset.currentSettingsSection = 'source-panel';
+  await controller.readbackAfterSourceSave();
+  assert.equal(targets.statusTarget.textContent, '', 'the hidden status line stays out of it');
+  assert.equal(session.editorSaveStatus().notice, 'Source saved. Check that the Home Screen widget still works.');
+});
+
+test('changing the text after a validation refusal clears its header failure; an unresolved write failure stays', async () => {
+  const { controller, targets, page, session } = await setup();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":';
+  controller.saveFailureFor(Object.assign(new Error('bad json'), { status: 422 }));
+  session.announceEditorIssue({ name: 'home-screen', message: 'Fix the error in Edit JSON, then save.', area: 'home-screen' });
+  assert.notEqual(session.editorSaveStatus().issue, '');
+  targets.sourceTarget.value = '{"title":"Fixed"}';
+  controller.edit();
+  assert.equal(session.editorSaveStatus().issue, '', 'the corrected text spends the validation failure');
+  // An unresolved (5xx) write failure is not spent by typing.
+  targets.sourceTarget.value = '{"title":"Again"}';
+  controller.saveFailureFor(Object.assign(new Error('down'), { status: 503, serverReason: 'down' }));
+  session.announceEditorIssue({ name: 'home-screen', message: 'down', area: 'home-screen' });
+  targets.sourceTarget.value = '{"title":"More"}';
+  controller.edit();
+  assert.equal(session.editorSaveStatus().issue, 'down', 'the write failure still awaits its deciding read');
 });
 
 test('Write JSON leads with the open editor', async () => {
@@ -136,11 +190,11 @@ test('a stale validation response is dropped; a fresh one reports once by Check'
   targets.sourceTarget.value = '{"title":"Draft"}';
   controller.request = async () => { const e = new Error('duplicate key "schema"'); e.status = 422; throw e; };
   await controller.validate();
-  assert.equal(targets.checkIssueTarget.textContent, 'Fix the error in Definition JSON, then save.');
+  assert.equal(targets.checkIssueTarget.textContent, 'Fix the error in Edit JSON, then save.');
   assert.equal(targets.checkIssueTarget.hidden, false);
   assert.equal(targets.definitionIssueTarget.textContent, 'duplicate key "schema"', 'parser detail sits beside the editor');
   assert.equal(targets.statusTarget.textContent, '', 'the error is printed once, not also in the status line');
-  assert.equal(targets.sourceTarget.focused, true, 'focus lands on Definition JSON, revealing its specific error');
+  assert.equal(targets.sourceTarget.focused, true, 'focus lands on Edit JSON, revealing its specific error');
 });
 
 test('a failed Check distinguishes a service failure from a JSON validation response', async () => {
@@ -205,7 +259,7 @@ test('a failed shared (header) save leaves the local line empty and returns only
   assert.equal(targets.statusTarget.textContent, '', '"Preview ready." does not survive a failed save');
 });
 
-test('a validation save failure points at Definition JSON with the parser detail beside it', async () => {
+test('a validation save failure points at Edit JSON with the parser detail beside it', async () => {
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
   controller.lifetime = new AbortController();
@@ -213,7 +267,7 @@ test('a validation save failure points at Definition JSON with the parser detail
   targets.sourceTarget.value = '{"title":}';
   controller.request = async () => { const e = new Error('bad json at line 1'); e.status = 422; throw e; };
   const outcome = await controller.save();
-  assert.equal(outcome.message, 'Fix the error in Definition JSON, then save.');
+  assert.equal(outcome.message, 'Fix the error in Edit JSON, then save.');
   assert.equal(targets.definitionIssueTarget.textContent, 'bad json at line 1');
   assert.equal(targets.definitionIssueTarget.hidden, false);
   const focus = outcome.focus();

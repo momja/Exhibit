@@ -4276,7 +4276,7 @@
     "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of a number field for templates that track a daily target, e.g. glasses of water."
   },
   "templates.home.definition": {
-    "message": "Definition JSON",
+    "message": "Edit JSON",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the text area holding the widget’s JSON."
   },
   "templates.home.definitionHelp": {

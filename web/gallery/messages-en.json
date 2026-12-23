@@ -2570,7 +2570,7 @@
     "description": "In the Home Screen panel of artifact settings. Error beside the Save button when saving the widget definition fails."
   },
   "home.editor.fixJsonError": {
-    "message": "Fix the error in Definition JSON, then save.",
+    "message": "Fix the error in Edit JSON, then save.",
     "description": "In the Home Screen panel of artifact settings. Error beside the Check button when the server reports the definition JSON is invalid."
   },
   "home.editor.checkFailed": {

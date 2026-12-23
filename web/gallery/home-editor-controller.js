@@ -175,7 +175,9 @@ export default class extends Controller {
     if (this.hasSaveRowTarget) this.saveRowTarget.hidden = layoutStep;
     this.reuseTarget.disabled = !ready || this.dirty() || !this.previous?.body;
     this.starterRowTarget.hidden = mode !== 'layout' || !ready || (content && !this.layoutRepick) || !this.starters?.length;
-    this.definitionDetailsTarget.hidden = mode === 'layout';
+    // The layout step hides the definition; once a layout fills the
+    // draft it returns as a collapsed disclosure beside Save.
+    this.definitionDetailsTarget.hidden = layoutStep;
     this.compatibilityTarget.hidden = !this.needsCheck;
     this.conflictTarget.hidden = !this.newer;
     this.choicesTarget.hidden = !showChoices;
@@ -253,6 +255,13 @@ export default class extends Controller {
   }
 
   edit() {
+    // Correcting the text a validation refusal named spends its
+    // header failure; an unresolved write failure keeps its report
+    // until its deciding read, so it is never cleared here.
+    if (this.failedValidationBody !== undefined && this.sourceTarget.value !== this.failedValidationBody) {
+      this.failedValidationBody = undefined;
+      clearSaveIssue('home-screen');
+    }
     this.setSaveStatus('');
     this.clearCheckIssues();
     this.clearPreview();
@@ -269,6 +278,7 @@ export default class extends Controller {
     if (this.sourceTarget.value.trim() && !window.confirm(msg('home.editor.replaceDraftConfirm'))) return;
     this.layoutRepick = false;
     this.sourceTarget.value = item.body;
+    this.definitionDetailsTarget.open = false;
     this.edit();
     // The picker row steps aside once content exists; land on Save —
     // but only once the check settles and the button is enabled again,
@@ -392,6 +402,7 @@ export default class extends Controller {
       };
     }
     if (error.status === 400 || error.status === 422) {
+      this.failedValidationBody = this.sourceTarget.value;
       if (this.hasDefinitionIssueTarget) {
         this.definitionIssueTarget.textContent = error.message;
         this.definitionIssueTarget.hidden = false;
@@ -569,9 +580,11 @@ export default class extends Controller {
       // The draft stays; the next save compares it with the new source.
       this.statusTarget.textContent = msg('home.editor.sourceChanged');
     } else if (current.body && !current.compatible) {
+      // Said once: by the status line while Home is open (its
+      // compatibility checkbox owns it there), else in the header.
       const text = msg('home.editor.sourceSavedConfirm');
-      this.statusTarget.textContent = text;
-      this.widgetNotice = announceEditorNotice(text);
+      if (document.body?.dataset?.currentSettingsSection === 'home-screen') this.statusTarget.textContent = text;
+      else this.widgetNotice = announceEditorNotice(text);
     }
   }
 
@@ -615,6 +628,7 @@ export default class extends Controller {
 
   adopt(current, keepText = false) {
     this.loadIssueTarget.hidden = true;
+    if (this.sourceTarget.value === (current.body || '')) this.failedValidationBody = undefined;
     const differentSource = this.base && this.base.source_revision !== current.source_revision;
     // Revisiting the section with unchanged revisions is not a new
     // adoption: the owner's layout/json choice and their compatibility
