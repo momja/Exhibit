@@ -534,7 +534,7 @@ func TestStateExportMalformedAndFocusBrowser(t *testing.T) {
 	require.Equal(t, "state-export", focused, "the failed export returns focus to its button")
 	page.eval(`window.__exportMode = 'fail'`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#state-export"))))
-	page.wait(`document.getElementById('state-export-status').textContent.includes("Couldn't reach Exhibit. Try again.")`)
+	page.wait(`document.getElementById('state-export-status').textContent === "Couldn't reach Exhibit to export saved data. Try again."`)
 	focused2, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.id || ''`))
 	require.NoError(t, err)
 	require.Equal(t, "state-export", focused2)
