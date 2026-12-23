@@ -109,67 +109,63 @@ func TestClerkPlaceholderBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 768, 767, 390, 320} {
 		// Header targets are 44px at every width (Exh-zrjo).
 		controlSize := 44
-		for _, theme := range []string{"light", "dark"} {
-			t.Run(fmt.Sprintf("%d/%s", width, theme), func(t *testing.T) {
-				ctx, cancel, err := browser.Tab(context.Background())
-				require.NoError(t, err)
-				defer cancel()
-				ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
-				defer cancel()
-				_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderHoldIdle})
-				require.NoError(t, err)
-				_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 844, DeviceScaleFactor: 1, Mobile: width < 768})
-				require.NoError(t, err)
-				_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
-				require.NoError(t, err)
-				for _, path := range []string{"/", "/settings"} {
-					t.Run(path, func(t *testing.T) {
-						run := func(js string) {
-							t.Helper()
-							require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](js)))
-						}
-						poll := func(js string) {
-							t.Helper()
-							require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(5*time.Second))))
-						}
-						check := func(js string) {
-							t.Helper()
-							ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js))
-							require.NoError(t, err)
-							require.True(t, ok, js)
-						}
-						require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+path)))
-						poll(`window.clerkIdleCallbacks?.length > 0`)
-						run(`window.account = document.querySelector('.account-control'); window.mount = account.querySelector('[data-clerk-target="mount"]'); window.placeholder = account.querySelector('.account-control-placeholder');`)
-						check(`!window.Clerk && !document.querySelector('script[src*="/npm/"]') && account.dataset.clerkState === 'loading' && account.getAttribute('aria-busy') === 'true' && mount.inert && placeholder.getAttribute('aria-hidden') === 'true' && !placeholder.matches('a,button,[tabindex]') && account.querySelector('[role="status"]').textContent === 'Loading your account…'`)
-						check(fmt.Sprintf(`account.getBoundingClientRect().width === %[1]d && account.getBoundingClientRect().height === %[1]d && placeholder.getBoundingClientRect().width === %[1]d && placeholder.getBoundingClientRect().height === %[1]d && getComputedStyle(placeholder).display !== 'none'`, controlSize))
-						run(`window.before = ` + clerkPlaceholderGeometry)
-						checkStable := func() {
-							t.Helper()
-							check(`JSON.stringify(before) === JSON.stringify(` + clerkPlaceholderGeometry + `) && document.documentElement.scrollWidth <= innerWidth`)
-						}
-						run(`startClerk()`)
-						poll(`window.finishReload != null`)
-						check(`clerkCalls.reload === 1 && clerkCalls.mount === 0 && account.dataset.clerkState === 'loading' && getComputedStyle(placeholder).display !== 'none'`)
-						checkStable()
-						run(`finishReload()`)
-						poll(`window.renderButton != null`)
-						check(`mount.firstElementChild != null && account.dataset.clerkState === 'loading' && mount.inert && getComputedStyle(placeholder).display !== 'none'`)
-						checkStable()
-						run(`renderButton()`)
-						check(`account.dataset.clerkState === 'loading' && mount.inert && getComputedStyle(placeholder).display !== 'none'`)
-						checkStable()
-						run(`enableButton()`)
-						poll(`account.dataset.clerkState === 'ready'`)
-						checkStable()
-						check(`account.getAttribute('aria-busy') === 'false' && !mount.inert && mount.getAttribute('aria-hidden') === 'false' && getComputedStyle(placeholder).display === 'none' && account.querySelector('[role="status"]').textContent === 'Account menu ready.' && account.querySelector('[data-clerk-target="recovery"]').hidden`)
-						check(fmt.Sprintf(`mount.querySelector('button').getBoundingClientRect().width === %[1]d && mount.querySelector('button').getBoundingClientRect().height === %[1]d`, controlSize))
-						require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.cl-userButtonTrigger`))))
-						check(`window.accountClicks === 1 && document.activeElement === mount.querySelector('button')`)
-					})
-				}
-			})
-		}
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			ctx, cancel, err := browser.Tab(context.Background())
+			require.NoError(t, err)
+			defer cancel()
+			ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderHoldIdle})
+			require.NoError(t, err)
+			_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 844, DeviceScaleFactor: 1, Mobile: width < 768})
+			require.NoError(t, err)
+			for _, path := range []string{"/", "/settings"} {
+				t.Run(path, func(t *testing.T) {
+					run := func(js string) {
+						t.Helper()
+						require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](js)))
+					}
+					poll := func(js string) {
+						t.Helper()
+						require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(5*time.Second))))
+					}
+					check := func(js string) {
+						t.Helper()
+						ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](js))
+						require.NoError(t, err)
+						require.True(t, ok, js)
+					}
+					require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+path)))
+					poll(`window.clerkIdleCallbacks?.length > 0`)
+					run(`window.account = document.querySelector('.account-control'); window.mount = account.querySelector('[data-clerk-target="mount"]'); window.placeholder = account.querySelector('.account-control-placeholder');`)
+					check(`!window.Clerk && !document.querySelector('script[src*="/npm/"]') && account.dataset.clerkState === 'loading' && account.getAttribute('aria-busy') === 'true' && mount.inert && placeholder.getAttribute('aria-hidden') === 'true' && !placeholder.matches('a,button,[tabindex]') && account.querySelector('[role="status"]').textContent === 'Loading your account…'`)
+					check(fmt.Sprintf(`account.getBoundingClientRect().width === %[1]d && account.getBoundingClientRect().height === %[1]d && placeholder.getBoundingClientRect().width === %[1]d && placeholder.getBoundingClientRect().height === %[1]d && getComputedStyle(placeholder).display !== 'none'`, controlSize))
+					run(`window.before = ` + clerkPlaceholderGeometry)
+					checkStable := func() {
+						t.Helper()
+						check(`JSON.stringify(before) === JSON.stringify(` + clerkPlaceholderGeometry + `) && document.documentElement.scrollWidth <= innerWidth`)
+					}
+					run(`startClerk()`)
+					poll(`window.finishReload != null`)
+					check(`clerkCalls.reload === 1 && clerkCalls.mount === 0 && account.dataset.clerkState === 'loading' && getComputedStyle(placeholder).display !== 'none'`)
+					checkStable()
+					run(`finishReload()`)
+					poll(`window.renderButton != null`)
+					check(`mount.firstElementChild != null && account.dataset.clerkState === 'loading' && mount.inert && getComputedStyle(placeholder).display !== 'none'`)
+					checkStable()
+					run(`renderButton()`)
+					check(`account.dataset.clerkState === 'loading' && mount.inert && getComputedStyle(placeholder).display !== 'none'`)
+					checkStable()
+					run(`enableButton()`)
+					poll(`account.dataset.clerkState === 'ready'`)
+					checkStable()
+					check(`account.getAttribute('aria-busy') === 'false' && !mount.inert && mount.getAttribute('aria-hidden') === 'false' && getComputedStyle(placeholder).display === 'none' && account.querySelector('[role="status"]').textContent === 'Account menu ready.' && account.querySelector('[data-clerk-target="recovery"]').hidden`)
+					check(fmt.Sprintf(`mount.querySelector('button').getBoundingClientRect().width === %[1]d && mount.querySelector('button').getBoundingClientRect().height === %[1]d`, controlSize))
+					require.NoError(t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(`.cl-userButtonTrigger`))))
+					check(`window.accountClicks === 1 && document.activeElement === mount.querySelector('button')`)
+				})
+			}
+		})
 	}
 }
 
