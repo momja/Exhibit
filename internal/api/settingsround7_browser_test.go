@@ -214,6 +214,26 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		require.Equal(t, 1, writeCount(page, "/home-widget", "PUT"))
 	})
 
+	t.Run("Allow selected sites", func(t *testing.T) {
+		r, _ := newScopedTestRouter(t)
+		id := createArtifact(t, r, map[string]any{"title": "Held allow", "body": "<html><body>hi</body></html>"})
+		tab, appURL := round4Tab(t, r)
+		page := round4Page{t, tab}
+		require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(1280, 900), chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#source-panel")))
+		page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><head><script src="https://allowed.example.com/x.js"></script></head><body>hi</body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
+		page.wait(`!!document.querySelector('[data-network-review-heading]')`)
+		installGate(page, "/api/artifacts/", "PATCH", "hold200")
+		before := writeCount(page, "/api/artifacts/", "PATCH")
+		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`button[onclick*="approveOrigins"]`))))
+		page.wait(`window.__gated === true`)
+		focusTitle(page)
+		page.eval(`window.__releaseGate()`)
+		page.wait(`document.getElementById('scan-result').style.display === 'none'`)
+		finishTyping(t, page, "source-panel")
+		require.Equal(t, before+1, writeCount(page, "/api/artifacts/", "PATCH"), "only the allow write was sent")
+	})
+
 	t.Run("restored failure keeps the typed title", func(t *testing.T) {
 		r, _ := newScopedTestRouter(t)
 		id := createArtifact(t, r, map[string]any{"title": "Restore held", "body": "<html><body>r1</body></html>"})
