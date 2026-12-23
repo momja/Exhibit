@@ -199,6 +199,12 @@ export function createTranscript({ messages }) {
     row.content.textContent = row.label;
     anchor = row.id;
     if (!ev.isError) return;
+    // Private saved data (Exh-uf6a) is the person's own choice, said in their
+    // words rather than as the model-facing refusal.
+    if (ev.result?.details?.exhibit === 'state_private') {
+      append('notice', msg("modify.conversation.savedDataPrivate"));
+      return;
+    }
     const detail = ev.result?.content?.[0]?.text;
     if (detail) append('error', String(detail).slice(0, 400));
   }

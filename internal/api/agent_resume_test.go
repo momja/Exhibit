@@ -321,9 +321,16 @@ func TestResumingARunningConversationAttachesToIt(t *testing.T) {
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	body := bufio.NewReader(resp.Body)
+	line, err := body.ReadString('\n')
 	require.NoError(t, err)
-	assert.Equal(t, "id: 2\n", line)
+	assert.Equal(t, `data: {"privacy_revision":0,"private_state":false,"type":"exhibit_privacy"}`+"\n", line,
+		"a stream opens with what the conversation is held to")
+	_, err = body.ReadString('\n')
+	require.NoError(t, err)
+	line, err = body.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "id: 2\n", line, "then resumes after the cursor")
 }
 
 // A new conversation is the default. A session created without a conversation to

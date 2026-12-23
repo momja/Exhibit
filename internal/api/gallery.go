@@ -381,7 +381,9 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		}
 	}
 	if modify && requestedLive != "" && !creds.ReadOnly {
-		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID {
+		// A process the native app is running is not this page's to attach to
+		// (Exh-uf6a): it follows the artifact's setting and has no lock.
+		if session := ro.cfg.Agent.Get(viewerID, requestedLive); session != nil && session.ArtifactID() == a.ID && !session.OnAnyDevice() {
 			liveSession = session.ID
 		}
 	}
@@ -435,6 +437,9 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
+	// Read before the source. A job that saves and settles in between is then
+	// still followed to its result, not missed beside an out-of-date page.
+	themeJob := ro.runningThemeUpdate(ownerID, id)
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "gallery edit lookup", err)
@@ -458,7 +463,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "HX-Target")
 	target := r.Header.Get("HX-Target")
 	if target == "div#theme-update-controls" || target == "theme-update-controls" {
-		fragment, err := renderPage(requestLocale(r), "themeUpdateControls", newThemeControls(src, a.Look, libraryLook, canGenerate, generateHint))
+		fragment, err := renderPage(requestLocale(r), "themeUpdateControls", newThemeControls(src, a.Look, libraryLook, canGenerate, generateHint, themeJob))
 		if err != nil {
 			fragmentServerError(w, r, "render theme update controls", err)
 			return
@@ -511,6 +516,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		LibraryLook:      libraryLook,
 		StateKeys:        stateCount,
 		StateKnown:       stateKnown,
+		ThemeJob:         themeJob,
 	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
@@ -1345,6 +1351,9 @@ type detailPageData struct {
 	// than do nothing. Agent inputs stay suppressed — there is no process to
 	// prompt and no session to continue.
 	ModifyHistory bool
+	// ModifyPrivate is the artifact's default for agents and its saved data
+	// (Exh-uf6a), where the Modify pill's Private toggle starts.
+	ModifyPrivate bool
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1449,6 +1458,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		ModifyConnection:    entry.Connection,
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
+		ModifyPrivate:       modify && a.AgentStatePrivate,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),
 		OpenURL:             openURL(a.ID),
@@ -1508,6 +1518,10 @@ type editPageData struct {
 	ActionSettings    *actionSettings
 	// NetworkUnrestricted is the owner's "any site" switch (Exh-rxbp).
 	NetworkUnrestricted bool
+	// AgentStatePrivate is the owner's default for agents and this
+	// artifact's saved data (Exh-uf6a). Its control always shows: a grant
+	// issued earlier keeps working after the instance stops advertising MCP.
+	AgentStatePrivate bool
 	// The gallery widget (av-fafu): its source for the editor, and the same
 	// tile view the library renders for the live preview beside it. WidgetSrc
 	// is "" when the artifact has no widget, which is also when Widget renders
@@ -1589,6 +1603,7 @@ type editPageInstance struct {
 	// counted by the caller (see galleryEdit); unknown stays blank.
 	StateKeys  int
 	StateKnown bool
+	ThemeJob   *themeUpdateJob
 }
 
 type themeControls struct {
@@ -1596,9 +1611,11 @@ type themeControls struct {
 	SupportsThemes                   bool
 	CanRunAgent                      bool
 	GenerateHint                     string
+	// Job is the theme update running now, or nil.
+	Job *themeUpdateJob
 }
 
-func newThemeControls(src, look, libraryLook string, available bool, hint string) themeControls {
+func newThemeControls(src, look, libraryLook string, available bool, hint string, job *themeUpdateJob) themeControls {
 	supported := portableui.SupportsThemes(src)
 	if !supported {
 		// Leave the stored preference alone in case the owner restores the markup.
@@ -1611,6 +1628,7 @@ func newThemeControls(src, look, libraryLook string, available bool, hint string
 		SupportsThemes: supported,
 		CanRunAgent:    available,
 		GenerateHint:   hint,
+		Job:            job,
 	}
 }
 
@@ -1644,7 +1662,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 	for i, tag := range tagPanel.Tags {
 		tagNames[i] = tag.Name
 	}
-	controls := newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint)
+	controls := newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint, inst.ThemeJob)
 	showActions := inst.HostedActions || inst.ActionSettings != nil
 	navActions := inst.ActionSettings
 	hasHome := len(versions) > 0 && versions[0].Home.BlobID != ""
@@ -1668,7 +1686,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HasHome:             hasHome,
 		ThemeControls:       controls,
 		TagPanel:            tagPanel,
-		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), otherFeatures(a), a.InferenceApproved, controls, tagNames, widgetSrc != "", hasHome, len(versions), showActions, navActions, inst.StateKeys, inst.StateKnown, inst.ActionSettings != nil && inst.ActionSettings.Protected),
+		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), otherFeatures(a), a.InferenceApproved, a.AgentStatePrivate, controls, tagNames, widgetSrc != "", hasHome, len(versions), showActions, navActions, inst.StateKeys, inst.StateKnown, inst.ActionSettings != nil && inst.ActionSettings.Protected),
 		Versions:            newVersionViews(creds.locale(), versions),
 		Presets:             color.Presets,
 		DownloadsApproved:   a.DownloadsApproved,
@@ -1682,6 +1700,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HostedActions:       inst.HostedActions,
 		ActionSettings:      inst.ActionSettings,
 		NetworkUnrestricted: a.NetworkUnrestricted,
+		AgentStatePrivate:   a.AgentStatePrivate,
 	})
 }
 

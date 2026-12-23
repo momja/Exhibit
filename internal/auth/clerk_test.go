@@ -70,6 +70,19 @@ func TestClerkVerifiesBrowserSession(t *testing.T) {
 			require.Equal(t, 1, called)
 		})
 	}
+	// A request sent again after a renewal goes through only as its first sender.
+	token, err := jwt.Signed(signer).Claims(map[string]any{"iss": c.FrontendAPI, "sub": "user_example", "sid": "sess_example", "azp": "https://app.test", "sts": "active", "exp": time.Now().Add(time.Minute).Unix(), "iat": time.Now().Unix()}).CompactSerialize()
+	require.NoError(t, err)
+	for sender, want := range map[string]int{"user_example": http.StatusNoContent, "user_other": http.StatusUnauthorized} {
+		r := httptest.NewRequest("DELETE", "/api/account", nil)
+		r.AddCookie(&http.Cookie{Name: "__session", Value: token})
+		r.Header.Set("Origin", "https://app.test")
+		r.Header.Set(SessionUserHeader, sender)
+		w := httptest.NewRecorder()
+		c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })).ServeHTTP(w, r)
+		require.Equal(t, want, w.Code, sender)
+	}
+
 	r := httptest.NewRequest("POST", "/api/artifacts", nil)
 	r.AddCookie(&http.Cookie{Name: "__session", Value: "invalid"})
 	r.Header.Set("Origin", "https://attacker.test")

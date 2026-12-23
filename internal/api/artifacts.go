@@ -689,6 +689,23 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keeping saved data from agents (Exh-uf6a) is decided by the owner in
+	// Exhibit's own page. An agent that could clear it would hand itself the
+	// data it was kept from.
+	if v, ok := updates["agent_state_private"]; ok {
+		if _, isBool := v.(bool); !isBool {
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateBoolean"))
+			return
+		}
+		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
+			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateSetByOwner"))
+			return
+		}
+		if !ro.fromAppPage(r) {
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself"))
+			return
+		}
+	}
 	if v, ok := updates["share_attribution"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.shareAttributionSetOwner"))
@@ -857,6 +874,15 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			writeArtifactError(w, r, "update artifact", err)
 			return
 		}
+	}
+
+	// A Modify conversation that made no choice follows this default; its
+	// pages are told as soon as it is saved, so none goes on showing the old
+	// one even if this answer fails.
+	if _, changed := updates["agent_state_private"]; changed && ro.cfg.Agent != nil {
+		ro.cfg.Agent.ArtifactStatePrivateChanged(ownerID, id, func() (bool, error) {
+			return ro.cfg.Store.AgentStatePrivate(context.Background(), ownerID, id)
+		})
 	}
 
 	a, err = ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)

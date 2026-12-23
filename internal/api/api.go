@@ -442,7 +442,7 @@ func NewRouter(cfg Config) *Router {
 		logins:       newLoginLimiter(nil),
 		mobile:       newMobileAuthorization(),
 		sseTickets:   newSSETicketStore(sseTicketTTL),
-		relayRuntime: newRelayRuntime(),
+		relayRuntime: newRelayRuntime(cfg.Secrets),
 	}
 	if cfg.MCPURL != "" {
 		r.oauthClientKey = oauthClientKey(cfg.Secrets)
@@ -817,11 +817,17 @@ func (ro *Router) setupRoutes() {
 			r.Get("/sessions/{sessionID}/questions/{requestID}", ro.agentQuestions)
 			r.Post("/sessions/{sessionID}/questions/{requestID}", ro.agentAnswerQuestions)
 			r.Post("/sessions/{sessionID}/abort", ro.agentAbort)
+			// The conversation's private-data toggle (Exh-uf6a). Agent
+			// credentials never reach /api/agent/sessions, so only the owner's
+			// browser can change what the agent may read.
+			r.Put("/sessions/{sessionID}/privacy", ro.agentPrivacy)
+			r.Get("/sessions/{sessionID}/privacy", ro.agentPrivacyReport)
 			r.Delete("/sessions/{sessionID}", ro.closeAgentSession)
 		})
 		r.Get("/api/connections", ro.listConnections)
 		r.Post("/api/connections", ro.createConnection)
 		r.Delete("/api/connections/{connectionID}", ro.deleteConnection)
+		r.Post("/api/connections/{connectionID}/remove-unavailable", ro.removeUnavailableConnection)
 		r.Post("/api/connections/{connectionID}/reconnect", ro.reconnectConnection)
 		r.Post("/api/connections/oauth/github/begin", ro.beginConnectionOAuth)
 		r.Post("/api/connections/vendor/begin", ro.beginConnectionVendor)

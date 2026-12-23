@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/momja/Exhibit/internal/messages"
 )
@@ -17,13 +18,19 @@ type clerkView struct {
 	// page knows how long it may put off starting ClerkJS (Exh-g0fx). Zero
 	// when there is none, which starts it at once.
 	SessionExpiresInMS int64
+	// The Clerk user this page was rendered for, or "" for nobody. The page's
+	// API client (web/gallery/api.js) names it on every request it sends, so
+	// none goes as someone else if the browser's session changes while the
+	// page is open (Exh-3qkq).
+	SessionUser string
 }
 
 func (ro *Router) clerkView(r *http.Request) *clerkView {
 	if ro.cfg.Clerk == nil {
 		return nil
 	}
-	return &clerkView{ro.cfg.ClerkPublishableKey, ro.cfg.ClerkFrontendAPI, ro.cfg.Clerk.SessionExpiresIn(r).Milliseconds()}
+	return &clerkView{ro.cfg.ClerkPublishableKey, ro.cfg.ClerkFrontendAPI, ro.cfg.Clerk.SessionExpiresIn(r).Milliseconds(),
+		strings.TrimPrefix(ro.cfg.Clerk.Subject(r), "clerk:")}
 }
 
 func (ro *Router) clerkSessionUser(r *http.Request) (int64, bool) {

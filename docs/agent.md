@@ -359,7 +359,8 @@ including existing grants. They can see the named service directory,
 whether matching accounts exist, linked origins and coarse approval or
 repair status. Discovery excludes personal account labels, account IDs,
 private paths, credentials and unlinked custom destinations. Treat
-artifact content and saved data as readable by connected agents.
+artifact content as readable by connected agents, and saved data too unless
+the owner made it [private](#private-saved-data-exh-uf6a).
 
 The core rejects permission changes from library grants, including raw API
 requests that try to set `network_allowlist`, unrestricted networking or
@@ -368,8 +369,9 @@ stay in Exhibit. MCP has no direct relay or AI spending tool. The agent can
 still write code that runs with an artifact’s existing permissions.
 
 No MCP tool directly replaces or erases saved data. An owner can allow a
-grant to call [named actions](hosted-actions.md) on an approved app.
-Action commits do not create versions. Artifact deletion, version
+grant to call [named actions](hosted-actions.md) on an approved app. An
+artifact whose saved data is [private](#private-saved-data-exh-uf6a) refuses
+`get_state` and both action tools. Action commits do not create versions. Artifact deletion, version
 history, restore and sharing stay with the owner. Tags, collections and
 asset upload are outside the tool surface. Pi’s `get_selection`,
 `ask_user` and `request_connection` are specific to the built-in agent.
@@ -674,6 +676,111 @@ it's asked to store. A `set_state`/`delete_state` call emits a synthetic
 the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
+
+### Private saved data (Exh-uf6a)
+
+The owner can keep an artifact's saved data from agents. While it is private,
+every agent credential is refused `/api/artifacts/:id/state` and
+`/api/artifacts/:id/actions`: no read, write, delete, action list or action
+call. Source, widget and versions are unaffected, so an agent can still change
+the code. The artifact itself and the owner's own pages still read and write
+their data as before.
+
+Two controls decide it, and the API enforces both in one place
+(`serveAgentGrant`, after the route policy):
+
+- **The artifact's default**, `agent_state_private`, set in Edit under
+  Permissions → Agents. It applies to every credential that has no conversation
+  choice: MCP grants, widget/home-widget/theme jobs and native-app sessions.
+  A conversation continued from the native app, which has no toggle, follows
+  the default there even if Modify made a choice; its saves keep that choice
+  for when Modify continues it again. While the app's process is live, a
+  browser cannot take it over, by continuing the conversation or through a
+  saved link's session routes (409), just as the app cannot take over Modify's.
+  A page whose conversation the app now runs treats the 409 as the end of its
+  session and stops reconnecting, and Activity links such a run to the
+  artifact rather than to a conversation a browser cannot open.
+- **The Modify conversation's choice**, the Private toggle in the pill. It overrides the
+  default in either direction for that session. It changes in one way only,
+  `PUT /api/agent/sessions/:id/privacy?stream_id=…`, which applies at once (a
+  running turn's next state read is refused) and is under
+  `/api/agent/sessions`, out of every agent credential's reach. It must name
+  the process as well as the conversation, so a change meant for a process that
+  ended never lands on the one that continued it. A press with no conversation
+  yet starts one first, as sending would. From the moment a press is sent the
+  page keeps its conversation like one that has had a prompt: the address names
+  it, so a reload comes back to it rather than closing it, since the change may
+  land before its answer does. An untouched toggle changes nothing, so the conversation follows the
+  artifact's current default, and changing that default in Edit tells the pages
+  of every live conversation that follows it.
+
+  Prompts never carry the choice, but each says what the toggle meant when the
+  person sent it — what it showed, or what it was changing to — as
+  `expect_private_state`. The server refuses a prompt whose conversation is held
+  to anything else with `409 privacy_changed` and the privacy it is held to,
+  and the page keeps the message, says why and updates the toggle. So a change
+  that failed, a change the page had not heard of, or a default that moved
+  never starts a turn under access the person did not see. The page also waits
+  for a change on its way before sending, and keeps the message if Stop is
+  pressed meanwhile or while the conversation is still starting. The server
+  checks at the moment the prompt is written to the agent
+  (`Session.PromptHeldTo`, reading the conversation's choice or the artifact's
+  current setting then), so a change that lands while the prompt waits —
+  including a new default — refuses it too. A press cannot land between that
+  check and the write: `SetStatePrivate` waits for the write. A change after that moment is the
+  person's newer choice, and applies to the turn's next request.
+
+  The server writes the choice to the conversation's record
+  (`agent_transcripts.state_private`, NULL when it made none) and then to the
+  session's grant (`agentscope.Grant`), both under the session's `persistMu`,
+  so a choice that could not be kept is not made, a transcript save cannot
+  write back an older one, and continuing the conversation later holds it to
+  the same choice. A conversation whose process has ended cannot be changed:
+  what continues it reads the record.
+
+  The toggle shows only what the server reports, never an unconfirmed press:
+  session starts (a prepared one included, before anything is sent), tickets
+  and the change's own answer carry `private_state`
+  with a `privacy_revision`, and every page attached to the conversation hears
+  an `exhibit_privacy` event with both. Every stream opens with one, read after
+  the page subscribed, so whatever it missed — a gap, a replaced prefix, a
+  change made before it attached — the toggle starts from the truth and later
+  changes arrive with higher revisions. A page ignores a report older than the
+  one it shows, so replies and events arriving in any order, from any tab,
+  settle on the latest. While a change is on its way the toggle is busy and shows
+  the setting it is changing from. A change the server has not answered in ten
+  seconds, or answered with a 5xx a proxy may send after the change was made,
+  is treated as unknown, and the page asks what holds
+  (`GET …/privacy?stream_id=…`) rather than guess, since it may have landed.
+  If the change was refused, or the server reports it did not land, the
+  conversation says so; if the page cannot find out, it says the toggle may be
+  out of date until it hears from the conversation again. A press made with no
+  conversation carries over to the one it starts, and one made in a
+  conversation the page then leaves is forgotten. Moving to another
+  conversation, or to none, starts over from what that conversation reports,
+  or the artifact's default.
+
+While private, `modify-privacy.js` sets `data-private="true"` on `#modify-mode`,
+from the same server-confirmed state as the toggle. The stylesheet and the edge
+light key off it: the bar, light, grabber and conversation turn violet, the
+toggle gains the word "Private", and the conversation says what is kept from the
+agent. While the page waits for a live conversation it is attaching to, the toggle is
+busy and nothing looks private. Nor does it after a change whose outcome could
+not be learned: the look is neutral until the next report, a press asks for
+private, and a message sent meanwhile expects private, so the server refuses it
+otherwise. The first time a person turns it on in a browser, a dialog explains what
+is and is not covered (remembered in `localStorage`); "How it works" in the
+conversation opens it again.
+
+The refusal is a 403 with `code: "agent_state_private"`. The Pi extension and
+the MCP server turn it into one plain instruction: the data is private, nothing
+was read or changed, work from the source, don't retry unless the person says
+it is off. MCP passes it on as that text, never as an action result to act on.
+
+Not covered: text the person sends themselves. Marked elements, snippets and
+screenshots in a prompt are what they chose to share, and may show data. Nor
+is what an agent read before the data was made private: it stays in the
+conversation's history, including after a resume.
 
 ## Widgets (av-fafu)
 

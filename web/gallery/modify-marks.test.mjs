@@ -558,6 +558,24 @@ test('remove and clear drop marks and their highlights', async () => {
 const answered = (marks, requestId, y = 90) =>
   marks.answer(requestId, { versionSeq: 2, rect: { x: 90, y, width: 10, height: 10 } });
 
+test('removing the last drawn mark clears its ink', async () => {
+  const pen = await fixture();
+  for (const y of [90, 190]) {
+    await pen.draw(circlePoints(100, y, 40).map(hostOf));
+    await pen.clock.advance(260);
+    await answered(pen, pen.lastQuery().requestId, y);
+  }
+  const [first, second] = pen.marks.getState().marks;
+  pen.marks.remove(second.id);
+  assert.deepEqual(pen.ink.children.map(layer => layer.getAttribute('class')),
+    ['modify-mark-strokes', 'modify-mark-badge']);
+  assert.deepEqual(plain(pen.highlights().at(-1).requestIds), [first.id]);
+
+  pen.marks.remove(first.id);
+  assert.equal(pen.ink.children.length, 0);
+  assert.deepEqual(plain(pen.highlights().at(-1).requestIds), []);
+});
+
 test('undo takes back the newest mark, then the one before', async () => {
   const marks = await fixture();
   const host = hostOf(point(100, 100));
@@ -643,6 +661,7 @@ test('undo takes back strokes still being grouped, and a stroke still under the 
   assert.equal(before.drawnStrokes, 1);
   assert.equal(before.resolving, true, 'the stroke waits to see if another joins it');
   assert.equal(marks.marks.undo(), true);
+  assert.equal(marks.ink.children.length, 0, 'undo clears the grouped stroke and its preview');
   await marks.clock.advance(2000);
   assert.equal(marks.captures().length, 0, 'the grouped stroke never became a query');
   assert.equal(marks.marks.getState().resolving, false);
@@ -650,8 +669,10 @@ test('undo takes back strokes still being grouped, and a stroke still under the 
   await marks.pointer('pointerdown', from.x, from.y);
   await marks.pointer('pointermove', to.x, to.y);
   assert.equal(marks.marks.getState().drawing, true);
+  assert.equal(marks.ink.children.length, 1, 'the active stroke is visible');
   assert.equal(marks.marks.undo(), true);
   assert.equal(marks.marks.getState().drawing, false);
+  assert.equal(marks.ink.children.length, 0, 'cancelling the active stroke clears its preview');
   await marks.pointer('pointerup', to.x, to.y);
   await marks.clock.advance(2000);
   assert.equal(marks.captures().length, 0, 'the cancelled stroke draws nothing');

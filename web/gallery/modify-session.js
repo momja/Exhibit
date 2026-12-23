@@ -35,6 +35,17 @@
  *                              continue a kept conversation, restoring a version
  *                              first when History asked for one.
  *
+ * Private mode (Exh-uf6a): the server holds a conversation's choice about
+ * saved data, and `privacy` (modify-privacy.js) shows what it reports — on a
+ * start, an attach, a continue, a ticket, and the `exhibit_privacy` line that
+ * opens every stream and follows every change. `setPrivate(enabled)` is the
+ * toggle's press: it changes the choice of this page's conversation, starting
+ * one first if there is none. Each request remembers what the toggle meant when
+ * the person sent it and the prompt names that (`expect_private_state`); the
+ * server refuses a prompt sent under anything else, and the request is held to
+ * send again. A press still on its way settles before a prompt leaves, so the
+ * ordinary press-then-send is not refused.
+ *
  * An observer owns nothing: it never prompts, never queues and never Stops, so
  * `submit` answers a pending question (lead decision 2) and refuses everything
  * else. That ownership is stated in every `onRun` payload (`observing`), so the
@@ -79,6 +90,7 @@ const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
+const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
 
@@ -317,7 +329,8 @@ function browserTimeZone() {
 }
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady }) {
+  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
+  privacy }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -452,7 +465,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function fillSlot(entry, { held, reason }) {
     slot = { draft: entry.draft, request: entry.request, display: entry.display,
-      held, reason: reason || '' };
+      privacyIntent: entry.privacyIntent, held, reason: reason || '' };
     renderSlot();
     publishRun();
   }
@@ -572,16 +585,27 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
       return rejectedSwitch(startRefusal || startupFailure);
     }
+    if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
     run.sessionId = sessionId;
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
+    // A privacy change still on its way settles first, so a press made before
+    // this left is what the turn runs under. Whether it took is the server's
+    // to say: the prompt names what the person meant, below.
+    await privacyWrite;
+    if (disposed || leaving) return rejectedSwitch(PAGE_CLOSING);
+    if (admitted !== run || sessionId !== run.sessionId) {
+      return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
+    }
+    if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
+    const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
     let response = null;
     let uncertain = false;
     try {
       response = await apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone() }) });
+        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected }) });
     } catch {
       uncertain = true;
     }
@@ -607,6 +631,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
     const failure = await response.json().catch(() => ({}));
+    if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
+      // The conversation is held to something the toggle did not show when the
+      // person sent this: show what it is, and keep the request.
+      reportPrivacy(failure);
+      return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
+    }
     if (admitted === run && !disposed && !leaving) {
       admitted = null;
       setPhase('idle');
@@ -614,6 +644,123 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     }
     return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
+  }
+
+  // A request that did not leave goes back to wait, saying why.
+  function holdUnsent(reason) {
+    admitted = null;
+    setPhase('idle');
+    holdQueuedSlot(reason);
+    publishRun();
+    return rejectedSwitch(reason);
+  }
+
+  // The toggle's press. It changes this page's conversation, which starts one
+  // first if there is none, as sending would; a watching page changes the
+  // conversation it watches, since privacy only ever protects. The answer, and
+  // the event every watching page hears, carry what the server now holds the
+  // conversation to. If the change did not land, the toggle keeps showing what
+  // it showed and the conversation says so.
+  //
+  // `privacyWrite` is the change on its way, published before anything is
+  // awaited, so a prompt that leaves after the press — even one whose startup
+  // began first — waits for it to settle.
+  //
+  // A press belongs to the conversation it was made in, or, made with none, to
+  // the one it starts. Moving to another conversation, or to none, starts the
+  // toggle over (`startPrivacyOver`): the press is forgotten, nothing waits for
+  // it, and a press still waiting for its startup is not made at all.
+  let privacyWrite = Promise.resolve();
+  let privacyEpoch = 0;
+  function setPrivate(enabled) {
+    if (disposed) return Promise.resolve();
+    privacyWrite = changePrivacy(enabled, privacyEpoch);
+    return privacyWrite;
+  }
+
+  function startPrivacyOver(value, at) {
+    privacyEpoch++;
+    privacyWrite = Promise.resolve();
+    privacy?.adopt(value, at);
+  }
+
+  async function changePrivacy(enabled, epoch) {
+    if (!sessionId && !(await openSession())) {
+      if (!disposed && epoch === privacyEpoch) transcript.addNotice(privacyNotChanged(enabled));
+      return;
+    }
+    if (disposed || epoch !== privacyEpoch) return;
+    const id = sessionId;
+    const stream = streamId;
+    // From the moment the change is asked for it may land, whatever becomes of
+    // the answer, so the conversation is in use like one that has had a
+    // prompt: the address names it, and a reload comes back to it rather than
+    // closing it and the choice with it.
+    if (!observing) rememberSession(id);
+    const current = () => !disposed && epoch === privacyEpoch && sessionId === id && streamId === stream;
+    let { answer, refused } = await askPrivacy(id, stream,
+      { method: 'PUT', body: JSON.stringify({ private_state: enabled }) });
+    // No answer at all: the change may have landed even so. Ask what holds
+    // rather than say it failed.
+    if (!answer && !refused && current()) ({ answer } = await askPrivacy(id, stream, { method: 'GET' }));
+    if (!current()) return;
+    if (answer) privacy?.settle(answer.private_state, answer.privacy_revision);
+    // Whatever this request's fate, the toggle may already show the change:
+    // from the answer, the stream, or another tab's press. In doubt it shows
+    // neither, and a refusal leaves the earlier change as unknown as it was.
+    if (!privacy?.doubted && privacy?.enabled === enabled) return;
+    if ((answer || refused) && !privacy?.doubted) {
+      transcript.addNotice(privacyNotChanged(enabled));
+      return;
+    }
+    privacy?.doubt();
+    transcript.addNotice(msg("modify.session.privacyUnconfirmed"));
+  }
+
+  // What a start, a ticket, a refused prompt or the stream says the
+  // conversation is held to. While a change's outcome is in doubt it may
+  // predate that change, so it only shows the server can be reached: ask again.
+  function reportPrivacy({ private_state: value, privacy_revision: at }) {
+    if (privacy?.show(value, at) === false) void resolvePrivacyDoubt();
+  }
+
+  // A press made while this asks leaves the question behind, and its own
+  // answer decides.
+  async function resolvePrivacyDoubt() {
+    if (!sessionId) return;
+    const write = privacyWrite;
+    const { answer } = await askPrivacy(sessionId, streamId, { method: 'GET' });
+    if (answer && !disposed && privacyWrite === write) privacy.settle(answer.private_state, answer.privacy_revision);
+  }
+
+  // One request about this conversation's privacy. It names the process as
+  // well as the conversation: a continued conversation keeps its id, and
+  // neither a change nor its answer may cross to the process that replaced
+  // this one. One that takes too long is given up, so messages waiting on it
+  // are not held. `answer` is what the server reports; `refused` is the
+  // server's definite no. Neither means the outcome is unknown: no response,
+  // or a 5xx, which a proxy may send after the change was made.
+  const privacyRequests = new Set();
+  async function askPrivacy(id, stream, options) {
+    const controller = new AbortController();
+    const request = { controller, timeout: setTimeout(() => controller.abort(), PRIVACY_CHANGE_TIMEOUT_MS) };
+    privacyRequests.add(request);
+    try {
+      const response = await apiFetch(sessionPath(id) + '/privacy?' + new URLSearchParams({ stream_id: stream || '' }),
+        { ...options, signal: controller.signal });
+      if (!response.ok) return response.status >= 500 ? {} : { refused: true };
+      const answer = await response.json();
+      return typeof answer?.private_state === 'boolean' ? { answer } : {};
+    } catch {
+      return {};
+    } finally {
+      clearTimeout(request.timeout);
+      privacyRequests.delete(request);
+    }
+  }
+
+  function privacyNotChanged(enabled) {
+    return enabled ? msg("modify.session.privateNotApplied") : msg("modify.session.privateOffNotApplied");
   }
 
   function reportStartFailure(error) {
@@ -624,8 +771,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return startupFailure;
   }
 
-  async function openSession() {
-    if (sessionId) return true;
+  // A press and a send can both need the conversation at once; they
+  // share one startup rather than each adopting the same session.
+  let opening = null;
+  function openSession() {
+    if (sessionId) return Promise.resolve(true);
+    opening ||= claimSession().finally(() => { opening = null; });
+    return opening;
+  }
+
+  async function claimSession() {
     try {
       const started = await preparation.claim();
       if (!started) return false;      // discarded while the startup was pending
@@ -755,6 +910,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // Once an event has been applied the prefix is confirmed; a later stream
       // cannot replace rows the page may have built on.
       if (attachment && attachmentRows === null) return;
+      // What the conversation is held to is ordered by its own revision, not
+      // the cursor: the line that opens every stream carries no id.
+      if (payload?.type === 'exhibit_privacy') {
+        reportPrivacy(payload);
+        if (!event.lastEventId) return;
+      }
       if (payload?.type === 'exhibit_message') {
         // A coalesced Markdown snapshot carries no id of its own: it updates an
         // open block without advancing the cursor.
@@ -835,12 +996,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (ticketController !== controller || sessionId !== watching) return;
       ticketController = null;
       if (!response || !response.ok) {
-        // 404 means the session is gone (closed or reaped): stop retrying.
-        if (response && response.status === 404) { handleEvent({ type: 'exhibit_session_closed' }); return; }
+        // 404 means the session is gone (closed or reaped), and 409 that the
+        // native app now runs the conversation (Exh-uf6a): either way it is
+        // no longer this page's, so stop retrying.
+        if (response && (response.status === 404 || response.status === 409)) {
+          handleEvent({ type: 'exhibit_session_closed' });
+          return;
+        }
         reconnectEvents();
         return;
       }
       if (!data.sse_ticket) { reconnectEvents(); return; }
+      reportPrivacy(data);
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
@@ -901,6 +1068,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function adoptSession(started) {
     const previous = sessionId;
     sessionId = started.id;
+    // A new conversation is the one a press made with none was for, so that
+    // press carries on; one replacing another conversation starts over.
+    if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
+    else reportPrivacy(started);
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -948,6 +1119,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = id;
     observing = true;
     reloadedOwn = reloaded;
+    startPrivacyOver(attached.private_state, attached.privacy_revision);
     observerEnded = null;
     watchedEnded = null;
     clearQuestions();
@@ -985,6 +1157,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     closeEvents();
     leaveObservation();
     sessionId = started.id;
+    startPrivacyOver(started.private_state, started.privacy_revision);
     beginStream(started);
     clearQuestions();
     transcript.clear();
@@ -1030,6 +1203,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (remembered === ended) rememberSession(null);
     leaveObservation();
     sessionId = null;
+    startPrivacyOver();
     clearQuestions();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
@@ -1061,6 +1235,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const ended = sessionId;
     closeEvents();
     sessionId = null;
+    startPrivacyOver();
     clearQuestions();
     const run = admitted;
     if (run) {
@@ -1335,6 +1510,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (sessionId) return true;
     try {
       const started = await preparation.prepare();
+      // The toggle shows what the prepared conversation will be held to while
+      // it is still the one a send would claim: the default may have changed
+      // since the page was drawn.
+      if (started && !sessionId && !observing && !disposed) {
+        reportPrivacy(started);
+      }
       return !!started && !admissionRefusal();
     } catch (error) {
       if (!admissionRefusal()) reportStartFailure(error);
@@ -1347,6 +1528,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (refusal) return rejectedSwitch(refusal);
     const entry = buildModifyRequest(draft);
     if (!entry.ok) return { kind: 'rejected', message: entry.reason };
+    // What the person meant this to run under, as the toggle stood when they sent
+    // it; a request that waits in the queue keeps it.
+    entry.privacyIntent = privacy?.intended;
     // Watching somebody else's run, the one thing this page may still send is
     // an answer to the agent's own question (Exh-xj41 lead decision 2): the
     // question route is its own and cannot collide with the run. A reload of
@@ -1386,11 +1570,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   async function stop() {
     const run = admitted;
     // Stop is the run owner's control; an observer stops nothing.
-    if (observing || !sessionId || !run || run.finished) return;
+    if (observing || !run || run.finished) return;
     run.stopRequested = true;
     if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.youStoppedThisChange") });
     stageLabel = msg("modify.session.stopping");
     publishRun();
+    // Still starting, there is nothing to abort: the send sees the Stop
+    // before its request leaves.
+    if (!sessionId) return;
     try {
       await apiFetch(sessionPath() + '/abort', { method: 'POST' });
     } catch {
@@ -1431,8 +1618,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const readingHistory = root?.dataset?.modifyReadingHistory === 'true';
     const change = beginSwitch(() => readingHistory === (root?.dataset?.modifyReadingHistory === 'true'));
     preparation.discard();
+    privacy?.hold();
+    const timeout = setTimeout(() => change.controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
     try {
-      const response = await apiFetch(sessionPath(target) + '/ticket', { method: 'POST' }).catch(() => null);
+      const response = await apiFetch(sessionPath(target) + '/ticket',
+        { method: 'POST', signal: change.controller.signal }).catch(() => null);
       const attached = response?.ok ? await response.json().catch(() => ({})) : null;
       if (!switchIsCurrent(change)) return cancelledSwitch();
       if (attached?.sse_ticket) {
@@ -1445,6 +1635,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!response || response.status === 404) return { kind: 'missing' };
       return rejectedSwitch(msg("modify.session.couldNotOpenThatConversation"));
     } finally {
+      clearTimeout(timeout);
+      privacy?.release();
       finishSwitch(change);
     }
   }
@@ -1458,7 +1650,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function beginSwitch(isCurrent) {
-    switching = { isCurrent };
+    switching = { isCurrent, controller: new AbortController() };
     renderControls();
     return switching;
   }
@@ -1466,6 +1658,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function switchIsCurrent(change) {
     return switching === change && !change.cancelled && !disposed && !leaving && !suspended
       && pendingQuestions.size === 0 && change.isCurrent?.() !== false;
+  }
+
+  // The page is leaving: the switch must not land, nor hold the page up if it
+  // comes back.
+  function cancelSwitch() {
+    if (!switching) return;
+    switching.cancelled = true;
+    switching.controller.abort();
   }
 
   function finishSwitch(change) {
@@ -1759,12 +1959,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     });
     listen(ui.queueSend, 'click', async () => {
       if (!slot || admitted || observing || admissionRefusal()) return;
+      // Sending it again is sending it now, under the toggle as it stands.
+      slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);
     });
   }
 
   function onPageHide(event) {
-    if (switching) switching.cancelled = true;
+    cancelSwitch();
     if (event?.persisted) {
       // The same document can come back from the back-forward cache with its
       // transcript and open turn (Exh-yxlw): keep the session and the cursor,
@@ -1835,9 +2037,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     disposed = true;
     for (const remove of listeners) remove();
     listeners.length = 0;
+    for (const { controller, timeout } of privacyRequests) {
+      clearTimeout(timeout);
+      controller.abort();
+    }
+    privacyRequests.clear();
     transcript.dispose();
   }
 
   publishRun();
-  return { prepare, submit, attachExisting, resume, dispose };
+  return { prepare, submit, attachExisting, resume, setPrivate, dispose };
 }

@@ -93,8 +93,8 @@ database with the new binary, even with connectors disabled, applies the
 schema migration and clears pre-upgrade response caches. Ordinary startup
 never converts an old credential. Old or unreadable accounts appear as
 `needs_reconnect` with `recovery_required` set and their unverified settings
-hidden. The Connections page offers **Get help** and the local connection
-ID so the owner can identify the account for an administrator.
+hidden. On Connections, **Get help** shows the local connection ID for an
+administrator. Owners can also choose [local removal](#recovering-an-unreadable-account).
 
 ### Replacing a short server secret
 
@@ -136,11 +136,18 @@ already upgraded. Rollback requires the pre-upgrade database and matching
 key. Earlier backups may still contain keys and cached responses.
 
 If the saved settings cannot be verified, avoid entering replacement
-credentials. Restore a trusted copy or revoke access independently at the
-provider. Use Disconnect for readable accounts. An unreadable account cannot
-prove whether it had a remote authorization, even when its stored type says
-it was local. An operator can release the local slot and unblock profile
-deletion after independently confirming that no remote access remains.
+credentials. To keep the account, choose **Get help** and ask the administrator
+to check the server key and upgrade. To discard it, choose **Remove connection**
+beside **Account unavailable** or on the help page and confirm. This permanently
+removes the local connection and its links to all artifacts, even if an
+upgrade could have recovered it. Saved artifact data remains. Exhibit makes
+no provider calls. Check the provider’s settings and revoke access separately.
+
+Use **Disconnect** for verified accounts, including expired sign-ins.
+An unreadable account cannot prove whether it had a remote authorization,
+even when its stored type says it was local. For offline cleanup, an operator
+can release the local slot after independently confirming that no remote
+access remains. This command also protects accounts that can still be upgraded.
 
 1. Confirm the account and revocation independently of the damaged row.
    For an advanced connection, confirm that the provider key was revoked
@@ -358,7 +365,9 @@ reply for up to 15 minutes during review. If leaving would discard an
 attachment, marks or a queued change, Exhibit asks you first.
 
 Expand an account to see which artifacts use it, add another account,
-reconnect, or disconnect it. To remove access for one artifact, open its
+reconnect, or disconnect it. For **Account unavailable**, choose **Get help**
+to recover it or [**Remove connection**](#recovering-an-unreadable-account)
+to remove it from Exhibit only. To remove access for one artifact, open its
 connection and choose **Unlink from artifact**. Saved results remain.
 
 ### Starting from an external agent

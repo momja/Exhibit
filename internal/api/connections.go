@@ -254,6 +254,33 @@ func (ro *Router) deleteConnection(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+func (ro *Router) removeUnavailableConnection(w http.ResponseWriter, r *http.Request) {
+	s := ro.connectionService(w, r)
+	if s == nil {
+		return
+	}
+	var in struct {
+		ConfirmLocalRemoval bool `json:"confirm_local_removal"`
+	}
+	if !decodeStrictJSON(w, r, &in) {
+		return
+	}
+	if !in.ConfirmLocalRemoval {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.connections.confirmRemoval"))
+		return
+	}
+	err := s.RemoveUnavailable(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "connectionID"))
+	if errors.Is(err, connectors.ErrInvalid) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.connections.useDisconnect"))
+		return
+	}
+	if err != nil {
+		connectionError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (ro *Router) connectionArtifact(w http.ResponseWriter, r *http.Request) (*connectors.Service, *store.Artifact) {
 	s := ro.connectionService(w, r)
 	if s == nil {

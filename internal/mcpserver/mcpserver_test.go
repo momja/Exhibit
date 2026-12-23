@@ -21,6 +21,7 @@ func TestRefusalsExplainRecovery(t *testing.T) {
 		{"body limit", 413, "/api/artifacts/a", "", "make it smaller"},
 		{"revoked", 401, "/api/artifacts/a", "", "new one"},
 		{"forbidden", 403, "/api/artifacts/a", "", "owner's library"},
+		{"private saved data", 403, "/api/artifacts/a/state", `{"code":"agent_state_private","error":"private"}`, "Nothing was read or changed"},
 		{"not found", 404, "/api/artifacts/a", "", "does not exist in this library"},
 		{"invalid edit", 400, "/api/artifacts/a", `{"error":"oldText does not match"}`, "oldText does not match"},
 	} {

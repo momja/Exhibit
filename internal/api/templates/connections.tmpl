@@ -144,7 +144,10 @@
           </div>
         </details>
         {{if .RecoveryRequired}}
-          <a class="btn btn-sec" href="{{$.BaseURL}}&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.recoveryHelpAria" "name" .Label}}">{{msg "templates.connections.recoveryAction"}}</a>
+          <div class="connect-actions connect-recovery-actions">
+            <a class="connect-text" href="{{$.BaseURL}}&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.recoveryHelpAria" "name" .Label}}">{{msg "templates.connections.recoveryAction"}}</a>
+            {{template "connectionRemoval" .}}
+          </div>
         {{else if and .Linked $.AgentEnabled $.IsOwner .CanChat}}
           <a class="btn btn-sec" href="/artifacts/{{$.Artifact.ID}}?modify=1&amp;connection={{.ID}}" aria-label="{{msg "templates.connections.buildWithAria" "name" .Label}}"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.connections.build"}}</a>
         {{else if or .Linked (ne .Status "active")}}
@@ -323,8 +326,27 @@
       {{if .Linked}}<p>{{msg "templates.connections.recoveryLinked"}}</p>{{end}}
     {{end}}
     {{template "copyField" .RecoveryIDField}}
-    <a class="btn btn-sec" href="{{.BaseURL}}">{{msg "templates.connections.openConnections"}}</a>
+    <div class="connect-actions">
+      <a class="btn btn-sec" href="{{.BaseURL}}">{{msg "templates.connections.openConnections"}}</a>
+      {{template "connectionRemoval" .RecoveryAccount}}
+    </div>
   </section>
+{{end}}
+
+{{define "connectionRemoval"}}
+  <button type="button" class="connect-text connect-danger" data-action="connections#askRemove" aria-haspopup="dialog"
+    aria-controls="remove-connection-{{.ID}}" aria-label="{{msg "templates.connections.removeConnectionAria" "name" .Label}}">{{msg "templates.connections.removeConnection"}}</button>
+  <dialog id="remove-connection-{{.ID}}" class="modal-dialog" data-controller="modal"
+    aria-labelledby="remove-title-{{.ID}}" aria-describedby="remove-impact-{{.ID}} remove-warning-{{.ID}}">
+    <h2 id="remove-title-{{.ID}}">{{msg "templates.connections.removeTitle" "name" .Label}}</h2>
+    <p id="remove-impact-{{.ID}}">{{msg "templates.connections.removeImpact"}}</p>
+    <p id="remove-warning-{{.ID}}">{{msg "templates.connections.removeWarning"}}</p>
+    <p class="modal-error" role="alert"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-sec" data-modal-dismiss autofocus>{{msg "templates.connections.cancel"}}</button>
+      <button type="button" class="btn btn-danger" data-action="connections#removeUnavailable" data-connection-id="{{.ID}}">{{msg "templates.connections.removeConnection"}}</button>
+    </div>
+  </dialog>
 {{end}}
 
 {{define "connectionReplacement"}}

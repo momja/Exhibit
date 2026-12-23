@@ -1314,6 +1314,15 @@ const shimTemplate = `<script>
     else observed[key] = value;
   }
 
+  // Every write names the document it came from, and the host asks for the
+  // name as the document starts and once it has loaded. The host frame sees one window whatever
+  // document it holds, and its load event comes after the writes a document
+  // makes while it starts, so this name is how the host tells a refused
+  // document's later writes from a new document's (Exh-3qkq).
+  var DOCUMENT = Array.prototype.map.call(crypto.getRandomValues(new Uint32Array(4)), function(n) {
+    return n.toString(36);
+  }).join('');
+
   // Writes go to the trusted host frame (same-origin with the API and
   // authenticated) via postMessage. The sandbox gives this iframe an opaque
   // 'null' origin, so it cannot call the API cross-origin itself. targetOrigin
@@ -1332,7 +1341,7 @@ const shimTemplate = `<script>
     }
     if (window.parent === window) return; // top-level: no host to persist through
     localWriteGeneration++;
-    var msg = { __avState: true, artifactId: ARTIFACT_ID, version: VERSION_SEQ, op: op };
+    var msg = { __avState: true, artifactId: ARTIFACT_ID, document: DOCUMENT, version: VERSION_SEQ, op: op };
     if (op === 'clear') {
       msg.expected = { all: observed };
       observed = Object.create(null);
@@ -1521,7 +1530,15 @@ const shimTemplate = `<script>
       // both halves of its identity are checkable.
       if (e.origin !== API_ORIGIN || e.source !== window.parent) return;
       var d = e.data;
-      if (!d || d.__avStateSyncRequest !== true || d.artifactId !== ARTIFACT_ID || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
+      if (!d || d.artifactId !== ARTIFACT_ID) return;
+      // The host asks each document its name as it starts and once it has
+      // loaded, to know which one is on screen (Exh-3qkq).
+      if (d.__avStateDocumentCheck === true) {
+        window.parent.postMessage({ __avStateDocument: true, artifactId: ARTIFACT_ID,
+          check: d.check, document: DOCUMENT }, API_ORIGIN);
+        return;
+      }
+      if (d.__avStateSyncRequest !== true || typeof ARTIFACT_CHANNEL !== 'string' || !ARTIFACT_CHANNEL) return;
       var writeGeneration = localWriteGeneration;
       var response = new MessageChannel();
       response.port1.onmessage = function(event) {
@@ -1541,8 +1558,12 @@ const shimTemplate = `<script>
         }, API_ORIGIN);
       };
       window.parent.postMessage({ __avStateSyncPort: true, artifactId: ARTIFACT_ID,
-        request: d.request, channel: ARTIFACT_CHANNEL }, API_ORIGIN, [response.port2]);
+        request: d.request, channel: ARTIFACT_CHANNEL, document: DOCUMENT }, API_ORIGIN, [response.port2]);
     });
+    // A slow image can hold the load event back long after a person can type
+    // here, so the host hears of a new document before its own code runs, and
+    // asks its name.
+    window.parent.postMessage({ __avStateDocumentStarted: true, artifactId: ARTIFACT_ID }, API_ORIGIN);
   }
 %s
 %s

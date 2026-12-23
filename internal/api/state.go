@@ -88,11 +88,19 @@ func (ro *Router) lockStateFramePolicy(w http.ResponseWriter, r *http.Request, a
 // localStorage.setItem("", v) is valid and must round-trip like any other.
 // Testing the string for "" would conflate the two, which is the same mistake
 // the delete route avoids by keying on query-parameter presence (av-hh1o).
+//
+// Write is the name the browser gives one edit, the same each time it sends
+// it, so a resend after a lost response is not taken for a conflict
+// (Exh-3qkq).
 type setStateRequest struct {
 	Key      *string           `json:"key"`
 	Value    string            `json:"value"`
 	Expected *store.StateMatch `json:"expected"`
+	Write    string            `json:"write"`
 }
+
+// maxStateWriteName bounds the name of an edit, which the page draws at random.
+const maxStateWriteName = 64
 
 func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 	if ro.cfg.Actions != nil && agentGrantFromCtx(r.Context()) != nil {
@@ -265,7 +273,11 @@ func (ro *Router) artifactExists(w http.ResponseWriter, r *http.Request, artifac
 }
 
 func (ro *Router) compareState(w http.ResponseWriter, r *http.Request, id string, req setStateRequest, version []int) {
-	change := store.StateEdit{Key: req.Key, Expected: req.Expected}
+	if len(req.Write) > maxStateWriteName {
+		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.state.invalidWrite"))
+		return
+	}
+	change := store.StateEdit{Key: req.Key, Expected: req.Expected, Write: req.Write}
 	if len(version) > 0 {
 		change.Version = version[0]
 	}

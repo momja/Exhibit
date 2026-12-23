@@ -77,6 +77,14 @@ export default class SettingsNavigationController extends Controller {
 
     this.element.classList.add('settings-nav-on');
     this.current = this.sectionFromURL();
+    // A theme update keeps running when settings is left and reopened by
+    // its ordinary link (no fragment): show Appearance, where its status
+    // lives, instead of the index or the wide default. A fragment naming
+    // another section is the owner's explicit choice and stands.
+    if (!this.current && !location.hash.slice(1) && this.available.has('presentation-panel') &&
+        this.element.querySelector('[data-theme-update-target="action"]')?.dataset.sessionId) {
+      this.current = 'presentation-panel';
+    }
     // This entry starts here: nothing this session pushed sits behind it,
     // so its own state records that a section on it has no index behind.
     // htmx history is off on this page (the edit template's htmx-config),

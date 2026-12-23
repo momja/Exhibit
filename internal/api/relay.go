@@ -25,6 +25,7 @@ import (
 	"github.com/momja/Exhibit/internal/egress"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
 )
 
@@ -437,9 +438,17 @@ type relayRuntime struct {
 	cache     map[[32]byte]relayCacheEntry
 }
 
-func newRelayRuntime() *relayRuntime {
+// relayPolicyKeyPurpose names the key a host page's policy token is signed
+// with. Like the render-token key it comes from the server secret, so a restart
+// or a deploy leaves open pages able to save (Exh-3qkq). Without a secret, which
+// means a test, the key is random and lasts as long as the process.
+const relayPolicyKeyPurpose = "exhibit/relay-policy/v1"
+
+func newRelayRuntime(box *secrets.Box) *relayRuntime {
 	rt := &relayRuntime{buckets: map[string]relayBucket{}, blocked: map[string]time.Time{}, cache: map[[32]byte]relayCacheEntry{}}
-	if _, err := rand.Read(rt.policyKey[:]); err != nil {
+	if box != nil {
+		rt.policyKey = box.DeriveKey(relayPolicyKeyPurpose)
+	} else if _, err := rand.Read(rt.policyKey[:]); err != nil {
 		panic("cannot generate relay policy key")
 	}
 	return rt

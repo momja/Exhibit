@@ -1,5 +1,4 @@
-/* Exh-s8yu — the baked, boiling working indicators: Modify's brush and the edit
- * page's sparkle. The bake is a build step, so what matters is that it is one:
+/* Exh-s8yu — the baked, boiling working indicator: the agent's brush. The bake is a build step, so what matters is that it is one:
  * the same pinned source gives the same bytes on every run, in any process, and
  * each embedded asset is that output rather than something left over from an
  * older build.
@@ -10,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { bakeBoil, PAINT_BRUSH_SOURCE, SPARKLE_SOURCE } from "./boil.mjs";
+import { bakeBoil, PAINT_BRUSH_SOURCE } from "./boil.mjs";
 
 const icons = [
   {
@@ -18,12 +17,6 @@ const icons = [
     source: readFileSync(PAINT_BRUSH_SOURCE, "utf8"),
     embedded: fileURLToPath(new URL("../../internal/api/assets/phosphor/paint-brush-household-boil.svg", import.meta.url)),
     contours: 3,
-  },
-  {
-    name: "sparkle",
-    source: readFileSync(SPARKLE_SOURCE, "utf8"),
-    embedded: fileURLToPath(new URL("../../internal/api/assets/phosphor/sparkle-boil.svg", import.meta.url)),
-    contours: 4,
   },
 ];
 
@@ -35,11 +28,10 @@ for (const { name, source, embedded, contours } of icons) {
   test(`${name}: a separate process bakes the same bytes`, () => {
     // A fresh process has no state left over from an earlier bake in this one.
     const model = new URL("./boil.mjs", import.meta.url).href;
-    const sourceName = name === "sparkle" ? "SPARKLE_SOURCE" : "PAINT_BRUSH_SOURCE";
     const out = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { readFileSync } from "node:fs";
-      import { bakeBoil, ${sourceName} } from ${JSON.stringify(model)};
-      process.stdout.write(bakeBoil(readFileSync(${sourceName}, "utf8")));
+      import { bakeBoil, PAINT_BRUSH_SOURCE } from ${JSON.stringify(model)};
+      process.stdout.write(bakeBoil(readFileSync(PAINT_BRUSH_SOURCE, "utf8")));
     `], { encoding: "utf8" });
     assert.equal(out, bakeBoil(source));
   });

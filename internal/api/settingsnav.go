@@ -46,14 +46,14 @@ type settingsNavRow struct {
 // the count of other allowed features — and only when nothing at all is
 // allowed, that it asks first. otherFeatures counts downloads, clipboard,
 // external links, camera, microphone and location (AI names itself).
-func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved bool) (string, bool) {
+func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved, agentStatePrivate bool) (string, bool) {
 	// Unrestricted beats awaiting sites: with Any site on there is no
 	// review left to do, so counting one would be a false value.
 	switch {
 	case networkUnrestricted:
-		return messages.Text(loc, "server.api.settingsNav.anySite"), true
+		return agentPrivateSuffix(loc, messages.Text(loc, "server.api.settingsNav.anySite"), agentStatePrivate), true
 	case unapproved > 0:
-		return messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), true
+		return agentPrivateSuffix(loc, messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), agentStatePrivate), true
 	}
 	parts := []string{}
 	if allowlist > 0 {
@@ -65,15 +65,32 @@ func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, 
 	if otherFeatures > 0 {
 		parts = append(parts, messages.Text(loc, "server.api.settingsNav.featureCount", "count", otherFeatures))
 	}
+	if agentStatePrivate {
+		parts = append(parts, messages.Text(loc, "server.api.settingsNav.agentDataPrivate"))
+	}
 	if len(parts) == 0 {
 		return messages.Text(loc, "server.api.settingsNav.asksFirst"), false
 	}
 	return strings.Join(parts, " · "), false
 }
 
-func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved bool, controls themeControls, tagNames []string, hasWidget, hasHome bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {
+// agentPrivateSuffix keeps the Permissions value truthful when saved data
+// is private from agents even while an attention value (open access, sites
+// awaiting review) leads it.
+func agentPrivateSuffix(loc messages.Locale, value string, agentStatePrivate bool) string {
+	if !agentStatePrivate {
+		return value
+	}
+	return value + " · " + messages.Text(loc, "server.api.settingsNav.agentDataPrivate")
+}
+
+func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved, agentStatePrivate bool, controls themeControls, tagNames []string, hasWidget, hasHome bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {
 	appearance := messages.Text(loc, "server.api.settingsNav.notSupported")
-	if controls.SupportsThemes {
+	if controls.Job != nil {
+		// A running theme update outlives the page; the index row names it
+		// whichever section the owner is looking at.
+		appearance = messages.Text(loc, "server.api.settingsNav.addingThemes")
+	} else if controls.SupportsThemes {
 		if controls.Look == "" {
 			appearance = messages.Text(loc, "server.api.settingsNav.libraryLook", "theme", themeName(loc, controls.LibraryLook))
 		} else {
@@ -91,7 +108,7 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 		tags = messages.Text(loc, "server.api.settingsNav.tagMore", "first", tagNames[0], "count", len(tagNames)-1)
 	}
 
-	permissions, attention := permissionsValue(loc, networkUnrestricted, allowlist, unapproved, otherFeatures, inferenceApproved)
+	permissions, attention := permissionsValue(loc, networkUnrestricted, allowlist, unapproved, otherFeatures, inferenceApproved, agentStatePrivate)
 
 	state := ""
 	switch {

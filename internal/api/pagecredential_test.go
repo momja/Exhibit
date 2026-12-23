@@ -174,6 +174,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/agent/key", path: "/api/agent/key"},
 	{route: "/api/agent/sessions/{sessionID}/questions/{requestID}", path: "/api/agent/sessions/none/questions/none"},
 	{route: "/api/agent/sessions/{sessionID}/interactions/{requestID}", path: "/api/agent/sessions/none/interactions/none"},
+	{route: "/api/agent/sessions/{sessionID}/privacy", path: "/api/agent/sessions/none/privacy?stream_id=none"},
 	// SSE. With no agent manager configured it answers "not enabled" and
 	// returns, so walking it does not park the test on an open stream.
 	{route: "/api/agent/sessions/{sessionID}/events", path: "/api/agent/sessions/none/events"},

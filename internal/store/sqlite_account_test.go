@@ -151,6 +151,10 @@ var accountTables = map[string]accountTable{
 	"sessions": {reachCascade,
 		"cascades from users(id), which is what signs the account out everywhere rather than in one browser",
 		"SELECT COUNT(*) FROM sessions WHERE user_id = ?1"},
+	"artifact_state_writes": {reachTrigger,
+		"migration 076's artifact_state_writes_user_delete on users, like artifact_state, including receipts on another owner's artifact; " +
+			"receipts for a deleted artifact also cascade from artifacts(id)",
+		"SELECT COUNT(*) FROM artifact_state_writes WHERE user_id = ?1 OR artifact_id = '" + deletedArtifact + "'"},
 	"artifact_state": {reachTrigger,
 		"migration 014's artifact_state_user_delete on users — and it is the only thing that reaches " +
 			"the rows this person wrote as a *viewer* of somebody else's artifact",
@@ -325,6 +329,12 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.RecordRelayActivity(ctx, member.ID, deletedArtifact, RelayActivity{Origin: "https://api.example.test", Method: "GET", Status: 200, Bytes: 10}))
 	require.NoError(t, s.PutRelaySchedule(ctx, RelaySchedule{ID: "member-refresh", ViewerID: member.ID, ArtifactID: deletedArtifact, URL: "https://api.example.test/accounts", StateKey: "accounts", IntervalSeconds: 86400, NextRunAt: time.Now().Unix(), Enabled: true}, 10))
 	require.NoError(t, s.SetState(ctx, OwnerID(member.ID), deletedArtifact, ViewerID(member.ID), "runs", "12"))
+	runs, twelve, thirteen := "runs", "12", "13"
+	require.NoError(t, s.CompareStateAsViewer(ctx, ViewerID(member.ID), deletedArtifact,
+		StateEdit{Key: &runs, Value: &thirteen, Expected: &StateMatch{Value: &twelve}, Write: "member-edit"}))
+	// And one on a surviving artifact, which only the trigger on users reaches.
+	require.NoError(t, s.CompareStateAsViewer(ctx, ViewerID(member.ID), "grant-source",
+		StateEdit{Key: &runs, Value: &twelve, Expected: &StateMatch{}, Write: "member-shared-edit"}))
 	// Exercise both cascades, including a private row on a surviving artifact.
 	for _, entry := range []struct {
 		id, blob string

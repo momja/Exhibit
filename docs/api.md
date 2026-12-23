@@ -438,7 +438,9 @@ Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a documen
 The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
 
 `POST /api/artifacts/:id/themes/update` starts **Update Artifact** with no request body.
-The server returns `409` if the saved HTML already supports themes. A `202`
+The server returns `409` if the saved HTML already supports themes or an update
+of the artifact is already running. The job continues if the page that started
+it closes, and the editor follows a running one when it is opened again. A `202`
 response starts a [background job](#background-agent-jobs). After `agent_settled`,
 check the saved source for the opt-in. Finishing a turn does not guarantee a change.
 
@@ -608,7 +610,11 @@ The store checks the sequence atomically and returns 409
 can omit it. Browser writes also compare the exact original saved string.
 See [conditional data edits](home-widgets.md#browser-concurrency) for the
 `expected` object and clear semantics. A mismatch returns 409 with
-`state_changed`. Legacy edits without a precondition remain unconditional.
+`state_changed`. A client may resend an edit whose response it lost: a
+conditional PUT or DELETE may carry `"write"`, a name of up to 64 bytes it
+keeps for every send of that edit and never uses for another, such as a random
+UUID. The server keeps the names of each person's committed edits for a week,
+and their repeat under one of them succeeds without changing anything. Legacy edits without a precondition remain unconditional.
 
 `GET /api/artifacts/:id/state/events` streams notices for the same rows
 using authenticated `fetch` without an SSE ticket. Refetch on `ready`
@@ -617,6 +623,29 @@ saved data. Each 20-second heartbeat rechecks recipient access and mode.
 A mode change switches rows and sends `state`. Owner streams check for
 deletion once a minute. Stop on `gone` (access lost). Otherwise reconnect
 when the server ends the stream after five minutes to reauthenticate.
+
+### Private saved data (Exh-uf6a)
+
+`PATCH /api/artifacts/:id` with `agent_state_private: true` keeps the
+artifact's saved data from agents by default. It is a strict boolean, answered
+400 for any agent credential and 403 for a cross-site browser request, like
+`network_unrestricted`. The artifact JSON reports it.
+
+While it applies — the default, or a Modify conversation's own choice —
+every agent credential gets 403 on `/api/artifacts/:id/state` and
+`/api/artifacts/:id/actions`, whatever the method. A credential whose scope
+already excludes the route (a background job, say) keeps getting that plain
+403; one that could otherwise reach it gets:
+
+```json
+{"error": "The owner keeps this artifact’s saved data private from agents. Nothing was read or changed.", "code": "agent_state_private"}
+```
+
+Only a Modify conversation makes its own choice: `PUT …/privacy` on a
+background job is `404`, and on a native-app session `409` (as every browser
+route to one is); both follow the artifact's setting.
+
+Browser sessions and the artifact itself are unaffected.
 
 ## Home Screen widgets
 
@@ -703,8 +732,10 @@ GET    /api/agent/key                        Key status (masked hint only — th
 DELETE /api/agent/key                        Remove the stored key
 POST   /api/agent/sessions                   Start a session {"artifact_id"?: scope it to an existing artifact, "resume_session_id"?: continue a kept conversation of that artifact; omitted, the session is a new conversation} -> {"id","sse_ticket",…}
 POST   /api/agent/sessions/:id/ticket        Mint a fresh SSE ticket for this session (the reconnect path)
-POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time}
+POST   /api/agent/sessions/:id/prompt        Send a prompt {"message", "connection_id"?: string, "images"?: [{data, mime_type}], "snippets"?: [descriptor], "time_zone"?: IANA zone name for get_current_time, "expect_private_state"?: bool}
 POST   /api/agent/sessions/:id/abort         Abort the current run
+PUT    /api/agent/sessions/:id/privacy       Keep saved data from this conversation ?stream_id (required) {"private_state": bool} -> {"private_state", "privacy_revision"}
+GET    /api/agent/sessions/:id/privacy       What the conversation is held to now ?stream_id (required) -> {"private_state", "privacy_revision"}
 DELETE /api/agent/sessions/:id               End the session (and drops its tickets)
 GET    /api/agent/sessions/:id/events        SSE event stream (?ticket= auth — EventSource can't set headers)
 GET    /api/artifacts/:id/transcripts        Conversations kept with an artifact -> {"head_seq", "transcripts": [{session_id, title, version_seq, resumable, updated_at}]}
@@ -761,6 +792,43 @@ workspace's address, `GET /agent`, is a 302 onto it. `prompt` also accepts
 `images: [{data, mime_type}]` (PNG/JPEG/GIF/WebP; at most 8, 5 MiB each and
 16 MiB decoded in total), which is how a mark's bounded raster travels — there
 is no general file upload. See [Selection and images](agent.md#selection-and-images).
+
+`PUT …/privacy` sets the conversation's private mode (Exh-uf6a). `true` keeps
+the artifact's saved data from this session's agent; `false` lets it in even
+when the artifact's default is private. Until it is set, the session follows
+the artifact's current default. It applies at once, so a running turn's next
+state or action request is refused or allowed accordingly; a missing value or
+`stream_id` is `400`, a conversation whose process has ended, or a `stream_id`
+naming a process other than the live one, is `404`, and a choice that could
+not be kept is `500` and changes nothing. The conversation keeps its
+choice, so continuing it with `resume_session_id` starts from the same one.
+
+A prompt may say what the page's lock meant when the person sent it, as
+`expect_private_state`. If the session is held to the other value, the prompt
+is not sent: the answer is `409` with `"code": "privacy_changed"`,
+`private_state` and `privacy_revision`. The check is made as the prompt is
+written to the agent, so the same answer comes if the privacy changed while
+the prompt waited. A conversation's own choice cannot change during that
+write; a change to the artifact's default that lands in the same instant is
+the owner's newer choice and applies from the turn's next request. Without the
+field, nothing is checked.
+
+`GET …/privacy` reports what the session is held to now, with the same `400`
+and `404` rules as the change. A page uses it when a change got no answer or
+a 5xx.
+
+A live process started from the native app is the app's: continuing its
+conversation from a browser, or calling any of its session routes there, is
+`409`. That process follows the artifact's setting and has no lock.
+
+Session starts, tickets and the change's answer report `private_state` (what
+the session is held to now) and `privacy_revision`, which counts this process's
+changes; every page on the stream also gets
+`{"type": "exhibit_privacy", "private_state", "privacy_revision"}`, including
+when the owner changes the artifact's default and the conversation follows it.
+Every stream opens with that event, without an `id:`, read after the stream
+subscribed, so a page that missed events starts from the current value. A client shows the report
+with the highest revision, so answers and events can arrive in any order. See **Private saved data** under State.
 
 ## Artifact AI (experimental, Exh-zue3)
 
@@ -941,6 +1009,7 @@ GET    /api/connections                         Safe connection metadata and pro
 POST   /api/connections                         Acquire a native connection in app chrome
 POST   /api/connections/:connectionID/reconnect Repair a native credential or decide a sign-in replacement
 DELETE /api/connections/:connectionID           Revoke a connection
+POST   /api/connections/:connectionID/remove-unavailable  Remove an unverified connection locally
 POST   /api/connections/oauth/github/begin      Begin bound GitHub consent
 GET    /api/connections/oauth/github/callback   Complete one-shot bound consent
 POST   /api/connections/vendor/begin            Begin a reviewed managed connection
@@ -1022,6 +1091,16 @@ the same connection ID. Name, origin, header, Basic base path and limits cannot
 change through repair. A Basic credential URL must match the saved origin and
 base path. Successful repairs preserve grants, schedules and spent request
 quota and invalidate response caches and stand-ins.
+
+Only an account with `recovery_required: true` can be removed locally. After
+warning the owner that the provider may still authorize access, send
+`{"confirm_local_removal":true}` to
+`POST /api/connections/:connectionID/remove-unavailable`. Exhibit rechecks
+the owner and saved settings, then removes the connection and its artifact
+grants without contacting a provider. Saved artifact data remains. Success
+returns 204. Missing confirmation returns 400, another owner's or missing
+connection returns 404, and a verifiable account returns 409. Use the normal
+`DELETE` route for verifiable accounts, including expired sign-ins.
 
 GitHub OAuth begins with `{name, artifact_id?, connection_id?}`. A
 `connection_id` selects an existing owned account to repair. One-shot state

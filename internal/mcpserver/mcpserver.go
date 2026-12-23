@@ -255,6 +255,10 @@ func (t *tools) call(ctx context.Context, method, path string, body, out any) er
 	return json.Unmarshal(resp.Body, out)
 }
 
+// agentStatePrivateCode is the API's refusal when the owner keeps an
+// artifact's saved data private from agents (Exh-uf6a).
+const agentStatePrivateCode = "agent_state_private"
+
 // apiError is the JSON shape of the API's refusals.
 type apiError struct {
 	Error    string `json:"error"`
@@ -288,6 +292,12 @@ func refusal(method, path string, resp *Response) error {
 	case http.StatusUnauthorized:
 		return errors.New("Exhibit no longer accepts this token: the owner may have revoked it. Ask them to issue a new one")
 	case http.StatusForbidden:
+		if body.Code == agentStatePrivateCode {
+			return errors.New("the owner keeps this artifact's saved data private from agents, so it cannot be read or " +
+				"changed and app actions are unavailable. Nothing was read or changed. Work from the source alone; if the " +
+				"change depends on what is stored, say what you would need and let the owner decide. Do not retry " +
+				"unless they say they have made it available")
+		}
 		return fmt.Errorf("Exhibit refused %s %s: %s. This token reaches only its owner's library", method, path, firstNonEmpty(body.Error, "forbidden"))
 	case http.StatusNotFound:
 		return errors.New("the artifact does not exist in this library. Search with search_artifacts; artifacts shared with the owner are not accessible through this connection")

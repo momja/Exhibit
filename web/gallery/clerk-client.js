@@ -9,21 +9,32 @@ function withTimeout(promise, message) {
   let timer;
   return Promise.race([
     promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), loadTimeout); }),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(message), { timedOut: true })), loadTimeout);
+    }),
   ]).finally(() => clearTimeout(timer));
 }
 
+// A download still on its way is shared, so starting again after a timeout
+// never runs a script twice. One that failed is forgotten and fetched again.
+const scriptLoads = new Map();
+
 function loadScript(src, publishableKey) {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    script.crossOrigin = 'anonymous';
-    if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
-    script.onload = resolve;
-    script.onerror = () => reject(new Error(msg('clerk.unavailable')));
-    document.head.append(script);
-  });
+  if (!scriptLoads.has(src)) {
+    const loading = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = true;
+      script.crossOrigin = 'anonymous';
+      if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error(msg('clerk.unavailable')));
+      document.head.append(script);
+    });
+    loading.catch(() => scriptLoads.delete(src));
+    scriptLoads.set(src, loading);
+  }
+  return scriptLoads.get(src);
 }
 
 // Ordinary pages need Clerk for two things the first paint does not: keeping
@@ -83,10 +94,43 @@ function msUntilSessionExpires() {
   return Number.isFinite(left) ? left - window.performance.now() : 0;
 }
 
+// A start that failed, on a phone that came back offline say, is not the answer
+// for the rest of the page's life: the next caller starts again.
+//
+// Every caller waits on the same load, each for at most loadTimeout. A wait
+// that runs out leaves the load running, because it may still finish and
+// starting it over could run Clerk twice. After this many waits in a row have
+// run out, Clerk has stalled: starting fails at once, saying so, until the
+// load finishes after all; only a reload starts it afresh. The first may only
+// be a phone that came back with its timer overdue.
+const stalledAfter = 4;
+let loading;
+let timeouts = 0;
+
 export function clerkClient() {
-  if (!clientPromise) clientPromise = withTimeout(loadClient(), msg('clerk.noResponse'));
+  if (!loading) {
+    loading = loadClient();
+    loading.then(() => { timeouts = 0; }, () => { loading = null; timeouts = 0; });
+  }
+  if (!clientPromise) {
+    if (timeouts >= stalledAfter) {
+      return Promise.reject(Object.assign(new Error(msg('clerk.stalled')), { stalled: true }));
+    }
+    clientPromise = withTimeout(loading, msg('clerk.noResponse'));
+    clientPromise.catch(error => {
+      clientPromise = null;
+      if (error.timedOut) timeouts++;
+    });
+  }
   return clientPromise;
 }
+
+// api.js, a classic script, renews a lapsed session through this when a request
+// is refused, and may be the first to need Clerk (Exh-3qkq). A page of an
+// instance without Clerk has no session to renew, which is not a failure.
+window.ExhibitClerk = {
+  start: () => (document.querySelector('meta[name="clerk-publishable-key"]') ? clerkClient() : Promise.resolve(null)),
+};
 
 async function loadClient() {
   const publishableKey = document.querySelector('meta[name="clerk-publishable-key"]')?.content;

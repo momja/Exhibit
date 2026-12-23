@@ -213,7 +213,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // Three independent values (design §1) written to the root's data attributes,
   // which is what the stylesheet keys off. Only this module writes them.
   let laidOutSurface = null;
-  let settleTimer = 0;
   let lastKeyboardInset = 0;
   function applyState() {
     // Whatever takes the conversation away mid-drag (a question settling, a
@@ -224,7 +223,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       peekHold = null;
     }
     // A change of surface moves the artifact; its light waits until it lands.
-    if (laidOutSurface !== null && laidOutSurface !== state.surface) settleGlow();
+    if (laidOutSurface !== null && laidOutSurface !== state.surface) glow.settle();
     laidOutSurface = state.surface;
     root.dataset.intent = state.intent;
     root.dataset.surface = state.surface;
@@ -322,25 +321,19 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     glow.setUnseen(isTucked() || Boolean(root.classList?.contains?.('modify-float-dragging')));
   }
 
-  function settleGlow() {
-    elements.glow?.classList?.add('modify-glow-settling');
-    clearTimeout(settleTimer);
-    // The stage's transitionend lays out again and shows the light; this is
-    // the fallback for a move that ends without one (reduced motion, no change).
-    settleTimer = setTimeout(showGlow, SURFACE_SETTLE_MS);
-  }
-
-  function showGlow() {
-    clearTimeout(settleTimer);
-    elements.glow?.classList?.remove('modify-glow-settling');
-  }
-
   // The stage's own box, before any transform: the light is laid over the same
   // area, outside it in the page, and the artifact's box is relative to it.
   function stageFrame() {
     const stage = elements.stage;
     const size = stageSize();
     return { left: stage?.offsetLeft || 0, top: stage?.offsetTop || 0, width: size.width, height: size.height };
+  }
+
+  // The light's canvas runs from the stage's corner to the window's foot: the
+  // floating picture can sit lower than the stage's own area reaches.
+  function lightFrame() {
+    const frame = stageFrame();
+    return { ...frame, height: Math.max(frame.height, viewport().height - frame.top) };
   }
 
   function fitInto(space, size) {
@@ -727,7 +720,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     // the keyboard or a growing reply row pushes it): its light steps aside
     // for the move and comes back when the stage lands, as for any other.
     if (isThumbnail() && !floatDrag) {
-      if (lastPictureBox && !sameBox(lastPictureBox, box)) settleGlow();
+      if (lastPictureBox && !sameBox(lastPictureBox, box)) glow.settle();
       lastPictureBox = box;
     } else {
       lastPictureBox = null;
@@ -739,7 +732,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     drawStage(box, size);
     reportBarCover(box, size);
     syncGlowSeen();
-    glow.surround(stageFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
+    glow.surround(lightFrame(), box, isThumbnail() ? THUMBNAIL_RADIUS_PX : STAGE_RADIUS_PX);
     elements.glow?.classList?.toggle('modify-glow-tucked', isTucked());
     measureBar();
   }
@@ -754,6 +747,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     setMeasured('--modify-bar-height', elements.bar, 0);
     // With something showing over the bar, the card also keeps a gap above it.
     setMeasured('--modify-above-height', elements.above, ABOVE_GAP_PX);
+    // In the conversation the card sits over the foot: its note and reply row.
+    setMeasured('--modify-foot-height', elements.conversationFoot, 0);
   }
 
   function setMeasured(property, element, gap) {
@@ -772,9 +767,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // its stops wandering and its brightness travelling so the colour flows. It
   // enters from the bottom edge up both sides to meet at the top.
   //
-  // Under prefers-reduced-motion, and where a canvas is unavailable, the light
-  // is a static edge drawn by the stylesheet instead: motion supplements the
-  // words and controls, it is never the only way to know what happened.
+  // Under prefers-reduced-motion it is the same light in the same place, held
+  // still and drawn only when the layout changes: motion supplements the words
+  // and controls, it is never the only way to know what happened.
   const glow = createEdgeGlow();
 
   function createEdgeGlow() {
@@ -784,12 +779,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const contexts = canvases.map((canvas) => {
       try { return canvas?.getContext?.('2d') || null; } catch { return null; }
     });
-    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
-    const draws = !reduced && contexts.every(Boolean) && typeof window.requestAnimationFrame === 'function' && typeof contexts[0].createConicGradient === 'function';
-    if (!draws) container?.classList?.add('modify-glow-static');
+    const draws = contexts.every(Boolean) && typeof window.requestAnimationFrame === 'function';
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const still = () => Boolean(motion?.matches);
 
     // Pastels wash out over an artifact; the same hues, deeper.
     const palette = ['150,90,240', '236,110,200', '96,120,255', '255,72,110', '255,150,64', '170,96,255'];
+    // A private conversation's light is one violet all the way round: the
+    // colours going out is the difference seen from across the artifact.
+    const privatePalette = ['112,84,224'];
     // Widths straddle the line, which runs GLOW_GAP_PX outside the artifact, so
     // the visible bleed is about half of each beyond it: a few pixels at most.
     const layers = [
@@ -815,15 +813,19 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     let run = 0;
     let lastTick = 0;
     let lastDraw = -Infinity;
+    let settleTimer = 0;
     // Idle, the light is a slow drift that 30 frames a second draws as well as
     // 120; the entrance, a pulse and a working agent get every frame.
     const IDLE_FRAME_MS = 30;
 
-    // The light's canvas covers the stage's area (frame, page coordinates) and
-    // draws around the artifact's box inside it (target, relative to frame).
+    // The light's canvas covers an area of the page and draws around the
+    // artifact's box (target, relative to the area's corner).
+    let extent = null;
+    const bounds = () => extent || stageSize();
     let target = null;
     let corner = 16;
     function surround(area, box, radius) {
+      extent = area;
       target = box;
       corner = radius;
       if (container?.style && area) {
@@ -832,10 +834,11 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         container.style.width = round(area.width) + 'px';
         container.style.height = round(area.height) + 'px';
       }
-      measure(area || stageSize());
+      measure();
     }
 
-    function measure(size = stageSize()) {
+    function measure() {
+      const size = bounds();
       if (!draws || !size.width) return;
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       canvases.forEach((canvas) => {
@@ -893,7 +896,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
 
     function draw(now) {
-      const size = stageSize();
+      const size = bounds();
       const box = target || { x: 0, y: 0, width: size.width, height: size.height };
       // The line runs just outside the artifact's edge, its corners following
       // the artifact's own.
@@ -901,12 +904,13 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         width: box.width + 2 * GLOW_GAP_PX, height: box.height + 2 * GLOW_GAP_PX };
       const radius = Math.min(corner + GLOW_GAP_PX, rect.width / 2, rect.height / 2);
       const perimeterLength = 2 * (rect.width + rect.height) - 8 * radius + 2 * Math.PI * radius;
-      const elapsed = enteredAt ? now - enteredAt : SETTLE_MS;
+      const held = still();
+      const elapsed = enteredAt && !held ? now - enteredAt : SETTLE_MS;
       const reveal = 1 - Math.pow(1 - clamp(elapsed / REVEAL_MS, 0, 1), 3);
       // A capture's pulse is the same swell the entrance uses, briefly, so a
       // mark registers in the light as well as in the ink.
       const pulse = Math.max(0, 1 - (now - pulsedAt) / PULSE_MS);
-      const swell = 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working ? 0.15 : 0);
+      const swell = held ? 1 : 1 + 0.3 * Math.max(0, 1 - elapsed / SETTLE_MS) + 0.35 * pulse + (working ? 0.15 : 0);
       layers.forEach((layer, index) => {
         const context = contexts[index];
         if (!context) return;
@@ -918,19 +922,22 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         context.restore?.();
         context.save?.();
         clipOutside(context, size, box, Math.max(0, radius - GLOW_GAP_PX));
-        const gradient = context.createConicGradient(
+        // A browser without conic gradients gets one of the hues all round.
+        const gradient = context.createConicGradient?.(
           (run / RUN_LAP_S) * Math.PI * 2,
           rect.x + rect.width / 2,
           rect.y + rect.height / 2
         );
         const stops = palette.length;
-        for (let stop = 0; stop <= stops; stop++) {
+        const hues = root.dataset.private === 'true' ? privatePalette : palette;
+        for (let stop = 0; gradient && stop <= stops; stop++) {
           const jitter = stop > 0 && stop < stops ? (0.35 / stops) * Math.sin(run * (0.5 + 0.13 * stop) + stop * 1.9) : 0;
           // The last stop is the first one again, so the gradient has no seam.
-          const alpha = 0.55 + 0.45 * Math.sin(run * 0.8 + (stop % stops) * 1.7);
-          gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${palette[stop % stops]},${alpha.toFixed(3)})`);
+          // A still light is even: a dim stretch would never brighten.
+          const alpha = held ? 1 : 0.55 + 0.45 * Math.sin(run * 0.8 + (stop % stops) * 1.7);
+          gradient.addColorStop(clamp(stop / stops + jitter, 0, 1), `rgba(${hues[stop % stops % hues.length]},${alpha.toFixed(3)})`);
         }
-        context.strokeStyle = gradient;
+        context.strokeStyle = gradient || `rgb(${hues[0]})`;
         context.globalAlpha = layer.alpha;
         context.lineCap = 'round';
         context.lineJoin = 'round';
@@ -951,7 +958,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
 
     function clear() {
-      const size = stageSize();
+      const size = bounds();
       contexts.forEach((context) => context?.clearRect?.(0, 0, size.width, size.height));
     }
 
@@ -968,15 +975,15 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         draw(now);
       }
       // The light runs for as long as Modify is lit and it can be seen. A
-      // hidden page animates nothing, and reduced motion never gets here (the
-      // stylesheet's still edge).
-      if (lit && !hidden && !unseen) frame = window.requestAnimationFrame(tick);
+      // hidden page animates nothing, and neither does reduced motion.
+      if (lit && !hidden && !unseen && !still()) frame = window.requestAnimationFrame(tick);
       else lastTick = 0;
     }
 
     function schedule() {
       if (!draws || frame || !lit || hidden || unseen) return;
-      frame = window.requestAnimationFrame(tick);
+      if (still()) draw(clock());
+      else frame = window.requestAnimationFrame(tick);
     }
 
     function stop() {
@@ -985,9 +992,43 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       lastTick = 0;
     }
 
+    // Out of sight while the artifact moves under it.
+    function settle() {
+      // Under reduced motion the artifact is already where it is going.
+      if (still()) return;
+      container?.classList?.add('modify-glow-settling');
+      clearTimeout(settleTimer);
+      // The stage's transitionend lays out again and shows the light; this is
+      // the fallback for a move that ends without one (no change).
+      settleTimer = setTimeout(show, SURFACE_SETTLE_MS);
+    }
+
+    function show() {
+      clearTimeout(settleTimer);
+      container?.classList?.remove('modify-glow-settling');
+    }
+
+    // The setting can change while Modify is open.
+    listen(motion, 'change', () => {
+      // Turning it on cancels a move in flight, so nothing else shows the light.
+      if (still()) show();
+      stop();
+      schedule();
+    });
+
+    // A still light is drawn only when something changes, and private mode
+    // changes its colour.
+    if (typeof window.MutationObserver === 'function') {
+      const recolour = new window.MutationObserver(() => schedule());
+      recolour.observe(root, { attributes: true, attributeFilter: ['data-private'] });
+      listeners.push(() => recolour.disconnect?.());
+    }
+
     return {
       measure,
       surround,
+      settle,
+      show,
       enter() {
         lit = true;
         enteredAt = clock();
@@ -1006,7 +1047,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
         schedule();
       },
       pulse() {
-        if (!draws || !lit || hidden) return;
+        if (!draws || !lit || hidden || still()) return;
         pulsedAt = clock();
         schedule();
       },
@@ -1453,7 +1494,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     peekHold = elements.transcript?.scrollTop ?? 0;
     savePlacement();
     if (state.surface === 'conversation') {
-      settleGlow();
+      glow.settle();
       layout();
     }
   }
@@ -1491,7 +1532,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       if (Math.hypot(dx, dy) < DRAG_SLOP_PX) return;
       root.classList?.add('modify-float-dragging');
       syncGlowSeen();
-      settleGlow();
+      glow.settle();
     }
     event.preventDefault?.();
     drag.box = { ...drag.start, x: drag.start.x + dx, y: drag.start.y + dy };
@@ -1526,7 +1567,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
       // The release that follows a cancelled drag is not a tap either, and the
       // light waits for the picture to land back in its corner.
       suppressClickUntil = Date.now() + CLICK_SUPPRESSION_MS;
-      settleGlow();
+      glow.settle();
       layout();
     }
   }
@@ -1859,7 +1900,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   listen(elements.stage, 'transitionend', (event) => {
     if (event.target !== elements.stage) return;
     layout();
-    showGlow();
+    glow.show();
   });
   listen(document, 'visibilitychange', () => {
     const hidden = document.visibilityState === 'hidden';
@@ -1993,7 +2034,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     glow.exit();
     cancelPull();
     dropFloatDrag();
-    showGlow();
+    glow.show();
     setNoticeActionsInert(false);
     if (peekFrame) window.cancelAnimationFrame?.(peekFrame);
     stopFollowing?.();

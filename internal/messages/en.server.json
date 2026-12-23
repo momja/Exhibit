@@ -246,6 +246,18 @@
     "message": "resume_session_id needs artifact_id",
     "description": "API error: continuing a conversation requires naming its tool. Keep the field names as is."
   },
+  "server.api.agent.privacyChanged": {
+    "message": "Private mode changed before this message reached the agent, so it wasn’t sent. Check the Private button and send it again.",
+    "description": "API error: a message to the agent was refused because the conversation's setting for keeping the artifact's saved data private was not what the person's page showed when they sent it."
+  },
+  "server.api.agent.privacyStreamRequired": {
+    "message": "stream_id is required to change or read a conversation’s privacy",
+    "description": "API error: a request to change or read a conversation's private-data setting did not name the agent process it was meant for. Keep the field name as is."
+  },
+  "server.api.agent.privateStateRequired": {
+    "message": "private_state must be true or false",
+    "description": "API error: the request to change a conversation's private-data setting did not say whether it is on or off. Keep the field name as is."
+  },
   "server.api.agent.sessionNotFoundMayHaveBeen": {
     "message": "Conversation not found. It may have been closed.",
     "description": "API error when an agent conversation no longer exists, usually because it was closed."
@@ -495,6 +507,18 @@
     "message": "network_unrestricted can only be set in Exhibit",
     "description": "API error: unrestricted network access can only be given in Exhibit's own pages. Keep the field name as is."
   },
+  "server.api.artifacts.agentStatePrivateBoolean": {
+    "message": "agent_state_private must be true or false",
+    "description": "API error: the setting that keeps an artifact's saved data private from agents must be true or false. Keep the field name as is."
+  },
+  "server.api.artifacts.agentStatePrivateSetByOwner": {
+    "message": "Only the artifact’s owner can set agent_state_private",
+    "description": "API error: an agent tried to change whether agents may use an artifact's saved data; only the owner can. Keep the field name as is."
+  },
+  "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself": {
+    "message": "agent_state_private can only be set in Exhibit",
+    "description": "API error: whether agents may use an artifact's saved data can only be changed in Exhibit's own pages. Keep the field name as is."
+  },
   "server.api.artifacts.refetchCouldNotRefreshAsset": {
     "message": "refetch: could not refresh saved asset {url}; artifact unchanged",
     "description": "API error when re-fetching a tool from its web address: one of its saved files could not be downloaded again, so nothing changed. {url} is that file's address."
@@ -619,6 +643,10 @@
     "message": "Sign-in failed",
     "description": "Heading of the sign-in error page."
   },
+  "server.api.auth.sessionChanged": {
+    "message": "The account signed in here changed. Reload the page to continue.",
+    "description": "Error the person sees on an Exhibit page when a change their browser sent again, after renewing a sign-in that expired while the page was put away, no longer matches the account it was first sent as (another account signed in, or none is), so the change was not made."
+  },
   "server.api.bodylimit.couldNotReadBody": {
     "message": "could not read request body",
     "description": "API error when a request’s body could not be read."
@@ -654,6 +682,10 @@
   "server.api.collections.tagNameAlreadyExists": {
     "message": "a tag with that name already exists",
     "description": "API error when creating or renaming a tag to a name that is already used."
+  },
+  "server.api.connections.confirmRemoval": {
+    "message": "Confirm that you want to remove this connection from Exhibit.",
+    "description": "API error when the owner has not explicitly confirmed local removal of an unavailable connection."
   },
   "server.api.connections.connectionOrArtifactNotFound": {
     "message": "connection or artifact not found",
@@ -702,6 +734,10 @@
   "server.api.connections.signAgainBeforeCompletingConnection": {
     "message": "sign in again before completing this connection",
     "description": "Error when the person's sign-in expired while connecting an account."
+  },
+  "server.api.connections.useDisconnect": {
+    "message": "Exhibit can verify this account again. Refresh Connections and choose Disconnect to remove it.",
+    "description": "Error when a saved account can now be verified and requires normal disconnection. Connections is the page name and Disconnect is the action in the account details."
   },
   "server.api.connections.reviewChanged": {
     "message": "This request or its access settings changed. Return to the artifact to review access again or continue without this account.",
@@ -1108,6 +1144,10 @@
   "server.api.middleware.agentCredentialCannotAccessRoute": {
     "message": "this agent credential cannot access that route",
     "description": "API error when an agent's credential is used for something it is not allowed to do."
+  },
+  "server.api.middleware.agentStatePrivate": {
+    "message": "The owner keeps this artifact’s saved data private from agents. Nothing was read or changed.",
+    "description": "API error an agent receives when it asks for an artifact's saved data, or an action on it, while the owner has made that data private."
   },
   "server.api.middleware.agentCredentialsCannotAccessPages": {
     "message": "agent credentials cannot access pages",
@@ -1569,6 +1609,10 @@
   "server.api.state.invalidStateVersion": {
     "message": "invalid state version",
     "description": "API error when the saved data request names a version that is not valid."
+  },
+  "server.api.state.invalidWrite": {
+    "message": "invalid edit name",
+    "description": "API error when a change to saved data carries a name for the edit (sent by the browser so a repeated send is recognized) that is too long."
   },
   "server.api.state.keyRequired": {
     "message": "key is required",
@@ -2302,6 +2346,10 @@
     "message": "The agent is unavailable.",
     "description": "Shown on an artifact’s settings page when the AI agent cannot run there, e.g. to generate a glance or add theme support. Usually followed by a sentence saying what still works. Shown when this server has no AI agent set up."
   },
+  "server.api.artifactAgent.themeUpdateRunning": {
+    "message": "The agent is already adding theme support to this artifact.",
+    "description": "API error when someone asks the agent to add theme support to an artifact while an earlier request for the same artifact is still running."
+  },
   "server.api.artifactAgent.alreadyThemed": {
     "message": "This artifact already supports themes.",
     "description": "API error when someone asks the agent to add theme support to a tool that already has it. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
@@ -2528,5 +2576,13 @@
   "server.api.settingsNav.stateProtected": {
     "message": "Protected",
     "description": "Value in the artifact settings index when saved data is protected by approved actions and cannot be edited here."
+  },
+  "server.api.settingsNav.agentDataPrivate": {
+    "message": "Data private",
+    "description": "Part of the artifact settings index permissions value when the artifact's saved data is kept private from agents."
+  },
+  "server.api.settingsNav.addingThemes": {
+    "message": "Adding theme support…",
+    "description": "Value in the artifact settings index for appearance while the agent is adding theme support to the artifact, which keeps running if the person leaves."
   }
 }

@@ -17,24 +17,28 @@ func TestPermissionsValueComposesAllowedEverything(t *testing.T) {
 		unrestricted            bool
 		sites, awaiting, others int
 		ai                      bool
+		private                 bool
 		value                   string
 		attention               bool
 	}{
-		{"nothing allowed asks first", false, 0, 0, 0, false, "Asks first", false},
-		{"only AI", false, 0, 0, 0, true, "AI", false},
-		{"only downloads", false, 0, 0, 1, false, "1 feature", false},
-		{"two other features", false, 0, 0, 2, false, "2 features", false},
-		{"sites only", false, 2, 0, 0, false, "2 sites", false},
-		{"sites and AI", false, 1, 0, 0, true, "1 site · AI", false},
-		{"sites AI and a feature", false, 2, 0, 1, true, "2 sites · AI · 1 feature", false},
-		{"no sites but AI and features", false, 0, 0, 3, true, "AI · 3 features", false},
-		{"awaiting wins over everything", false, 1, 2, 1, true, "2 sites to review", true},
-		{"any site wins over allowed", true, 1, 0, 1, true, "Any site", true},
-		{"any site wins over awaiting sites", true, 1, 2, 1, true, "Any site", true},
+		{"nothing allowed asks first", false, 0, 0, 0, false, false, "Asks first", false},
+		{"only AI", false, 0, 0, 0, true, false, "AI", false},
+		{"only downloads", false, 0, 0, 1, false, false, "1 feature", false},
+		{"two other features", false, 0, 0, 2, false, false, "2 features", false},
+		{"sites only", false, 2, 0, 0, false, false, "2 sites", false},
+		{"sites and AI", false, 1, 0, 0, true, false, "1 site · AI", false},
+		{"sites AI and a feature", false, 2, 0, 1, true, false, "2 sites · AI · 1 feature", false},
+		{"no sites but AI and features", false, 0, 0, 3, true, false, "AI · 3 features", false},
+		{"awaiting wins over everything", false, 1, 2, 1, true, false, "2 sites to review", true},
+		{"any site wins over allowed", true, 1, 0, 1, true, false, "Any site", true},
+		{"any site wins over awaiting sites", true, 1, 2, 1, true, false, "Any site", true},
+		{"private data names itself alone", false, 0, 0, 0, false, true, "Data private", false},
+		{"private data joins allowed things", false, 1, 0, 0, true, true, "1 site · AI · Data private", false},
+		{"private data stays truthful under attention", true, 1, 2, 1, true, true, "Any site · Data private", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			value, attention := permissionsValue(loc, tc.unrestricted, tc.sites, tc.awaiting, tc.others, tc.ai)
+			value, attention := permissionsValue(loc, tc.unrestricted, tc.sites, tc.awaiting, tc.others, tc.ai, tc.private)
 			assert.Equal(t, tc.value, value)
 			assert.Equal(t, tc.attention, attention)
 		})

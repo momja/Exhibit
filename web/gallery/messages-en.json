@@ -199,6 +199,14 @@
     "message": "Glance saved. Your newer edits are still unsaved.",
     "description": "On the artifact settings page in the Gallery glance section, after the glance saved while newer typing was still unsaved."
   },
+  "edit.agentPrivacyUnconfirmed": {
+    "message": "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.",
+    "description": "On an artifact's edit page, status text beside the buttons. The save went through, but its answer didn't say whether the Agents setting for saved data changed, so that change is still waiting to be saved."
+  },
+  "edit.savedReviewNetworkAccessBeforeLeaving": {
+    "message": "Saved. Review network access before leaving.",
+    "description": "On a tool's edit page, status text beside the buttons. Saved, but the tool now uses new sites to review."
+  },
   "edit.saving": {
     "message": "Saving…",
     "description": "On a tool's edit page, status text beside the buttons."
@@ -589,6 +597,10 @@
     "message": "Saved a change to the artifact.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent saved a change."
   },
+  "modify.conversation.savedDataPrivate": {
+    "message": "Blocked: the agent tried to use saved data while it’s private.",
+    "description": "Notice in Modify's conversation after the agent tried to read or change the artifact's saved data while Private (keep saved data from the agent) was on."
+  },
   "modify.conversation.savedHomeWidget": {
     "message": "Saved the Home Screen widget. Open this artifact in Exhibit on iPhone or iPad to review access.",
     "description": "Modify mode (the agent conversation on a tool’s page). Notice after the agent saved the tool’s iPhone and iPad Home Screen widget; the person approves what the widget may read and change in the Exhibit app."
@@ -839,6 +851,22 @@
     "message": "Lost the connection to the agent. Reconnecting…",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
+  "modify.session.privacyChangeHeldThisMessage": {
+    "message": "This message wasn’t sent, because private mode changed or didn’t switch as shown when you sent it. Check the Private button and send it again.",
+    "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the Private button showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
+  },
+  "modify.session.privacyUnconfirmed": {
+    "message": "Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.",
+    "description": "Notice in the Modify conversation: the person pressed the Private button, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
+  },
+  "modify.session.privateNotApplied": {
+    "message": "Private mode couldn’t be turned on. The Private button shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning on Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The Private button keeps showing the setting the server confirmed."
+  },
+  "modify.session.privateOffNotApplied": {
+    "message": "Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.",
+    "description": "Notice in Modify's conversation when turning off Private (keep the artifact's saved data from the agent) failed, for example because the connection dropped. The Private button keeps showing the setting the server confirmed."
+  },
   "modify.session.lostTheConnectionToThisConversation": {
     "message": "Lost the connection to this conversation.",
     "description": "Modify mode, a notice or refusal in the conversation. While watching a conversation running elsewhere."
@@ -1067,6 +1095,14 @@
   "gallery.readOnly": {
     "message": "Sign in to edit this library.",
     "description": "Error when a visitor without an account tries to change something. 'Gallery' is the library."
+  },
+  "gallery.session.changed": {
+    "message": "The account signed in here changed. Reload the page to continue.",
+    "description": "Error the person sees on an Exhibit page, for example an artifact’s page as it saves, when a change made on the page was not sent because a different account has signed in since, in another tab say."
+  },
+  "gallery.session.notRenewed": {
+    "message": "Your sign-in couldn’t be renewed. Check your connection and try again.",
+    "description": "Error the person sees on an Exhibit page, for example the saved-data editor, when the page was put away long enough for its sign-in to expire (a phone, say) and renewing the sign-in failed or took too long, usually for want of a connection."
   },
   "gallery.state.readOnly": {
     "message": "This artifact cannot save data for you.",
@@ -1400,6 +1436,10 @@
     "message": "Loading your profile…",
     "description": "Hosted account panel (Clerk is the sign-in service). Status while the profile panel loads."
   },
+  "clerk.stalled": {
+    "message": "The account service stopped responding. Reload the page to try again.",
+    "description": "Hosted account panel (Clerk is the sign-in service). Error the person sees when the sign-in service kept failing to load and only reloading the page will start it again."
+  },
   "clerk.menuSettings": {
     "message": "Settings",
     "description": "Hosted account panel (Clerk is the sign-in service). Item in the account menu that opens Exhibit's Settings page."
@@ -1703,6 +1743,10 @@
   "connections.disconnected": {
     "message": "Account disconnected. Saved data remains.",
     "description": "On the Connections page. Status."
+  },
+  "connections.removed": {
+    "message": "Connection removed from Exhibit. Saved data remains.",
+    "description": "On Connections, status after removing an unavailable account locally. Access may still be authorized at the provider."
   },
   "connections.clearDataConfirm": {
     "message": "Permanently clear this artifact’s saved data? If you own it, this also clears the data in saved versions. Otherwise, only your saved data is cleared. You can’t undo this. Account and network permissions stay the same. Open pages may still show copies.",
@@ -2637,6 +2681,14 @@
     "message": "Changes couldn’t be saved. Copy your edits before reloading the latest data.",
     "description": "On a tool’s page, which shows the tool running in a frame. Banner text when the tool’s saved data changed elsewhere and the person’s latest edits were not saved."
   },
+  "detail.state.reloadPage": {
+    "message": "Reload page",
+    "description": "Button in the unsaved-edits banner on an artifact’s page, which shows the artifact running in a frame. Shown when the edits could not be saved under the account the page was opened with, or when the frame did not say which page of the artifact it is showing. Reloads the whole page, so the person can sign in again if needed."
+  },
+  "detail.state.stillSaving": {
+    "message": "Still saving your edits…",
+    "description": "On an artifact’s page, which shows the artifact running in a frame. Status the person sees when the save of their latest change to the artifact’s saved data has not been confirmed after a few seconds, because the connection dropped or the server did not answer, while it is being sent again. Cleared once it is confirmed."
+  },
   "detail.actions.approvalRequired": {
     "message": "The owner must approve this artifact’s actions in Edit before it can save changes.",
     "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the owner has not approved the tool’s actions yet. Edit is the tool’s settings page."
@@ -2717,18 +2769,6 @@
     "message": "The agent finished but did not add theme support.",
     "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown when the agent finished but the tool still does not support themes."
   },
-  "themeUpdate.refreshFailed": {
-    "message": "Reload to check whether the artifact was updated.",
-    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown when the agent finished but the page could not check the result."
-  },
-  "themeUpdate.running": {
-    "message": "Agent running…",
-    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Status next to the button while the agent works."
-  },
-  "themeUpdate.timedOut": {
-    "message": "The agent is taking longer than expected. Reload to check its progress.",
-    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown after three minutes without a result."
-  },
   "themeUpdate.unsavedEdits": {
     "message": "Save or discard your edits before running the agent.",
     "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Error when the code editor has unsaved changes."
@@ -2744,6 +2784,14 @@
   "settingsNav.protected": {
     "message": "Protected",
     "description": "Value in the artifact settings index when saved data is protected by approved actions and cannot be edited here."
+  },
+  "settingsNav.agentDataPrivate": {
+    "message": "Data private",
+    "description": "Part of the artifact settings index permissions value when the artifact's saved data is kept private from agents."
+  },
+  "settingsNav.addingThemes": {
+    "message": "Adding theme support…",
+    "description": "Value in the artifact settings index for appearance while the agent is adding theme support to the artifact, which keeps running if the person leaves."
   },
   "settingsNav.sitesToReview": {
     "one": "{count} site to review",

@@ -68,9 +68,13 @@
   // `if (!r.ok)` branch every caller already has reports it in that page's own
   // words. Degrading to read-only must not look like a network failure.
   function refused(message) {
+    return answer(403, 'Forbidden', message || msg('gallery.readOnly'));
+  }
+
+  function answer(status, statusText, message) {
     return new Response(
-      JSON.stringify({error: message || msg('gallery.readOnly')}),
-      {status: 403, statusText: 'Forbidden', headers: {'Content-Type': 'application/json'}}
+      JSON.stringify({error: message}),
+      {status: status, statusText: statusText, headers: {'Content-Type': 'application/json'}}
     );
   }
 
@@ -105,8 +109,134 @@
     if (opts.body !== undefined && opts.body !== null && !hasContentType) {
       opts.headers['Content-Type'] = 'application/json';
     }
-    return fetch(path, opts);
+    return fetchRenewingSession(path, opts);
   }
+
+  // A hosted session token lives about a minute, and ClerkJS renews it on a
+  // timer. A phone that put the app away froze that timer, so the first
+  // requests after it comes back carry an expired cookie and get 401
+  // (Exh-3qkq). The server refuses before any handler runs, so renewing the
+  // token and sending the same request once more is safe for every method.
+  //
+  // A request goes only as the user the server rendered this page for
+  // (pageUser). Every attempt names that user, and the server refuses it if
+  // the session belongs to anyone else (auth.SessionUserHeader); one the
+  // cookie says is now another user's is not sent at all, and a renewed token
+  // for another user is not even tried. That holds for a request its caller
+  // sends again too, such as a saved-data edit retried after a dropped
+  // connection. A page that names no user goes as the cookie its first
+  // attempt carried, and a resend names that user.
+  //
+  // A session that ended, or a page with no hosted session, leaves the 401
+  // standing, and so does Clerk that stalled and only a reload restarts. A
+  // renewal that could not finish (no network, or Clerk still starting) says
+  // nothing about the session, so the request fails the way a dropped
+  // connection does, and a caller that retries those will try again. So does
+  // one that finished long after the request was refused, a phone put away
+  // mid-renewal say: the caller, not this, decides whether a request that old
+  // may still go. Requests refused together share one renewal, and each stops
+  // waiting for it when its own signal aborts.
+  var RENEWAL_MS = 10000;
+  var RESEND_WITHIN_MS = 30000;
+  var SESSION_USER = 'X-Exhibit-Session-User';
+  var sessionRenewal = null;
+  // The Clerk user the server verified when it rendered this page, or '' on a
+  // page rendered for nobody or on an instance without Clerk (clerk.tmpl).
+  // Not the cookie: another tab may sign out or switch accounts between the
+  // page being rendered and this script running, or while a phone sleeps.
+  var pageUser = document.querySelector('meta[name="clerk-session-user"]')?.content || '';
+
+  async function fetchRenewingSession(path, opts) {
+    var current = tokenUser(sessionCookie());
+    if (pageUser) {
+      if (current && current !== pageUser) return sessionChanged();
+      opts.headers[SESSION_USER] = pageUser;
+    }
+    var sender = pageUser || current;
+    var sent = elapsed();
+    var response = await fetch(path, opts);
+    if (response.status !== 401 || !sender) return response;
+    var token;
+    try {
+      token = await untilAborted(renewSession(), opts.signal);
+    } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e;
+      if (e && e.stalled) return response;
+      throw new TypeError(msg('gallery.session.notRenewed'));
+    }
+    if (!token || tokenUser(token) !== sender) return response;
+    if (sent() >= RESEND_WITHIN_MS) throw new TypeError(msg('gallery.session.notRenewed'));
+    current = tokenUser(sessionCookie());
+    if (current && current !== sender) return sessionChanged();
+    var headers = Object.assign({}, opts.headers);
+    headers[SESSION_USER] = sender;
+    return fetch(path, Object.assign({}, opts, { headers: headers }));
+  }
+
+  function sessionChanged() {
+    return answer(401, 'Unauthorized', msg('gallery.session.changed'));
+  }
+
+  // Time since this was called, by whichever clock says more: the wall clock
+  // counts time asleep, and the monotonic one cannot be set back.
+  function elapsed() {
+    var wall = Date.now();
+    var monotonic = performance.now();
+    return function() {
+      return Math.max(Date.now() - wall, performance.now() - monotonic);
+    };
+  }
+
+  // The new token, or null when there is no session to renew. Hosted pages
+  // start Clerk once they have settled (clerk-client.js), so a page just
+  // brought back may be refused before Clerk is there; this starts it.
+  function renewSession() {
+    var clerk = window.ExhibitClerk;
+    if (!clerk) return Promise.resolve(null);
+    sessionRenewal = sessionRenewal || clerk.start()
+      .then(function(started) {
+        if (!started || !started.session) return null;
+        return withDeadline(started.session.getToken({ skipCache: true }), RENEWAL_MS);
+      })
+      .finally(function() { sessionRenewal = null; });
+    return sessionRenewal;
+  }
+
+  function sessionCookie() {
+    var match = /(?:^|;\s*)__session=([^;]*)/.exec(document.cookie);
+    return match ? match[1] : '';
+  }
+
+  // The user a Clerk session token names, or '' when it is not one.
+  function tokenUser(token) {
+    try {
+      var payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return String(JSON.parse(atob(payload)).sub || '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function withDeadline(promise, ms) {
+    var timer;
+    var late = new Promise(function(_, reject) {
+      timer = setTimeout(function() { reject(new Error('timed out')); }, ms);
+    });
+    return Promise.race([promise, late]).finally(function() { clearTimeout(timer); });
+  }
+
+  function untilAborted(promise, signal) {
+    if (!signal) return promise;
+    return new Promise(function(resolve, reject) {
+      var abort = function() { reject(signal.reason || new DOMException('Aborted', 'AbortError')); };
+      if (signal.aborted) return abort();
+      signal.addEventListener('abort', abort, { once: true });
+      promise.then(resolve, reject).finally(function() {
+        signal.removeEventListener('abort', abort);
+      });
+    });
+  }
+
 
   // apiFetch is fetch against this app's API, credentialed for this visitor.
   // A JSON body gets its Content-Type here so callers stop repeating it.

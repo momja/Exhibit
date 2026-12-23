@@ -59,14 +59,13 @@ func TestModifyCarriesTheBoilingIndicator(t *testing.T) {
 	assert.NotContains(t, page, "modify-conversation-dot", "the brush replaced the pulsing dot")
 }
 
-// The edit page's Update artifact button swaps its sparkle for a boiling copy
-// while busy, using the same shared filmstrip and keyframes as Modify's brush.
-func TestThemeUpdateCarriesTheBoilingSparkle(t *testing.T) {
+// The settings page shows the same brush beside a theme update's status.
+func TestThemeUpdateCarriesTheBoilingBrush(t *testing.T) {
 	ro := newTestRouter(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Weather", "body": "<h1>Weather</h1>"})
 	page := getPage(t, ro, "/artifacts/"+id+"/edit")
 
-	raw, err := fs.ReadFile(assetsFS(), "phosphor/sparkle-boil.svg")
+	raw, err := fs.ReadFile(assetsFS(), "phosphor/paint-brush-household-boil.svg")
 	require.NoError(t, err)
 	svg := strings.TrimSpace(string(raw))
 	assert.Equal(t, 3, strings.Count(svg, "<path "), "exactly three frames")
@@ -75,16 +74,11 @@ func TestThemeUpdateCarriesTheBoilingSparkle(t *testing.T) {
 	}
 	assert.Contains(t, svg, `fill="currentColor"`, "the icon takes the text colour")
 	assert.Equal(t, 1, strings.Count(page, svg), "the baked SVG, inlined verbatim")
-
-	rest := `<i class="ph ph-sparkle boil-rest" aria-hidden="true"></i>`
-	assert.Contains(t, page, rest+svg+` Add theme support</button>`,
-		"the glyph at rest, the boiling sparkle beside it for CSS to swap in")
+	assert.Contains(t, page, `<i class="ph ph-sparkle" aria-hidden="true"></i> Add theme support</button>`)
 
 	css, err := embeddedAssets.ReadFile("assets/gallery/edit.css")
 	require.NoError(t, err)
-	assert.Contains(t, string(css), `.theme-update-action [aria-busy=true] .boil{display:inline-block}`)
-	assert.Contains(t, string(css), `.theme-update-action [aria-busy=true] .boil-strip{animation:boil 375ms steps(3,end) infinite}`)
-	assert.NotContains(t, string(css), "theme-working", "the old rotating spinner is gone")
+	assert.Contains(t, string(css), `.theme-update-progress .boil-strip{animation:boil 375ms steps(3,end) infinite}`)
 }
 
 func TestInlineSVGRefusesWhatItCannotInline(t *testing.T) {

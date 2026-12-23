@@ -24,6 +24,7 @@
  *   geolocationApproved - persisted first-use location approval (mutable)
  *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
+ *   agentStatePrivate  - saved data kept from agents by default (mutable, Exh-uf6a)
  */
 
 import { applyPageTheme } from './page-theme.js';
@@ -103,6 +104,13 @@ let cameraApprovedDirty = false;
 let microphoneApprovedDirty = false;
 let geolocationApprovedDirty = false;
 let inferenceApprovedDirty = false;
+// The same holds for the Agents row (Exh-uf6a): another tab may change it, and
+// a save whose answer was lost may have changed it already, so the baseline
+// cannot say whether the row's value is on the server. A touched row ships
+// until a save confirms it. Its edits are counted, so a save's answer knows
+// whether the owner touched the row meanwhile, even back to where it was.
+let agentStatePrivateDirty = false;
+let agentStatePrivateEdits = 0;
 // Empty follows the library. Theme changes share the editor's Save and
 // Discard controls, including when the user edits again during a save.
 let themeChoices = document.getElementById('artifact-themes');
@@ -182,6 +190,16 @@ document.getElementById('link-select').checked = linksApproved;
 document.getElementById('cam-select').checked = cameraApproved;
 document.getElementById('mic-select').checked = microphoneApproved;
 document.getElementById('geo-select').checked = geolocationApproved;
+
+// The Agents row (Exh-uf6a) always renders: any instance can have connected agents.
+const agentStateSelect = document.getElementById('agent-state-select');
+if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
+agentStateSelect?.addEventListener('change', function(e) {
+  agentStatePrivate = e.target.value === 'true';
+  agentStatePrivateDirty = true;
+  agentStatePrivateEdits++;
+  renderSecurityPanel();
+});
 document.getElementById('dl-select').addEventListener('change', function(e) {
   downloadsApproved = e.target.checked;
   renderSecurityPanel();
@@ -350,10 +368,10 @@ function renderSecurityPanel() {
   // Unrestricted beats awaiting sites: with Any site on there is no review
   // left to do, so counting one would be a false value.
   if (networkUnrestricted) {
-    summaryEl.textContent = msg('settingsNav.anySite');
+    summaryEl.textContent = msg('settingsNav.anySite') + (agentStatePrivate ? ' · ' + msg('settingsNav.agentDataPrivate') : '');
     attention = true;
   } else if (unapproved.length > 0) {
-    summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length });
+    summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length }) + (agentStatePrivate ? ' · ' + msg('settingsNav.agentDataPrivate') : '');
     attention = true;
   } else {
     const parts = [];
@@ -361,6 +379,7 @@ function renderSecurityPanel() {
     if (inferenceApproved) parts.push(msg('settingsNav.aiToken'));
     const others = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved].filter(Boolean).length;
     if (others > 0) parts.push(msg('settingsNav.featureCount', { count: others }));
+    if (agentStatePrivate) parts.push(msg('settingsNav.agentDataPrivate'));
     summaryEl.textContent = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
   }
   navRow?.classList.toggle('is-attention', attention);
@@ -380,7 +399,7 @@ function artifactDraft() {
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
     downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved,
-    networkUnrestricted,
+    networkUnrestricted, agentStatePrivate,
     artifactLook
   };
 }
@@ -390,7 +409,7 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return networkUnrestrictedDirty || agentStatePrivateDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
 
 function discardArtifact() {
@@ -403,6 +422,8 @@ function discardArtifact() {
   microphoneApproved = draft.microphoneApproved; geolocationApproved = draft.geolocationApproved;
   inferenceApproved = draft.inferenceApproved;
   networkUnrestricted = draft.networkUnrestricted;
+  agentStatePrivate = draft.agentStatePrivate;
+  if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
   artifactLook = draft.artifactLook || '';
   renderNetworkMode();
   renderPresentationPanel();
@@ -410,7 +431,7 @@ function discardArtifact() {
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
     document.getElementById(id).checked = value;
   }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = false;
+  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -429,6 +450,7 @@ function failure(message, area, focus, standalone = false) {
 
 async function save() {
   const submitted = artifactDraft();
+  const submittedPrivacyEdits = agentStatePrivateEdits;
   const title = document.getElementById('title').value.trim();
   const body  = document.getElementById('body').value;
   const firstDirtyArea = () => artifactDirtyAreas()[0] || 'source-panel';
@@ -453,6 +475,7 @@ async function save() {
   if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
   if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
+  if (agentStatePrivateDirty) payload.agent_state_private = agentStatePrivate;
   if (submitted.artifactLook !== savedArtifact.artifactLook) {
     payload.look = submitted.artifactLook;
     if (submitted.title === savedArtifact.title) delete payload.title;
@@ -489,7 +512,9 @@ async function save() {
     // reason itself stays unwrapped.
     return failure(reason, area);
   }
-  if ('body' in payload) document.getElementById('body').dataset.revision = data.artifact?.source_revision;
+  // An answer that cannot be read names no revision; the last one known stays.
+  const savedRevision = data.artifact?.source_revision;
+  if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
   // PATCH overrides blocks only for submitted allow decisions. A queued Forget
   // remains an unsaved operation until its own DELETE succeeds below.
   const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
@@ -498,7 +523,20 @@ async function save() {
   if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
   const sourceChanged = 'body' in payload && submitted.body !== savedArtifact.body;
   const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
-  savedArtifact = {...submitted, title: savedTitle, allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  // The row shows what the server now holds, which another tab or a save
+  // whose answer was lost may have changed, unless the owner touched the row
+  // while this save was on its way. An answer that does not say confirms
+  // nothing: a touched row stays to be saved.
+  const heldPrivate = data.artifact?.agent_state_private;
+  const privacyConfirmed = typeof heldPrivate === 'boolean';
+  savedArtifact = {...submitted, title: savedTitle,
+    agentStatePrivate: privacyConfirmed ? heldPrivate : savedArtifact.agentStatePrivate,
+    allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  if (privacyConfirmed && agentStatePrivateEdits === submittedPrivacyEdits) {
+    agentStatePrivate = heldPrivate;
+    agentStatePrivateDirty = false;
+    if (agentStateSelect) agentStateSelect.value = String(heldPrivate);
+  }
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
   document.title = msg("edit.title", { title: savedTitle });
@@ -539,6 +577,12 @@ async function save() {
   if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty())) {
     const widgetOutcome = await widgetPanel.save();
     if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
+  }
+  if ('agent_state_private' in payload && !privacyConfirmed) {
+    // The PATCH saved, but its answer does not say whether the Agents
+    // setting changed: the touched row stays dirty (above) and this is
+    // the one report, in the session's standalone shape.
+    return failure(msg("edit.agentPrivacyUnconfirmed"), 'security-panel', undefined, true);
   }
   // If the edited body changed the network footprint, the server re-ran the
   // scan and returned it. Re-run the explicit-approval flow so the user can

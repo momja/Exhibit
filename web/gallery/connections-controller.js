@@ -3,6 +3,7 @@ import { connectionRequests, requestFormFetch } from './connection-requests.js';
 import { connectionChatFor } from './connection-return.js';
 import { viewerFetch } from './api-module.js';
 import { msg } from './messages.js';
+import { modalFor } from './modal.js';
 
 export default class extends Controller {
   static values = {
@@ -336,6 +337,35 @@ export default class extends Controller {
     });
   }
 
+  askRemove(event) {
+    const trigger = event.currentTarget;
+    const dialog = document.getElementById(trigger.getAttribute('aria-controls'));
+    dialog.querySelector('.modal-error').textContent = '';
+    modalFor(dialog).show(trigger);
+  }
+
+  async removeUnavailable(event) {
+    const button = event.currentTarget;
+    const dialog = button.closest('dialog');
+    const modal = modalFor(dialog);
+    if (!dialog.open || modal.pending) return;
+    const { signal } = this.lifetime;
+    const { connectionId } = button.dataset;
+    const issue = dialog.querySelector('.modal-error');
+    issue.textContent = '';
+    try {
+      await modal.run(() => this.request('/api/connections/' + encodeURIComponent(connectionId) + '/remove-unavailable', {
+        method: 'POST', body: JSON.stringify({ confirm_local_removal: true }),
+      }));
+    } catch (error) {
+      if (!signal.aborted) issue.textContent = error.message;
+      return;
+    }
+    if (signal.aborted) return;
+    modal.close();
+    this.refreshDirectory(connectionId, msg('connections.removed'));
+  }
+
   grant(event) {
     this.action(event, async () => {
       const data = new FormData(event.currentTarget);
@@ -355,14 +385,19 @@ export default class extends Controller {
     this.action(event, async () => {
       const { connectionId } = event.currentTarget.dataset;
       await this.request(this.artifactPath('/connections/' + encodeURIComponent(connectionId)), { method: 'DELETE' });
-      if (new URL(window.location.href).searchParams.get('connection') === connectionId) {
-        // Leaving the focused review also restores the directory's header
-        // and its link back to the artifact.
-        window.location.replace(this.returnUrlValue);
-        return;
-      }
-      this.changed(msg('connections.unlinked'));
+      this.refreshDirectory(connectionId, msg('connections.unlinked'));
     });
+  }
+
+  refreshDirectory(connectionId, message) {
+    const query = new URL(window.location.href).searchParams;
+    if (query.get('connection') === connectionId || query.get('reconnect') === connectionId) {
+      // Leaving review or recovery also restores the directory's header
+      // and its link back to the artifact.
+      window.location.replace(this.returnUrlValue);
+      return;
+    }
+    this.changed(message);
   }
 
   clearData(event) {

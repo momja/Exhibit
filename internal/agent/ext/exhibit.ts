@@ -118,6 +118,29 @@ function limitFrom413(text: string): number {
 	}
 }
 
+// The owner can keep the artifact's saved data from agents, for one
+// conversation or as the artifact's default (Exh-uf6a). The API then refuses
+// state and actions, and api() throws this error. register() turns it into a
+// marked tool result, so the model is told what to do instead of a status
+// code and the conversation can say so in the person's words.
+const PRIVATE_STATE_REFUSAL =
+	"The owner keeps this artifact's saved data private from agents, so it cannot be read or " +
+	"changed and app actions are unavailable. Nothing was read or changed. Work from the source " +
+	"alone. If the change depends on what is stored, say what you would need and let the person " +
+	"decide. Do not retry unless they say private mode is off.";
+
+class PrivateStateError extends Error {
+	constructor() {
+		super(PRIVATE_STATE_REFUSAL);
+	}
+}
+
+const privateStateResult = () => ({
+	content: [{ type: "text" as const, text: PRIVATE_STATE_REFUSAL }],
+	details: { exhibit: "state_private" },
+	isError: true,
+});
+
 async function api(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<any> {
 	const payload = body === undefined ? undefined : JSON.stringify(body);
 	// Bytes on the wire, which is what the limit counts. The string's length
@@ -149,6 +172,11 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 		);
 	}
 	const text = await resp.text();
+	if (resp.status === 403) {
+		let refusal: any;
+		try { refusal = JSON.parse(text); } catch { /* plain HTTP refusal */ }
+		if (refusal?.code === "agent_state_private") throw new PrivateStateError();
+	}
 	if (!resp.ok && path.endsWith("/actions")) {
 		let data: any;
 		try { data = JSON.parse(text); } catch { /* plain HTTP refusal */ }
@@ -253,7 +281,19 @@ export default function (pi: ExtensionAPI) {
 		? ["get_artifact", "edit_artifact"]
 		: ["get_artifact", "get_state", "get_" + document, "set_" + document]);
 	const register: ExtensionAPI["registerTool"] = (tool) => {
-		if (!oneShot || permitted.has(tool.name)) pi.registerTool(tool);
+		if (oneShot && !permitted.has(tool.name)) return;
+		const execute = tool.execute;
+		pi.registerTool({
+			...tool,
+			async execute(...args: Parameters<typeof execute>) {
+				try {
+					return await execute.apply(tool, args);
+				} catch (error) {
+					if (error instanceof PrivateStateError) return privateStateResult() as any;
+					throw error;
+				}
+			},
+		});
 	};
 	let sourceMetadata: any = null;
 	let sourceAssets = "assets: unavailable";

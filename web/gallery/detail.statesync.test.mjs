@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadPageScript, recordingApi, permissionDialog, mockPreview } from "./testdom.mjs";
+import { msg } from "./messages.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS = path.join(here, "../../internal/api/assets/gallery");
@@ -55,6 +56,7 @@ function pageClock() {
   const timers = new Map();
   let now = 0;
   return {
+    now: () => now,
     setTimeout(fn, ms) {
       const id = Symbol();
       timers.set(id, { fn, due: now + ms });
@@ -72,7 +74,7 @@ function pageClock() {
   };
 }
 
-async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null, globals = {} } = {}) {
+async function loadDetail({ readOnly = false, stateWritable = true, shared = false, responses = [], connectionProtected = false, frameChannel = "authorized", stream = null, globals = {}, slowCheck = false } = {}) {
   const api = recordingApi(responses);
   const clock = pageClock();
   const page = loadPageScript(DETAIL_JS, {
@@ -97,6 +99,7 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     AbortController,
     setTimeout: clock.setTimeout,
     clearTimeout: clock.clearTimeout,
+    performance: { now: clock.now },
     ...globals
   }, HIDDEN);
   const netDialog = permissionDialog(page, 'net-modal');
@@ -110,17 +113,52 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
   const port = { replies: [], closed: false, postMessage(state) { this.replies.push(state); }, close() { this.closed = true; } };
   const postMessage = frame.contentWindow.postMessage;
   let syncRequest;
+  // The document the frame holds answers the host's check after each load
+  // (Exh-3qkq); loadDocument puts a new one there. With slowCheck, the latest
+  // check waits for answerCheck, as from a frame still starting.
+  let shownDocument = "first";
+  let pendingCheck = null;
   frame.contentWindow.postMessage = function (message) {
     postMessage.call(this, message);
     if (message.__avStateSyncRequest) {
-      syncRequest = postFromFrame({ __avStateSyncPort: true, artifactId: ID, request: message.request, channel: frameChannel }, this, [port]);
+      syncRequest = postFromFrame({ __avStateSyncPort: true, artifactId: ID, request: message.request, channel: frameChannel,
+        document: shownDocument }, this, [port]);
+    }
+    if (message.__avStateDocumentCheck) {
+      const answer = () => postFromFrame({ __avStateDocument: true, artifactId: ID, check: message.check, document: shownDocument }, this);
+      if (slowCheck) pendingCheck = answer;
+      else answer();
     }
   };
+  // The banner's markup: its reload button, holding its label.
+  page.byId("state-changed-banner").append(page.byId("state-changed-reload"));
+  page.byId("state-changed-reload").append(page.byId("state-changed-reload-label"));
   await page.loadModule(path.join(ASSETS, 'detail.js'));
-  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest };
+  await settle();
+  // A document the frame navigated to itself, whose load event may not have
+  // fired yet.
+  const showDocument = (name) => { shownDocument = name; };
+  const loadDocument = async (name) => {
+    showDocument(name);
+    await frame.dispatchEvent({ type: "load" });
+    await settle();
+  };
+  // The shim's word that a document has started, before any load event.
+  const startDocument = async (name) => {
+    showDocument(name);
+    await postFromFrame({ __avStateDocumentStarted: true, artifactId: ID });
+    await settle();
+  };
+  const answerCheck = async () => {
+    await pendingCheck?.();
+    await settle();
+  };
+  return { ...page, api, port, advance: clock.advance, pendingSync: () => syncRequest, showDocument, loadDocument, startDocument, answerCheck };
 }
 
-const stateWrite = (key, value) => ({ __avState: true, artifactId: ID, op: "set", key, value });
+// Every write names the document it came from (Exh-3qkq); a test that replaces
+// the document names the next one.
+const stateWrite = (key, value, document = "first") => ({ __avState: true, artifactId: ID, document, op: "set", key, value });
 const synced = (changed, live) => ({ __avStateSynced: true, artifactId: ID, changed, live });
 
 const formRequest = {
@@ -618,7 +656,7 @@ test("continuous notices do not invalidate a slow handshake with the same docume
   await advance(150);
   assert.equal(requests.length, 2);
   for (const request of requests) {
-    await postFromFrame({ __avStateSyncPort: true, artifactId: ID, request, channel: "authorized" },
+    await postFromFrame({ __avStateSyncPort: true, artifactId: ID, request, channel: "authorized", document: "first" },
       frame.contentWindow, [port]);
     assert.equal(stateReads(api), 1, "the first valid reply starts the read and consumes the request");
   }
@@ -692,7 +730,9 @@ test("a delayed conflict holds the next edit and incoming sync until explicit re
   await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
   await postFromFrame({ ...stateWrite("water", "5"), version: 3, expected: { value: "4" } });
   assert.equal(api.calls.length, 1);
-  assert.deepEqual(JSON.parse(api.calls[0].body), { key: "water", value: "4", expected: { value: "3" } });
+  const { write, ...sent } = JSON.parse(api.calls[0].body);
+  assert.deepEqual(sent, { key: "water", value: "4", expected: { value: "3" } });
+  assert.match(write, /^[0-9a-f]{32}$/, "named, so a resend is recognized");
   pending.resolve({ ok: false, status: 409 });
   await settle();
   await setVisibility("visible");
@@ -726,18 +766,943 @@ test("a conflicting write during a preview fetch preserves the frame until the v
   assert.notEqual(frame.contentWindow, original);
   assert.equal(frame.src, preview.url);
   assert.equal(byId("state-changed-banner").hidden, true);
-  await postFromFrame({ ...stateWrite("water", "7"), version: 8, expected: { value: "6" } });
+  await postFromFrame({ ...stateWrite("water", "7", "second"), version: 8, expected: { value: "6" } });
   assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
+});
+
+// A refusal that arrives before the frame has said which document it holds
+// may be the frame's own; a refresh asks again, and replaces only once told.
+for (const [name, shown, answers, expected, held] of [
+  ["keeps the frame while the frame has not answered", "first", false, "failed", false],
+  ["keeps the refused document on screen", "first", true, "failed", true],
+  ["replaces a later document once the frame has answered", "second", true, "requested", false]
+]) {
+  test(`a refresh before a refusal is placed ${name}`, async () => {
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
+    const { document, frame, window, postFromFrame, byId, answerCheck, loadDocument } = page;
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await settle();
+    if (shown !== "first") await loadDocument(shown);
+    const pending = deferred();
+    const fetch = window.apiFetch;
+    window.apiFetch = async (...args) => {
+      await pending.promise;
+      return fetch(...args);
+    };
+
+    const refresh = { kind: "source" };
+    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+    if (answers) await answerCheck();
+    pending.resolve();
+    assert.equal(await refresh.response, expected);
+    assert.equal(frame.contentWindow === original, expected === "failed");
+    assert.equal(byId("state-changed-banner").hidden, !held);
+  });
+}
+
+// After a navigation inside the frame, the host still believes the document
+// it last confirmed is on screen until the new one answers a check.
+for (const when of ["before", "after"]) {
+  test(`a refusal for a new document ${when} its load event holds a refresh until the frame says which it shows`, async () => {
+    // The load's own resync reads first.
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: when === "after" ? [stateResponse({}), refused] : [refused] });
+    const { document, frame, postFromFrame, byId, answerCheck, showDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    showDocument("second");
+    if (when === "after") await frame.dispatchEvent({ type: "load" });
+    await postFromFrame({ ...stateWrite("water", "4", "second"), version: 3, expected: { value: "3" } });
+    await settle();
+
+    const refresh = { kind: "source" };
+    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+    assert.equal(await refresh.response, "failed");
+    assert.equal(frame.contentWindow, original);
+    await answerCheck();
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}
+
+// The banner's reload discards the held document's edits, not those of a
+// document the frame navigated to while the preview was fetched.
+for (const answered of [false, true]) {
+  test(`reloading past one document's conflict keeps another's refused edits${answered ? " once the frame has named it" : ""}`, async () => {
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+    const { frame, window, postFromFrame, byId, answerCheck, showDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, false);
+    const pending = deferred();
+    const fetch = window.apiFetch;
+    window.apiFetch = async (...args) => {
+      await pending.promise;
+      return fetch(...args);
+    };
+
+    const reloading = byId("state-changed-reload").click();
+    showDocument("second");
+    await postFromFrame({ ...stateWrite("water", "9", "second"), version: 3, expected: { value: "3" } });
+    await settle();
+    if (answered) await answerCheck();
+    pending.resolve();
+    await reloading;
+    await settle();
+    assert.equal(frame.contentWindow, original);
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}
+
+// A load may have brought a document with unsaved input of its own, which
+// the banner never offered to discard.
+for (const [event, bring] of [["load", "loadDocument"], ["document starting", "startDocument"]]) for (const status of [409, 401]) {
+  test(`a ${event} withdraws the reload offered for a ${status} until the frame says which document it shows`, async () => {
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status }] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { frame, postFromFrame, byId, answerCheck, [bring]: bringDocument, advance } = page;
+    const button = () => byId("state-changed-reload");
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame(counted("4", "3"));
+    await settle();
+    const offered = button();
+    assert.equal(offered.getAttribute("aria-disabled"), "false");
+
+    await bringDocument("second");
+    assert.equal(button().getAttribute("aria-disabled"), "true");
+    await assistiveClick(offered);
+    await assistiveClick(button());
+    await settle();
+    assert.equal(frame.contentWindow, original);
+    assert.equal(reloads, 0);
+    await answerCheck();
+    assert.equal(byId("state-changed-banner").hidden, true, "the new document holds no refused edits");
+
+    await bringDocument("first");
+    await answerCheck();
+    assert.equal(button().getAttribute("aria-disabled"), "false", "the refused document is offered again");
+    await bringDocument("silent");
+    await advance(15000);
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"), "a frame that never answers");
+    await bringDocument("third");
+    assert.equal(button().getAttribute("aria-disabled"), "true", "each load is asked afresh");
+    await answerCheck();
+    assert.equal(byId("state-changed-banner").hidden, true);
+  });
+}
+
+test("a refusal the frame never places is held after a while, and the page reload offered", async () => {
+  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 409 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
+  await answerCheck();
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true, "the frame may still answer");
+  await advance(15000);
+  assert.equal(byId("state-changed-banner").hidden, false);
+  assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+  await byId("state-changed-reload").click();
+  assert.equal(reloads, 1);
+
+  showDocument("third");
+  await answerCheck();
+  assert.equal(byId("state-changed-banner").hidden, true, "a late answer naming another document lifts it");
+});
+
+for (const by of ["load", "start"]) {
+  test(`a refusal that arrives after an unanswered ${by} waits for the frame, then offers the page reload`, async () => {
+    const answer = deferred();
+    const page = await loadDetail({ slowCheck: true, responses: [answer.promise] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { frame, byId, postFromFrame, answerCheck, startDocument, advance } = page;
+    await answerCheck();
+    await postFromFrame(counted("4", "3"));
+    if (by === "load") await frame.dispatchEvent({ type: "load" });
+    else await startDocument("second");
+    answer.resolve({ ok: false, status: 409 });
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, true, "the refused document may be gone");
+
+    await advance(15000);
+    assert.equal(byId("state-changed-banner").hidden, false);
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+    await assistiveClick(byId("state-changed-reload"));
+    assert.equal(reloads, 1);
+  });
+}
+
+test("later refusals keep the first one's deadline for the frame to answer", async () => {
+  const refused = { ok: false, status: 409 };
+  const { byId, postFromFrame, answerCheck, showDocument, advance } = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+  await answerCheck();
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  await advance(14000);
+  showDocument("third");
+  await postFromFrame(counted("5", "3", "third"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await advance(1000);
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+// What the banner's button offers to discard changes as refusals arrive, and
+// a new offer comes with a new button. The browser keeps a press begun on the
+// old button with the old one, which then acts on nothing; and a press made
+// before an offer does nothing, even when the browser delivers it after.
+
+// The frame's first document refused and held, its banner offering to
+// discard its edits; the frame then moves to "second", whose save is refused
+// too. Answered, the host places that refusal, and the banner offers to
+// discard the second document's edits instead.
+async function heldConflict(responses = [{ ok: false, status: 409 }, { ok: false, status: 409 }]) {
+  const page = await loadDetail({ slowCheck: true, responses });
+  await page.answerCheck();
+  const { calls } = mockPreview(page);
+  const original = page.frame.contentWindow;
+  await page.postFromFrame(counted("4", "3"));
+  await settle();
+  const refuseSecond = async (answered = true) => {
+    page.showDocument("second");
+    await page.postFromFrame(counted("9", "3", "second"));
+    await settle();
+    if (answered) await page.answerCheck();
+  };
+  const replaced = () => page.frame.contentWindow !== original;
+  const button = () => page.byId("state-changed-reload");
+  return { ...page, calls, button, refuseSecond, replaced };
+}
+const assistiveClick = (button, init = {}) => button.dispatchEvent({ type: "click", detail: 0, ...init });
+
+// The button's keys, as the browser would deliver them to it; returns how
+// many asked for the browser's own handling to be skipped.
+async function press(button, type, key, init = {}) {
+  let prevented = 0;
+  await button.dispatchEvent({ type, key, repeat: false, preventDefault() { prevented++; }, ...init });
+  return prevented;
+}
+
+// A finger put down on the button. Browsers tell fingers apart by identifier.
+let fingers = 0;
+async function touchStart(button, init = {}) {
+  const finger = { identifier: ++fingers };
+  await button.dispatchEvent({ type: "touchstart", changedTouches: [finger], ...init });
+  return finger;
+}
+
+// Whether the button cancels the click of a finger lifting from it.
+async function cancelsTouch(button, finger) {
+  let prevented = false;
+  await button.dispatchEvent({ type: "touchend", changedTouches: [finger], preventDefault() { prevented = true; } });
+  return prevented;
+}
+
+// Whether the button cancels the click of a fresh tap on it.
+async function cancelsTap(button) {
+  return cancelsTouch(button, await touchStart(button));
+}
+
+for (const answers of [false, true]) {
+  test(`a press begun before another document's refusal ${answers ? "is placed" : "awaits the frame"} stays with the button it began on`, async () => {
+    const { button, calls, refuseSecond, replaced } = await heldConflict();
+    const old = button();
+    await refuseSecond(answers);
+    assert.notEqual(button(), old, "a new offer comes with a new button");
+    assert.equal(button().getAttribute("aria-disabled"), String(!answers), "nothing is offered while the frame may hold the refused edits");
+    await old.dispatchEvent({ type: "click", detail: 1 });
+    await assistiveClick(old);
+    await press(old, "keydown", "Enter");
+    await settle();
+    assert.equal(calls.length, 0, "the old button acts on nothing");
+    await assistiveClick(button());
+    await settle();
+    assert.equal(replaced(), answers, "a press on the new button discards the edits the banner now holds, once it holds them");
+  });
+}
+
+// Firefox clicks a label a mouse press began on even after it has moved into
+// another button.
+test("the new button shares nothing a press on the old one could have begun on", async () => {
+  const { button, refuseSecond } = await heldConflict();
+  const old = button();
+  const label = old.children[0];
+  await refuseSecond();
+  assert.equal(button().children.length, 1);
+  assert.notEqual(button().children[0], label);
+  assert.equal(label.parent, old);
+});
+
+test("a touch begun before the offer cancels its click", async () => {
+  const { button, refuseSecond, advance } = await heldConflict();
+  await advance(100);
+  const old = button();
+  const onOld = await touchStart(old);
+  await refuseSecond();
+  assert.equal(await cancelsTouch(old, onOld), true, "begun on a button since replaced");
+  const late = await touchStart(button(), { timeStamp: 50 });
+  assert.equal(await cancelsTouch(button(), late), true, "begun before the offer, though delivered after it");
+  assert.equal(await cancelsTap(button()), false);
+});
+
+test("a press made before the offer does nothing, even when the browser delivers it after", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  const before = { timeStamp: 50 };
+  await assistiveClick(button(), before);
+  await press(button(), "keydown", "Enter", before);
+  await press(button(), "keydown", " ", before);
+  await press(button(), "keyup", " ");
+  await settle();
+  assert.equal(replaced(), false);
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
+});
+
+// A mouse press made while the page was busy reaches the button that replaced
+// the one it was made on, dated before that button's offer; its click comes
+// after. A chorded press's other button does not make it new. What follows is
+// a press of its own.
+for (const [then, next] of [
+  ["a fresh press acts", [{ type: "mousedown", button: 0 }, { type: "click", detail: 1 }]],
+  ["a click with no press of its own acts", [{ type: "click", detail: 1 }]],
+  ["an assistive click acts", [{ type: "mousedown", button: 0, timeStamp: 50 }, { type: "click", detail: 0 }]]
+]) {
+  test(`a mouse press made before the offer does nothing, even when the browser delivers it after; ${then}`, async () => {
+    const { button, refuseSecond, replaced, advance } = await heldConflict();
+    await advance(100);
+    await refuseSecond();
+    await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+    await button().dispatchEvent({ type: "mousedown", button: 2 });
+    await button().dispatchEvent({ type: "click", detail: 1 });
+    await settle();
+    assert.equal(replaced(), false);
+    for (const event of next) await button().dispatchEvent(event);
+    await settle();
+    assert.equal(replaced(), true);
+  });
+}
+
+// Each input keeps the time its own press began: another that comes and goes
+// meanwhile, or a click turned away, does not make it new. Fingers are told
+// apart by identifier, since each part of the button (its icon, its label)
+// counts only the fingers on it as its own.
+test("a touch begun before the offer cancels its click, though a mouse press or another finger comes meanwhile", async () => {
+  const { button, refuseSecond, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  const late = await touchStart(button(), { timeStamp: 50 });
+  await button().dispatchEvent({ type: "mousedown", button: 0 });
+  const fresh = await touchStart(button());
+  assert.equal(await cancelsTouch(button(), fresh), true, "a later finger lifts while the late one is down");
+  assert.equal(await cancelsTouch(button(), late), true);
+  assert.equal(await cancelsTap(button()), false, "once it has lifted");
+});
+
+test("a touch begun before the offer and cancelled holds back no later tap", async () => {
+  const { button, refuseSecond, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  const late = await touchStart(button(), { timeStamp: 50 });
+  await button().dispatchEvent({ type: "touchcancel", changedTouches: [late] });
+  assert.equal(await cancelsTap(button()), false);
+});
+
+// Browsers give the two presses one click between them.
+test("a mouse press begun before the offer does nothing, though a pen press begins meanwhile", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+  await button().dispatchEvent({ type: "mousedown", button: 0 });
+  await button().dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(replaced(), false);
+});
+
+test("a mouse press begun before the offer does nothing, though a touch comes and goes meanwhile", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  await advance(100);
+  await refuseSecond();
+  await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+  await button().dispatchEvent({ type: "touchcancel", changedTouches: [await touchStart(button())] });
+  await button().dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(replaced(), false);
+});
+
+test("a mouse press begun before the offer does nothing, though a click turned away comes meanwhile", async () => {
+  const { button, refuseSecond, replaced, advance } = await heldConflict();
+  button().focus();
+  await press(button(), "keydown", " ");
+  await advance(100);
+  await refuseSecond();
+  await button().dispatchEvent({ type: "mousedown", button: 0, timeStamp: 50 });
+  await assistiveClick(button());
+  await press(button(), "keyup", " ");
+  await button().dispatchEvent({ type: "click", detail: 1 });
+  await settle();
+  assert.equal(replaced(), false);
+});
+
+test("focus follows to the new button, its name and state already set", async () => {
+  const { button, document, refuseSecond, advance } = await heldConflict();
+  button().focus();
+  const focused = [];
+  document.addEventListener("focusin", ({ target }) => focused.push([target.getAttribute("aria-disabled"),
+    target.children.find((child) => child.id === "state-changed-reload-label").textContent]));
+  await refuseSecond(false);
+  await advance(15000);
+  assert.equal(document.activeElement, button());
+  assert.deepEqual(focused, [["true", ""], ["false", msg("detail.state.reloadPage")]]);
+});
+
+// Focus cannot follow into a hidden banner, so the key's release goes
+// elsewhere.
+test("a Space press ends when the banner hides, and holds back no later click", async () => {
+  const refused = { ok: false, status: 409 };
+  const { button, byId, answerCheck, loadDocument, postFromFrame, replaced } = await heldConflict([refused, stateResponse({}), refused]);
+  button().focus();
+  await press(button(), "keydown", " ");
+  await loadDocument("second");
+  await answerCheck();
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await postFromFrame(counted("9", "3", "second"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false);
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
+});
+
+test("a refusal while nothing is offered keeps the button, and focus where it is", async () => {
+  const refused = { ok: false, status: 409 };
+  const { button, document, refuseSecond, postFromFrame, showDocument } = await heldConflict([refused, refused, refused]);
+  button().focus();
+  await refuseSecond(false);
+  const waiting = button();
+  const focused = [];
+  document.addEventListener("focusin", ({ target }) => focused.push(target));
+  showDocument("third");
+  await postFromFrame(counted("7", "3", "third"));
+  await settle();
+  assert.equal(button(), waiting);
+  assert.deepEqual(focused, []);
+});
+
+// A refusal for a document the frame navigated to itself, which the frame
+// never names, held once its 15 s are up.
+async function timedOutRefusal({ postFromFrame, answerCheck, showDocument, advance }) {
+  await answerCheck();
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  await advance(15000);
+}
+
+test("a Space press on the page reload is not honored once another refusal arrives, even one offering the same", async () => {
+  const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status: 401 }, { ok: false, status: 409 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  const { byId, postFromFrame, answerCheck, showDocument, advance } = page;
+  const button = () => byId("state-changed-reload");
+  await answerCheck();
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  await press(button(), "keydown", " ");
+  showDocument("second");
+  await postFromFrame(counted("9", "3", "second"));
+  await settle();
+  await advance(15000);
+  assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+  await press(button(), "keyup", " ");
+  assert.equal(reloads, 0);
+  await press(button(), "keydown", " ");
+  await press(button(), "keyup", " ");
+  assert.equal(reloads, 1);
+});
+
+// A key held on the button repeats its keydown; only the first begins a press.
+for (const unavailable of [false, true]) {
+  test(`a held Space keeps the press it began ${unavailable ? "while nothing was offered" : "under another document's conflict"}`, async () => {
+    const refused = { ok: false, status: 409 };
+    const page = await loadDetail({ slowCheck: true, responses: [refused, refused] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { frame, postFromFrame, byId, answerCheck, showDocument, advance } = page;
+    const button = () => byId("state-changed-reload");
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    if (!unavailable) {
+      await postFromFrame(counted("4", "3"));
+      await settle();
+      await press(button(), "keydown", " ");
+    }
+    showDocument("second");
+    await postFromFrame(counted("9", "3", "second"));
+    await settle();
+    if (unavailable) {
+      await press(button(), "keydown", " ");
+      await advance(15000);
+    } else await answerCheck();
+    await press(button(), "keydown", " ", { repeat: true });
+    await press(button(), "keyup", " ");
+    await settle();
+    assert.equal(frame.contentWindow, original);
+    assert.equal(reloads, 0);
+  });
+}
+
+for (const changed of [false, true]) {
+  test(`a Space released after focus left the button and came back does nothing${changed ? ", nor after the offer changed" : ""}`, async () => {
+    const { button, refuseSecond, replaced } = await heldConflict();
+    assert.equal(await press(button(), "keydown", " "), 1, "the browser's own Space activation is skipped");
+    await button().dispatchEvent({ type: "blur" });
+    if (changed) await refuseSecond();
+    assert.equal(await press(button(), "keydown", " ", { repeat: true }), 1);
+    assert.equal(await press(button(), "keyup", " "), 1);
+    await settle();
+    assert.equal(replaced(), false);
+  });
+}
+
+test("Enter acts on its keydown, and a held Enter does not act again", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 401 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  await page.postFromFrame(counted("4", "3"));
+  await settle();
+  const reload = page.byId("state-changed-reload");
+  assert.equal(await press(reload, "keydown", "Enter", { repeat: true }), 1);
+  assert.equal(reloads, 0);
+  assert.equal(await press(reload, "keydown", "Enter"), 1, "the browser's own Enter click is skipped");
+  assert.equal(reloads, 1);
+});
+
+// Replacing the focused button blurs it in Chromium, which must not end the
+// Space press begun on it.
+test("a click waits while a Space press begun under another offer is held", async () => {
+  const { button, refuseSecond, replaced } = await heldConflict();
+  button().focus();
+  await press(button(), "keydown", " ");
+  await refuseSecond();
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), false);
+  await press(button(), "keyup", " ");
+  await settle();
+  assert.equal(replaced(), false, "the Space press began under the first document's offer");
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
+});
+
+test("a Space press on a button that lost focus does not stop a later click", async () => {
+  const { button, refuseSecond, replaced } = await heldConflict();
+  await press(button(), "keydown", " ");
+  await button().dispatchEvent({ type: "blur" });
+  await refuseSecond();
+  await assistiveClick(button());
+  await settle();
+  assert.equal(replaced(), true);
+});
+
+// Reload page, offered once a refusal's 15 s are up, with a save under way
+// from another document: "first", still on the host's books, or "third", a
+// further page the frame moved to.
+for (const [name, status, writer, answers, outcome, reloadsAfter] of [
+  ["reloads once the save is saved", 409, "third", false, { ok: true, status: 200 }, 1],
+  ["is dropped when the save is refused", 409, "third", false, { ok: false, status: 409 }, 0],
+  ["survives an answer naming the same refused document", 401, "first", true, { ok: true, status: 200 }, 1]
+]) {
+  test(`a page reload waiting for saves ${name}`, async () => {
+    const pending = deferred();
+    const page = await loadDetail({ slowCheck: true, responses: [{ ok: false, status }, pending.promise] });
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { byId, postFromFrame, answerCheck, showDocument } = page;
+    await timedOutRefusal(page);
+    if (writer !== "first") showDocument(writer);
+    await postFromFrame(counted("5", "3", writer === "first" ? undefined : writer));
+    await settle();
+
+    await byId("state-changed-reload").click();
+    if (answers) await answerCheck();
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+    assert.equal(reloads, 0, "a save is under way");
+    pending.resolve({ ...outcome, json: async () => ({}) });
+    await settle();
+    assert.equal(reloads, reloadsAfter);
+  });
+}
+
+test("a refusal for a document the host has not seen asks the frame at once", async () => {
+  const { byId, postFromFrame, showDocument } = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  showDocument("second");
+  await postFromFrame(counted("4", "3", "second"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false, "the frame says it shows the refused document");
 });
 
 test("a late rejection from a retired frame cannot block edits in the new one", async () => {
   const pending = deferred();
-  const { api, frame, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
+  const { api, loadDocument, postFromFrame, byId } = await loadDetail({ responses: [pending.promise] });
   await postFromFrame(stateWrite("water", "4"));
-  await frame.dispatchEvent({ type: "load" });
+  await loadDocument("second");
+  await postFromFrame(stateWrite("water", "6", "second"));
   pending.resolve({ ok: false, status: 409 });
   await settle();
   assert.equal(byId("state-changed-banner").hidden, true);
-  await postFromFrame(stateWrite("water", "6"));
   assert.equal(api.calls.filter(call => call.method === "PUT").length, 2);
 });
+
+// Exh-3qkq. Only the server's refusal means the data changed under the frame.
+// A phone drops requests as the app is put away and reopened, and a deploy
+// answers 502 for a moment; neither says anything about the saved data.
+const dropped = () => ({ then(_resolve, reject) { reject(new TypeError("Load failed")); } });
+const never = () => new Promise(() => {});
+const puts = (api) => api.calls.filter(call => call.method === "PUT");
+const counted = (value, expected, document) => ({ ...stateWrite("water", value, document), version: 3, expected: { value: expected } });
+const STILL_SAVING = "Still saving your edits…";
+
+for (const [name, failure] of [
+  ["a dropped connection", dropped],
+  ["a server error", () => ({ ok: false, status: 502 })],
+  ["a request to slow down", () => ({ ok: false, status: 429 })]
+]) {
+  test(`${name} sends the same write again instead of holding it as a conflict`, async () => {
+    const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [failure()] });
+    await postFromFrame(counted("4", "3"));
+    await settle();
+    assert.equal(puts(api).length, 1);
+    assert.equal(byId("state-changed-banner").hidden, true);
+
+    await advance(1000);
+    assert.equal(puts(api).length, 2);
+    assert.equal(puts(api)[1].body, puts(api)[0].body, "the repeat names the same predecessor and the same edit");
+    assert.match(JSON.parse(puts(api)[0].body).write, /^[0-9a-f]{32}$/);
+
+    await postFromFrame(counted("5", "4"));
+    await settle();
+    assert.equal(puts(api).length, 3, "later edits keep saving");
+    assert.notEqual(JSON.parse(puts(api)[2].body).write, JSON.parse(puts(api)[0].body).write, "each edit has its own name");
+    assert.equal(byId("state-changed-banner").hidden, true);
+  });
+}
+
+test("edits made while a write is being retried wait behind it", async () => {
+  const { api, advance, postFromFrame } = await loadDetail({ responses: [dropped()] });
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await settle();
+  assert.equal(puts(api).length, 1, "the second edit assumes the first saved");
+
+  await advance(1000);
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "5"]);
+});
+
+test("an attempt with no answer gives way to the next one", async () => {
+  const { api, advance, postFromFrame } = await loadDetail({ responses: [never()] });
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await settle();
+  assert.equal(puts(api).length, 1);
+
+  await advance(15000);
+  assert.ok(puts(api)[0].signal.aborted, "the unanswered request is let go");
+  await advance(1000);
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "5"]);
+});
+
+test("a write that has not saved after a few seconds says so, in its own line, until it saves", async () => {
+  const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [dropped(), dropped(), dropped()] });
+  const saving = byId("state-save-status");
+  byId("al-status").textContent = "Approval couldn’t be saved.";
+  await postFromFrame(counted("4", "3"));
+  await advance(1000);
+  assert.equal(saving.textContent, "", "a lost request usually saves on the next try, unseen");
+
+  await advance(2000);
+  assert.equal(saving.textContent, STILL_SAVING);
+  assert.equal(byId("state-changed-banner").hidden, true);
+
+  await advance(4000);
+  assert.equal(puts(api).length, 4);
+  assert.equal(saving.textContent, "");
+  assert.equal(byId("al-status").textContent, "Approval couldn’t be saved.", "the page's other status is left alone");
+});
+
+test("a slow first attempt says so too", async () => {
+  const answer = deferred();
+  const { advance, byId, postFromFrame } = await loadDetail({ responses: [answer.promise] });
+  await postFromFrame(counted("4", "3"));
+  await advance(3000);
+  assert.equal(byId("state-save-status").textContent, STILL_SAVING);
+
+  answer.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(byId("state-save-status").textContent, "");
+});
+
+// The frame's own load event comes after the writes an artifact makes while it
+// starts, and must not drop them, reorder them, or let a resync overtake them.
+test("writes made while the frame loads keep their order through its load event", async () => {
+  const first = deferred();
+  const { api, frame, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+  const reads = () => api.calls.filter(call => call.method === "GET" && call.path === STATE_URL).length;
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await frame.dispatchEvent({ type: "load" });
+  await postFromFrame(counted("6", "5"));
+  await settle();
+  assert.equal(puts(api).length, 1, "the rest wait for the first");
+  assert.equal(reads(), 0, "no resync overtakes a write on its way");
+
+  first.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "5", "6"]);
+  assert.equal(reads(), 1, "the resync the load asked for runs once they have saved");
+  assert.equal(byId("state-changed-banner").hidden, true);
+});
+
+test("a replaced frame's last edit is still saved, before the new frame's", async () => {
+  const { api, advance, loadDocument, byId, postFromFrame } = await loadDetail({ responses: [dropped()] });
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  await loadDocument("second");
+  await postFromFrame(counted("9", "4", "second"));
+  await settle();
+  assert.equal(puts(api).length, 1);
+
+  await advance(1000);
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "4", "9"]);
+  assert.equal(byId("state-changed-banner").hidden, true);
+});
+
+test("a replaced frame's refusal drops its own later edits but not the new frame's", async () => {
+  const first = deferred();
+  const { api, loadDocument, byId, postFromFrame } = await loadDetail({ responses: [first.promise] });
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await loadDocument("second");
+  await postFromFrame(counted("9", "3", "second"));
+  first.resolve({ ok: false, status: 409 });
+  await settle();
+  assert.deepEqual(puts(api).map(call => JSON.parse(call.body).value), ["4", "9"],
+    "the old document's second edit assumed its first saved");
+  assert.equal(byId("state-changed-banner").hidden, true, "the hold belongs to the document on screen");
+});
+
+// The load event of the document that was refused is not a new document.
+for (const [when, refuseFirst] of [["after", false], ["before", true]]) {
+  test(`a refusal that arrives ${when} the frame's own load event still holds its edits`, async () => {
+    const first = deferred();
+    const { api, byId, postFromFrame, loadDocument } = await loadDetail({ responses: [first.promise] });
+    const reads = () => api.calls.filter(call => call.method === "GET" && call.path === STATE_URL).length;
+    await postFromFrame(counted("4", "3"));
+    if (refuseFirst) {
+      first.resolve({ ok: false, status: 409 });
+      await settle();
+    }
+    await loadDocument("first");
+    if (!refuseFirst) {
+      first.resolve({ ok: false, status: 409 });
+      await settle();
+    }
+    assert.equal(byId("state-changed-banner").hidden, false);
+    await postFromFrame(counted("5", "4"));
+    await settle();
+    assert.equal(puts(api).length, 1, "the next edit assumed the refused one saved");
+    assert.equal(reads(), 0, "no resync replaces the edits on screen");
+
+    await loadDocument("second");
+    assert.equal(byId("state-changed-banner").hidden, true, "a new document has the latest data");
+    assert.equal(reads(), 1, "and is brought up to date");
+    await postFromFrame(counted("8", "7", "second"));
+    await settle();
+    assert.equal(puts(api).length, 2);
+  });
+}
+
+// A document is the artifact's own code, so what it says about itself does
+// not move the hold; only the host's check after a load does.
+test("a held document cannot lift its own hold by naming another", async () => {
+  const { api, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  await postFromFrame(counted("5", "4", "invented"));
+  await postFromFrame({ __avState: true, artifactId: ID, document: "other", op: "bogus" });
+  await postFromFrame({ __avStateDocument: true, artifactId: ID, check: 1, document: "unasked" });
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+// Until the frame answers the check, the host does not know the refused
+// document is the one on screen; the document's own sync reply says so.
+test("a refused document is not resynced before its check is answered", async () => {
+  const { api, frame, byId, port, postFromFrame, answerCheck } = await loadDetail({
+    slowCheck: true, responses: [{ ok: false, status: 409 }]
+  });
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, true, "not yet known to be on screen");
+  await frame.dispatchEvent({ type: "load" });
+  await settle();
+  assert.equal(stateReads(api), 0, "the edits on screen are not replaced");
+  assert.deepEqual(port.replies, []);
+
+  await answerCheck();
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+// After a rollback, an open page whose frame reloads gets the older shim.
+test("a write that names no document is not sent, and the page reload is offered", async () => {
+  for (const document of [undefined, "", { name: "x" }, "x".repeat(65)]) {
+    const page = await loadDetail();
+    let reloads = 0;
+    page.window.location.reload = () => { reloads++; };
+    const { api, byId, postFromFrame, loadDocument } = page;
+    await postFromFrame({ ...counted("4", "3"), document });
+    await settle();
+    assert.equal(puts(api).length, 0);
+    assert.equal(byId("state-changed-banner").hidden, false, "the edit is not lost without a word");
+    assert.equal(byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+    await assistiveClick(byId("state-changed-reload"));
+    assert.equal(reloads, 1);
+    await loadDocument("second");
+    assert.equal(byId("state-changed-banner").hidden, true, "a document that names itself saves again");
+  }
+});
+
+for (const held of [true, false]) for (const answers of [true, false]) {
+  test(`a press on the ${held ? "conflict" : "data changed"} banner never discards a document that starts while the preview is fetched${answers ? "" : ", even one yet to say its name"}`, async () => {
+    const page = await loadDetail({ slowCheck: true, responses: held ? [{ ok: false, status: 409 }] : [] });
+    const { frame, window, postFromFrame, byId, answerCheck, startDocument } = page;
+    await answerCheck();
+    mockPreview(page);
+    const original = frame.contentWindow;
+    await postFromFrame(held ? counted("4", "3") : synced(1, false));
+    await settle();
+    assert.equal(byId("state-changed-banner").hidden, false);
+    const pending = deferred();
+    const fetch = window.apiFetch;
+    window.apiFetch = async (...args) => {
+      await pending.promise;
+      return fetch(...args);
+    };
+    const reloading = assistiveClick(byId("state-changed-reload"));
+    await startDocument("second");
+    if (answers) await answerCheck();
+    pending.resolve();
+    await reloading;
+    await settle();
+    assert.equal(frame.contentWindow, original);
+  });
+}
+
+test("a hold for a session that ended reloads the page, since the frame cannot", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 401 }] });
+  let reloads = 0;
+  page.window.location.reload = () => { reloads++; };
+  const { frame } = page;
+  const src = frame.src;
+  await page.postFromFrame(counted("4", "3"));
+  await settle();
+  assert.equal(page.byId("state-changed-banner").hidden, false);
+  assert.equal(page.byId("state-changed-reload-label").textContent, msg("detail.state.reloadPage"));
+  await page.byId("state-changed-reload").click();
+  assert.equal(reloads, 1);
+  assert.equal(frame.src, src);
+
+  await page.document.dispatchEvent({ type: "exhibit:preview-replacing" });
+  assert.equal(page.byId("state-changed-reload-label").textContent, "", "a later hold's button reloads the artifact again");
+});
+
+test("a reload replaces the held document, and its late refusals hold nothing", async () => {
+  const page = await loadDetail({ responses: [{ ok: false, status: 409 }] });
+  const { document, byId, postFromFrame, api } = page;
+  await postFromFrame(counted("4", "3"));
+  await settle();
+  assert.equal(byId("state-changed-banner").hidden, false);
+  await document.dispatchEvent({ type: "exhibit:preview-replacing" });
+  assert.equal(byId("state-changed-banner").hidden, true);
+  await postFromFrame(counted("5", "4"));
+  await settle();
+  assert.equal(puts(api).length, 1, "the refused document's edits are still dropped");
+});
+
+// Asleep, a phone's monotonic clock may stand still while its wall clock moves
+// on; a wall clock can be set back while the monotonic one moves on.
+for (const [name, asleep, setBack] of [["while asleep", true, false], ["with the clock set back", false, true]]) {
+  test(`an edit not saved within a day ${name} is held, since the server may no longer know it`, async () => {
+    let wall = Date.UTC(2026, 0, 1), monotonic = 0;
+    class Clock extends Date { static now() { return wall; } }
+    const { api, advance, byId, postFromFrame } = await loadDetail({
+      responses: [dropped(), dropped()],
+      globals: { Date: Clock, performance: { now: () => monotonic } }
+    });
+    await postFromFrame(counted("4", "3"));
+    await advance(1000);
+    assert.equal(puts(api).length, 2, "an ordinary retry");
+    const day = 24 * 60 * 60 * 1000;
+    if (asleep) wall += day;
+    if (setBack) { wall -= 60 * 60 * 1000; monotonic += day; }
+    await advance(2000);
+    assert.equal(puts(api).length, 2, "it is not sent again");
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}
+
+test("an edit that names no predecessor is sent once, never repeated", async () => {
+  const { api, advance, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status: 502 }] });
+  await postFromFrame({ __avState: true, artifactId: ID, document: "first", op: "clear" });
+  await advance(16000);
+  assert.equal(api.calls.filter(call => call.method === "DELETE").length, 1);
+  assert.equal(byId("state-changed-banner").hidden, false);
+});
+
+test("writes queued behind a slow one say so, counted from when they were made", async () => {
+  const first = deferred();
+  const second = deferred();
+  const { advance, byId, postFromFrame } = await loadDetail({ responses: [first.promise, second.promise] });
+  const saving = byId("state-save-status");
+  await postFromFrame(counted("4", "3"));
+  await postFromFrame(counted("5", "4"));
+  await advance(5000);
+  assert.equal(saving.textContent, STILL_SAVING);
+
+  first.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(saving.textContent, STILL_SAVING, "the second edit has waited five seconds too");
+  second.resolve({ ok: true, status: 204 });
+  await settle();
+  assert.equal(saving.textContent, "");
+});
+
+for (const status of [401, 403, 409]) {
+  test(`a ${status} refusal still holds the edits until reload`, async () => {
+    const { api, byId, postFromFrame } = await loadDetail({ responses: [{ ok: false, status }] });
+    await postFromFrame(counted("4", "3"));
+    await settle();
+    await postFromFrame(counted("5", "4"));
+    await settle();
+    assert.equal(puts(api).length, 1);
+    assert.equal(byId("state-changed-banner").hidden, false);
+  });
+}

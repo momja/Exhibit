@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/messages"
@@ -71,11 +74,22 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 	}
 
 	s, err := ro.cfg.Agent.Create(r.Context(), opts)
+	if errors.Is(err, agent.ErrThemeUpdateRunning) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.artifactAgent.themeUpdateRunning"))
+		return
+	}
 	if err != nil {
 		writeAgentCreateError(w, r, "create artifact agent session", err)
 		return
 	}
-	if err := s.Prompt(r.Context(), prompt, nil, nil, ""); err != nil {
+	promptCtx := r.Context()
+	if action == updateThemesAction {
+		// Other pages can already see this job and say that leaving is safe, so
+		// the page that started it must not cancel it by leaving. Prompt has
+		// its own time limit.
+		promptCtx = context.WithoutCancel(promptCtx)
+	}
+	if err := s.Prompt(promptCtx, prompt, nil, nil, ""); err != nil {
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)
@@ -98,6 +112,23 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 	slog.InfoContext(r.Context(), "artifact settings agent started",
 		slog.String("artifact_id", id), slog.String("session_id", s.ID))
 	writeJSON(w, http.StatusAccepted, map[string]any{"session_id": s.ID, "stream_id": s.StreamID, "sse_ticket": ticket})
+}
+
+// themeUpdateJob names the running theme update a settings page can follow.
+type themeUpdateJob struct {
+	SessionID, StreamID string
+	ElapsedMS           int64
+}
+
+func (ro *Router) runningThemeUpdate(ownerID int64, artifactID string) *themeUpdateJob {
+	if ro.cfg.Agent == nil {
+		return nil
+	}
+	s := ro.cfg.Agent.RunningThemeUpdate(ownerID, artifactID)
+	if s == nil {
+		return nil
+	}
+	return &themeUpdateJob{SessionID: s.ID, StreamID: s.StreamID, ElapsedMS: time.Since(s.StartedAt).Milliseconds()}
 }
 
 // All background actions use the same agent configuration and availability hint.

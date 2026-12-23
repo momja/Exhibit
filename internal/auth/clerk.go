@@ -15,6 +15,8 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2/jwks"
 	"github.com/clerk/clerk-sdk-go/v2/session"
 	"github.com/clerk/clerk-sdk-go/v2/user"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // Clerk verifies hosted browser sessions. Self-hosted OIDC and password logins
@@ -96,6 +98,15 @@ func newClerk(publishableKey, appOrigin string, config *clerk.ClientConfig) (*Cl
 	return c, nil
 }
 
+// SessionUserHeader names the Clerk user a request is sent as: the user the
+// server rendered the page for (clerk.tmpl's clerk-session-user), or, on a
+// page rendered for nobody, the user whose cookie the first attempt carried.
+// The page's API client (web/gallery/api.js) sends it, including on a request
+// it sends again after renewing a session that lapsed while the page was put
+// away (Exh-3qkq). If the session belongs to someone else, or to no one, the
+// request is refused before any handler runs.
+const SessionUserHeader = "X-Exhibit-Session-User"
+
 // Middleware leaves unauthenticated requests to Exhibit's existing route gates.
 // Invalid/expired cookies follow the same path: a page's gate offers them the
 // handshake first (HandshakeRedirect), and otherwise the login page, which
@@ -104,6 +115,10 @@ func newClerk(publishableKey, appOrigin string, config *clerk.ClientConfig) (*Cl
 func (c *Clerk) Middleware(next http.Handler) http.Handler {
 	verified := c.middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c.completeHandshake(w, r) {
+			return
+		}
+		if sender := r.Header.Get(SessionUserHeader); sender != "" && c.Subject(r) != "clerk:"+sender {
+			http.Error(w, messages.Text(messages.EnglishUS, "server.api.auth.sessionChanged"), http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
