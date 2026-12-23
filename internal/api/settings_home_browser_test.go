@@ -531,3 +531,29 @@ func TestKeepEditingThirdWidgetValueSavesBrowser(t *testing.T) {
 	require.Contains(t, serverHomeBody(t, r, id), "Mine items", "the kept draft, not the third value, is what the server holds")
 	require.NotContains(t, serverHomeBody(t, r, id), "Theirs items")
 }
+
+// The restored Home Screen copy fits a 320px phone: the intro, the
+// generation note, the layout instruction and the definition note
+// all read whole, with no sideways overflow, and the layout flow
+// leads to the Edit JSON disclosure that carries the last of them.
+func TestHomeCopyAt320Browser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	r.cfg.Agent = &agent.Manager{} // presence only: the allowance note renders
+	enablePlatformMode(r)
+	id := createArtifact(t, r, map[string]any{"title": "Copy at 320", "body": "<html><body><p>x</p></body></html>"})
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+	openEdit(t, tab, appURL, id, "#home-screen", 320)
+	page.wait(`!!document.querySelector('[data-home-editor-target="choices"]') && !document.querySelector('[data-home-editor-target="choices"]').hidden`)
+	require.Contains(t, page.text(`[data-home-editor-target="choices"]`), "Show saved data on your iPhone or iPad Home Screen. Your gallery glance stays separate.")
+	require.Contains(t, page.text(`[data-home-editor-target="generation"]`), "Creates the saved widget and may use your agent allowance.")
+	page.eval(`document.querySelector('[data-action="home-editor#chooseLayout"]').click()`)
+	page.wait(`!document.querySelector('[data-home-editor-target="starterRow"]').hidden`)
+	require.Contains(t, page.text(`[data-home-editor-target="starterRow"]`), "Choose a layout, then select Edit JSON to match your data keys.")
+	page.eval(`document.querySelector('[data-action="home-editor#insert"]').click()`)
+	page.wait(`!document.querySelector('[data-home-editor-target="definitionDetails"]').hidden && !document.querySelector('[data-home-editor-target="definitionDetails"]').open`)
+	require.Contains(t, page.text(`[data-home-editor-target="definitionDetails"]`), "Edit JSON")
+	page.eval(`document.querySelector('[data-home-editor-target="definitionDetails"]').open = true`)
+	require.Contains(t, page.text(`#home-help`), "Use schema 1 with small, medium, large and extraLarge layouts. Location, AI and external writes require the full artifact.")
+	require.LessOrEqual(t, page.evalString(`String(document.documentElement.scrollWidth)`), "320", "no horizontal overflow at 320")
+}

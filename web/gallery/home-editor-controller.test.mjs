@@ -389,7 +389,7 @@ test('adopt never overwrites the unavailable-agent explanation; it only swaps al
   controller.adopt({ body: '{"title":"T"}', compatible: true, source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4 });
   assert.equal(note.textContent, 'The agent changes only the saved widget and may use your allowance.', 'with an agent, the saved-widget allowance note swaps in');
   controller.adopt({ body: '', compatible: true, source_revision: 'r1', home_widget_revision: 'w3', head_seq: 5 });
-  assert.equal(note.textContent, 'May use your agent allowance.', 'and the empty-widget note swaps back');
+  assert.equal(note.textContent, 'Creates the saved widget and may use your agent allowance.', 'and the empty-widget note swaps back');
 });
 
 test('a Home conflict after reverting to the old text stays outstanding until the owner chooses', async () => {

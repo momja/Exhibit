@@ -4280,7 +4280,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the text area holding the widget’s JSON."
   },
   "templates.home.definitionHelp": {
-    "message": "Use schema 1 and include all four layouts: small, medium, large and extraLarge.",
+    "message": "Use schema 1 with small, medium, large and extraLarge layouts. Location, AI and external writes require the full artifact.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help under the text area. small, medium, large and extraLarge are JSON names; keep them as they are."
   },
   "templates.home.delete": {
@@ -4312,7 +4312,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Follows a sentence explaining why the AI agent cannot write the widget."
   },
   "templates.home.editorIntro": {
-    "message": "Show saved data on your iPhone or iPad Home Screen.",
+    "message": "Show saved data on your iPhone or iPad Home Screen. Your gallery glance stays separate.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the library. A glance is the read-only preview on a gallery card."
   },
   "templates.home.editorTitle": {
@@ -4324,7 +4324,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
   },
   "templates.home.generateNote": {
-    "message": "May use your agent allowance.",
+    "message": "Creates the saved widget and may use your agent allowance.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the Generate button. The allowance is the person’s spending limit for the AI agent."
   },
   "templates.home.generateNoteSaved": {
@@ -4352,7 +4352,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that keeps the person’s unsaved changes."
   },
   "templates.home.layoutHelp": {
-    "message": "After choosing, edit the JSON to match your saved data's keys.",
+    "message": "Choose a layout, then select Edit JSON to match your data keys.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help beside the example layouts."
   },
   "templates.home.manageSchedules": {

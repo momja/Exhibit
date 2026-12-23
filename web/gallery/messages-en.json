@@ -2490,7 +2490,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
   },
   "home.editor.generateNote": {
-    "message": "May use your agent allowance.",
+    "message": "Creates the saved widget and may use your agent allowance.",
     "description": "In the Home Screen section of the artifact settings page, the note beside the agent generation controls when the artifact has no Home Screen widget yet."
   },
   "home.editor.generateNoteSaved": {
