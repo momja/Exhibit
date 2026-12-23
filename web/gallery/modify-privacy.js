@@ -1,4 +1,5 @@
 import { modalFor } from './modal.js';
+import { diagnosticsTime } from './modify-diagnostics.js';
 
 /* Private mode in Modify (Exh-uf6a).
  *
@@ -49,6 +50,9 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   const dialog = find('modify-private-dialog');
   const artifactDefault = root?.dataset?.modifyPrivate === 'true';
   let enabled = artifactDefault;
+  // Include startup errors on the first ordinary visit. After a private,
+  // uncertain or different conversation, only later failures can be shared.
+  let diagnosticsStart = artifactDefault ? null : 0;
   let revision = -1;
   let busy = false;
   let held = false;
@@ -62,6 +66,8 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   function render() {
     if (disposed) return;
     const known = !held && !doubted;
+    if (!known || busy || enabled) diagnosticsStart = null;
+    else diagnosticsStart ??= diagnosticsTime();
     const shown = known && enabled;
     button?.setAttribute?.('aria-pressed', known ? String(enabled) : 'mixed');
     button?.setAttribute?.('aria-busy', String(busy || held));
@@ -127,6 +133,8 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   function settle(value, at) {
     if (disposed || typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
+    // A gap may span switching Private on and back off in another tab.
+    if (at > revision + 1) diagnosticsStart = null;
     enabled = value;
     revision = at;
     held = false;
@@ -141,6 +149,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     held = false;
     doubted = false;
     enabled = artifactDefault;
+    diagnosticsStart = null;
     revision = -1;
     show(value, at);
     render();
@@ -155,6 +164,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     get busy() { return busy; },
     get doubted() { return doubted; },
     get intended() { return busy ? target : doubted || enabled; },
+    diagnosticsSince(at) { return !disposed && revision >= 0 && at === revision ? diagnosticsStart : null; },
     show,
     settle,
     adopt,

@@ -1760,16 +1760,26 @@ the journal. The owner can keep it from agents, as the artifact's default
 session's choice, which overrides the default either way).
 
 The wall is the API, not the tools. After the route policy above,
-`serveAgentGrant` refuses `/api/artifacts/{id}/state` and
-`/api/artifacts/{id}/actions` — every method — to any agent credential while
+`serveAgentGrant` refuses `/api/artifacts/{id}/state`,
+`/api/artifacts/{id}/actions` and `/api/artifacts/{id}/agent-diagnostics`
+on every method to any agent credential while
 the data is private: Pi sessions, background document jobs, MCP grants and
 mobile sessions alike. The refusal is a 403 with `code: "agent_state_private"`
 (or the route policy's plain 403, for a credential whose scope already
 excludes the route), decided before a handler runs, so nothing is read and
 nothing is written. A choice made while the artifact's setting is being read
 wins over the setting read, so a check never combines an old choice with a
-new setting. The
-route match is exact: the two sub-resources, and nothing longer.
+new setting. The route match is exact for those three sub-resources.
+
+Even the presence of a preview error can reflect saved data. A diagnostics
+read requires the live process's Modify grant and a matching turn on the
+owner page. It uses the page's viewer channel, a one-use request ID and the
+process stream ID. The frame gets only the public artifact ID and a reply
+port. The host rebuilds the report from enumerated categories and numbers.
+The API accepts only that bounded shape and rechecks privacy before returning
+it. A change cancels the outstanding read, and the page excludes failures
+recorded before sharing resumed. As with other artifact output, the model
+must treat even permitted reports as untrusted data.
 
 Neither control is reachable by an agent:
 

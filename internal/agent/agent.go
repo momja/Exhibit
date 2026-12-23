@@ -936,6 +936,7 @@ type Session struct {
 	backlogBytes        int
 	settledTranscript   TranscriptSnapshot
 	pending             map[string]chan rpcResponse
+	diagnostics         *diagnosticsRequest
 	interactions        map[string]Interaction
 	decisionGate        chan struct{} // admission/commit gate; acquired with context
 	aborting            bool
@@ -1043,6 +1044,7 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 	s.writeMu.Lock()
 	s.mu.Lock()
 	s.grant.SetStatePrivate(private)
+	s.finishDiagnosticsLocked(nil)
 	s.claimPreparationLocked()
 	s.privacyRevision++
 	revision := s.privacyRevision
@@ -1063,6 +1065,7 @@ func (s *Session) artifactStatePrivateChanged(artifactDefault func() (bool, erro
 		s.mu.Unlock()
 		return
 	}
+	s.finishDiagnosticsLocked(nil)
 	s.privacyRevision++
 	revision := s.privacyRevision
 	s.mu.Unlock()
@@ -1524,6 +1527,7 @@ func (s *Session) Abort(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.aborting = true
+	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
@@ -1718,6 +1722,7 @@ func (s *Session) handleLine(line []byte) {
 	case "agent_settled":
 		s.expireInteractions("")
 		s.mu.Lock()
+		s.finishDiagnosticsLocked(nil)
 		s.streaming = false
 		s.settled = true
 		s.lastActive = time.Now()
@@ -2069,6 +2074,7 @@ func (s *Session) kill() {
 func (s *Session) markStopping() {
 	s.mu.Lock()
 	s.stopping = true
+	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()

@@ -1578,5 +1578,9 @@ console.log(JSON.stringify({ listeners: Object.keys(listeners).length, posted: p
 // injectPreamble renders the preamble for an app-hosted frame whose viewer owns
 // the artifact.
 func injectPreamble(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, versionSeq ...int) string {
-	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", "", versionSeq...)
+	var preview previewDocument
+	if len(versionSeq) > 0 {
+		preview.version = versionSeq[0]
+	}
+	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", preview)
 }

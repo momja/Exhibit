@@ -4,6 +4,7 @@
 package render
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"encoding/json"
@@ -769,8 +770,16 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		strings.Contains(body, "exhibit-actions") && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID) {
 		actionBridge = strings.Replace(actionBridgeScript, "%SHARED_STATE%", strconv.FormatBool(a.ShareStateMode == store.ShareStateShared), 1)
 	}
-	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, actionBridge, artifactChannel, a.VersionSeq)
-	if rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == "" {
+	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
+	preview := previewDocument{channel: artifactChannel, version: a.VersionSeq}
+	if ownerView && !widget && !versionView && !doc.publicShare {
+		preview.extraLines = strings.Count(body, "\n") - bytes.Count(bodyBytes, []byte{'\n'})
+		if relay {
+			preview.extraLines += 1 + strings.Count(relayJS, "\n")
+		}
+	}
+	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, actionBridge, preview)
+	if relay {
 		out = injectRelay(out, rd.cfg.AppOrigin, a.ID, allowed)
 	}
 	if doc.headMeta != "" && !doc.attribution {
@@ -2947,10 +2956,10 @@ const widgetHealthScript = `<script>
 // requests at all. It also leaves out the bridges and the element picker, and
 // native unsupported APIs reject under browser policy instead of awaiting a
 // reply.
-func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, actionBridge, artifactChannel string, versionSeq ...int) string {
+func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, actionBridge string, preview previewDocument) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {
-		channel, _ := json.Marshal(artifactChannel)
+		channel, _ := json.Marshal(preview.channel)
 		bridges += strings.Replace(aiBridgeScript, "%ARTIFACT_CHANNEL%", string(channel), 1)
 		if !versionView {
 			bridges += previewReadyScript
@@ -2999,10 +3008,8 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	if widget {
 		bridges = ""
 	}
-	version := 0
-	if len(versionSeq) > 0 {
-		version = versionSeq[0]
-	}
+	version := preview.version
+	capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
 	// The unavailable window.exhibit.ai stand-in goes in every render, before
 	// the bridges, which replace it where a host can serve calls (Exh-zue3).
 	shim := fmt.Sprintf(shimTemplate, artifactID, version, appOrigin, widget, anonymous, versionView, allowedJSON, blockedJSON, stateJSON, standin.Script, bridges)
@@ -3023,7 +3030,6 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		// but no Modify), an anonymous visitor, a widget and a version view all
 		// have no Modify UI and no head sequence to mark against, so they carry
 		// the picker without the capture branch.
-		capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
 		shim += "\n" + snippetScript(appOrigin, capture, version)
 	}
 
@@ -3037,6 +3043,9 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	// *authority* — the capability bridges — and resolving an artifact's own
 	// payload grants none.
 	shim += "\n" + assetManifestScript(assetManifest)
+	if capture {
+		shim += preview.diagnosticsScript(appOrigin, artifactID, shim)
+	}
 
 	return prependToHead(body, shim)
 }

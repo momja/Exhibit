@@ -1925,7 +1925,7 @@
     "description": "Option of the Agents › Saved data setting: no agent may read or change this artifact's saved data."
   },
   "templates.edit.agentSavedDataHint": {
-    "message": "Private keeps this artifact’s saved data from agents. Modify, connected agents and widget generation can still change its code, but cannot read or change its data. In Modify you can turn this off for one conversation.",
+    "message": "Private keeps agents from reading or changing this artifact’s saved data. They can still change its code. Private also hides preview errors from Modify. You can turn it off for one conversation.",
     "description": "Help under the Agents › Saved data setting on the edit page, explaining what Private does. Modify is the feature name of the built-in agent chat."
   },
   "templates.edit.allowAny": {
@@ -2717,11 +2717,11 @@
     "description": "Accessible name of the toggle button in Modify's bar that keeps the artifact's saved data from the agent. Modify is the built-in agent chat."
   },
   "templates.modify.privateTitle": {
-    "message": "Private: keep saved data from the agent",
+    "message": "Private: keep saved data and preview errors from the agent",
     "description": "Tooltip of the Private toggle in Modify's bar: while on, the agent cannot read or change the artifact's saved data."
   },
   "templates.modify.privateNote": {
-    "message": "Private: the agent can’t read or change this artifact’s saved data.",
+    "message": "Private: the agent can’t read or change saved data or check preview errors.",
     "description": "Note above the reply field in Modify's conversation while the Private toggle is on."
   },
   "templates.modify.privateAbout": {
@@ -2741,7 +2741,7 @@
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Heading of the first point."
   },
   "templates.modify.privateHiddenCopy": {
-    "message": "The agent can’t read, change or delete it, or run this artifact’s actions. It keeps anything it already read in this conversation.",
+    "message": "The agent can’t read, change or delete it, run this artifact’s actions, or check preview errors. It keeps anything it already read in this conversation.",
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. First point. Actions are changes to saved data that an agent can run."
   },
   "templates.modify.privateSentTitle": {

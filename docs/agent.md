@@ -30,6 +30,7 @@ The single write path is preserved: the agent's only tools are
 or legacy `set_state` / `delete_state` for stored state
 (av-lvi1), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
 (av-fafu), plus `get_selection` for the elements the user picked in the preview,
+`get_diagnostics` for recent failures in a live Modify preview,
 `get_current_time` for the person's local date and time (Exh-yv8y), and
 `ask_user` for questions in the chat —
 all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
@@ -373,7 +374,7 @@ grant to call [named actions](hosted-actions.md) on an approved app. An
 artifact whose saved data is [private](#private-saved-data-exh-uf6a) refuses
 `get_state` and both action tools. Action commits do not create versions. Artifact deletion, version
 history, restore and sharing stay with the owner. Tags, collections and
-asset upload are outside the tool surface. Pi’s `get_selection`,
+asset upload are outside the tool surface. Pi’s `get_selection`, `get_diagnostics`,
 `ask_user` and `request_connection` are specific to the built-in agent.
 External agents declare their access requests when saving the artifact. See [the API](api.md) and [security §5.5](security.md#55-external-agents-the-owners-signed-in-device).
 
@@ -413,7 +414,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
 - **No tool takes an artifact id.** `create_artifact(title, body)`,
   `write_artifact(body[, title])`, `edit_artifact(edits)`, `get_artifact()`, `get_state()`,
   `set_widget(body)`, `edit_widget(edits)`,
-  `get_widget()`, `get_selection()`, `get_current_time()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
+  `get_widget()`, `get_selection()`, `get_diagnostics()`, `get_current_time()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
   different target. The [state tools](#artifact-state-av-lvi1) use the same
   binding. This matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
@@ -677,12 +678,40 @@ the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
 
+### Live preview diagnostics (Exh-nyjz)
+
+When someone reports a problem in Modify, `get_diagnostics()` asks the page
+that sent the current message for a snapshot. Only an owner’s live preview
+keeps a window of up to 20 recent script errors, unhandled promise rejections,
+failed resource loads and content policy violations. It starts before the
+artifact’s scripts, so a failure on first load can still be diagnosed.
+Closing or reloading the frame discards that window. There is no polling.
+
+The result names the preview version, whether it is current, the frame size,
+and failure categories with counts, ages and approximate inline source
+locations where available. The browser omits exception messages, console
+output, URLs, stacks and page content. An empty list means no recent failures
+were reported. An unavailable preview or a stale version cannot confirm a fix.
+
+Private mode blocks the read. When sharing resumes, the page excludes events
+from before it resumed. Results already read can remain in conversation
+history. See [the API](api.md#live-preview-diagnostics-exh-nyjz).
+
+To exercise this locally with the scripted model, open a failing artifact in
+Modify and send “Check preview diagnostics”. Turn Private on and repeat.
+The browser test checks the model inputs and can save review screenshots.
+
+```sh
+EXHIBIT_REVIEW_DIR=/tmp/exhibit-review/diagnostics \
+  go test ./internal/api -run '^TestModifyDiagnosticsBrowser$' -count=1
+```
+
 ### Private saved data (Exh-uf6a)
 
 The owner can keep an artifact's saved data from agents. While it is private,
-every agent credential is refused `/api/artifacts/:id/state` and
-`/api/artifacts/:id/actions`: no read, write, delete, action list or action
-call. Source, widget and versions are unaffected, so an agent can still change
+every agent credential is refused `/api/artifacts/:id/state`,
+`/api/artifacts/:id/actions` and `/api/artifacts/:id/agent-diagnostics`.
+Source, widget and versions are unaffected, so an agent can still change
 the code. The artifact itself and the owner's own pages still read and write
 their data as before.
 
@@ -858,6 +887,7 @@ session needs:
 | `EXHIBIT_TOKEN` | the session's **scoped** credential — not the service token |
 | `EXHIBIT_ARTIFACT_ID` | the session's artifact (empty in create mode) |
 | `EXHIBIT_SELECTION_FILE` | where `get_selection` reads the elements the user picked |
+| `EXHIBIT_MODIFY` | `1` only for browser conversations started on an existing artifact |
 | `EXHIBIT_TIME_ZONE_FILE` | where `get_current_time` reads the IANA time zone the person's browser last reported |
 | `EXHIBIT_SESSION_ID` | this session's id |
 | `EXHIBIT_MAX_BODY_BYTES` | the API's request body limit (`MAX_REQUEST_BODY_BYTES`). Every tool's write checks against it before sending, so an oversized write fails with a message the model can act on instead of an upload the API refuses (av-ombn) |

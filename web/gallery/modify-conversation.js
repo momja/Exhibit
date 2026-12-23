@@ -32,6 +32,7 @@ const TOOL_LABELS = {
   list_connections: msg('modify.conversation.checkingConnections'),
   request_connection: msg('modify.conversation.suggestingConnection'),
   get_selection: msg('modify.conversation.readingSelection'),
+  get_diagnostics: msg('modify.conversation.readingDiagnostics'),
   get_current_time: msg('modify.conversation.checkingTime'),
   get_artifact: msg('modify.conversation.readingArtifactSource'),
   write_artifact: msg('modify.conversation.writingArtifact'),
@@ -202,7 +203,8 @@ export function createTranscript({ messages }) {
     // Private saved data (Exh-uf6a) is the person's own choice, said in their
     // words rather than as the model-facing refusal.
     if (ev.result?.details?.exhibit === 'state_private') {
-      append('notice', msg("modify.conversation.savedDataPrivate"));
+      append('notice', ev.toolName === 'get_diagnostics'
+        ? msg('modify.conversation.diagnosticsPrivate') : msg('modify.conversation.savedDataPrivate'));
       return;
     }
     const detail = ev.result?.content?.[0]?.text;

@@ -632,8 +632,9 @@ artifact's saved data from agents by default. It is a strict boolean, answered
 `network_unrestricted`. The artifact JSON reports it.
 
 While it applies — the default, or a Modify conversation's own choice —
-every agent credential gets 403 on `/api/artifacts/:id/state` and
-`/api/artifacts/:id/actions`, whatever the method. A credential whose scope
+every agent credential gets 403 on `/api/artifacts/:id/state`,
+`/api/artifacts/:id/actions` and `/api/artifacts/:id/agent-diagnostics`,
+whatever the method. A credential whose scope
 already excludes the route (a background job, say) keeps getting that plain
 403; one that could otherwise reach it gets:
 
@@ -829,6 +830,26 @@ when the owner changes the artifact's default and the conversation follows it.
 Every stream opens with that event, without an `id:`, read after the stream
 subscribed, so a page that missed events starts from the current value. A client shows the report
 with the highest revision, so answers and events can arrive in any order. See **Private saved data** under State.
+
+### Live preview diagnostics (Exh-nyjz)
+
+`GET /api/artifacts/:id/agent-diagnostics` requires the exact live browser
+Modify grant for this artifact. During a turn it emits
+`exhibit_diagnostics_requested` with `request_id` and `privacy_revision`
+on the conversation stream. One request can wait at a time, for up to four
+seconds. A missing reply, competing read or absent preview yields
+`{"available":false}`. A reply yields `available: true`, `current` (whether
+the preview version matches the head), and `preview` as below. Private mode
+returns the saved-data refusal before a request or after a privacy change.
+
+Only the owner page driving the turn answers. It sends
+`POST /api/agent/sessions/:id/diagnostics?stream_id=…` with the viewer’s
+`X-Exhibit-State-Channel` and a JSON body of at most 8 KiB. The body carries
+the pending `request_id` and a nullable `preview`. A snapshot contains
+`version`, `width`, `height`, optional `truncated` and up to 20 `events`.
+Each event has a fixed `kind` and `detail`, `count`, `age_ms` and optional
+positive `line` and `column`. A valid answer returns 204. A late or duplicate
+answer returns 404.
 
 ## Artifact AI (experimental, Exh-zue3)
 

@@ -253,6 +253,8 @@ func toolLabel(name string, args map[string]any) string {
 		return messages.Text(loc, "server.agent.tool.erasingState")
 	case "get_selection":
 		return messages.Text(loc, "server.agent.tool.readingSelection")
+	case "get_diagnostics":
+		return messages.Text(loc, "server.agent.tool.readingDiagnostics")
 	case "codemode":
 		return messages.Text(loc, "server.agent.tool.computing")
 	case "get_current_time":
