@@ -42,6 +42,8 @@ async function setup(apiFetch) {
     hasSummaryTarget: true, hasStatusTarget: true, hasPendingTarget: true, hasAccessTarget: true, hasDroppedTarget: true, hasRetryTarget: true,
   });
   controller.connect();
+  // Most scenarios happen with Actions open; hidden-section ones say so.
+  page.document.body.dataset.currentSettingsSection = 'actions-panel';
   controller.summaryTargetConnected(summary);
   return { controller, modify, grants, summary, status, pending, dropped, retry, element, access, page, session };
 }
@@ -179,6 +181,54 @@ test('with no Actions section left to show it in, the dropped notice is the page
   assert.equal(session.editorSaveStatus().notice,
     'Your unapplied access choices were removed because the actions changed.',
     'the notice rides the shared live message, not a hidden node in the vanished section');
+});
+
+test('a grant dropped while Actions is hidden is announced in the header, then beside the heading when Actions opens', async () => {
+  const { controller, grants, dropped, summary, session, page } = await setup();
+  page.document.body.dataset.currentSettingsSection = 'source-panel';
+  grants[1].checked = true;
+  controller.syncPending();
+  grants.splice(1, 1);
+  grants[0].checked = true;
+  controller.summaryTargetConnected(summary);
+  assert.equal(dropped.textContent, '', 'nothing is said in the hidden section');
+  assert.equal(dropped.hidden, true);
+  assert.equal(session.editorSaveStatus().notice, 'An agent is no longer available. Its access choice was removed.',
+    'the header carries the drop while Actions is hidden');
+  page.document.body.dataset.currentSettingsSection = 'actions-panel';
+  controller.onSectionShown({ detail: { id: 'actions-panel', changed: true } });
+  assert.equal(dropped.textContent, 'An agent is no longer available. Its access choice was removed.',
+    'opening Actions shows the notice beside the heading instead of clearing it unseen');
+  assert.equal(dropped.hidden, false);
+  assert.equal(session.editorSaveStatus().notice, '', 'the header copy steps aside once beside the heading');
+});
+
+test('choices dropped for changed code while at the phone index are announced in the header, then beside the heading', async () => {
+  const { controller, modify, dropped, summary, session, page } = await setup();
+  page.document.body.dataset.currentSettingsSection = '';
+  modify.checked = true;
+  controller.syncPending();
+  summary.dataset.source = 'rev2';
+  modify.checked = false;
+  controller.summaryTargetConnected(summary);
+  assert.equal(dropped.hidden, true, 'the index shows no section notice');
+  assert.equal(session.editorSaveStatus().notice, 'Your unapplied access choices were removed because the artifact\'s code changed.');
+  page.document.body.dataset.currentSettingsSection = 'actions-panel';
+  controller.onSectionShown({ detail: { id: 'actions-panel', changed: true } });
+  assert.match(dropped.textContent, /because the artifact's code changed/, 'opening Actions reveals the same notice');
+  assert.equal(session.editorSaveStatus().notice, '');
+});
+
+test('a grant dropped while Actions is showing is said beside the heading only', async () => {
+  const { controller, grants, dropped, summary, session } = await setup();
+  grants[1].checked = true;
+  controller.syncPending();
+  grants.splice(1, 1);
+  grants[0].checked = true;
+  controller.summaryTargetConnected(summary);
+  assert.equal(dropped.hidden, false);
+  assert.equal(dropped.textContent, 'An agent is no longer available. Its access choice was removed.');
+  assert.equal(session.editorSaveStatus().notice, '', 'no header copy duplicates the visible notice');
 });
 
 test('a new pending tick clears the previous approval confirmation', async () => {

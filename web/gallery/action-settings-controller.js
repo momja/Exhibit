@@ -20,7 +20,13 @@ export default class extends Controller {
     // navigation alone says whether this showing is one.
     this.onSectionShown = event => {
       const id = event.detail?.id || null;
-      if (event.detail?.changed !== false) this.clearDroppedNotice();
+      // A drop announced in the header while this section was hidden
+      // moves beside the heading when the section opens: opening
+      // Actions must not clear it before it was ever visible.
+      if (event.detail?.changed !== false) {
+        if (id === 'actions-panel' && this.droppedMessage && !this.droppedBeside) this.showDroppedBeside();
+        else this.clearDroppedNotice();
+      }
       this.clearUnsavedEditsNotice();
       // The failed-refresh reason shows once (header or local): when
       // the header carries it, the local line steps aside.
@@ -255,6 +261,19 @@ export default class extends Controller {
   clearDroppedNotice() {
     if (this.hasDroppedTarget) { this.droppedTarget.textContent = ''; this.droppedTarget.hidden = true; }
     this.droppedDismiss?.();
+    this.droppedDismiss = null;
+    this.droppedMessage = null;
+    this.droppedBeside = false;
+  }
+
+  showDroppedBeside() {
+    if (this.hasDroppedTarget && this.droppedMessage) {
+      this.droppedTarget.textContent = this.droppedMessage;
+      this.droppedTarget.hidden = false;
+    }
+    this.droppedBeside = true;
+    this.droppedDismiss?.();
+    this.droppedDismiss = null;
   }
 
   // Three facts: server choices, pending by control, and any
@@ -312,9 +331,15 @@ export default class extends Controller {
   }
 
   announceDropped(text = msg('actionSettings.choicesDropped')) {
-    // Beside the heading where the choice vanished; the page-level
-    // message carries it only when the section itself is gone.
-    if (this.hasDroppedTarget) { this.droppedTarget.textContent = text; this.droppedTarget.hidden = false; return; }
+    this.droppedMessage = text;
+    // Beside the heading only where the owner can see it now (Actions
+    // showing); while the section is hidden — at Source, or at the
+    // phone index — the header carries it instead, and opening
+    // Actions moves it beside the heading (onSectionShown).
+    if (document.body?.dataset?.currentSettingsSection === 'actions-panel' && this.hasDroppedTarget) {
+      this.showDroppedBeside();
+      return;
+    }
     this.droppedDismiss = announceEditorNotice(text, () => {
       // Navigation has already fallen back from the vanished section:
       // wide it shows the source heading, narrow the index, whose
