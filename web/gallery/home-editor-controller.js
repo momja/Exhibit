@@ -39,7 +39,7 @@ export default class extends Controller {
       isDirty: () => this.dirty(), save: () => this.save(), discard: () => this.discard(),
       saveMessage: () => this.statusTarget.textContent
     });
-    document.body.addEventListener('exhibit:artifact-saved', () => {
+    document.body.addEventListener('jigsmith:artifact-saved', () => {
       if (this.base && this.base.source_revision !== document.getElementById('body')?.dataset.revision) {
         this.clearPreview();
         this.statusTarget.textContent = msg('home.editor.sourceChanged');
@@ -252,7 +252,7 @@ export default class extends Controller {
   }
 
   published() {
-    document.body.dispatchEvent(new CustomEvent('exhibit:home-widget-saved', { detail: { artifactId: this.idValue } }));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:home-widget-saved', { detail: { artifactId: this.idValue } }));
   }
 
   askRemove(event) {

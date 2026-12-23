@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Revoking credentials never releases the restrictions protecting saved data.

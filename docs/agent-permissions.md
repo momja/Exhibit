@@ -7,19 +7,19 @@ opening settings and continuing a conversation confer no permission. A
 person can decline, use Stop, or leave a setting unchanged.
 
 For example, to add a shopping list the agent can check `clipboard` and
-explain what it would copy. Exhibit shows the scope and persistence of
+explain what it would copy. Jigsmith shows the scope and persistence of
 clipboard access separately from the agent's suggestion. **Allow** saves
 just that permission. **Decline** leaves all settings unchanged. The agent
 can offer a selectable list for manual copying instead.
 
 ## Inventory
 
-Automatic behavior below means that Exhibit checks an existing choice or
+Automatic behavior below means that Jigsmith checks an existing choice or
 shows a prompt. It never means that a suggestion grants access. Availability
 depends on the server, viewer, version and browser. An approval can persist
 while the corresponding feature is unavailable.
 
-| Decision | What Exhibit checks automatically | What requires a person |
+| Decision | What Jigsmith checks automatically | What requires a person |
 |---|---|---|
 | Downloads | The frame asks the host to save a file. An existing approval covers later downloads. | The owner can allow `downloads` in Modify, at first use or in **Edit → Permissions**. |
 | Clipboard | One approval covers reading and writing text through the host. Browser gesture and operating system rules still apply. | The owner can allow `clipboard` in Modify, at first use or in Edit. |
@@ -59,7 +59,7 @@ for the remaining runtime requirements.
   Credentials, paths, queries, fragments and wildcards are rejected. Origins
   over 320 bytes are excluded. Unsupported entries on a page set `omitted`
   without returning the rejected destinations. The list excludes historical
-  blocks and runtime reports. For a service request, Exhibit checks that
+  blocks and runtime reports. For a service request, Jigsmith checks that
   the configured provider still matches the service the owner was asked to
   review. A disabled or replaced service contributes no destinations.
   A known destination can be checked directly without enumerating unrelated
@@ -87,7 +87,7 @@ for the remaining runtime requirements.
   in these results. Use a fallback after refusal or cancellation. The same
   live session suppresses duplicate suggestions for a decided target.
 
-The server issues `EXHIBIT_MODIFY=1` only for an original browser edit of
+The server issues `JIGSMITH_MODIFY=1` only for an original browser edit of
 an existing artifact. The two tools are model-only. The API checks the
 exact live grant, owner and artifact independently. A create session stays
 ineligible after its first save. Native sessions, document jobs, library
@@ -95,7 +95,7 @@ grants and other sessions cannot use this inspection route or answer the
 owner's interaction.
 
 The [live interaction](agent-interactions.md) carries an immutable suggestion.
-The browser fetches the card in the owner's session. Exhibit supplies the
+The browser fetches the card in the owner's session. Jigsmith supplies the
 labels, warnings and destination. Approval needs the page's artifact channel,
 the live interaction revision and the review digest shown to that owner.
 The digest binds the process, proposed permission, exact site, source and

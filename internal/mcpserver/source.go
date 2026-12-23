@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/momja/Exhibit/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/mcpapi"
 )
 
 // The core reads these fields from the same version as the source. It uses
@@ -64,20 +64,20 @@ func (t *tools) artifactURL(id, coreURL string) string {
 func (t *tools) receipt(id string, m sourceMetadata, note string, requested *mcpapi.Manifest, expectTheme bool) sourceReceipt {
 	m.ArtifactURL = t.artifactURL(id, m.ArtifactURL)
 	if m.ArtifactURL != "" {
-		note += " Include [Open in Exhibit](" + m.ArtifactURL + ") once for this artifact in your final reply."
+		note += " Include [Open in Jigsmith](" + m.ArtifactURL + ") once for this artifact in your final reply."
 	} else {
-		note += " No public app URL is available. Use the Exhibit library to open this artifact."
+		note += " No public app URL is available. Use the Jigsmith library to open this artifact."
 	}
 	switch {
 	case requested != nil && !m.SetupSupported:
-		note += " This Exhibit core did not confirm setup support. The source was saved. Do not claim requests were queued or repeat the save. Check get_artifact."
+		note += " This Jigsmith core did not confirm setup support. The source was saved. Do not claim requests were queued or repeat the save. Check get_artifact."
 	case (m.SetupSupported && m.Setup == nil) || (requested != nil && m.SetupStatus == nil):
 		note += " The source was saved but setup status is unavailable. Check get_artifact before reporting access."
 	case m.Setup != nil && m.SetupStatus == nil && (m.Setup.AI != nil || len(m.Setup.Connections) != 0):
 		note += " Setup status is unavailable. Check list_connections for this artifact before reporting access."
 	case m.SetupStatus != nil:
 		if m.SetupStatus.NeedsReview {
-			note += " Tell the owner which access still needs review in Exhibit, using setup_status."
+			note += " Tell the owner which access still needs review in Jigsmith, using setup_status."
 		}
 		for _, item := range m.SetupStatus.Items {
 			if item.Status != "approved" && item.Status != "pending" {
@@ -88,7 +88,7 @@ func (t *tools) receipt(id string, m sourceMetadata, note string, requested *mcp
 	}
 	result := sourceReceipt{sourceMetadata: m, Note: note}
 	if expectTheme && m.ThemeMarker != nil && !m.marked() {
-		result.ThemeHint = "No theme marker in the saved HTML. For an ordinary tool, add exhibit-ui-v1 to the html class list and use --ex-* styles. Respect intentional custom designs."
+		result.ThemeHint = "No theme marker in the saved HTML. For an ordinary tool, add jigsmith-ui-v1 to the html class list and use --ex-* styles. Respect intentional custom designs."
 	}
 	return result
 }
@@ -108,7 +108,7 @@ func (t *tools) writeSource(ctx context.Context, method, path string, payload an
 		return saved, refusal(method, path, resp)
 	}
 	if err != nil || resp.Status < 200 || resp.Status > 299 || json.Unmarshal(resp.Body, &saved) != nil || saved.Artifact.SourceRevision == "" {
-		return saved, errors.New("Exhibit did not confirm the save. Use search_artifacts and get_artifact to check the saved version before another create or edit")
+		return saved, errors.New("Jigsmith did not confirm the save. Use search_artifacts and get_artifact to check the saved version before another create or edit")
 	}
 	return saved, nil
 }

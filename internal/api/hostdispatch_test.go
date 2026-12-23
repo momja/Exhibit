@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/rendertoken"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +47,7 @@ func TestHostDispatcherChoosesSurfaceByHost(t *testing.T) {
 		})
 	}
 	h, err := NewHostDispatcher(marker("APP"), marker("RENDER"),
-		"https://exhibit.example.com", "https://artifacts.example.com")
+		"https://jigsmith.example.com", "https://artifacts.example.com")
 	require.NoError(t, err)
 
 	cases := []struct {
@@ -56,12 +56,12 @@ func TestHostDispatcherChoosesSurfaceByHost(t *testing.T) {
 		{"the render origin's host", "artifacts.example.com", "RENDER"},
 		{"render host carrying a port", "artifacts.example.com:443", "RENDER"},
 		{"render host in mixed case", "ArTiFaCtS.Example.COM", "RENDER"},
-		{"the app origin's host", "exhibit.example.com", "APP"},
+		{"the app origin's host", "jigsmith.example.com", "APP"},
 		// Everything unrecognized is the app's, and these three are why. A
 		// platform assigns its own hostname, health checks and probes arrive
 		// by container IP, and an HTTP/1.0 client may send no Host at all.
 		// None of them should be handed the render surface.
-		{"the platform's own hostname", "exhibit-prod.fly.dev", "APP"},
+		{"the platform's own hostname", "jigsmith-prod.fly.dev", "APP"},
 		{"a bare address", "203.0.113.7:8080", "APP"},
 		{"no Host at all", "", "APP"},
 		// Matching is exact, not a suffix: a subdomain of the render host is a
@@ -81,25 +81,25 @@ func TestHostDispatcherRefusesACollapsedBoundary(t *testing.T) {
 	cases := []struct {
 		name, appOrigin, renderOrigin string
 	}{
-		{"one hostname for both", "https://exhibit.example.com", "https://exhibit.example.com"},
+		{"one hostname for both", "https://jigsmith.example.com", "https://jigsmith.example.com"},
 		// Differing only by port is two real origins, and still refused: with
 		// one listener the port cannot distinguish them, so there is no way to
 		// serve both here.
-		{"same host, different port", "https://exhibit.example.com", "https://exhibit.example.com:8443"},
-		{"same host, different scheme", "http://exhibit.example.com", "https://exhibit.example.com"},
-		{"same host, different case", "https://Exhibit.example.com", "https://exhibit.example.com"},
+		{"same host, different port", "https://jigsmith.example.com", "https://jigsmith.example.com:8443"},
+		{"same host, different scheme", "http://jigsmith.example.com", "https://jigsmith.example.com"},
+		{"same host, different case", "https://Jigsmith.example.com", "https://jigsmith.example.com"},
 		// A bare hostname parses as a path with no host, which would leave the
 		// discriminator empty and match nothing — silently sending every
 		// request to the app surface.
-		{"render origin with no scheme", "https://exhibit.example.com", "artifacts.example.com"},
-		{"app origin with no scheme", "exhibit.example.com", "https://artifacts.example.com"},
+		{"render origin with no scheme", "https://jigsmith.example.com", "artifacts.example.com"},
+		{"app origin with no scheme", "jigsmith.example.com", "https://artifacts.example.com"},
 		// Unset is the case a platform deployment actually hits: the committed
 		// fly.toml carries no origins, so a forgotten `fly secrets set` must
 		// stop the boot rather than fall back to localhost.
-		{"render origin unset", "https://exhibit.example.com", ""},
+		{"render origin unset", "https://jigsmith.example.com", ""},
 		{"app origin unset", "", "https://artifacts.example.com"},
 		{"both unset", "", ""},
-		{"origin is only whitespace", "https://exhibit.example.com", "   "},
+		{"origin is only whitespace", "https://jigsmith.example.com", "   "},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

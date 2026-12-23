@@ -8,11 +8,11 @@ import (
 	"os"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -1,7 +1,7 @@
 import SwiftUI
 import WidgetKit
 
-struct ExhibitProvider: AppIntentTimelineProvider {
+struct JigsmithProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> WidgetEntry { WidgetEntry(.sample) }
 
     func snapshot(for configuration: WidgetSelection, in context: Context) async -> WidgetEntry {
@@ -14,7 +14,7 @@ struct ExhibitProvider: AppIntentTimelineProvider {
     }
 }
 
-private struct ExhibitWidgetView: View {
+private struct JigsmithWidgetView: View {
     let entry: WidgetEntry
     @Environment(\.widgetFamily) private var family
     @Environment(\.showsWidgetContainerBackground) private var showsBackground
@@ -32,7 +32,7 @@ private struct ExhibitWidgetView: View {
         }
     }
 
-    private var route: ExhibitRoute { entry.binding.map(ExhibitHome.route) ?? .setup }
+    private var route: JigsmithRoute { entry.binding.map(JigsmithHome.route) ?? .setup }
 
     var body: some View {
         content
@@ -47,15 +47,15 @@ private struct ExhibitWidgetView: View {
         case .sample:
             HomeExample(size: size)
         case .choose:
-            hint("Choose an artifact", message: "Allow one in Exhibit, then use Edit Widget.")
+            hint("Choose an artifact", message: "Allow one in Jigsmith, then use Edit Widget.")
         case .reconnect:
-            hint("Open Exhibit", message: "Reconnect or review this widget.")
+            hint("Open Jigsmith", message: "Reconnect or review this widget.")
         case .hidden:
-            hint("Details hidden", message: "Open Exhibit to view this artifact.")
+            hint("Details hidden", message: "Open Jigsmith to view this artifact.")
         case .unavailable:
-            hint("No recent data", message: "Open Exhibit to refresh.")
+            hint("No recent data", message: "Open Jigsmith to refresh.")
         case .newDay(let zone):
-            hint("\(entry.date, style: .date)", message: "Open Exhibit to load today’s data.")
+            hint("\(entry.date, style: .date)", message: "Open Jigsmith to load today’s data.")
                 .environment(\.timeZone, zone)
         case .value(let value, let notice, let stale):
             HomePanel(value: value, size: size, binding: entry.binding, notice: notice, stale: stale)
@@ -75,7 +75,7 @@ private struct ExhibitWidgetView: View {
 }
 
 @main
-struct ExhibitWidgets: Widget {
+struct JigsmithWidgets: Widget {
     private var families: [WidgetFamily] {
         var sizes: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
         #if compiler(>=6.4)
@@ -85,12 +85,12 @@ struct ExhibitWidgets: Widget {
     }
 
     var body: some WidgetConfiguration {
-        AppIntentConfiguration(kind: ExhibitHome.kind, intent: WidgetSelection.self,
-                               provider: ExhibitProvider()) { entry in
-            ExhibitWidgetView(entry: entry)
+        AppIntentConfiguration(kind: JigsmithHome.kind, intent: WidgetSelection.self,
+                               provider: JigsmithProvider()) { entry in
+            JigsmithWidgetView(entry: entry)
         }
-        .configurationDisplayName("Exhibit")
-        .description("See and update an artifact you choose in Exhibit.")
+        .configurationDisplayName("Jigsmith")
+        .description("See and update an artifact you choose in Jigsmith.")
         .supportedFamilies(families)
     }
 }

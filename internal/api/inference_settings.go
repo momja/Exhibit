@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // The Settings page's "AI in artifacts" panel (Exh-zue3). One place answers

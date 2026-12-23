@@ -16,10 +16,10 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // These checks run the shipped templates/modules against native Chromium
@@ -205,7 +205,7 @@ func TestShareModalBrowser(t *testing.T) {
 				names = append(names, name)
 			}
 			grantTo(t, ro, id, names)
-			b.eval(`document.body.dispatchEvent(new Event('exhibit:shares-changed'))`)
+			b.eval(`document.body.dispatchEvent(new Event('jigsmith:shares-changed'))`)
 			b.wait(`document.querySelectorAll('.share-grant').length===12`)
 			b.eval(`document.getElementById('state-how-it-works').open=true; document.getElementById('share-panel').scrollTop=0`)
 			b.check(`document.querySelector('.share-people-list').clientHeight<=120 && document.querySelector('.share-people-list').scrollHeight>document.querySelector('.share-people-list').clientHeight`)
@@ -390,7 +390,7 @@ func TestDownloadModalBrowser(t *testing.T) {
 			b.dialogCycle("#dl-modal", report, "#dl-block")
 			b.eval(report)
 			checkModalVisuals(t, b.ctx, "#dl-modal")
-			b.check(`document.getElementById('dl-modal').innerText.includes('Exhibit remembers your approval across devices.')`)
+			b.check(`document.getElementById('dl-modal').innerText.includes('Jigsmith remembers your approval across devices.')`)
 			b.capture("Exh-fvzb", width)
 			// A late grant can persist, but cannot download discarded or replaced bytes.
 			b.eval(`window.downloads=[];HTMLAnchorElement.prototype.click=function(){downloads.push(this.download)};window.savedFetch=window.fetch;window.fetch=(url,opts)=>opts?.method==='PATCH'?new Promise(resolve=>window.finishDownload=(ok=true)=>resolve(new Response('{}',{status:ok?200:503}))):savedFetch(url,opts);document.getElementById('dl-allow').click()`)
@@ -423,7 +423,7 @@ func TestClipboardModalBrowser(t *testing.T) {
 			b.dialogCycle("#clip-modal", report, "#clip-block")
 			b.eval(report)
 			checkModalVisuals(t, b.ctx, "#clip-modal")
-			b.check(`document.getElementById('clip-modal').innerText.includes('Exhibit remembers your approval across devices.')`)
+			b.check(`document.getElementById('clip-modal').innerText.includes('Jigsmith remembers your approval across devices.')`)
 			b.capture("Exh-3917", width)
 			b.eval(`window.clipGestures=[];Object.defineProperty(navigator,'clipboard',{value:{readText(){clipGestures.push(navigator.userActivation.isActive);return Promise.resolve('test clipboard')},writeText(){clipGestures.push(navigator.userActivation.isActive);return Promise.resolve()}}});window.savedFetch=window.fetch;window.fetch=(url,opts)=>opts?.method==='PATCH'?new Promise(resolve=>window.finishClip=()=>resolve(new Response('{}',{status:200}))):savedFetch(url,opts);permissionReplies=[]`)
 			b.run(chromedp.Click(chromedp.CSS(`#clip-allow`)))
@@ -585,7 +585,7 @@ func TestPermissionModalStackBrowser(t *testing.T) {
 
 func TestDirectOpenPendingBrowser(t *testing.T) {
 	b, _ := newPermissionViewer(t, 390)
-	b.eval(`window.directResults=[];window.tabs=[];window.open=()=>{const tab={opener:window,location:null,closed:false,close(){this.closed=true}};tabs.push(tab);return tab};document.dispatchEvent(new CustomEvent('exhibit:open-directly',{detail:{trigger:document.getElementById('pip-more'),approve:()=>new Promise(resolve=>window.approveDirect=resolve),resolve:value=>directResults.push(value)}}))`)
+	b.eval(`window.directResults=[];window.tabs=[];window.open=()=>{const tab={opener:window,location:null,closed:false,close(){this.closed=true}};tabs.push(tab);return tab};document.dispatchEvent(new CustomEvent('jigsmith:open-directly',{detail:{trigger:document.getElementById('pip-more'),approve:()=>new Promise(resolve=>window.approveDirect=resolve),resolve:value=>directResults.push(value)}}))`)
 	b.wait(`document.getElementById('direct-open-modal').open`)
 	b.eval(`document.getElementById('direct-open-remember').checked=true`)
 	b.run(chromedp.Click(chromedp.CSS(`#direct-open-confirm`)))
@@ -594,17 +594,17 @@ func TestDirectOpenPendingBrowser(t *testing.T) {
 	b.check(`directResults.length===1 && directResults[0]===false && tabs[0].closed`)
 	b.eval(`approveDirect(true)`)
 	b.run(chromedp.Sleep(30 * time.Millisecond))
-	b.check(`directResults.length===1 && tabs[0].location===null && !document.getElementById('direct-open-modal').open && !Object.keys(localStorage).some(key=>key.startsWith('exhibit:direct-open:'))`)
+	b.check(`directResults.length===1 && tabs[0].location===null && !document.getElementById('direct-open-modal').open && !Object.keys(localStorage).some(key=>key.startsWith('jigsmith:direct-open:'))`)
 	// Disconnection has the same transaction cleanup as cancellation, without
 	// focusing a removed region or leaving a blank tab behind.
-	b.eval(`document.dispatchEvent(new CustomEvent('exhibit:open-directly',{detail:{trigger:document.getElementById('pip-more'),approve:()=>new Promise(resolve=>window.approveRemoved=resolve),resolve:value=>directResults.push(value)}}))`)
+	b.eval(`document.dispatchEvent(new CustomEvent('jigsmith:open-directly',{detail:{trigger:document.getElementById('pip-more'),approve:()=>new Promise(resolve=>window.approveRemoved=resolve),resolve:value=>directResults.push(value)}}))`)
 	b.run(chromedp.Click(chromedp.CSS(`#direct-open-confirm`)))
 	b.wait(`tabs.length===2 && document.getElementById('direct-open-confirm').disabled`)
 	b.eval(`window.removedDirect=document.getElementById('direct-open-modal');removedDirect.remove()`)
 	b.wait(`directResults.length===2 && directResults[1]===false && tabs[1].closed && !removedDirect.open`)
 	b.eval(`approveRemoved(true)`)
 	b.run(chromedp.Sleep(30 * time.Millisecond))
-	b.check(`directResults.length===2 && tabs[1].location===null && !Object.keys(localStorage).some(key=>key.startsWith('exhibit:direct-open:'))`)
+	b.check(`directResults.length===2 && tabs[1].location===null && !Object.keys(localStorage).some(key=>key.startsWith('jigsmith:direct-open:'))`)
 
 }
 

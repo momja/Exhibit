@@ -60,7 +60,7 @@ document.getElementById('share-add-form').requestSubmit()`)
 	b.run(chromedp.KeyEvent(kb.Escape))
 	b.eval(`document.getElementById('share-panel').dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:-1,clientY:-1}));
 document.getElementById('share-close').click();document.getElementById('share-add-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));document.getElementById('share-link-toggle').click()`)
-	b.eval(`document.dispatchEvent(new CustomEvent('exhibit:setup-changed'))`)
+	b.eval(`document.dispatchEvent(new CustomEvent('jigsmith:setup-changed'))`)
 	b.check(`document.getElementById('share-panel').open && shareWrites.length===1`)
 	delayed <- 200
 	b.wait(`!document.getElementById('share-close').disabled && document.getElementById('share-grants').textContent.includes('alice')`)

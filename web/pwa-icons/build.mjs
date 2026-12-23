@@ -1,4 +1,4 @@
-// Rasterizes the flat Exhibit mark (internal/api/logo.svg — the exact SVG
+// Rasterizes the flat Jigsmith mark (internal/api/logo.svg — the exact SVG
 // internal/api/logo.go embeds and inlines as the favicon/header mark) into
 // the PNG sizes the web app manifest and iOS home-screen tags need
 // (av-emh4). One source, two consumers: the Go binary and this build step

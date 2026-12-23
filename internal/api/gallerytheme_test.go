@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/tile"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/tile"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -34,7 +34,7 @@ func TestSharedThemeOnGalleryPages(t *testing.T) {
 		}{{in.cookieTwo, "iris"}, {cookieOne, "folio"}} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.AddCookie(tc.session)
-			req.AddCookie(&http.Cookie{Name: "exhibit_gallery_theme", Value: "studio"})
+			req.AddCookie(&http.Cookie{Name: "jigsmith_gallery_theme", Value: "studio"})
 			w := httptest.NewRecorder()
 			in.ro.ServeHTTP(w, req)
 			require.Equal(t, http.StatusOK, w.Code)
@@ -148,7 +148,7 @@ func TestArtifactSurfacesMatchGallery(t *testing.T) {
 	css := themesCSS(t)
 	for _, look := range store.Looks() {
 		light, dark := galleryPalette(t, css, look)
-		rules := regexp.MustCompile(`:where\(\.exhibit-ui-v1\)\{([^{}]*)\}`).FindAllStringSubmatch(portableui.LookTokens(look), -1)
+		rules := regexp.MustCompile(`:where\(\.jigsmith-ui-v1\)\{([^{}]*)\}`).FindAllStringSubmatch(portableui.LookTokens(look), -1)
 		require.Len(t, rules, 2, "light and dark artifact palettes for %s", look)
 		for i, gallery := range []map[string]string{light, dark} {
 			artifact := map[string]string{}

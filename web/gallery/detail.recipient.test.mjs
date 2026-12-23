@@ -14,7 +14,7 @@
  * The other half is AC#4, and it is the reason the ticket exists rather than a
  * detail of it. A shared artifact is frozen at whatever its owner approved. A
  * recipient cannot widen that and should not be asked to — but if nothing says
- * so, the tool simply does nothing and the visitor learns that Exhibit is
+ * so, the tool simply does nothing and the visitor learns that Jigsmith is
  * flaky. The explanation is the feature, so it is asserted as one.
  *
  * Two layers are exercised, because the claim is held in two places and either
@@ -94,7 +94,7 @@ async function loadDetail({ readOnly, approvals = {} } = {}) {
     apiFetch: api.apiFetch,
     apiStateFetch: api.apiStateFetch,
     apiNavigationCheck: async (_id, url) => ({ ok: true, json: async () => ({ url }) }),
-    // The runtime prompt fires exhibit:capabilities-changed on Allow
+    // The runtime prompt fires jigsmith:capabilities-changed on Allow
     // (av-mf1x); the harness provides the constructor the browser does.
     CustomEvent,
     open: (url) => { opened.push(url); return null; }
@@ -135,7 +135,7 @@ for (const [name, request] of [
     const { document, byId, postFromFrame, api, opened } = await loadOwner();
     await postFromFrame(request());
     assert.equal(byId(name + "-modal").open, true);
-    document.dispatchEvent(new CustomEvent("exhibit:preview-replacing"));
+    document.dispatchEvent(new CustomEvent("jigsmith:preview-replacing"));
     assert.equal(byId(name + "-modal").open, false, "the replacement may never load");
     await byId(name + "-allow").click();
     assert.deepEqual(api.calls, []);

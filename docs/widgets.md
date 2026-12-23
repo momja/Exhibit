@@ -1,11 +1,11 @@
-# Exhibit gallery glances
+# Jigsmith gallery glances
 
 A **glance** (av-fafu) is the read-only HTML preview on an artifact’s gallery card.
 The API and older examples call it a `widget`. An artifact can also have a
 [Home Screen widget](home-widgets.md). Both use the artifact’s saved data.
 Each has its own revision. Editing or removing one leaves the other in place.
 
-<a id="exhibit--artifact-widgets"></a>
+<a id="jigsmith--artifact-widgets"></a>
 
 ![The library with glances](screenshots/av-fafu/01-gallery-widgets.png)
 
@@ -26,7 +26,7 @@ Each has its own revision. Editing or removing one leaves the other in place.
 
 - **Saved data.** A glance reads the same data as its artifact for the
   current viewer (av-q0ub). Read it with `localStorage.getItem` at startup.
-  Exhibit includes the data in the document, so the read is synchronous.
+  Jigsmith includes the data in the document, so the read is synchronous.
 - **Read-only access.** `setItem` changes only the frame’s in-memory cache.
   It cannot change the saved data.
 - **Interaction.** The frame uses `pointer-events: none` and `tabindex="-1"`.
@@ -60,7 +60,7 @@ The artifact and glance editors both use CodeMirror. Each editor starts when
 its `<details>` panel first opens. CodeMirror needs a visible container to
 measure the gutter and place the cursor.
 
-When you choose **Save**, Exhibit saves the artifact first and the glance
+When you choose **Save**, Jigsmith saves the artifact first and the glance
 second. If the second save fails, the editor keeps your edits visible.
 Choose **Remove** to restore the default glance.
 
@@ -77,7 +77,7 @@ The prompt tells the agent to read the artifact and save the glance with
 `edit_artifact` and `edit_widget` for this job.
 
 The request returns a session ID immediately. The editor listens for
-`exhibit_widget_saved` on the session’s event stream. It reads the saved
+`jigsmith_widget_saved` on the session’s event stream. It reads the saved
 HTML, refreshes the preview and closes the session. If you have edited
 the glance during generation, the editor keeps your local changes.
 

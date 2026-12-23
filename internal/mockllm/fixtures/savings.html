@@ -47,7 +47,7 @@ function render() {
     for (const button of document.querySelectorAll('button')) button.disabled = data.deposits.length >= 512;
     last = raw;
   } catch {
-    byID('status').textContent = 'Check the saved log in Exhibit.';
+    byID('status').textContent = 'Check the saved log in Jigsmith.';
     for (const button of document.querySelectorAll('button')) button.disabled = true;
   }
 }

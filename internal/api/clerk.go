@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Only public configuration reaches templates. The secret key stays in auth.Clerk.
@@ -88,7 +88,7 @@ func (ro *Router) renderClerkLogin(w http.ResponseWriter, r *http.Request, mode 
 		Mode    string
 		Next    string
 		Descend bool
-	}{paintedAuthHeader(title), template.URL(exhibitLogoDataURI), ro.clerkView(r), mode, next, descend})
+	}{paintedAuthHeader(title), template.URL(jigsmithLogoDataURI), ro.clerkView(r), mode, next, descend})
 	if err != nil {
 		serverError(w, r, "Clerk login render", err)
 		return

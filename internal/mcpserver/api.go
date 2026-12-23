@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// API is the tools' only way into Exhibit: an authenticated request to the
+// API is the tools' only way into Jigsmith: an authenticated request to the
 // HTTP API, made with the caller's agent grant. Every write
 // therefore takes the single write path a person's edits take, and the API's
 // own scope check (agentScopeAllows) is the boundary, not this package.
@@ -25,9 +25,9 @@ type Response struct {
 	Body   []byte
 }
 
-// HTTPAPI reaches an Exhibit instance over the network with the caller's grant.
+// HTTPAPI reaches a Jigsmith instance over the network with the caller's grant.
 type HTTPAPI struct {
-	// BaseURL is the instance's app origin, e.g. https://exhibit.example.com.
+	// BaseURL is the instance's app origin, e.g. https://jigsmith.example.com.
 	BaseURL string
 	// Token is the owner-issued agent grant.
 	Token  string
@@ -62,7 +62,7 @@ func (h *HTTPAPI) Do(ctx context.Context, method, path string, body any) (*Respo
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("no response from Exhibit (%v); nothing confirms whether it was saved, so read it back before assuming either way", err)
+		return nil, fmt.Errorf("no response from Jigsmith (%v); nothing confirms whether it was saved, so read it back before assuming either way", err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
@@ -70,7 +70,7 @@ func (h *HTTPAPI) Do(ctx context.Context, method, path string, body any) (*Respo
 		return nil, err
 	}
 	if len(data) > maxResponseBytes {
-		return nil, fmt.Errorf("Exhibit response exceeds %d bytes; read the artifact back before assuming whether a write succeeded", maxResponseBytes)
+		return nil, fmt.Errorf("Jigsmith response exceeds %d bytes; read the artifact back before assuming whether a write succeeded", maxResponseBytes)
 	}
 	return &Response{Status: resp.StatusCode, Body: data}, nil
 }

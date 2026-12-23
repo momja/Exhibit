@@ -296,7 +296,7 @@ for (const [period, initialRevision] of [['', 0], [undefined, 0], ['later', 0], 
     const cutoff = period === 'initial' ? first : diagnosticsTime();
     assert.equal(privacy.diagnosticsSince(0), cutoff);
     time.mock.mockImplementation(() => 101_000);
-    h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 0 });
+    h.emit({ type: 'jigsmith_privacy', private_state: false, privacy_revision: 0 });
     assert.equal(privacy.diagnosticsSince(0), cutoff, 'an ordinary stream report keeps the cutoff');
   });
 }
@@ -589,7 +589,7 @@ test('a pending question pauses the run, and the reply goes through the question
   h.echo('Change the heading');
 
   h.questionCards.set('agent-interaction-q1', { querySelector: selector => selector === 'form' || selector === 'legend' ? {} : null });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
   assert.equal(h.lastRun().phase, 'asking');
   assert.deepEqual([...h.lastRun().pending], ['q1']);
@@ -600,7 +600,7 @@ test('a pending question pauses the run, and the reply goes through the question
   // agent-questions-controller.js owns the answer endpoint: it answers the event with a
   // promise for its own POST.
   const asked = [];
-  h.page.document.addEventListener('exhibit:question-message', event => {
+  h.page.document.addEventListener('jigsmith:question-message', event => {
     asked.push(event.detail);
     event.detail.response = Promise.resolve(true);
   });
@@ -614,7 +614,7 @@ test('a pending question pauses the run, and the reply goes through the question
   assert.deepEqual([...asked[0].snippets], [], 'a question reply carries no selection');
   assert.equal(h.api.prompts().length, 1, 'a question reply is not a second prompt');
 
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: false });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: false });
   await h.settle();
   assert.equal(h.lastRun().phase, 'working');
   h.dispose();
@@ -624,10 +624,10 @@ test('a resolved question returns the run to work even before its event arrives'
   const h = await harness();
   await h.session.submit(draft('Change the heading'));
   h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
   assert.equal(h.lastRun().phase, 'asking');
-  await h.page.document.dispatchEvent({ type: 'exhibit:interaction-resolved',
+  await h.page.document.dispatchEvent({ type: 'jigsmith:interaction-resolved',
     detail: { sessionId: 'session-1', requestId: 'q1' } });
   await h.settle();
   assert.equal(h.lastRun().phase, 'working');
@@ -642,11 +642,11 @@ test('a marked request waits while the agent is asking rather than answering for
   await h.session.submit(draft('Change the heading'));
   h.echo('Change the heading');
   h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
 
   const asked = [];
-  h.page.document.addEventListener('exhibit:question-message', event => {
+  h.page.document.addEventListener('jigsmith:question-message', event => {
     asked.push(event.detail);
     event.detail.response = Promise.resolve(true);
   });
@@ -793,7 +793,7 @@ test('the transcript draws the server’s Markdown and every tool step as one qu
   await h.session.submit(draft('Change the heading'));
   h.echo('Change the heading');
   h.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'Editing' },
-    exhibitMessageHTML: '<div><p>Editing</p></div>' });
+    jigsmithMessageHTML: '<div><p>Editing</p></div>' });
   assert.equal(h.swaps.length, 1);
   assert.equal(h.swaps[0].text, '<div><p>Editing</p></div>');
   assert.equal(h.swaps[0].swap, 'innerHTML settle:0');
@@ -835,7 +835,7 @@ test('an unavailable preview is not shown as a successful check', async () => {
   h.echo('check my preview');
   h.emit({ type: 'tool_execution_start', toolCallId: 'read', toolName: 'get_diagnostics', args: {} });
   h.emit({ type: 'tool_execution_end', toolCallId: 'read', isError: false,
-    result: { details: { exhibit: 'diagnostics_unavailable' } } });
+    result: { details: { jigsmith: 'diagnostics_unavailable' } } });
   assert.equal(h.messages().at(-1).textContent, 'Couldn’t reach the live preview');
   assert.equal(h.messages().at(-1).classList.contains('is-done'), false);
   h.dispose();
@@ -851,7 +851,7 @@ test('a repeated tool ID belongs to the new turn, including a Private refusal', 
     h.emit(start);
     h.emit(start); // replayed within this turn
     h.emit({ ...start, type: 'tool_execution_end', isError: outcome === 'state_private',
-      result: { details: { exhibit: outcome } } });
+      result: { details: { jigsmith: outcome } } });
     h.emit({ type: 'agent_settled', ok: true });
   }
   const rows = h.messages().filter(row => row.classList.contains('modify-message-tool'));
@@ -876,7 +876,7 @@ test('only the page with a matching active turn answers a preview query, with pr
     create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1',
       stream_id: 'stream-1', private_state: false, privacy_revision: 0 })
   } });
-  const request = id => h.emit({ type: 'exhibit_diagnostics_requested', request_id: id, privacy_revision: 0 });
+  const request = id => h.emit({ type: 'jigsmith_diagnostics_requested', request_id: id, privacy_revision: 0 });
   await h.session.submit(draft('debug'));
   request('early');
   assert.deepEqual(reads, []);
@@ -888,7 +888,7 @@ test('only the page with a matching active turn answers a preview query, with pr
   assert.equal(h.api.promptBodies()[0].preview, undefined);
   request('pending');
   await h.settle();
-  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  h.emit({ type: 'jigsmith_privacy', private_state: true, privacy_revision: 1 });
   pending.resolve(response);
   request('private');
   await h.settle();
@@ -914,7 +914,7 @@ test('a tab whose identical prompt was refused does not send its own preview', a
   const send = h.session.submit(draft('same prompt'));
   await h.settle();
   h.echo('same prompt');
-  h.emit({ type: 'exhibit_diagnostics_requested', request_id: 'other-tab', privacy_revision: 0 });
+  h.emit({ type: 'jigsmith_diagnostics_requested', request_id: 'other-tab', privacy_revision: 0 });
   await h.settle();
   admission.resolve(json(409));
   await send;
@@ -1043,7 +1043,7 @@ test('a change that gets no answer asks what holds, and says it is unknown only 
   await h.session.setPrivate(false);
   assert.deepEqual(notices(h), [
     'Private mode couldn’t be turned off. The Private button shows what the agent can use. Try again.',
-    'Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.'
+    'Jigsmith couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.'
   ]);
 
   assert.deepEqual(privacy.calls.at(-1), ['doubt'], 'and the page stops claiming either setting');
@@ -1070,12 +1070,12 @@ test('in doubt, a late report asks the server again, and a refused retry is said
   h.api.set('privacy', () => json(403));
   await h.session.setPrivate(true);
   assert.equal(notices(h).length, 2, 'the retry is not silent');
-  assert.match(notices(h).at(-1), /^Exhibit couldn’t confirm whether private mode changed/);
+  assert.match(notices(h).at(-1), /^Jigsmith couldn’t confirm whether private mode changed/);
   assert.equal(privacy.doubted, true, 'a refusal says nothing about the earlier change');
 
   // The report left before the change landed; asked now, the server says off.
   h.api.set('privacyReport', () => json(200, { private_state: false, privacy_revision: 2 }));
-  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  h.emit({ type: 'jigsmith_privacy', private_state: true, privacy_revision: 1 });
   await h.settle();
   assert.deepEqual(privacy.calls.at(-1), ['show', false, 2]);
   assert.ok(!privacy.calls.slice(privacy.calls.findIndex(([name]) => name === 'doubt'))
@@ -1142,7 +1142,7 @@ test('a press keeps its conversation from the moment it is asked for, whatever b
   assert.equal(new URL(h.page.window.location.href).searchParams.get('saved_session'), 'session-1',
     'the change may land before its answer comes back, so a reload comes back to the conversation');
 
-  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  h.emit({ type: 'jigsmith_privacy', private_state: true, privacy_revision: 1 });
   answer.resolve(json(504));
   await changing;
   assert.deepEqual(notices(h), [], 'the stream confirmed the change, so nothing is said though both requests failed');
@@ -1187,7 +1187,7 @@ test('a watching page follows the conversation’s privacy, may protect it, and 
   assert.deepEqual(privacy.calls, [['hold'], ['adopt', true, 3], ['release']],
     'the toggle claims nothing until it hears what that conversation is held to');
 
-  h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 4 });
+  h.emit({ type: 'jigsmith_privacy', private_state: false, privacy_revision: 4 });
   assert.deepEqual(privacy.calls.at(-1), ['show', false, 4], 'a change from another tab reaches this one');
 
   await h.session.setPrivate(true);
@@ -1195,7 +1195,7 @@ test('a watching page follows the conversation’s privacy, may protect it, and 
     'privacy only ever protects, so any page watching may change it');
   assert.deepEqual(privacy.calls.at(-1), ['show', true, 5]);
 
-  h.emit({ type: 'exhibit_session_closed' });
+  h.emit({ type: 'jigsmith_session_closed' });
   await h.settle();
   assert.deepEqual(privacy.calls.at(-1), ['adopt', undefined, undefined], 'no conversation: the artifact’s default again');
   h.dispose();
@@ -1282,9 +1282,9 @@ test('the line that opens a stream says what the conversation is held to', async
   const privacy = privacyStub();
   const h = await harness({ privacy });
   await h.session.submit(draft('Tidy the layout'));
-  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 2 });
+  h.emit({ type: 'jigsmith_privacy', private_state: true, privacy_revision: 2 });
   assert.deepEqual(privacy.calls.at(-1), ['show', true, 2]);
-  h.stream().deliver({ type: 'exhibit_privacy', private_state: false, privacy_revision: 3 }, { id: 4 });
+  h.stream().deliver({ type: 'jigsmith_privacy', private_state: false, privacy_revision: 3 }, { id: 4 });
   assert.deepEqual(privacy.calls.at(-1), ['show', false, 3], 'and a change on the stream, which has an id');
   h.dispose();
 });
@@ -1296,7 +1296,7 @@ test('a private refusal reads as the person’s choice, never as the model’s i
   h.emit({ type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'get_state', args: {} });
   h.emit({ type: 'tool_execution_end', toolCallId: 'call-1', isError: true, result: {
     content: [{ type: 'text', text: 'The owner keeps this artifact’s saved data private from agents. Do not retry.' }],
-    details: { exhibit: 'state_private' }
+    details: { jigsmith: 'state_private' }
   } });
   const kinds = h.messages().map(node => ['tool', 'notice', 'error'].find(kind => node.classList?.contains('modify-message-' + kind)));
   assert.deepEqual(kinds.filter(Boolean), ['tool', 'notice']);
@@ -1424,7 +1424,7 @@ test('a reconnect keeps watching the same run instead of taking it over', async 
 const watchedReply = {
   type: 'message_update',
   assistantMessageEvent: { type: 'text_delta', delta: 'Editing' },
-  exhibitMessageHTML: '<div><p>Editing</p></div>'
+  jigsmithMessageHTML: '<div><p>Editing</p></div>'
 };
 
 test('a watching page attaches after the server’s prefix and resumes after its cursor (Exh-j8wc)', async () => {
@@ -1443,7 +1443,7 @@ test('a watching page attaches after the server’s prefix and resumes after its
   h.stream().deliver({ type: 'message_end',
     message: { role: 'user', content: [{ type: 'text', text: 'An earlier request' }], timestamp: 9 } }, { id: 5 });
   h.stream().deliver(watchedReply, { id: 6 });
-  h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
+  h.stream().deliver({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
   await h.settle();
 
   const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
@@ -1451,7 +1451,7 @@ test('a watching page attaches after the server’s prefix and resumes after its
   assert.equal(of('user').length, 1);
   assert.equal(of('assistant').length, 1);
   assert.deepEqual(notices(), [
-    'This conversation is running in another tab. You can answer Exhibit’s questions here.',
+    'This conversation is running in another tab. You can answer Jigsmith’s questions here.',
     'Saved a change to the artifact.'
   ]);
 
@@ -1464,8 +1464,8 @@ test('a watching page attaches after the server’s prefix and resumes after its
   assert.equal(query().get('attach'), null, 'an applied event confirmed the prefix');
 
   // Anything at or before the cursor is not drawn again.
-  h.stream().deliver({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
-  h.stream().deliver({ type: 'exhibit_widget_saved', artifactId: 'art-1' }, { id: 8 });
+  h.stream().deliver({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated' }, { id: 7 });
+  h.stream().deliver({ type: 'jigsmith_widget_saved', artifactId: 'art-1' }, { id: 8 });
   await h.settle();
   assert.equal(of('user').length, 1, 'the prompt is still one bubble');
   assert.equal(of('assistant').length, 1, 'and the reply is one reply');
@@ -1481,13 +1481,13 @@ test('a stale prefix is replaced by the stream’s attachment, keeping what the 
     transcript_since: 4, transcript_html: '<div>old</div>' }));
   await h.session.attachExisting('session-9');
   const installed = h.swaps.length;
-  h.stream().deliver(JSON.stringify('<div>settled</div>'), { id: 12, type: 'exhibit_attachment' });
+  h.stream().deliver(JSON.stringify('<div>settled</div>'), { id: 12, type: 'jigsmith_attachment' });
   await h.settle();
   assert.equal(h.swaps.length, installed + 1);
   assert.equal(h.swaps.at(-1).text, '<div>settled</div>');
   assert.equal(h.swaps.at(-1).swap, 'afterbegin settle:0');
   // Once replaced the prefix is spoken for: a second attachment is ignored.
-  h.stream().deliver(JSON.stringify('<div>again</div>'), { id: 13, type: 'exhibit_attachment' });
+  h.stream().deliver(JSON.stringify('<div>again</div>'), { id: 13, type: 'jigsmith_attachment' });
   await h.settle();
   assert.equal(h.swaps.length, installed + 1);
   h.dispose();
@@ -1502,7 +1502,7 @@ test('a retention gap drops the partial block and no longer vouches for the run'
   await h.settle();
   const of = kind => h.page.byId('messages').children.filter(node => node.classList?.contains('modify-message-' + kind));
   assert.equal(of('assistant').length, 1);
-  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 20 });
+  h.stream().deliver({ type: 'jigsmith_stream_gap' }, { id: 20 });
   await h.settle();
   assert.equal(of('assistant').length, 0, 'the partial reply goes; the suffix may repeat it whole');
   assert.ok(of('notice').some(node => node.textContent === 'Some earlier updates were missed.'));
@@ -1519,7 +1519,7 @@ test('the agent’s question is answerable while watching, through the question 
   await h.session.attachExisting('session-9');
 
   h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
 
   assert.equal(h.lastRun().phase, 'asking', 'the panel says an answer is needed');
@@ -1527,7 +1527,7 @@ test('the agent’s question is answerable while watching, through the question 
   assert.equal(h.ready.length, 1, 'and the question is mounted and focused like any other');
 
   const asked = [];
-  h.page.document.addEventListener('exhibit:question-message', event => {
+  h.page.document.addEventListener('jigsmith:question-message', event => {
     asked.push(event.detail);
     event.detail.response = Promise.resolve(true);
   });
@@ -1542,7 +1542,7 @@ test('the agent’s question is answerable while watching, through the question 
   // A change request is still not this page's to send.
   const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'arrow',
     rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: '' };
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q2', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q2', pending: true });
   await h.settle();
   const attached = await h.session.submit({ ...draft('Show the meetings'), connectionId: 'calendar' });
   assert.equal(attached.kind, 'rejected');
@@ -1556,15 +1556,15 @@ test('an observed save refreshes the notices at once and the frame at the settle
   const h = await harness();
   const saved = [];
   const requested = [];
-  h.page.document.body.addEventListener('exhibit:artifact-saved', event => saved.push(event.detail));
-  h.page.document.body.addEventListener('exhibit:connection-requested', event => requested.push(event.detail));
+  h.page.document.body.addEventListener('jigsmith:artifact-saved', event => saved.push(event.detail));
+  h.page.document.body.addEventListener('jigsmith:connection-requested', event => requested.push(event.detail));
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
   await h.session.attachExisting('session-9');
 
   h.emit({ type: 'agent_start' });
-  h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated' });
-  h.emit({ type: 'exhibit_connection_requested', artifactId: 'other', requestId: 'foreign' });
-  h.emit({ type: 'exhibit_connection_requested', artifactId: 'art-1', provider: 'basic', requestId: 'mine' });
+  h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated' });
+  h.emit({ type: 'jigsmith_connection_requested', artifactId: 'other', requestId: 'foreign' });
+  h.emit({ type: 'jigsmith_connection_requested', artifactId: 'art-1', provider: 'basic', requestId: 'mine' });
   const slot = h.page.byId('agent-connection-requests');
   const revealed = [];
   slot.querySelectorAll = () => ['foreign', 'mine'].map(id => ({
@@ -1806,7 +1806,7 @@ test('a refused reply restore stays recoverable while the person finishes a newe
 test('continuing creates the resumed session, seeds History’s transcript and sends no prompt', async () => {
   const h = await harness();
   const changes = [];
-  h.page.document.addEventListener('exhibit:agent-session-changed', event => changes.push(event.detail));
+  h.page.document.addEventListener('jigsmith:agent-session-changed', event => changes.push(event.detail));
   h.api.set('create', () => json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2' }));
 
   const result = await h.session.resume({
@@ -2114,7 +2114,7 @@ test('switching waits for everything this page has in flight', async () => {
   asking.api.set('ticket', () => json(201, { sse_ticket: 'ticket-live' }));
   await asking.session.attachExisting('session-1');
   asking.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
-  asking.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  asking.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await asking.settle();
   const answered = await asking.session.resume({ conversationId: 'session-1' });
   assert.equal(answered.kind, 'rejected');
@@ -2259,18 +2259,18 @@ test('an API connector approval is the asking phase, and the reply box cannot ap
   await h.session.submit(draft('Connect my calendar'));
   h.echo('Connect my calendar');
   h.questionCards.set('agent-interaction-c1', { querySelector: selector => selector === 'form' ? {} : null });
-  h.emit({ type: 'exhibit_interaction', kind: 'api-connector', blocking: true, requestId: 'c1', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'api-connector', blocking: true, requestId: 'c1', pending: true });
   await h.settle();
   assert.equal(h.lastRun().phase, 'asking');
   assert.equal(h.ready.at(-1).focusTarget, '#agent-interaction-c1', 'a card with no legend is focused whole');
 
   const asked = [];
-  h.page.document.addEventListener('exhibit:question-message', event => asked.push(event.detail));
+  h.page.document.addEventListener('jigsmith:question-message', event => asked.push(event.detail));
   const reply = await h.session.submit(draft('yes, approve it'));
   assert.equal(reply.kind, 'rejected', 'free text is never an approval');
   assert.equal(asked.length, 0);
 
-  await h.page.document.dispatchEvent({ type: 'exhibit:interaction-resolved',
+  await h.page.document.dispatchEvent({ type: 'jigsmith:interaction-resolved',
     detail: { sessionId: 'session-1', requestId: 'c1' } });
   await h.settle();
   assert.equal(h.lastRun().phase, 'working');
@@ -2404,7 +2404,7 @@ test('a reloaded page never sends into the turn it left running, before or after
   g.api.set('ticket', () => json(201, { sse_ticket: 'ticket-r', stream_id: 'stream-7', transcript_since: 40,
     transcript_html: '', running: false, stream_sequence: 40 }));
   await g.session.attachExisting('session-7', { reloaded: true });
-  g.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 60 });
+  g.stream().deliver({ type: 'jigsmith_stream_gap' }, { id: 60 });
   await g.settle();
   assert.equal((await g.session.submit(draft('Another change'))).kind, 'rejected');
   assert.equal(g.api.prompts().length, 0);
@@ -2443,7 +2443,7 @@ test('a watched settle checks frame freshness when retention lost the save', asy
   h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
     transcript_since: 0, transcript_html: '', running: true, stream_sequence: 41 }));
   await h.session.attachExisting('session-7');
-  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 41 });
+  h.stream().deliver({ type: 'jigsmith_stream_gap' }, { id: 41 });
   h.stream().deliver({ type: 'agent_settled' }, { id: 42 });
   await h.settle();
   assert.equal(h.externalChanges.length, 1);
@@ -2464,8 +2464,8 @@ test('an idle reconnect snapshot covers a settle missed in the back-forward cach
     running: false, stream_sequence: 42 }));
   await h.ticks.advance(1000);
   assert.equal((await h.session.submit(draft('Before replay'))).kind, 'rejected');
-  h.stream().deliver({ type: 'exhibit_stream_gap' }, { id: 41 });
-  h.stream().deliver({ type: 'exhibit_source_prepared' }, { id: 42 });
+  h.stream().deliver({ type: 'jigsmith_stream_gap' }, { id: 41 });
+  h.stream().deliver({ type: 'jigsmith_source_prepared' }, { id: 42 });
   assert.equal(h.externalChanges.length, 1);
   assert.equal((await h.session.submit(draft('After replay'))).kind, 'accepted');
   assert.equal(h.api.deletes().length, 0);
@@ -2589,12 +2589,12 @@ test('leaving the selected History transcript cancels a pending restore before i
 test("a theme choice is saved without pretending the artifact version changed", async () => {
   const h = await harness();
   const events = [];
-  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
   await h.session.submit(draft('Change the theme'));
   h.echo('Change the theme');
   h.emit({ type: 'agent_start' });
-  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
-  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
+  h.emit({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
+  h.emit({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
   h.emit({ type: 'agent_settled' });
   await h.settle();
   assert.deepEqual(events, ['art-1']);
@@ -2611,11 +2611,11 @@ test('a direct theme save notice suppresses its later SSE notice', async () => {
   h.echo('Change the theme');
   h.emit({ type: 'agent_start' });
   const events = [];
-  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail));
+  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail));
   await h.page.document.body.dispatchEvent({
-    type: 'exhibit:library-look-changed', detail: { requestId: 't1' }
+    type: 'jigsmith:library-look-changed', detail: { requestId: 't1' }
   });
-  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
+  h.emit({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
   assert.equal(events.length, 1);
   assert.equal(events[0].requestId, 't1');
   h.dispose();
@@ -2628,7 +2628,7 @@ test('only a saved theme summary in an attachment announces the library look cha
       transcript_html: `<section class="agent-questions agent-theme" data-theme-outcome="${outcome}"></section>`,
       running: false, stream_sequence: 0 }));
     const events = [];
-    h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+    h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
     await h.session.attachExisting('session-7', { reloaded: true });
     assert.deepEqual(events, expected);
     h.dispose();
@@ -2641,8 +2641,8 @@ test('an expired committed theme still notifies the page', async () => {
   h.echo('Change the theme');
   h.emit({ type: 'agent_start' });
   const events = [];
-  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
-  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'expired', committed: true });
+  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
+  h.emit({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'expired', committed: true });
   assert.deepEqual(events, ['art-1']);
   h.dispose();
 });
@@ -2653,10 +2653,10 @@ test('a theme change in a reconnect snapshot still notifies the page', async () 
     transcript_since: 0, transcript_html: '', running: true, stream_sequence: 5 }));
   await h.session.attachExisting('session-7', { reloaded: true });
   const events = [];
-  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+  h.page.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail.artifactId));
   // Sequence 5 is inside the snapshot the observer already accounted for.
-  h.stream().deliver({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
-  h.stream().deliver({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
+  h.stream().deliver({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
+  h.stream().deliver({ type: 'jigsmith_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
   assert.deepEqual(events, ['art-1']);
   h.dispose();
 });
@@ -2664,12 +2664,12 @@ test('a theme change in a reconnect snapshot still notifies the page', async () 
 test('native widget saves notify this tool independently of the gallery card', async () => {
   const h = await harness();
   const events = [];
-  h.page.document.body.addEventListener('exhibit:home-widget-saved', event => events.push(event.detail.artifactId));
+  h.page.document.body.addEventListener('jigsmith:home-widget-saved', event => events.push(event.detail.artifactId));
   await h.session.submit(draft('Add a Home Screen widget'));
   h.echo('Add a Home Screen widget');
   h.emit({ type: 'agent_start' });
-  h.emit({ type: 'exhibit_home_widget_saved', artifactId: 'other' });
-  h.emit({ type: 'exhibit_home_widget_saved', artifactId: 'art-1' });
+  h.emit({ type: 'jigsmith_home_widget_saved', artifactId: 'other' });
+  h.emit({ type: 'jigsmith_home_widget_saved', artifactId: 'art-1' });
   h.emit({ type: 'agent_settled' });
   await h.settle();
   assert.deepEqual(events, ['art-1']);

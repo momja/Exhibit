@@ -11,14 +11,14 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestMobileConsentBrowser(t *testing.T) {
 	in := newTwoOwnerInstance(t)
-	in.ro.cfg.AppOrigin = "https://exhibit.example.org"
+	in.ro.cfg.AppOrigin = "https://jigsmith.example.org"
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.AddCookie(in.cookieTwo)
 		in.ro.ServeHTTP(w, r)
@@ -37,14 +37,14 @@ func TestMobileConsentBrowser(t *testing.T) {
 	b.check(`document.body.innerText.includes('two@example.test') &&
 		document.body.innerText.includes('Connect iPhone') &&
 		document.body.innerText.includes('Agent use may cost money.') &&
-		!document.body.innerText.includes('exhibit.example.org')`)
+		!document.body.innerText.includes('jigsmith.example.org')`)
 	b.check(`document.querySelector('summary').getBoundingClientRect().height >= 44`)
 	b.eval(`document.querySelector('summary').focus()`)
 	b.run(chromedp.KeyEvent(kb.Enter))
-	b.wait(`document.body.innerText.includes('https://exhibit.example.org')`)
+	b.wait(`document.body.innerText.includes('https://jigsmith.example.org')`)
 	b.check(`document.querySelector('[value=deny]').getBoundingClientRect().bottom <= innerHeight - 76`)
 	b.run(chromedp.KeyEvent(" "), chromedp.KeyEvent(kb.Tab))
-	b.check(`!document.body.innerText.includes('exhibit.example.org') && document.activeElement.value === 'allow'`)
+	b.check(`!document.body.innerText.includes('jigsmith.example.org') && document.activeElement.value === 'allow'`)
 	b.run(chromedp.KeyEvent(kb.Tab))
 	b.check(`document.activeElement.value === 'deny'`)
 }

@@ -1,6 +1,6 @@
 # Browser regression tests
 
-Playwright runs in post-merge CI against its own built Exhibit server and scratch
+Playwright runs in post-merge CI against its own built Jigsmith server and scratch
 data. Run it locally when changing covered frontend behavior or investigating a CI
 failure. It is deliberately separate from ordinary `make test`, asset builds,
 and application startup. Node 24 and the Go version in `go.mod` are required.
@@ -92,14 +92,14 @@ Repository branch protection and rulesets must not require **Browser regression*
 since PRs no longer report that status. Local Playwright execution remains
 explicit through `make e2e` or `make e2e-ui`.
 
-For concurrent worktrees, set `EXHIBIT_E2E_APP_PORT` and
-`EXHIBIT_E2E_RENDER_PORT` to a distinct pair in the test command. The attribution
+For concurrent worktrees, set `JIGSMITH_E2E_APP_PORT` and
+`JIGSMITH_E2E_RENDER_PORT` to a distinct pair in the test command. The attribution
 suite uses both Chromium and WebKit (`playwright install --with-deps chromium
 webkit`), an explicit third-party embed origin, and writes review images and
 measurements outside the checkout:
 
 ```sh
-EXHIBIT_E2E_APP_PORT=18380 EXHIBIT_E2E_RENDER_PORT=18381 npm test --prefix e2e -- --config attribution.config.ts
+JIGSMITH_E2E_APP_PORT=18380 JIGSMITH_E2E_RENDER_PORT=18381 npm test --prefix e2e -- --config attribution.config.ts
 ```
 
 Attribution runs use a fixed third-party embed port, 18382. They cannot run

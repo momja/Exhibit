@@ -1,6 +1,6 @@
 package api
 
-import "github.com/momja/Exhibit/internal/messages"
+import "github.com/momja/Jigsmith/internal/messages"
 
 // Spaces describe provenance, independently of the current search or filters.
 // Destinations stay available even when their current count is zero.

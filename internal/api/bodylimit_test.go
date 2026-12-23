@@ -15,9 +15,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -284,7 +284,7 @@ func serveBody(ro *Router, method, path, contentType string, body io.Reader, con
 		id := strings.Split(strings.TrimPrefix(path, "/api/artifacts/"), "/")[0]
 		if a, err := ro.cfg.Store.GetArtifactReadableBy(req.Context(), store.ViewerID(defaultOwnerID), id); err == nil && a != nil {
 			if policy, err := ro.relayPolicy(req.Context(), defaultOwnerID, a); err == nil {
-				req.Header.Set("X-Exhibit-Relay-Policy", policy)
+				req.Header.Set("X-Jigsmith-Relay-Policy", policy)
 			}
 		}
 	}

@@ -741,7 +741,7 @@ test('ink lands under the finger on a scaled stage', async () => {
 test('eight marks is the pen\u2019s limit', async () => {
   const marks = await fixture();
   const notifications = [];
-  marks.page.document.addEventListener('exhibit:modify-marks-full', event => notifications.push(event.detail));
+  marks.page.document.addEventListener('jigsmith:modify-marks-full', event => notifications.push(event.detail));
   const host = hostOf(point(100, 100));
   for (let i = 0; i < 9; i++) {
     await marks.tap(host.x, host.y + i);

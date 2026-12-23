@@ -1,4 +1,4 @@
-# Preparing an Exhibit iOS release
+# Preparing a Jigsmith iOS release
 
 The [Simulator run](Testing.md) and an unsigned archive exercise the build.
 Use separate evidence for signing, behavior on a real device and the review
@@ -6,7 +6,7 @@ of the particular service you plan to ship. Keep product archives, logs,
 profiles and reviewer accounts outside Git. No step here publishes a build.
 
 For a build with a [default sign-in website](README.md#default-sign-in-website),
-check the app’s `ExhibitWebsiteURL` in the finished product and verify that
+check the app’s `JigsmithWebsiteURL` in the finished product and verify that
 the site supports mobile sign-in. Only the manual GitHub Actions workflow
 supplies the setting. A local archive supports self-hosted sign-in under
 **Advanced**. Pick a configured build for hosted sign-in checks.
@@ -20,9 +20,9 @@ supplies the setting. A local archive supports self-hosted sign-in under
    identity in the build account. Follow Apple's [App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups)
    and [Keychain sharing](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
    instructions.
-2. Set `DEVELOPMENT_TEAM`, `EXHIBIT_BUNDLE_ID` and `EXHIBIT_APP_GROUP` in
+2. Set `DEVELOPMENT_TEAM`, `JIGSMITH_BUNDLE_ID` and `JIGSMITH_APP_GROUP` in
    the ignored `ios/Local.xcconfig`. The project derives the extension ID
-   and `EXHIBIT_WIDGET_KEYCHAIN`. Preserve them for upgrades. Changing an
+   and `JIGSMITH_WIDGET_KEYCHAIN`. Preserve them for upgrades. Changing an
    access group can strand credentials. Inspect the two entitlements files
    in `ios/Config`. The foreground app uses its own Keychain group first.
    Its second group ends in `.widgets` and is the extension’s only group.
@@ -32,7 +32,7 @@ supplies the setting. A local archive supports self-hosted sign-in under
    For a separate product with a different scheme, coordinate client and
    server registration and update the link and callback tests together.
    Avoid installing two apps claiming the same scheme on one device.
-4. Open `ios/Exhibit.xcodeproj`, select scheme **Exhibit** and check
+4. Open `ios/Jigsmith.xcodeproj`, select scheme **Jigsmith** and check
    signing for both targets. Use a fresh build number in `ios/project.yml`
    for a distribution candidate and regenerate with `ios/generate.sh`.
    Confirm version and build numbers agree. Build Release using a generic
@@ -42,11 +42,11 @@ supplies the setting. A local archive supports self-hosted sign-in under
 set -eu
 umask 077
 out="$(mktemp -d)"
-archive="$out/Exhibit.xcarchive"
-xcodebuild -project ios/Exhibit.xcodeproj -scheme Exhibit -configuration Release \
+archive="$out/Jigsmith.xcarchive"
+xcodebuild -project ios/Jigsmith.xcodeproj -scheme Jigsmith -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$archive" archive
-app="$archive/Products/Applications/Exhibit.app"
-for product in "$app" "$app/PlugIns/ExhibitWidgets.appex"; do
+app="$archive/Products/Applications/Jigsmith.app"
+for product in "$app" "$app/PlugIns/JigsmithWidgets.appex"; do
   codesign --verify --strict --verbose=2 "$product"
   codesign --display --entitlements - --xml "$product" | plutil -p -
   plutil -p "$product/Info.plist"
@@ -58,7 +58,7 @@ done
 
 Compare private output locally. Both signed applications must match their
 profile, team and App ID prefix. Check the resolved App Group and Keychain
-groups above against `ExhibitAppGroup` and `ExhibitWidgetKeychain` in the
+groups above against `JigsmithAppGroup` and `JigsmithWidgetKeychain` in the
 built products. Reject unresolved variables, an extension with the app's
 private group, unexpected capabilities or `get-task-allow` on a distribution
 product. Development signing may allow debugging. Check the deployment
@@ -81,7 +81,7 @@ checks with the debugger detached.
 | Enter a trusted HTTPS server on the same LAN. Deny Local Network, retry, then allow it in Settings and reconnect. Also try a public origin. | An initial local connection explains the request. Denial leaves setup recoverable. After permission, the app and extension reach the chosen server. No scan, multicast or transport exception is needed. The public origin works without LAN access. |
 | Approve a tool, install two sizes and close the app. Change one selection. Tap a real button twice and a toggle once. Tap the background separately. | Each accepted tap produces one receipt and the right browser change. Both copies converge. Only the background opens the matching tool. A second account in the browser cannot acquire the first account’s access. |
 | Reboot without unlocking. Try again after the first unlock, with the screen locked and in StandBy. Cancel authentication, then approve. Try **Hide widget details** too. | Locked storage never clears the account or falsely confirms a write. Before first unlock the sharing credential is unavailable. No change occurs without the system’s required local authentication. Check actual redaction for each system setting. Hiding details replaces names, values and controls on reload. |
-| Background Exhibit with Settings open and repeat with a draft. Inspect [app snapshots](Testing.md#app-snapshots), return to each window, then cold launch from a widget after changing accounts. | Only the Exhibit mark appears in the background preview. The draft remains when resuming the same session. No previous account details flash on launch. |
+| Background Jigsmith with Settings open and repeat with a draft. Inspect [app snapshots](Testing.md#app-snapshots), return to each window, then cold launch from a widget after changing accounts. | Only the Jigsmith mark appears in the background preview. The draft remains when resuming the same session. No previous account details flash on launch. |
 | Enable VoiceOver with the app closed. Navigate names, count, chart and controls. Follow the [confirmation exercise](Testing.md#voiceover). Try the rotor, turn VoiceOver off and repeat a normal tap. | Old controls never write while VoiceOver runs. Links open the exact tool. The chart speaks values in order. Confirming in the unlocked app updates only the named item once. Cancellation, changed labels or expired approval leave data untouched. Ordinary taps return after refresh. |
 | Repeat with Switch Control, large type, tinted and clear appearances, both iPad orientations and a narrow window. | Verify real hit areas, distinct names, contrast and truncation. The resulting change must always match the focused control. |
 | Leave multiple widgets installed through a day boundary. Test Low Power Mode, a zone change, a browser update and staggered network outages. Stop a scheduled source and revoke its grant. | Record actual WidgetKit refresh intervals and missed deadlines. The last confirmed value ages. Controls stop at expiry. No stale day writes into the next. A failed schedule keeps its last success visible. No widget request reaches a provider. |
@@ -91,7 +91,7 @@ checks with the debugger detached.
 **Device verification required.** With VoiceOver enabled in Simulator
 27.2, activating a focused widget control sometimes opened the tool or
 did nothing. A two-button test using local counters also changed the
-neighboring counter. The test driver could have contributed. Exhibit
+neighboring counter. The test driver could have contributed. Jigsmith
 therefore requires explicit in-app confirmation with VoiceOver, even for
 a single control. Keep local authentication on the ordinary intents.
 Block release for any wrong-target write, a write from a link or an

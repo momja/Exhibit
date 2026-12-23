@@ -8,7 +8,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Warning explains a likely networking mistake without treating the static

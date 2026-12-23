@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,7 +39,7 @@ func newBriefingFixture(t *testing.T) *briefingFixture {
 		switch r.URL.Path {
 		case "/connections/private-work":
 			f.broker.Add(1)
-			fmt.Fprint(w, `{"connection_id":"private-work","provider_config_key":"calendar","tags":{"exhibit_owner":"briefing:exhibit:1"},"end_user":{"id":"briefing:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"fixture-work-key"}}`)
+			fmt.Fprint(w, `{"connection_id":"private-work","provider_config_key":"calendar","tags":{"jigsmith_owner":"briefing:exhibit:1"},"end_user":{"id":"briefing:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"fixture-work-key"}}`)
 		case "/events":
 			if r.Header.Get("Authorization") != "Bearer fixture-work-key" {
 				t.Error("calendar request without selected account")
@@ -104,7 +104,7 @@ func (f *briefingFixture) manifest(tasks bool) map[string]any {
 }
 
 func (f *briefingFixture) body() string {
-	return strings.ReplaceAll(`<!doctype html><html class="exhibit-ui-v1"><head><meta name="viewport" content="width=device-width,initial-scale=1">
+	return strings.ReplaceAll(`<!doctype html><html class="jigsmith-ui-v1"><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{background:var(--ex-surface);color:var(--ex-ink);font-family:var(--ex-font-body);margin:0}
 main{max-width:36rem;margin:10vh auto;padding:1.5rem}h1{font-size:2rem}article{border-block:1px solid currentColor;padding:1.25rem 0;margin:1.5rem 0}
 button{background:var(--ex-accent);color:var(--ex-on-accent);font:600 0.9rem var(--ex-font-body);padding:0 1.25rem;min-height:44px;border-radius:0.5rem;border:0;cursor:pointer}
@@ -113,7 +113,7 @@ button:disabled{opacity:.6}time{display:block;color:var(--ex-accent);font-weight
 <label>Meeting notes<input id="notes"></label><button id="summary" disabled>Summarize meeting</button><p id="answer"></p></main>
 <script>
 async function refresh() {
- const links=await window.exhibit.connections.list();
+ const links=await window.jigsmith.connections.list();
  if(!links.some(c=>c.provider==='calendar' && c.status==='active' && c.origins.includes('CALENDAR_SITE'))) return;
  const response=await fetch('CALENDAR_SITE/events');
  if(!response.ok) return;
@@ -123,9 +123,9 @@ async function refresh() {
 }
 document.querySelector('#sync').onclick=refresh;
 refresh().catch(()=>{});
-window.exhibit.ai.available().then(a=>{document.querySelector('#summary').disabled=!a.complete;document.body.dataset.checked='yes'});
+window.jigsmith.ai.available().then(a=>{document.querySelector('#summary').disabled=!a.complete;document.body.dataset.checked='yes'});
 document.querySelector('#summary').onclick=async()=>{
- try{const result=await window.exhibit.ai.complete({prompt:document.querySelector('#events').textContent}); document.querySelector('#answer').textContent=JSON.stringify(result)}
+ try{const result=await window.jigsmith.ai.complete({prompt:document.querySelector('#events').textContent}); document.querySelector('#answer').textContent=JSON.stringify(result)}
  catch{document.querySelector('#answer').textContent='Unavailable'}
 };
 </script></body></html>`, "CALENDAR_SITE", f.origin)
@@ -152,7 +152,7 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(raw), &result))
 	require.Equal(t, f.ro.cfg.AppOrigin+"/artifacts/"+result.ID, result.URL)
-	require.Contains(t, raw, "[Open in Exhibit]("+result.URL+")")
+	require.Contains(t, raw, "[Open in Jigsmith]("+result.URL+")")
 	require.NoError(t, h.session.Close())
 
 	browser, err := chromium.New(chromiumtest.Start(t))
@@ -337,7 +337,7 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	const taskSite = `#access-review [data-origin="https://tasks.example.test"]`
 	wait(opened + ` && document.querySelector('` + taskSite + ` [data-decision=allow]:enabled')`)
 	answer, err := chromedp.Run(ctx, chromedp.PollFunction[string](`async () => {
-		const ai = window.exhibit.ai;
+		const ai = window.jigsmith.ai;
 		if (!(await ai.available()).complete) return 'unavailable';
 		return ai.complete({prompt: 'Summarize the meeting'}).then(JSON.stringify, e => e.code);
 	}`, chromedp.WithPollingInFrame(liveArtifactFrame(t, ctx))))

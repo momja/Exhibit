@@ -18,8 +18,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
-	"github.com/momja/Exhibit/internal/mcpserver"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/mcpserver"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +47,7 @@ func newOAuthInstance(t *testing.T) oauthInstance {
 	cfg.MCPURL = "http://" + service.Listener.Addr().String() + "/mcp"
 	in.ro = NewRouter(cfg)
 	srv.Config.Handler = in.ro
-	serviceHandler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: cfg.AppOrigin, ExhibitPublicURL: cfg.AppOrigin, PublicURL: cfg.MCPURL})
+	serviceHandler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: cfg.AppOrigin, JigsmithPublicURL: cfg.AppOrigin, PublicURL: cfg.MCPURL})
 	require.NoError(t, err)
 	service.Config.Handler = serviceHandler
 	srv.Start()

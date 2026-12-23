@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 final class AuthoringTests: XCTestCase {
     func testProtectedDraftCannotCrossEnrollmentOrResurrectAfterSignOut() throws {

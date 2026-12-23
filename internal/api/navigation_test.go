@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +27,7 @@ func navigationCall(t *testing.T, ro *Router, id, destination, policy string) *h
 	req := httptest.NewRequest(http.MethodPost, "/api/artifacts/"+id+"/navigation-check", strings.NewReader(string(body)))
 	req.Header.Set("Authorization", authHeader())
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Exhibit-Relay-Policy", policy)
+	req.Header.Set("X-Jigsmith-Relay-Policy", policy)
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, req)
 	return w
@@ -116,7 +116,7 @@ func TestStateFrameResyncRequiresCurrentPolicyBeforeReturningPrivateData(t *test
 	require.NoError(t, ro.cfg.Store.SetState(ctx, 1, id, 1, "balance", "PRIVATE-BALANCE-5932"))
 	req := httptest.NewRequest(http.MethodGet, "/api/artifacts/"+id+"/state", nil)
 	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("X-Exhibit-Relay-Policy", oldPolicy)
+	req.Header.Set("X-Jigsmith-Relay-Policy", oldPolicy)
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusConflict, w.Code)
@@ -127,7 +127,7 @@ func TestStateFrameResyncRequiresCurrentPolicyBeforeReturningPrivateData(t *test
 	require.NoError(t, service.Revoke(ctx, 1, c.ID))
 	req = httptest.NewRequest(http.MethodGet, "/api/artifacts/"+id+"/state", nil)
 	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("X-Exhibit-Relay-Policy", oldPolicy)
+	req.Header.Set("X-Jigsmith-Relay-Policy", oldPolicy)
 	w = httptest.NewRecorder()
 	ro.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusConflict, w.Code)

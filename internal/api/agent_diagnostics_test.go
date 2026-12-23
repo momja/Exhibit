@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/stretchr/testify/require"
 )
 
@@ -74,9 +74,9 @@ func TestDiagnosticsBoundToTurnAndPrivacy(t *testing.T) {
 		}
 		awaitEvent(t, events, func(line string) bool {
 			return json.Unmarshal([]byte(line), &event) == nil &&
-				(event.Type == "exhibit_diagnostics_requested" || event.Type == "agent_settled")
+				(event.Type == "jigsmith_diagnostics_requested" || event.Type == "agent_settled")
 		}, "a preview query")
-		require.Equal(t, "exhibit_diagnostics_requested", event.Type)
+		require.Equal(t, "jigsmith_diagnostics_requested", event.Type)
 		require.NotEmpty(t, event.RequestID)
 		return event.RequestID
 	}
@@ -87,7 +87,7 @@ func TestDiagnosticsBoundToTurnAndPrivacy(t *testing.T) {
 		req := httptest.NewRequest("POST", path+"/diagnostics?stream_id="+stream, strings.NewReader(body))
 		req.Header.Set("Authorization", authHeader())
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Exhibit-State-Channel", viewer)
+		req.Header.Set("X-Jigsmith-State-Channel", viewer)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		return w.Code

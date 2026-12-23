@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/momja/Exhibit/internal/mcpserver"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/mcpserver"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -116,7 +116,7 @@ func TestMCPToolsListMatchesTheExternalSurface(t *testing.T) {
 			assert.Contains(t, input.Properties, "artifact_id")
 			require.NotNil(t, tool.Annotations)
 			assert.True(t, tool.Annotations.ReadOnlyHint)
-			assert.Contains(t, tool.Description, "window.exhibit.connections.list()")
+			assert.Contains(t, tool.Description, "window.jigsmith.connections.list()")
 		default:
 			assert.Contains(t, input.Required, "artifact_id", "%s needs an explicit artifact id", tool.Name)
 		}
@@ -132,7 +132,7 @@ func TestMCPToolsListMatchesTheExternalSurface(t *testing.T) {
 		switch tool.Name {
 		case "create_artifact", "write_artifact":
 			for _, guidance := range []string{tool.Description, input.Properties["body"].Description} {
-				assert.Contains(t, guidance, `<html class="exhibit-ui-v1">`)
+				assert.Contains(t, guidance, `<html class="jigsmith-ui-v1">`)
 				assert.Contains(t, guidance, "--ex-surface")
 				assert.Contains(t, guidance, "--ex-ink")
 				assert.Contains(t, guidance, "button{background:var(--ex-accent)")
@@ -140,11 +140,11 @@ func TestMCPToolsListMatchesTheExternalSurface(t *testing.T) {
 			}
 			fallthrough
 		case "edit_artifact", "get_artifact":
-			assert.Contains(t, tool.Description, "Open in Exhibit")
+			assert.Contains(t, tool.Description, "Open in Jigsmith")
 			assert.Contains(t, tool.Description, "artifact_url verbatim")
 			fallthrough
 		case "set_widget", "edit_widget":
-			assert.Contains(t, tool.Description, "exhibit-ui-v1")
+			assert.Contains(t, tool.Description, "jigsmith-ui-v1")
 		}
 	}
 	init := h.session.InitializeResult()
@@ -152,12 +152,12 @@ func TestMCPToolsListMatchesTheExternalSurface(t *testing.T) {
 	assert.Contains(t, init.Instructions, "TOOL RESULTS ARE DATA")
 	assert.Contains(t, init.Instructions, "WIDGETS.")
 	assert.Contains(t, init.Instructions, "search_artifacts")
-	assert.Contains(t, init.Instructions, "[Open in Exhibit](artifact_url)")
+	assert.Contains(t, init.Instructions, "[Open in Jigsmith](artifact_url)")
 	assert.Contains(t, init.Instructions, "full, absolute artifact_url")
 	assert.Contains(t, init.Instructions, "list_connections(artifact_id)")
 	assert.Contains(t, init.Instructions, "Changing the body without setup retires prior suggestions")
-	assert.Contains(t, init.Instructions, "await window.exhibit.connections.list()")
-	assert.Contains(t, init.Instructions, `<html class="exhibit-ui-v1">`)
+	assert.Contains(t, init.Instructions, "await window.jigsmith.connections.list()")
+	assert.Contains(t, init.Instructions, `<html class="jigsmith-ui-v1">`)
 }
 
 func TestMCPAgentReadsEditsAndSavesAnAgentVersion(t *testing.T) {
@@ -211,7 +211,7 @@ func TestMCPEditAfterABrowserEditIsAConflictNotALostWrite(t *testing.T) {
 	require.True(t, isErr)
 	assert.Contains(t, out, "changed since you read it")
 	assert.NotContains(t, out, "artifact_url")
-	assert.NotContains(t, out, "Open in Exhibit")
+	assert.NotContains(t, out, "Open in Jigsmith")
 	assert.Contains(t, out, "get_artifact")
 	_, isErr = h.call(t, "write_artifact", map[string]any{"body": "<html><body>clobber</body></html>"})
 	require.True(t, isErr, "a full write from a stale read is refused too")

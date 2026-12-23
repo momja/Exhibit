@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // RateConfig bounds how fast calls may arrive. These are belts against a
@@ -145,11 +145,11 @@ func defaultModel(kind Kind, provider string) string {
 	switch kind {
 	case KindComplete:
 		return map[string]string{
-			"openrouter":   "openai/gpt-4.1-nano",
-			"openai":       "gpt-4.1-nano",
-			"anthropic":    "claude-haiku-4-5",
-			"google":       "gemini-2.5-flash-lite",
-			"exhibit-mock": "exhibit-mock-1",
+			"openrouter":    "openai/gpt-4.1-nano",
+			"openai":        "gpt-4.1-nano",
+			"anthropic":     "claude-haiku-4-5",
+			"google":        "gemini-2.5-flash-lite",
+			"jigsmith-mock": "jigsmith-mock-1",
 		}[provider]
 	case KindDecide:
 		return map[string]string{

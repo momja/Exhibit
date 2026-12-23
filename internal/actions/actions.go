@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
-	"github.com/momja/Exhibit/internal/actionworker"
+	"github.com/momja/Jigsmith/internal/actionworker"
 	"golang.org/x/net/html"
 )
 
@@ -62,7 +62,7 @@ type Field struct {
 }
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-var ErrInvalid = errors.New("check the exhibit-actions JSON and exhibit-handlers script")
+var ErrInvalid = errors.New("check the jigsmith-actions JSON and jigsmith-handlers script")
 
 func validName(s string) bool {
 	return identifier.MatchString(s) && s != "constructor" && s != "prototype"
@@ -106,14 +106,14 @@ func Read(r io.Reader) (*Manifest, error) {
 					external = true
 				}
 			}
-			if id != "exhibit-actions" && id != "exhibit-handlers" {
+			if id != "jigsmith-actions" && id != "jigsmith-handlers" {
 				continue
 			}
 			if external || z.Next() != html.TextToken {
 				return nil, ErrInvalid
 			}
 			body := z.Text()
-			if id == "exhibit-actions" {
+			if id == "jigsmith-actions" {
 				if declared || !strings.EqualFold(typ, "application/json") || len(body) > 64<<10 || jsonv2.Unmarshal(body, &m, jsonv2.RejectUnknownMembers(true)) != nil {
 					return nil, ErrInvalid
 				}

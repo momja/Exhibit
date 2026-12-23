@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"golang.org/x/oauth2"
 )
 
@@ -184,7 +184,7 @@ func (s *Service) exchangeOAuth(ctx context.Context, flow oauthFlow, code string
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, s.oauthClient())
 	token, err := s.cfg.GitHub.oauthConfig(flow.redirect).Exchange(ctx, code, oauth2.VerifierOption(flow.verifier))
 	if err != nil {
-		return nil, &flow.setup, errors.New("GitHub authorization could not be completed; reconnect from Exhibit")
+		return nil, &flow.setup, errors.New("GitHub authorization could not be completed; reconnect from Jigsmith")
 	}
 	setup, err := s.validateSetup(ctx, ownerID, flow.setup, "oauth", "github")
 	if err != nil {

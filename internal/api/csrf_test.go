@@ -5,14 +5,14 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/auth"
+	"github.com/momja/Jigsmith/internal/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // av-ke2m. Cookie auth (av-30rj) made the session an *ambient* credential: the
 // browser attaches it to every request the app origin receives, including ones
-// another site caused. Exhibit's whole answer to cross-site request forgery is
+// another site caused. Jigsmith's whole answer to cross-site request forgery is
 // one cookie attribute — `SameSite=Lax` — and no CSRF token underneath it.
 //
 // That answer is sufficient, but only while two conditions both hold, so this
@@ -35,7 +35,7 @@ func assertCSRFDefence(t *testing.T, c *http.Cookie, name string) {
 	t.Helper()
 	require.NotNil(t, c, "%s was never set", name)
 	assert.Equal(t, http.SameSiteLaxMode, c.SameSite,
-		"%s must stay SameSite=Lax — it is Exhibit's entire CSRF defence (av-ke2m).\n"+
+		"%s must stay SameSite=Lax — it is Jigsmith's entire CSRF defence (av-ke2m).\n"+
 			"Lax is what withholds the cookie from a cross-site POST/PUT/PATCH/DELETE, so a "+
 			"forged mutation arrives with no credential and 401s. Loosening it to None, to make "+
 			"an embed or a cross-origin browser client work, hands every mutating route to any "+
@@ -251,12 +251,12 @@ var appOriginGETRoutes = []getRoute{
 	// rendered sign-in page also sets the constant descent marker (Exh-vsw0).
 	{route: "/auth/login", mutates: true,
 		why: "mints short-lived state/verifier cookies before any session exists; " +
-			"forging it starts a login the attacker cannot finish. The exhibit_descent_seen " +
+			"forging it starts a login the attacker cannot finish. The jigsmith_descent_seen " +
 			"marker it sets is a constant that only decides whether the sign-in art animates"},
 	// Hosted (Clerk) mode only.
 	{route: "/auth/signup", mutates: true,
 		why: "is the hosted sign-up page, /auth/login's Clerk twin: it holds no session " +
-			"and sets only the constant exhibit_descent_seen marker, which decides whether " +
+			"and sets only the constant jigsmith_descent_seen marker, which decides whether " +
 			"the sign-in art animates and nothing else"},
 	{route: "/auth/clerk/ready"},
 	{route: "/auth/sso", mutates: true,

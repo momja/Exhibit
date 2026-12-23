@@ -5,10 +5,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Request) {

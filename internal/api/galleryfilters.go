@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/color"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // errGalleryFilter is a filter value the gallery does not offer. Handlers

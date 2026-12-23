@@ -1,4 +1,4 @@
-# Exhibit — API Reference
+# Jigsmith — API Reference
 
 Companion to `product_requirement_doc.md` (the *what* and the boundaries) and
 `architecture.md` (the *how* — see §3.1, the API surface as the single write
@@ -13,7 +13,7 @@ registration and code exchange have their own access rules described here.
 ## Agent grants and MCP
 
 External agents use owner-issued **library grants**. The core owns their
-issuance, authorization and revocation; the optional `exhibit-mcp` service
+issuance, authorization and revocation; the optional `jigsmith-mcp` service
 translates MCP tools into calls to the ordinary HTTP API. OAuth and pasted tokens
 issue the same kind of grant, so neither connection method has a second set of
 write rules (Exh-l2xj, Exh-q6xo, Exh-rhlq).
@@ -177,7 +177,7 @@ requested. Reasons are required plain text of up to 1,000 characters.
 Omit credentials, sign-in URLs, accounts and permission flags. Both request
 kinds support `optional` and the owner may skip either. An empty object
 withdraws the suggestions. Changing the source without a declaration also
-retires them. A metadata-only change leaves the declaration alone. Exhibit
+retires them. A metadata-only change leaves the declaration alone. Jigsmith
 still checks sites detected in the new document.
 
 Library source reads and successful writes include `artifact_url`,
@@ -205,7 +205,7 @@ See [the client workflow](agent.md#building-with-connections-and-ai)
 for examples, version compatibility and recovery.
 
 The owner’s page uses `GET` and `PUT /api/artifacts/:id/setup` with its
-viewer-bound `X-Exhibit-State-Channel`. A GET returns the current review
+viewer-bound `X-Jigsmith-State-Channel`. A GET returns the current review
 fragment, including pending suggestions from the built-in agent, or 204
 when there is neither a declaration nor a suggestion. With `?check=1`
 it returns the setup ID, revision and flags for pending and missed
@@ -219,7 +219,7 @@ Agents cannot call either method.
 
 ### Remote MCP service
 
-The separate `exhibit-mcp` process serves Streamable HTTP at the path of
+The separate `jigsmith-mcp` process serves Streamable HTTP at the path of
 `MCP_PUBLIC_URL`, normally `/mcp`. The core always returns 404 at `/mcp`. The
 service holds no database or credential of its own: every MCP request supplies
 `Authorization: Bearer <library grant>`, checked through the core's
@@ -247,9 +247,9 @@ endpoint path, append that path to `/.well-known/oauth-protected-resource` in
 place of `/mcp`; the bare form also remains available. Both metadata routes
 permit cross-origin GETs and answer OPTIONS with 204; other methods return 405.
 Their JSON contains `resource: MCP_PUBLIC_URL`,
-`authorization_servers: [EXHIBIT_PUBLIC_URL]`, `bearer_methods_supported: ["header"]`,
-and `resource_name: "Exhibit"`. `EXHIBIT_PUBLIC_URL` must name the core's public
-`APP_ORIGIN`. It defaults to `EXHIBIT_URL`, so set it explicitly when the service
+`authorization_servers: [JIGSMITH_PUBLIC_URL]`, `bearer_methods_supported: ["header"]`,
+and `resource_name: "Jigsmith"`. `JIGSMITH_PUBLIC_URL` must name the core's public
+`APP_ORIGIN`. It defaults to `JIGSMITH_URL`, so set it explicitly when the service
 reaches the core at an internal address. `MCP_PUBLIC_URL` and the core's `MCP_URL`
 must name the same endpoint: it is the resource the authorization code binds.
 
@@ -424,7 +424,7 @@ via the injected `<base href>`) and are reported. The response carries a
 ```
 
 A failure with `kind: "asset_store"` applies to the batch and has no file
-reference. Exhibit saved the page. The fetcher recorded `vendored_urls` and
+reference. Jigsmith saved the page. The fetcher recorded `vendored_urls` and
 `vendored_bytes` before storage, so neither confirms what was saved.
 
 As with any ingest, residual origins surface in `network_footprint` for
@@ -433,7 +433,7 @@ snapshotted artifact stays network-inert until you approve its residual origins.
 
 ## Artifact and gallery appearance
 
-Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, `"nightshade"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
+Opt in to the shared stylesheet with the HTML class `jigsmith-ui-v1` on a document root or section. The artifact owner can set `look` to `"folio"`, `"studio"`, `"grove"`, `"tide"`, `"kiln"`, `"iris"`, `"nightshade"`, or `""` (inherit) with `PATCH /api/artifacts/:id`. Omitting the field preserves the current setting. `GET /api/library/look` returns the owner default as `{"look":"studio"}`, for example. `PUT /api/library/look` accepts the same shape. Empty selects the built-in Folio default. These are owner presentation settings outside source history.
 
 The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
 
@@ -495,7 +495,7 @@ coverage, durable identity records, and existing architecture/legacy limits.
 
 ## Versions
 
-Exhibit records a version when the artifact body, gallery tile or Home Screen
+Jigsmith records a version when the artifact body, gallery tile or Home Screen
 definition changes, including through refetch, agent edits and restore.
 There is no separate route to create a version. Identical saves and
 title-only changes leave the current version in place.
@@ -519,7 +519,7 @@ snapshotted in the same transaction that created the next version.
 true for every version but the current one.
 
 `POST /api/artifacts/:id/versions/:seq/restore` returns the artifact to that
-version. Exhibit snapshots the outgoing state before adding a **new** version
+version. Jigsmith snapshots the outgoing state before adding a **new** version
 (`origin: restore`) with the selected body, gallery tile, Home Screen
 definition and owner state. Earlier history remains available. The response
 is `409` if `:seq` is already current or its source is no longer stored,
@@ -616,7 +616,7 @@ both sets. All devices for one account see the same rows.
 
 - `GET /api/artifacts/:id/state` returns the selected key/value map.
   The host uses it to [refresh localStorage](architecture.md#6-render--state-data-flow).
-  Frame refreshes send `X-Exhibit-State-Channel`. A viewer mismatch returns
+  Frame refreshes send `X-Jigsmith-State-Channel`. A viewer mismatch returns
   403 and requires a reload. Framed `sessionStorage` stays in memory.
 - `PUT /api/artifacts/:id/state` takes `{"key":"...","value":"..."}`.
   The string key is required but may be empty.
@@ -627,7 +627,7 @@ both sets. All devices for one account see the same rows.
   including the owner's data in shared mode.** Permissions and
   source stay intact.
 
-Successful writes return 204. Frame writes send `X-Exhibit-Version: N`.
+Successful writes return 204. Frame writes send `X-Jigsmith-Version: N`.
 The store checks the sequence atomically and returns 409
 (`version_changed`) for stale frames. Explicit API and inspector edits
 can omit it. Browser writes also compare the exact original saved string.
@@ -726,7 +726,7 @@ identifiers and a single-use ticket.
 ```
 
 Subscribe to `GET /api/agent/sessions/:id/events?stream_id=<stream_id>&ticket=<sse_ticket>`.
-Watch for `exhibit_widget_saved` for a glance or `exhibit_home_widget_saved` for a Home Screen widget.
+Watch for `jigsmith_widget_saved` for a glance or `jigsmith_home_widget_saved` for a Home Screen widget.
 Close the finished job with `DELETE /api/agent/sessions/:id?stream_id=<stream_id>`.
 Use the original stream ID for both requests because a resumed conversation
 can reuse a session ID. Starting a job returns `503` when the `pi` binary is
@@ -852,7 +852,7 @@ conversation from a browser, or calling any of its session routes there, is
 Session starts, tickets and the change's answer report `private_state` (what
 the session is held to now) and `privacy_revision`, which counts this process's
 changes; every page on the stream also gets
-`{"type": "exhibit_privacy", "private_state", "privacy_revision"}`, including
+`{"type": "jigsmith_privacy", "private_state", "privacy_revision"}`, including
 when the owner changes the artifact's default and the conversation follows it.
 Every stream opens with that event, without an `id:`, read after the stream
 subscribed, so a page that missed events starts from the current value. A client shows the report
@@ -862,7 +862,7 @@ with the highest revision, so answers and events can arrive in any order. See **
 
 `GET /api/artifacts/:id/agent-diagnostics` requires the exact live browser
 Modify grant for this artifact. During a turn it emits
-`exhibit_diagnostics_requested` with `request_id` and `privacy_revision`
+`jigsmith_diagnostics_requested` with `request_id` and `privacy_revision`
 on the conversation stream. One request can wait at a time, for up to four
 seconds. A missing reply, competing read or absent preview yields
 `{"available":false}`. This also applies while a save of the artifact’s
@@ -873,7 +873,7 @@ returns the saved-data refusal before a request or after a privacy change.
 
 Only the owner page driving the turn answers. It sends
 `POST /api/agent/sessions/:id/diagnostics?stream_id=…` with the viewer’s
-`X-Exhibit-State-Channel` and a JSON body of at most 8 KiB. The body carries
+`X-Jigsmith-State-Channel` and a JSON body of at most 8 KiB. The body carries
 the pending `request_id` and a nullable `preview`. A snapshot contains
 `version`, `width`, `height`, optional `truncated` and up to 20 `events`.
 Each event has a fixed `kind` and `detail`, `count`, `age_ms` and optional
@@ -888,13 +888,13 @@ excludes events from before the conversation.
 Made by the host page on behalf of an artifact frame; see
 [inference.md](inference.md). All three refuse public visitors and agent/MCP
 credentials, and answer 404 for an artifact the caller cannot read.
-The host sends the rendered viewer's `X-Exhibit-Inference-Channel` with these
+The host sends the rendered viewer's `X-Jigsmith-Inference-Channel` with these
 requests and the first-use approval PATCH. A channel that belongs to a
 different viewer or artifact is refused with 403. Browser requests to the
 inference and consent endpoints also require the channel.
 
 When the owner needs a first-use prompt, the inference state response
-includes `X-Exhibit-Prompt-Revision`. The host echoes it on the approval
+includes `X-Jigsmith-Prompt-Revision`. The host echoes it on the approval
 PATCH and includes the frame’s `expected_source_revision`. A changed
 source, declaration or decision returns 409. Open the latest artifact to
 review the request. Settings can still change an approval independently.
@@ -943,7 +943,7 @@ The route takes **no id**. It acts on the account the request's own session reso
 
 For self-hosted OIDC, deletion leaves the identity provider untouched. The same person signing in again gets a **new, empty** account.
 
-For hosted Clerk accounts, deletion also removes the Clerk user through the backend SDK. Sessions are revoked first, and the local transaction records the identity deletion before the provider call. A provider failure after local erasure returns `202` with a JSON `message` explaining that sign-in account deletion is pending; the server retries at startup and every minute. Deleted identities are permanently blocked from recreating an Exhibit account. Deleting a Clerk user does not delete upstream Google, Apple, or other provider accounts. Clerk's own self-deletion control remains disabled so it cannot bypass Exhibit cleanup and the last-administrator guard.
+For hosted Clerk accounts, deletion also removes the Clerk user through the backend SDK. Sessions are revoked first, and the local transaction records the identity deletion before the provider call. A provider failure after local erasure returns `202` with a JSON `message` explaining that sign-in account deletion is pending; the server retries at startup and every minute. Deleted identities are permanently blocked from recreating a Jigsmith account. Deleting a Clerk user does not delete upstream Google, Apple, or other provider accounts. Clerk's own self-deletion control remains disabled so it cannot bypass Jigsmith cleanup and the last-administrator guard.
 
 ## Render surface
 
@@ -1094,19 +1094,19 @@ strings. A completed exchange returns
 to the opaque frame as a `Response`, never as app-origin markup. Limits are one
 MiB request bodies and four MiB decoded response bodies. Origin approval, relay
 consent, connector grants and operator policy are checked independently.
-The host supplies `X-Exhibit-Relay-Policy` for relay, connection metadata,
+The host supplies `X-Jigsmith-Relay-Policy` for relay, connection metadata,
 stand-ins, link validation and state synchronization. A stale policy returns
 409. Ordinary state API clients can omit this header.
 
 For a first-use relay prompt the host includes the policy on both the GET
 and PUT to `/relay-grant`. It echoes the GET response’s
-`X-Exhibit-Prompt-Revision` on approval. The server checks the viewer,
+`X-Jigsmith-Prompt-Revision` on approval. The server checks the viewer,
 source, setup and current access in the same transaction as the grant.
 A stale prompt returns 409. A recipient’s relay choice stays independent
 of the owner’s setup.
 
 The detail page renews the preview after a source edit, including when the
-relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
+relay is disabled. It sends its viewer-bound `X-Jigsmith-State-Channel` to
 `GET /api/artifacts/:id/preview`. The server checks access again and returns
 `{url, policy, source_revision, version_seq, theme, chrome_light, chrome_dark}`
 with `Cache-Control: no-store`. The viewer applies the resolved toolbar theme
@@ -1117,7 +1117,7 @@ The host updates those flags after removing the old frame and before
 loading the replacement. An active declaration adds `setup_id` for the
 owner. Only the signed URL goes into the sandbox. Changing
 the private document path or replacing or retiring a declaration requires
-a fresh visit. Exhibit offers a new tab so the current one keeps its work.
+a fresh visit. Jigsmith offers a new tab so the current one keeps its work.
 
 Native connection creation requires `CONNECTORS_CUSTOM_ENABLED=true` in addition
 to the connector and relay switches. This advanced option accepts a reviewed
@@ -1151,7 +1151,7 @@ quota and invalidate response caches and stand-ins.
 Only an account with `recovery_required: true` can be removed locally. After
 warning the owner that the provider may still authorize access, send
 `{"confirm_local_removal":true}` to
-`POST /api/connections/:connectionID/remove-unavailable`. Exhibit rechecks
+`POST /api/connections/:connectionID/remove-unavailable`. Jigsmith rechecks
 the owner and saved settings, then removes the connection and its artifact
 grants without contacting a provider. Saved artifact data remains. Success
 returns 204. Missing confirmation returns 400, another owner's or missing
@@ -1162,7 +1162,7 @@ GitHub OAuth begins with `{name, artifact_id?, connection_id?}`. A
 `connection_id` selects an existing owned account to repair. One-shot state
 binds the flow to the authenticated browser. A new sign-in redirects to
 `/connections?artifact=...&connection=...&connected=github`. For a repair,
-GitHub's callback redirects to a replacement review. Exhibit exchanges the
+GitHub's callback redirects to a replacement review. Jigsmith exchanges the
 code only after confirmation. A verified flow can return a
 `connection_error` of `cancelled`, `failed` or `stale`. The server generates
 the local return path and rechecks tool readability and connection ownership.
@@ -1239,7 +1239,7 @@ at sign-in returns 409 and leaves accounts and grants unchanged.
 
 When starting sign-in for a service declared by an MCP agent, the owner
 UI sends `artifact_id` and `review: {id, provider, revision}` for the
-displayed setup. Exhibit checks
+displayed setup. Jigsmith checks
 that the request still belongs to this owner, artifact and service before
 using it. Signing in alone does not link a new account to the artifact.
 
@@ -1256,11 +1256,11 @@ successful responses.
   review described above. The saved account remains unchanged.
 
 Repair keeps the original engine, reviewed policy and API origins. That
-engine must remain configured. When replacing a managed authorization, Exhibit
+engine must remain configured. When replacing a managed authorization, Jigsmith
 saves the new credential and queues retirement of the previous authorization
 in one transaction. If the provider fails to retire it, the repair stays in
-effect and Exhibit retries cleanup across restarts. If the owner cancels or
-the save fails, Exhibit cleans up the unused replacement instead.
+effect and Jigsmith retries cleanup across restarts. If the owner cancels or
+the save fails, Jigsmith cleans up the unused replacement instead.
 
 Configured managed services appear by name in the trusted connection UI.
 Advanced API setup uses `POST /api/artifacts/:id/agent-api-proposals` with

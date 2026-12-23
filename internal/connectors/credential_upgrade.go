@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // UpgradeLegacyCredentials is an offline operation on a trusted snapshot.

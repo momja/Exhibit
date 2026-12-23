@@ -10,11 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Exh-rxbp: switching the allowlist off is a strict boolean, set by the owner
-// from Exhibit's own page. A cross-site browser request is refused before
+// from Jigsmith's own page. A cross-site browser request is refused before
 // anything is written, and switching it on keeps the allowlist.
 func TestPatchNetworkUnrestricted(t *testing.T) {
 	r := newTestRouter(t)

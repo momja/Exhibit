@@ -11,7 +11,7 @@ tags: [experiment, agent, render]
 ---
 # Experimental component kit: pinned, CSS-only, inlined at render
 
-Experiment toward cross-artifact UI cohesion. A built-in, versioned component kit (v1 is CSS only: design tokens plus component classes over native HTML). An artifact opts in and pins a version with <link rel="exhibit-kit" href="v1">; render and export replace the marker with the exact kit version inlined, so the stored body stays authorable and the exported file stays self-contained. Kits are immutable once released: a change is a new version, never an edit, so an old artifact never restyles silently. The agent gets list_kit / get_kit_part tools and prompt guidance to build with the kit.
+Experiment toward cross-artifact UI cohesion. A built-in, versioned component kit (v1 is CSS only: design tokens plus component classes over native HTML). An artifact opts in and pins a version with <link rel="jigsmith-kit" href="v1">; render and export replace the marker with the exact kit version inlined, so the stored body stays authorable and the exported file stays self-contained. Kits are immutable once released: a change is a new version, never an edit, so an old artifact never restyles silently. The agent gets list_kit / get_kit_part tools and prompt guidance to build with the kit.
 
 ## Design
 

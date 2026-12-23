@@ -5,7 +5,7 @@ import (
 	_ "embed"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 const (
@@ -13,7 +13,7 @@ const (
 	// the artifact root, a section, the widget's figure — and marks the
 	// subtree the design system may style. Unknown version classes pass
 	// through untouched, so only this string activates the vocabulary.
-	Class = "exhibit-ui-v1"
+	Class = "jigsmith-ui-v1"
 
 	// Alias the stored values so rendering and settings agree on spelling.
 	LookFolio      = store.LookFolio
@@ -66,7 +66,7 @@ func NormalizeLook(look string) string {
 }
 
 // LookTokens returns the chosen look's token values alone, without the
-// structural vocabulary. It is for Exhibit's own chrome that sits beside an
+// structural vocabulary. It is for Jigsmith's own chrome that sits beside an
 // artifact and should wear the same palette — the public share shell's
 // attribution bar — where the artifact layout rules have no business and the
 // source is a Go string rather than an artifact document. Empty or unknown

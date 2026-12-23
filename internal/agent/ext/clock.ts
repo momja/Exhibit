@@ -8,7 +8,7 @@
  *
  * The instant is this process's clock. The time zone is the person's browser's,
  * which the page sends with each prompt and the service writes to
- * EXHIBIT_TIME_ZONE_FILE (agent.Session.writeTimeZone): the server cannot know
+ * JIGSMITH_TIME_ZONE_FILE (agent.Session.writeTimeZone): the server cannot know
  * it otherwise, and it is the zone the artifact itself reads dates in.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -53,7 +53,7 @@ async function readZone(file: string): Promise<string> {
 	}
 }
 
-export function registerClock(pi: ExtensionAPI, zoneFile = process.env.EXHIBIT_TIME_ZONE_FILE || "") {
+export function registerClock(pi: ExtensionAPI, zoneFile = process.env.JIGSMITH_TIME_ZONE_FILE || "") {
 	pi.registerTool({
 		name: "get_current_time",
 		label: "Read the time",
@@ -64,7 +64,7 @@ export function registerClock(pi: ExtensionAPI, zoneFile = process.env.EXHIBIT_T
 		parameters: Type.Object({}),
 		async execute() {
 			const { text, zone, date } = describeNow(new Date(), await readZone(zoneFile));
-			return { content: [{ type: "text", text }], details: { exhibit: "time_read", zone, date } };
+			return { content: [{ type: "text", text }], details: { jigsmith: "time_read", zone, date } };
 		},
 	});
 }

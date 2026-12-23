@@ -16,8 +16,8 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 )
 
 // Exercise actual page styles together: a page sheet must not change the
@@ -238,7 +238,7 @@ for (let i = 0; i < 60; i++) { const d = document.createElement('div'); d.classN
 function report(extra) {
   const root = document.documentElement;
   parent.postMessage({ barReport: Object.assign({
-    bar: getComputedStyle(root).getPropertyValue('--exhibit-bar').trim(),
+    bar: getComputedStyle(root).getPropertyValue('--jigsmith-bar').trim(),
     padding: root.style.scrollPaddingBottom, height: innerHeight, y: scrollY }, extra) }, '*');
 }
 addEventListener('message', e => {
@@ -259,7 +259,7 @@ document.getElementById('last').addEventListener('focus', function () {
 func TestFloatingAppHeaderBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	bandID := createArtifact(t, ro, map[string]any{"title": "Floating header", "body": fmt.Sprintf(barTestArtifact, "")})
-	overlayID := createArtifact(t, ro, map[string]any{"title": "Edge to edge", "body": fmt.Sprintf(barTestArtifact, `<meta name="exhibit-bar" content="overlay">`)})
+	overlayID := createArtifact(t, ro, map[string]any{"title": "Edge to edge", "body": fmt.Sprintf(barTestArtifact, `<meta name="jigsmith-bar" content="overlay">`)})
 	app := httptest.NewServer(ro)
 	defer app.Close()
 	ro.cfg.AppOrigin = app.URL
@@ -391,8 +391,8 @@ func TestFloatingAppHeaderBrowser(t *testing.T) {
 			// The overlay opt-in: a full-height frame told the bar's height.
 			open(overlayID)
 			wait(`!document.body.classList.contains('pip-inset') && Math.abs(document.querySelector('.panels > iframe').getBoundingClientRect().bottom - innerHeight) < 1`, "an opted-in artifact gets the whole window")
-			wait(`(postToFrame({cmd: 'report'}), barReports.at(-1).bar === (innerHeight - document.getElementById('pip').getBoundingClientRect().top + 12) + 'px')`, "--exhibit-bar reaches the frame as the bar's height")
-			wait(`barReports.at(-1).padding === 'var(--exhibit-bar, 0px)'`, "the root's scroll padding keeps focused controls clear of the bar")
+			wait(`(postToFrame({cmd: 'report'}), barReports.at(-1).bar === (innerHeight - document.getElementById('pip').getBoundingClientRect().top + 12) + 'px')`, "--jigsmith-bar reaches the frame as the bar's height")
+			wait(`barReports.at(-1).padding === 'var(--jigsmith-bar, 0px)'`, "the root's scroll padding keeps focused controls clear of the bar")
 			eval(`postToFrame({cmd: 'scroll', y: 600})`)
 			wait(compactNow+` && (postToFrame({cmd: 'report'}), barReports.at(-1).bar === '38px')`, "and follows the compact bar")
 

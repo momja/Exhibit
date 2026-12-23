@@ -7,9 +7,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/ogsnap"
-	"github.com/momja/Exhibit/internal/render"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/ogsnap"
+	"github.com/momja/Jigsmith/internal/render"
 )
 
 // The headless browser.

@@ -18,9 +18,9 @@ async function load(responses = []) {
     'agent-grant-issued': { hidden: true },
     'agent-grant-label': { value: '' },
     'agent-mcp-url': { value: 'https://agents.example.test/mcp' },
-    'agent-mcp-command': { value: "claude mcp add --transport http exhibit 'https://agents.example.test/mcp'" }
+    'agent-mcp-command': { value: "claude mcp add --transport http jigsmith 'https://agents.example.test/mcp'" }
   });
-  page.document.body.addEventListener('exhibit:agent-grants-changed', () => events.push('changed'));
+  page.document.body.addEventListener('jigsmith:agent-grants-changed', () => events.push('changed'));
   const panel = page.byId('agent-grants-panel');
   const controls = [page.byId('agent-grant-label'), page.byId('agent-grant-issue')];
   panel.querySelectorAll = () => controls;
@@ -97,7 +97,7 @@ test('remote config uses the configured endpoint and clears every copy of the se
   page.panel.dataset.mcpUrl = "https://agents.example.test/connector/'$(command)";
   await page.issue('agent');
   assert.equal(page.byId('agent-grant-remote-command').textContent,
-    "claude mcp add --transport http exhibit 'https://agents.example.test/connector/'\\''$(command)' --header 'Authorization: Bearer exgrant_secret'");
+    "claude mcp add --transport http jigsmith 'https://agents.example.test/connector/'\\''$(command)' --header 'Authorization: Bearer exgrant_secret'");
   assert.deepEqual(JSON.parse(page.byId('agent-grant-remote-config').textContent), {
     type: 'http', url: page.panel.dataset.mcpUrl,
     headers: { Authorization: 'Bearer exgrant_secret' }

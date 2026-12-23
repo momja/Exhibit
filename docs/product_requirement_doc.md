@@ -1,19 +1,19 @@
-# Exhibit product requirements
+# Jigsmith product requirements
 
 ## 1. Objective
 
-Exhibit is a personal library for small web tools. A self-contained tool made in
+Jigsmith is a personal library for small web tools. A self-contained tool made in
 a chat today should still open years later without the chat, generator or site.
 
 ## 2. Ownership
 
 People control their files, saved data, permissions and audience. They can inspect
-and edit source, clear data, revoke access and take the tool out of Exhibit.
+and edit source, clear data, revoke access and take the tool out of Jigsmith.
 
 ## 3. Scope
 
 An artifact is one HTML file with CSS and JavaScript. It runs in the visitor's
-browser. Exhibit hosts no per-artifact server, database or build pipeline.
+browser. Jigsmith hosts no per-artifact server, database or build pipeline.
 External services remain dependencies of tools that use them.
 
 ## 4. Service
@@ -27,7 +27,7 @@ regardless of how a tool enters the library.
 Sync `localStorage` across devices without requiring artifact changes. Provide
 saved data on the first synchronous read. Install storage support unconditionally
 before scripts run. Keep `sessionStorage` separate and ephemeral.
-Exhibit does not sync the tool's external backend.
+Jigsmith does not sync the tool's external backend.
 
 For ordinary storage the last write to a key wins. Two people editing a list stored under one key
 can overwrite each other. Avoid promising collaborative editing.
@@ -42,7 +42,7 @@ data changed. Keep the same business rules usable in an exported HTML file.
 - **6.1 Isolation.** Run untrusted tools on a separate origin in a sandboxed
   frame without access to the app session.
 - **6.2 Network.** Scan for sites at import. Enforce per-tool approval with CSP.
-  Block unknown sites before asking in Exhibit's UI. Keep violation reports
+  Block unknown sites before asking in Jigsmith's UI. Keep violation reports
   local and exempt non-network resources from approval. Warn that **Any site**
   can expose saved data. Only the owner can enable it.
 - **6.3 Capabilities.** Ask separately at first use for downloads, clipboard, links,

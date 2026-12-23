@@ -9,7 +9,7 @@ enum WidgetDiagnostics {
         case throttled, denied, invalid, incompatible, expired, uncertain
     }
 
-    private static let log = Logger(subsystem: "com.momja.Exhibit", category: "HomeScreen")
+    private static let log = Logger(subsystem: "com.momja.Jigsmith", category: "HomeScreen")
 
     static func report(_ event: Event, since start: Date? = nil, saved: Date? = nil) {
         let now = Date()

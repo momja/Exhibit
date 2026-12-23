@@ -9,7 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -107,7 +107,7 @@ func TestAgentReviewOnReturnBrowser(t *testing.T) {
 		Object.defineProperty(document, 'visibilityState', {configurable:true, value:'hidden'});
 		document.dispatchEvent(new Event('visibilitychange'));`)
 	suggest()
-	b.eval(observeHiddenSuggestions + `document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'))`)
+	b.eval(observeHiddenSuggestions + `document.body.dispatchEvent(new CustomEvent('jigsmith:connection-requested'))`)
 	b.wait(`window.hiddenLoadFinished`)
 	b.check(`document.querySelector('#agent-connection-requests').hidden &&
 		!document.querySelector('#agent-connection-requests [data-connection-request], #access-review[open]')`)
@@ -189,7 +189,7 @@ func testAgentReviewRefusal(t *testing.T, method string) {
 		window.fetch = (url, opts) => opts?.method === '` + method + `' && String(url).includes('/connection-requests/')
 			? new Promise(resolve => window.refusals.push(() => resolve(new Response('', {status:403}))))
 			: realFetch(url, opts);
-		document.body.dispatchEvent(new CustomEvent('exhibit:connection-requested'));
+		document.body.dispatchEvent(new CustomEvent('jigsmith:connection-requested'));
 	}`)
 	b.wait(`!document.querySelector('#review-access-open').hidden && !!document.querySelector('#agent-connection-requests [data-connection-request]')`)
 	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
@@ -285,7 +285,7 @@ func TestReopenedReviewDismissalBrowser(t *testing.T) {
 				if (window.deleted && String(url).endsWith('/setup?check=1')) window.checked = true;
 				return response;
 			};
-			document.body.addEventListener('exhibit:connections-changed', () => { window.deleted = true; }, {capture:true});
+			document.body.addEventListener('jigsmith:connections-changed', () => { window.deleted = true; }, {capture:true});
 		}`)
 		open()
 		b.wait(`!!window.release`)

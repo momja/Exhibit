@@ -18,16 +18,16 @@ manner of iOS Safari's address bar. Epic [Exh-i8q4](../.tickets/Exh-i8q4.md); pr
    the bar over it. It expands on scroll up, at either end of the scroller,
    when tapped, on keyboard focus, and, with a mouse, on hover.
 3. **A reserved band by default.** The artifact's frame ends above the bar and
-   follows it as it changes size, so Exhibit's bar never covers the artifact.
+   follows it as it changes size, so Jigsmith's bar never covers the artifact.
    The model is iOS 26 Safari's *expanded* bar, which ends a page that does
-   not opt in at the safe-area boundary. The promise is about Exhibit's bar
+   not opt in at the safe-area boundary. The promise is about Jigsmith's bar
    only, never Safari's chrome: in a Safari tab the *miniaturised* toolbar
    floats over any page, opted in or not, and can cover the bottom of the
    detail page (Background below, open question 3).
 4. **Overlay is an explicit opt-in.** An artifact that declares
-   `<meta name="exhibit-bar" content="overlay">` gets a full-height frame with
+   `<meta name="jigsmith-bar" content="overlay">` gets a full-height frame with
    the bar floating over it, and is told the bar's current height as the CSS
-   variable `--exhibit-bar`. This mirrors Safari's `viewport-fit=cover` plus
+   variable `--jigsmith-bar`. This mirrors Safari's `viewport-fit=cover` plus
    `env(safe-area-inset-bottom)`; neither can be reused, because
    `viewport-fit=cover` is common for notch reasons and `env()` is always 0
    inside our frame.
@@ -40,7 +40,7 @@ manner of iOS Safari's address bar. Epic [Exh-i8q4](../.tickets/Exh-i8q4.md); pr
    system prompt and the MCP instructions. Every other artifact gets the band,
    so an agent that ignores the paragraph breaks nothing.
 
-The names `exhibit-bar`, `overlay` and `--exhibit-bar` become a contract that
+The names `jigsmith-bar`, `overlay` and `--jigsmith-bar` become a contract that
 stored artifacts depend on. They do not change after shipping.
 
 ### Background: how Safari does it
@@ -69,10 +69,10 @@ Researched rather than assumed. Sources at the end.
   ~72px measured on an iPhone 11) to re-show it. Our compact strip has the
   same property in overlay mode, which is one reason overlay is opt-in.
 
-**What this means for Exhibit.** Band mode promises that *Exhibit's* bar never
+**What this means for Jigsmith.** Band mode promises that *Jigsmith's* bar never
 covers the artifact; it never promised anything about Safari's chrome. In a
 Safari tab the miniaturised pill can sit over our bar, and in overlay mode
-over the artifact's last rows too. Exhibit cannot measure the pill or reserve
+over the artifact's last rows too. Jigsmith cannot measure the pill or reserve
 for it. `measureReserve()` (`web/gallery/pip.js`) is
 `innerHeight - bar.top + gap`, re-run by a `ResizeObserver` on the bar, on
 `window` `resize`, and for 400ms after a state change; nothing reads
@@ -85,7 +85,7 @@ reserves for the pill (open question 3).
 
 The agent guidance paragraph (`internal/agentguidance/artifact_format.tmpl`:
 "nothing is covered and you need do nothing") stays correct as written,
-because it too is a promise about Exhibit's bar. It must not ask artifacts to
+because it too is a promise about Jigsmith's bar. It must not ask artifacts to
 pad for Safari: an artifact cannot see the pill, which is outside its frame,
 and `env()` is always 0 inside the frame by design.
 
@@ -96,7 +96,7 @@ and `env()` is always 0 inside the frame by design.
 | Height | 54px phone, 46px desktop | 30px |
 | Gap to window bottom | 12px | 4px |
 | Width | phone: window less 12px each side; desktop: content width, centred | phone: 22vw from each side; desktop: title width |
-| Band reserved / `--exhibit-bar` | bar height + 2 × 12px (78px phone) | 38px |
+| Band reserved / `--jigsmith-bar` | bar height + 2 × 12px (78px phone) | 38px |
 
 All of it sits above `env(safe-area-inset-bottom)` on the host page. During
 a phone scroll the bar follows the gesture directly. Other transitions
@@ -157,13 +157,13 @@ use the direction changes above.
 - In band mode the host sends `0`, so an artifact that opted in somewhere else
   still lays out correctly.
 - Outside the detail page — exports, `/a/:id` opened top-level, `/s/:id` —
-  nobody sets the variable and `var(--exhibit-bar, 0px)` falls back to 0. The
+  nobody sets the variable and `var(--jigsmith-bar, 0px)` falls back to 0. The
   guidance's wording must keep that fallback.
 
 ## 4. The frame–host protocol
 
 One message family in each direction, added to the render preamble. It carries
-no authority: the worst a forged message can do is resize Exhibit's own bar or
+no authority: the worst a forged message can do is resize Jigsmith's own bar or
 the band, which is the artifact affecting only its own presentation.
 
 **Frame → host**, posted to `API_ORIGIN` like every other preamble message:
@@ -174,7 +174,7 @@ the band, which is the artifact affecting only its own presentation.
 | `{__avBar: 'scroll', dir, delta, top, remaining}` | When the host requests tracking, the frame reports each signed change in scroll position and bounded distances to each end. The host uses the same distance clamp as the gallery. |
 | `{__avBar: 'settle'}` | The touch has ended and scroll events have stopped. |
 | `{__avBar: 'use'}` | A press or key, limited to once per 300ms and withheld at the end. During phone tracking a touch reports use on pointer release, so starting a drag leaves the bar alone. |
-| `{__avBar: 'mode', mode: 'overlay'\|'band'}` | Once the DOM is parsed: the first `meta[name="exhibit-bar"]`, `overlay` only on an exact match. |
+| `{__avBar: 'mode', mode: 'overlay'\|'band'}` | Once the DOM is parsed: the first `meta[name="jigsmith-bar"]`, `overlay` only on an exact match. |
 
 The host accepts these only when `e.source === frame.contentWindow` for
 `.panels > iframe`, the same identity check the other bridges use.
@@ -183,7 +183,7 @@ The host accepts these only when `e.source === frame.contentWindow` for
 origin is opaque, as for the shim's resync). The preamble accepts it only when
 `e.origin === API_ORIGIN && e.source === window.parent`, and only a value of
 type number, finite, in `[0, 400]` (a numeric string is refused), then sets
-`--exhibit-bar` on `document.documentElement` as an inline style.
+`--jigsmith-bar` on `document.documentElement` as an inline style.
 
 The host includes `trackScroll: true` in its height messages only for a
 phone with motion enabled. This keeps unused frame scripts and older
@@ -284,17 +284,17 @@ partial's comments, and the "draggable" comment on `floatingHeaderView` in
 **Agent guidance (`internal/agentguidance/artifact_format.tmpl`)**: add, after
 the colour-scheme paragraph:
 
-> Exhibit shows its controls in a bar along the bottom of the window. By
+> Jigsmith shows its controls in a bar along the bottom of the window. By
 > default the artifact's page ends above that bar, so nothing is covered and
 > you need do nothing. Only a tool whose content is meant to run edge to edge
 > with nothing to tap along the bottom — a full-screen map, photo or canvas —
-> should opt in, with `<meta name="exhibit-bar" content="overlay">`; never opt
+> should opt in, with `<meta name="jigsmith-bar" content="overlay">`; never opt
 > in when the tool has its own bottom bar, tabs or input. If you opt in, pad
 > the end of scrolling content and keep any floating control clear of the bar
-> with `var(--exhibit-bar, 0px)`, which Exhibit keeps set to the bar's current
+> with `var(--jigsmith-bar, 0px)`, which Jigsmith keeps set to the bar's current
 > height.
 
-Pin `exhibit-bar`, `overlay` and `--exhibit-bar` in `agentguidance_test.go`,
+Pin `jigsmith-bar`, `overlay` and `--jigsmith-bar` in `agentguidance_test.go`,
 and assert the same strings in the render test, so prompt and implementation
 cannot drift apart.
 
@@ -326,7 +326,7 @@ against the prototype in WebKit; the rest are design requirements.
    Enter opens the card (*measured*).
 2. **Focus not obscured (WCAG 2.4.11).** The band satisfies this outright:
    the bar is never over the artifact. In overlay mode the preamble also sets
-   `scroll-padding-bottom: var(--exhibit-bar, 0px)` on the root element, so a
+   `scroll-padding-bottom: var(--jigsmith-bar, 0px)` on the root element, so a
    control focused by keyboard is scrolled clear of the bar, and a key press
    inside the artifact compacts the bar anyway. Inner scrollers are the
    artifact's job; the guidance already tells it to pad them.
@@ -339,12 +339,12 @@ against the prototype in WebKit; the rest are design requirements.
 4. **Text size and zoom (1.4.4, 1.4.10).** Heights are fixed px today (54, 46,
    30), and the band's sizes are a constant (38px) and a measurement taken
    once on connect. Size the bar from `rem` with a `min-height`, and take the
-   band and `--exhibit-bar` from a `ResizeObserver` on the bar, so larger text
+   band and `--jigsmith-bar` from a `ResizeObserver` on the bar, so larger text
    grows the bar and the band follows it. At 400% zoom on a 1280×1024 window
    the viewport is 320×256 and the full band would take 30% of it: below a
    short-viewport threshold (around 450px tall) start compact. Device
    verification at maximum Dynamic Type belongs to the QA pass in
-   [Exh-bs9j](/home/maxomdal/Exhibit/.tickets/Exh-bs9j.md).
+   [Exh-bs9j](/home/maxomdal/Jigsmith/.tickets/Exh-bs9j.md).
 5. **Motion (`prefers-reduced-motion`).** Transitions are already near zero.
    The frame resize then becomes a jump on every state change; under reduced
    motion keep the band at its full height and let only the bar shrink, so the
@@ -399,7 +399,7 @@ against the prototype in WebKit; the rest are design requirements.
 - **WebKit**: the Playwright scripts used for the prototype (scroll,
   sketchpad, Field notes, map) become an e2e check if the `e2e` suite takes
   WebKit; otherwise they are run by hand for the PR, with screenshots under
-  `/tmp/exhibit-review/`.
+  `/tmp/jigsmith-review/`.
 
 ## 8. Open questions
 
@@ -427,11 +427,11 @@ against the prototype in WebKit; the rest are design requirements.
    prevents it. While minimised, Safari also claims taps in the bottom ~44px
    to re-show its bar (Frain), which is where our compact strip sits. The
    stacking is still accepted: home-screen use is the expected phone path,
-   Exhibit's bar never covers the artifact in band mode, and the
+   Jigsmith's bar never covers the artifact in band mode, and the
    alternatives (resting compact, a thinner strip, or a top bar in
    `display-mode: browser`) each cost the single behaviour across contexts.
-   Not reserving for the pill is a limit rather than a choice: Exhibit has
-   no measurement of it (§1, "What this means for Exhibit"). A device pass on
+   Not reserving for the pill is a limit rather than a choice: Jigsmith has
+   no measurement of it (§1, "What this means for Jigsmith"). A device pass on
    iOS 26 Safari still has to measure:
    - in a tab and as a home-screen web app, separately, whether the pill
      appears over the detail page at all, given that its outer document

@@ -17,7 +17,7 @@ export async function withStateOperation(operation) {
 
 export async function notifyStateImported() {
   const refreshes = [];
-  document.body.dispatchEvent(new CustomEvent('exhibit:state-imported', {
+  document.body.dispatchEvent(new CustomEvent('jigsmith:state-imported', {
     detail: { waitUntil: promise => refreshes.push(promise) },
   }));
   await Promise.all(refreshes);

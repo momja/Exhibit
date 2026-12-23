@@ -14,18 +14,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 )
 
 // Exh-1axc, end to end in a real browser with the real run tracker sample:
 // a change made somewhere else — here the API write Pi's set_state makes, then
 // a run logged in a second tab — appears in an open tracker without a reload,
 // and a half-typed note survives it. Then the exported file is opened with no
-// Exhibit at all and keeps working, which is the portability half of the
+// Jigsmith at all and keeps working, which is the portability half of the
 // promise.
 
-const trackerKey = "exhibit.run-tracker.v1"
+const trackerKey = "jigsmith.run-tracker.v1"
 
 func runTrackerSource(t *testing.T) string {
 	t.Helper()
@@ -118,7 +118,7 @@ func TestStateChangesReachAnOpenArtifactBrowser(t *testing.T) {
 	waitRuns(t, tabA, frameA, 2, "reaches tab A, alongside the agent's run rather than over it")
 
 	// The exported file needs none of it. Serve it from a plain static server
-	// with no Exhibit to talk to, and open it twice side by side. (Each test
+	// with no Jigsmith to talk to, and open it twice side by side. (Each test
 	// tab is its own browser context, so two same-origin frames on one page
 	// stand in for two tabs: they share localStorage and its storage events
 	// exactly as two tabs of one browser do.)
@@ -150,7 +150,7 @@ func TestStateChangesReachAnOpenArtifactBrowser(t *testing.T) {
 		chromedp.SetValue(chromedp.CSS("#km"), "3", chromedp.FromNode(two[0])),
 		chromedp.Click(chromedp.CSS(`#runForm button[type=submit]`), chromedp.FromNode(two[0])),
 	))
-	waitRuns(t, tabA, one[0], 1, "the exported file updates its other copy with plain localStorage and no Exhibit")
+	waitRuns(t, tabA, one[0], 1, "the exported file updates its other copy with plain localStorage and no Jigsmith")
 
 	require.NoError(t, chromedp.Do(tabB, chromedp.Navigate(static.URL+"/run-log.html"),
 		chromedp.WaitVisible(chromedp.CSS("#runForm"))))
@@ -186,7 +186,7 @@ func TestAnArtifactThatDoesNotListenIsOfferedAReloadAtOnceBrowser(t *testing.T) 
 
 	putState(t, ro, id, "n", "7")
 	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`!document.getElementById('state-changed-banner').hidden`,
-		chromedp.WithPollingTimeout(3*time.Second))), "the visitor is told at once, in Exhibit's own chrome")
+		chromedp.WithPollingTimeout(3*time.Second))), "the visitor is told at once, in Jigsmith's own chrome")
 
 	// A code change may also have landed by the time the visitor decides.
 	// Without a current host policy the new ordinary frame cannot save state.

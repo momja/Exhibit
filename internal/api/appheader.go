@@ -3,8 +3,8 @@ package api
 import (
 	"html/template"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // appHeaderView composes a static app bar. Pages decide which actions to offer;
@@ -42,7 +42,7 @@ func galleryHeader(grid galleryGridData, isAdmin bool, clerk *clerkView) appHead
 		title = messages.Text(messages.EnglishUS, "server.api.appheader.library")
 	}
 	header := appHeaderView{
-		Title: title, HideTitle: true, Logo: template.HTML(exhibitLogoSVG),
+		Title: title, HideTitle: true, Logo: template.HTML(jigsmithLogoSVG),
 		Search: &grid, Account: true, Clerk: clerk,
 	}
 	if isAdmin {
@@ -79,20 +79,20 @@ func profileHeader(clerk *clerkView) appHeaderView {
 
 func notFoundHeader() appHeaderView {
 	return appHeaderView{
-		Title: messages.Text(messages.EnglishUS, "server.api.appheader.exhibit"), Logo: template.HTML(exhibitLogoSVG),
+		Title: messages.Text(messages.EnglishUS, "server.api.appheader.jigsmith"), Logo: template.HTML(jigsmithLogoSVG),
 		Actions: []appHeaderAction{{Label: messages.Text(messages.EnglishUS, "server.api.appheader.addArtifact"), Icon: "ph-plus", Href: "/new", Primary: true}},
 	}
 }
 
 func authPageHeader(title string) appHeaderView {
-	return appHeaderView{Title: title, Logo: template.HTML(exhibitLogoSVG)}
+	return appHeaderView{Title: title, Logo: template.HTML(jigsmithLogoSVG)}
 }
 
 // paintedAuthHeader is the sign-in pages' header (Exh-90b2): the flat mark with
-// an messages.Text("server.api.appheader.exhibit") wordmark over the painting. The title stays as the page's h1 for
+// an messages.Text("server.api.appheader.jigsmith") wordmark over the painting. The title stays as the page's h1 for
 // assistive technology, since the visible headline is display copy.
 func paintedAuthHeader(title string) appHeaderView {
-	return appHeaderView{Title: title, HideTitle: true, Logo: template.HTML(exhibitLogoSVG + `<span class="login-wordmark" aria-hidden="true">Exhibit</span>`)}
+	return appHeaderView{Title: title, HideTitle: true, Logo: template.HTML(jigsmithLogoSVG + `<span class="login-wordmark" aria-hidden="true">Jigsmith</span>`)}
 }
 
 // The viewer keeps its artifact bar (Exh-i8q4) as a header variant. Its facts and

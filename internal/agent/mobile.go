@@ -171,16 +171,16 @@ func (o *mobileObserver) observe(line []byte) {
 			return
 		}
 		rows[len(rows)-1].Failed = true
-	case "exhibit_artifact_saved", "exhibit_state_changed":
+	case "jigsmith_artifact_saved", "jigsmith_state_changed":
 		o.chat.Saved++
-	case "exhibit_home_widget_saved":
+	case "jigsmith_home_widget_saved":
 		o.chat.Saved++
 		o.chat.HomeSaved++
-	case "exhibit_guard_blocked":
+	case "jigsmith_guard_blocked":
 		o.chat.Phase = "blocked"
-	case "exhibit_spend_cap":
+	case "jigsmith_spend_cap":
 		o.chat.Phase = "allowance"
-	case "exhibit_interaction":
+	case "jigsmith_interaction":
 		// Read the current interaction under the same lock at delivery.
 	case "agent_settled":
 		if o.chat.Phase == "working" || o.chat.Phase == "sending" {

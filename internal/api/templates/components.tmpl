@@ -56,14 +56,14 @@
   <span class="pip-sep"></span>
   {{/* The posture button opens the info card and summarizes the cluster (Exh-ghuv). The mark is an htmx
        target (av-mf1x): after a runtime origin approval the prompt fires
-       exhibit:capabilities-changed on <body>, and the mark and the receipt in
+       jigsmith:capabilities-changed on <body>, and the mark and the receipt in
        the card each take their half of the same fragment. For a recipient
        htmx is not loaded and these attributes are inert, since they cannot
        approve anything and so there is nothing to refresh. */}}
   <button type="button" class="pip-title" id="pip-title" title="{{msg "templates.common.aboutArtifact"}}" aria-labelledby="pip-info-title pip-posture" aria-expanded="false" aria-controls="pip-info">
     <span id="pip-posture"
           hx-get="/partials/capability-cluster?artifact={{.ID}}"
-          hx-trigger="exhibit:capabilities-changed from:body"
+          hx-trigger="jigsmith:capabilities-changed from:body"
           hx-select=".pip-posture"
           hx-swap="innerHTML">{{template "postureGlyph" .Capability}}</span>
     <span class="pip-name" aria-hidden="true">{{.Title}}</span>
@@ -98,7 +98,7 @@
   <div class="pip-info-meta">{{msg "templates.common.created" "date" .Created}}</div>
   <div id="capability-cluster"
        hx-get="/partials/capability-cluster?artifact={{.ID}}"
-       hx-trigger="exhibit:capabilities-changed from:body"
+       hx-trigger="jigsmith:capabilities-changed from:body"
        hx-select=".capability-popover, .frag-error"
        hx-swap="innerHTML">{{template "capabilityPopover" .Capability}}</div>
 </div>

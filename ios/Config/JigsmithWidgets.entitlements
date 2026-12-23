@@ -3,11 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>com.apple.security.application-groups</key>
-    <array><string>$(EXHIBIT_APP_GROUP)</string></array>
+    <array><string>$(JIGSMITH_APP_GROUP)</string></array>
     <key>keychain-access-groups</key>
     <array>
-        <string>$(AppIdentifierPrefix)$(EXHIBIT_BUNDLE_ID)</string>
-        <string>$(EXHIBIT_WIDGET_KEYCHAIN)</string>
+        <string>$(JIGSMITH_WIDGET_KEYCHAIN)</string>
     </array>
 </dict>
 </plist>

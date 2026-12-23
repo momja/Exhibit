@@ -1,6 +1,6 @@
-@layer exhibit-ui{
+@layer jigsmith-ui{
 /* Studio: cool neutrals, blue accents, compact sans-serif hierarchy. */
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#f6f7f9;--ex-surface-2:#ffffff;
 --ex-ink:#151b27;--ex-muted:#5b6474;
 --ex-accent:#2456d6;--ex-on-accent:#ffffff;
@@ -9,7 +9,7 @@
 --ex-font-display:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 --ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 @media (prefers-color-scheme:dark){
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#11141b;--ex-surface-2:#1a1f2b;
 --ex-ink:#e8ebf2;--ex-muted:#99a2b4;
 --ex-accent:#8ba6f7;--ex-on-accent:#0b1020;

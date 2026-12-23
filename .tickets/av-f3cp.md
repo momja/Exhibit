@@ -10,7 +10,7 @@ assignee: Max Omdal
 ---
 # Browser regression testing with Playwright
 
-Add real-browser regression coverage to CI for the isolated artifact runtime and the gallery's server-rendered UI. The immediate reason to bring this forward is the [Stimulus foundation](Exh-16ds.md) ([PR #187](https://github.com/momja/Exhibit/pull/187)) and the next shared modal component.
+Add real-browser regression coverage to CI for the isolated artifact runtime and the gallery's server-rendered UI. The immediate reason to bring this forward is the [Stimulus foundation](Exh-16ds.md) ([PR #187](https://github.com/momja/Jigsmith/pull/187)) and the next shared modal component.
 
 ## Current delivery policy
 

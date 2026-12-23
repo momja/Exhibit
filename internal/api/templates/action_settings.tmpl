@@ -30,7 +30,7 @@
         {{end}}
         {{if not .Protected}}<p class="form-help">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
       {{else}}
-        <p>{{msgHTML "templates.actionSettings.checkSource" "declaration" (tag "code" "exhibit-actions") "script" (tag "code" "exhibit-handlers")}}</p>
+        <p>{{msgHTML "templates.actionSettings.checkSource" "declaration" (tag "code" "jigsmith-actions") "script" (tag "code" "jigsmith-handlers")}}</p>
       {{end}}
       <div class="btn-row">
         {{if .Manifest}}<button type="button" class="btn" data-action="action-settings#save">{{if .Active}}{{msg "templates.actionSettings.saveAccess"}}{{else}}{{msg "templates.actionSettings.approve"}}{{end}}</button>{{end}}

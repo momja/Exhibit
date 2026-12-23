@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 func TestRelayBrowserResumesThrottledReadAndStopsOnAbortOrNavigation(t *testing.T) {
@@ -42,7 +42,7 @@ func TestRelayBrowserResumesThrottledReadAndStopsOnAbortOrNavigation(t *testing.
 		}
 		mode, _ := json.Marshal(r.URL.Query().Get("mode"))
 		app, _ := json.Marshal(appURL)
-		script := strings.Replace(messages.ExpandScript(requestLocale(r), string(runtime)), "__EXHIBIT_RELAY_CONFIG__", fmt.Sprintf(`{"app_origin":%s,"artifact_id":"app-1","origins":["https://api.example.test"]}`, app), 1)
+		script := strings.Replace(messages.ExpandScript(requestLocale(r), string(runtime)), "__JIGSMITH_RELAY_CONFIG__", fmt.Sprintf(`{"app_origin":%s,"artifact_id":"app-1","origins":["https://api.example.test"]}`, app), 1)
 		fmt.Fprintf(w, `<!doctype html><head><script>%s</script></head><body><script>
 const app=%s, mode=%s, controller=new AbortController();
 addEventListener('message',event=>{if(event.source===parent&&event.origin===app&&event.data==='abort')controller.abort();});
@@ -54,7 +54,7 @@ fetch('https://api.example.test/'+mode,{signal:controller.signal}).then(response
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", assetsHandler())
 	mux.HandleFunc("/api/artifacts/app-1/relay", func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "current-policy", r.Header.Get("X-Exhibit-Relay-Policy"))
+		assert.Equal(t, "current-policy", r.Header.Get("X-Jigsmith-Relay-Policy"))
 		var input relayRequest
 		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 			t.Error(err)

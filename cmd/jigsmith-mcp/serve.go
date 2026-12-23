@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agentguidance"
-	"github.com/momja/Exhibit/internal/mcpserver"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/mcpserver"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 func serve() error {
@@ -21,18 +21,18 @@ func serve() error {
 	if raw := os.Getenv("MAX_REQUEST_BODY_BYTES"); raw != "" {
 		value, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || value <= 0 {
-			return fmt.Errorf("%s", messages.Text(messages.EnglishUS, "cmd.exhibitMcp.maxBodyPositive"))
+			return fmt.Errorf("%s", messages.Text(messages.EnglishUS, "cmd.jigsmithMcp.maxBodyPositive"))
 		}
 		maxBody = value
 	}
-	aiKinds, err := agentguidance.ParseAIKinds(os.Getenv("EXHIBIT_AI_KINDS"))
+	aiKinds, err := agentguidance.ParseAIKinds(os.Getenv("JIGSMITH_AI_KINDS"))
 	if err != nil {
-		return fmt.Errorf("EXHIBIT_AI_KINDS: %w", err)
+		return fmt.Errorf("JIGSMITH_AI_KINDS: %w", err)
 	}
 	handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
-		BaseURL: os.Getenv("EXHIBIT_URL"), PublicURL: os.Getenv("MCP_PUBLIC_URL"),
-		ExhibitPublicURL: os.Getenv("EXHIBIT_PUBLIC_URL"),
-		Version:          version(), MaxRequestBodyBytes: maxBody, AIKinds: aiKinds,
+		BaseURL: os.Getenv("JIGSMITH_URL"), PublicURL: os.Getenv("MCP_PUBLIC_URL"),
+		JigsmithPublicURL: os.Getenv("JIGSMITH_PUBLIC_URL"),
+		Version:           version(), MaxRequestBodyBytes: maxBody, AIKinds: aiKinds,
 	})
 	if err != nil {
 		return err

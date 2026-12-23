@@ -3,8 +3,8 @@ import Foundation
 import WidgetKit
 import UIKit
 
-enum ExhibitHome {
-    static let kind = "com.momja.Exhibit.home"
+enum JigsmithHome {
+    static let kind = "com.momja.Jigsmith.home"
 
     static func reload() {
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
@@ -15,7 +15,7 @@ enum ExhibitHome {
     // tool offers the same approved choices with an explicit confirmation.
     @MainActor static var useAppControls: Bool { UIAccessibility.isVoiceOverRunning }
 
-    @MainActor static func route(_ id: String) -> ExhibitRoute {
+    @MainActor static func route(_ id: String) -> JigsmithRoute {
         .binding(id, useAppControls ? .tool : .browser)
     }
 
@@ -46,7 +46,7 @@ struct AddWidgetValue: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        await ExhibitHome.perform(.increment, binding: binding, action: action)
+        await JigsmithHome.perform(.increment, binding: binding, action: action)
         return .result()
     }
 }
@@ -67,7 +67,7 @@ struct RecordWidgetEvent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        await ExhibitHome.perform(.append, binding: binding, action: action)
+        await JigsmithHome.perform(.append, binding: binding, action: action)
         return .result()
     }
 }
@@ -88,7 +88,7 @@ struct SetWidgetFlag: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        await ExhibitHome.perform(.setBoolean, binding: binding, action: action)
+        await JigsmithHome.perform(.setBoolean, binding: binding, action: action)
         return .result()
     }
 }

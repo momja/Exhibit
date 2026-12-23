@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
-const appPort = Number(process.env.EXHIBIT_E2E_APP_PORT || 18080);
-const renderPort = Number(process.env.EXHIBIT_E2E_RENDER_PORT || 18081);
+const appPort = Number(process.env.JIGSMITH_E2E_APP_PORT || 18080);
+const renderPort = Number(process.env.JIGSMITH_E2E_RENDER_PORT || 18081);
 
 // Fail before touching logs or starting a process if either test port is in use.
 // The Go process also fails on bind errors, covering a race after this check.
@@ -26,7 +26,7 @@ await access(binary, constants.X_OK).catch(() => { throw new Error('Missing bin/
 const artifacts = fileURLToPath(new URL('./artifacts/', import.meta.url));
 await mkdir(artifacts, { recursive: true });
 const log = await open(join(artifacts, 'server.log'), 'w');
-const dataDir = await mkdtemp(join(tmpdir(), 'exhibit-e2e-'));
+const dataDir = await mkdtemp(join(tmpdir(), 'jigsmith-e2e-'));
 
 // An allowlist of environment variables isolates the app from deployment
 // credentials and settings. Empty PATH disables the optional Pi subprocess.
@@ -39,8 +39,8 @@ const child = spawn(binary, [], {
     RENDER_ADDR: `127.0.0.1:${renderPort}`,
     APP_ORIGIN: `http://127.0.0.1:${appPort}`,
     RENDER_ORIGIN: `http://127.0.0.1:${renderPort}`,
-    AUTH_TOKEN: 'exhibit-e2e-only-token',
-    EMBED_ORIGINS: process.env.EXHIBIT_E2E_EMBED_ORIGINS || '',
+    AUTH_TOKEN: 'jigsmith-e2e-only-token',
+    EMBED_ORIGINS: process.env.JIGSMITH_E2E_EMBED_ORIGINS || '',
   },
   stdio: ['ignore', log.fd, log.fd],
 });

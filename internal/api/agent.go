@@ -13,9 +13,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // --- BYO API key (Exh-ky6e) ---------------------------------------------
@@ -817,7 +817,7 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if attachment != nil {
-		fmt.Fprintf(w, "event: exhibit_attachment\nid: %d\ndata: %s\n\n", since, attachment)
+		fmt.Fprintf(w, "event: jigsmith_attachment\nid: %d\ndata: %s\n\n", since, attachment)
 		flusher.Flush()
 	}
 	// Every stream opens with what the conversation is held to (Exh-uf6a):
@@ -842,7 +842,7 @@ func streamAgentEvents(w http.ResponseWriter, r *http.Request, flusher http.Flus
 	markdown := agentMarkdownStream{incomplete: oldest > 1}
 	next := oldest
 	if since < oldest-1 {
-		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, `{"type":"exhibit_stream_gap"}`)
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", oldest-1, `{"type":"jigsmith_stream_gap"}`)
 		flusher.Flush()
 	}
 	markdownTicker := time.NewTicker(agentMarkdownInterval)

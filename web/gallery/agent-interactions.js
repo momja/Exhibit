@@ -34,7 +34,7 @@ function notifySavedPermission(previous, current) {
   // report that the owner has since withdrawn the permission.
   const state = current.dataset.interactionState;
   const detail = { permission: result.dataset.permission, approved: state === 'completed' || state === 'expired' };
-  document.dispatchEvent(new CustomEvent('exhibit:permission-saved', { detail }));
+  document.dispatchEvent(new CustomEvent('jigsmith:permission-saved', { detail }));
 }
 
 function changeSession(sessionId) {
@@ -57,7 +57,7 @@ function changeSession(sessionId) {
   });
 }
 
-document.addEventListener('exhibit:agent-session-changed', event => changeSession(event.detail.sessionId));
+document.addEventListener('jigsmith:agent-session-changed', event => changeSession(event.detail.sessionId));
 document.addEventListener('htmx:before:swap', event => {
   const request = event.detail?.ctx?.interactionRequest;
   if (request && !isCurrent(request.sessionId, request.generation)) event.preventDefault();
@@ -118,14 +118,14 @@ export function refreshInteraction(sessionId, requestId, revision = 0) {
   return task;
 }
 
-document.addEventListener('exhibit:agent-event', event => {
+document.addEventListener('jigsmith:agent-event', event => {
   const { event: agentEvent, sessionId } = event.detail;
   if (activeSessionId === undefined && sessionId) changeSession(sessionId);
   if (sessionId !== activeSessionId) return;
-  if (agentEvent.type === 'exhibit_interaction' && sessionId) {
+  if (agentEvent.type === 'jigsmith_interaction' && sessionId) {
     return refreshInteraction(sessionId, agentEvent.requestId, agentEvent.revision);
   }
-  if (agentEvent.type === 'exhibit_session_closed') changeSession(null);
+  if (agentEvent.type === 'jigsmith_session_closed') changeSession(null);
 });
 
 document.getElementById('interaction-retry')?.addEventListener('click', () => {
@@ -136,7 +136,7 @@ document.getElementById('interaction-retry')?.addEventListener('click', () => {
 // controller decides which typed action to submit; free text is not approval.
 function announceThemeSaved(kind, body, requestId) {
   if (kind !== 'theme' || body?.action !== 'choose') return;
-  document.body?.dispatchEvent(new CustomEvent('exhibit:library-look-changed', { detail: { requestId } }));
+  document.body?.dispatchEvent(new CustomEvent('jigsmith:library-look-changed', { detail: { requestId } }));
 }
 
 export async function respondToInteraction(sessionId, requestId, responseBody) {
@@ -222,5 +222,5 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
 }
 
 function resolved(sessionId, requestId) {
-  document.dispatchEvent(new CustomEvent('exhibit:interaction-resolved', { detail: { sessionId, requestId } }));
+  document.dispatchEvent(new CustomEvent('jigsmith:interaction-resolved', { detail: { sessionId, requestId } }));
 }

@@ -49,10 +49,10 @@ function invalidatePreview() {
   stateRead?.abort();
   pendingStateResyncRequest = 0;
 }
-document.addEventListener('exhibit:preview-replacing', invalidatePreview);
+document.addEventListener('jigsmith:preview-replacing', invalidatePreview);
 liveArtifactFrame()?.addEventListener('load', () => {
   invalidatePreview();
-  document.dispatchEvent(new CustomEvent('exhibit:preview-reloaded'));
+  document.dispatchEvent(new CustomEvent('jigsmith:preview-reloaded'));
   // A write can commit after the document was rendered and before its shim was
   // listening, and a change notice for it would have gone unanswered. One
   // resync once the shim is listening closes that window.
@@ -66,8 +66,8 @@ function currentPreviewRequest(request) {
 // Retire permission prompts before a host-initiated replacement can stall.
 // A navigation inside the frame itself gives us only the load event.
 function onPreviewReset(reset) {
-  document.addEventListener('exhibit:preview-replacing', reset);
-  document.addEventListener('exhibit:preview-reloaded', reset);
+  document.addEventListener('jigsmith:preview-replacing', reset);
+  document.addEventListener('jigsmith:preview-reloaded', reset);
 }
 
 // Whether this visitor may grant this artifact anything (av-awr4).
@@ -303,7 +303,7 @@ window.addEventListener('message', e => {
   showStateDocument(doc);
 });
 
-document.addEventListener('exhibit:preview-replacing', () => {
+document.addEventListener('jigsmith:preview-replacing', () => {
   liveStateDocument = null;
   pendingStateDocumentCheck = 0;
   placeStateRefusals();
@@ -321,7 +321,7 @@ function writeStateOnce(path, opts, version) {
   const unanswered = new Promise(resolve => {
     deadline = setTimeout(() => { attempt.abort(); resolve('failed'); }, STATE_WRITE_ATTEMPT_MS);
   });
-  const answered = Promise.resolve(window.ExhibitState.write(apiStateFetch, path, { ...opts, signal: attempt.signal }, version))
+  const answered = Promise.resolve(window.JigsmithState.write(apiStateFetch, path, { ...opts, signal: attempt.signal }, version))
     .then(response => {
       if (response?.ok) return 'saved';
       const status = response?.status;
@@ -371,7 +371,7 @@ function sendStateWrite(path, opts, message, doc) {
       if (repeatable) {
         const payload = opts.body ? JSON.parse(opts.body) : {};
         opts.body = JSON.stringify({ ...payload, expected: message.expected, write: stateWriteName() });
-        opts.headers = { 'X-Exhibit-State-Match': '1' };
+        opts.headers = { 'X-Jigsmith-State-Match': '1' };
       }
       const waited = stopwatch();
       for (let attempt = 1; ; attempt++) {
@@ -412,13 +412,13 @@ window.addEventListener('message', function(e) {
   // scripts share — the ".." path-traversal bug (av-hh1o) had to be fixed in
   // three copies of it.
   if (d.op === 'clear') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID), { method: 'DELETE' }, d, doc);
+    sendStateWrite(window.JigsmithState.deleteURL(ID), { method: 'DELETE' }, d, doc);
   } else if (d.op === 'delete') {
-    sendStateWrite(window.ExhibitState.deleteURL(ID, d.key), { method: 'DELETE' }, d, doc);
+    sendStateWrite(window.JigsmithState.deleteURL(ID, d.key), { method: 'DELETE' }, d, doc);
   } else if (d.op === 'set' || d.op === undefined) {
     // Only a recognized write reaches the API. An unknown op used to fall
     // through to this branch, so a future typo would silently become a write.
-    sendStateWrite(window.ExhibitState.url(ID), {
+    sendStateWrite(window.JigsmithState.url(ID), {
       method: 'PUT',
       body: JSON.stringify({ key: d.key, value: d.value })
     }, d, doc);
@@ -435,7 +435,7 @@ window.addEventListener('message', function(e) {
 // There is no channel on the render origin — no SSE, no connect-src source, no
 // write credential in that document — because there does not need to be one.
 //
-// Changes to the same saved value are compared on the server. Exhibit never
+// Changes to the same saved value are compared on the server. Jigsmith never
 // guesses how to merge independent edits to a tool's JSON.
 const STATE_RESYNC_INTERVAL_MS = 5000;
 let stateResyncTimer = null;
@@ -499,8 +499,8 @@ window.addEventListener('message', async function (event) {
     const path = '/api/artifacts/' + encodeURIComponent(ID) + '/actions';
     // A preview refresh rotates the page policy. Keep this request bound
     // to the same document for both discovery and submission.
-    const headers = { 'X-Exhibit-State-Channel': channel, 'X-Exhibit-Version': String(d.version),
-      'X-Exhibit-Relay-Policy': document.body.dataset.relayHostPolicyValue };
+    const headers = { 'X-Jigsmith-State-Channel': channel, 'X-Jigsmith-Version': String(d.version),
+      'X-Jigsmith-Relay-Policy': document.body.dataset.relayHostPolicyValue };
     cancelDiscovery = () => {
       retired = true;
       controller.abort();
@@ -569,9 +569,9 @@ async function readState(port, channel, doc) {
   stateRead = controller;
   const timeout = setTimeout(() => controller.abort(), STATE_READ_TIMEOUT_MS);
   const writeGeneration = stateWriteGeneration;
-  const headers = { 'X-Exhibit-State-Channel': channel };
+  const headers = { 'X-Jigsmith-State-Channel': channel };
   try {
-    const resp = await apiFetch(window.ExhibitState.url(ID), { headers, signal: controller.signal });
+    const resp = await apiFetch(window.JigsmithState.url(ID), { headers, signal: controller.signal });
     // A refusal (signed out, access revoked) will not change by asking again.
     if (resp && !resp.ok && resp.status < 500) return;
     if (!resp?.ok) throw new Error('state read failed');
@@ -637,8 +637,8 @@ document.addEventListener('visibilitychange', function () {
 
 const openStateStream = apiStateStream();
 const stateFeed = stateSyncEnabled() && openStateStream
-  ? watchStateChanges({ url: window.ExhibitState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges,
-      onSetup: () => document.dispatchEvent(new CustomEvent('exhibit:setup-changed')) })
+  ? watchStateChanges({ url: window.JigsmithState.url(ID) + '/events', request: openStateStream, onChange: batchStateChanges,
+      onSetup: () => document.dispatchEvent(new CustomEvent('jigsmith:setup-changed')) })
   : null;
 
 function startStateResync() {
@@ -825,7 +825,7 @@ function wireStateReload(button) {
 if (stateReload) wireStateReload(stateReload);
 
 // A state-only change resyncs without losing unsaved input in the artifact.
-document.addEventListener('exhibit:modify-preview-request', function (event) {
+document.addEventListener('jigsmith:modify-preview-request', function (event) {
   const detail = event.detail;
   if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
   const allowed = typeof detail.canReplace === 'function' ? detail.canReplace : null;
@@ -995,15 +995,15 @@ const siteReload = document.getElementById('site-reload-banner');
 if (siteReload) {
   document.getElementById('site-reload').addEventListener('click', () => reloadArtifact());
   document.getElementById('site-reload-dismiss').addEventListener('click', () => { siteReload.hidden = true; });
-  document.addEventListener('exhibit:preview-replacing', () => { siteReload.hidden = true; });
+  document.addEventListener('jigsmith:preview-replacing', () => { siteReload.hidden = true; });
 }
 
 // A Modify decision can arrive after another tab changed access. Read the
 // owner's current flags before the next bridge call. A chat event or a frame
 // message alone can never enable a browser operation.
-document.addEventListener('exhibit:permission-saved', event => {
+document.addEventListener('jigsmith:permission-saved', event => {
   const permission = event.detail.permission;
-  document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:capabilities-changed'));
   if (permission === 'ai' || permission === 'relay') return;
   if (permission === 'site') {
     if (siteReload && event.detail.approved) siteReload.hidden = false;
@@ -1286,7 +1286,7 @@ document.getElementById('link-allow').addEventListener('click', async function()
     if (!destination || pendingLink !== link || !currentPreviewRequest(link) || tab.closed) {
       tab.close(); link.tab = null; return false;
     }
-    // Keep the blank tab's navigation from disclosing the Exhibit page URL.
+    // Keep the blank tab's navigation from disclosing the Jigsmith page URL.
     const policy = tab.document.createElement('meta');
     policy.name = 'referrer';
     policy.content = 'no-referrer';
@@ -1366,7 +1366,7 @@ window.addEventListener('message', function(e) {
   // hanging on a stream that is not coming.
   //
   // Nothing about the owner's approval would have handed over the visitor's
-  // hardware anyway: it lifts Exhibit's own block, and the browser then asks
+  // hardware anyway: it lifts Jigsmith's own block, and the browser then asks
   // its own permission on the machine the camera is attached to. That second
   // gate is why an approved artifact is not a device grant, and why nothing
   // here needs to say more than "no".
@@ -1433,7 +1433,7 @@ document.getElementById('media-allow').addEventListener('click', async function(
 // browser preference; this legacy script retains the capability transaction.
 function approveAndOpenDirectly(approve, stillPending, trigger) {
   return new Promise(function (resolve) {
-    document.dispatchEvent(new CustomEvent('exhibit:open-directly', {
+    document.dispatchEvent(new CustomEvent('jigsmith:open-directly', {
       detail: { approve, stillPending, trigger, resolve }
     }));
   });
@@ -1594,7 +1594,7 @@ networkPrompt.install({
 // A successful save can wait for an explicit reload. Keep its precondition
 // separate from the revision that identifies the code still running.
 let pendingRefetch;
-document.addEventListener('exhibit:preview-replacing', () => { pendingRefetch = null; });
+document.addEventListener('jigsmith:preview-replacing', () => { pendingRefetch = null; });
 async function refetchSource() {
   const warning = msg('detail.refetch.warning', { sourceUrl: SOURCE_URL });
   if (!confirm(warning)) return;
@@ -1653,6 +1653,6 @@ function refetchNote(data) {
 // Existing server-rendered toolbar action.
 window.refetchSource = refetchSource;
 
-// window.exhibit.ai calls from the frame (Exh-zue3): consent prompts, the
+// window.jigsmith.ai calls from the frame (Exh-zue3): consent prompts, the
 // authenticated request and the chrome notices live in inference-host.js.
 connectInferenceHost({ artifactId: () => ID, title: () => null });

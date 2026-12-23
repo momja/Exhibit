@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 // Third-party embedding configuration (av-6nbo, inverted by av-q3iy).

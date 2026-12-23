@@ -266,7 +266,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   function lockBar(locked) {
     if (locked === barLocked) return;
     barLocked = locked;
-    document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked } }));
+    document.dispatchEvent(new CustomEvent('jigsmith:modify-bar-lock', { detail: { locked } }));
   }
 
   // ------------------------------------------------------------- the layout
@@ -284,7 +284,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   }
 
   // Whether the artifact sits in the bar's band (the default) rather than
-  // running under the bar (the exhibit-bar overlay opt-in).
+  // running under the bar (the jigsmith-bar overlay opt-in).
   function inBand() {
     return document.body?.classList?.contains?.('pip-inset') !== false;
   }
@@ -300,7 +300,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     restingClearance = Math.round(bar.top - stageFrame().top - BAR_CLEARANCE_GAP_PX);
   }
 
-  // An overlay artifact keeps the bar's height in var(--exhibit-bar) to keep
+  // An overlay artifact keeps the bar's height in var(--jigsmith-bar) to keep
   // its own controls clear. In Modify the bar is taller and the artifact is set
   // back, so it is told how much of it the bar covers now, in its own pixels.
   let reportedCover = null;
@@ -316,7 +316,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     if (cover === reportedCover) return;
     reportedCover = cover;
-    document.dispatchEvent(new CustomEvent('exhibit:modify-bar-cover', { detail: { height: cover } }));
+    document.dispatchEvent(new CustomEvent('jigsmith:modify-bar-cover', { detail: { height: cover } }));
   }
 
   // The light stops drawing while the stylesheet has it faded out for a
@@ -1253,7 +1253,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     }
     // Shown only while answering (modify-shell.css): an answer keeps its name
     // once its placeholder has gone, and says whose question it answers.
-    if (elements.replyLabel) elements.replyLabel.textContent = asking ? msg("modify.shell.yourAnswerToExhibit") : msg("modify.shell.replyToExhibit");
+    if (elements.replyLabel) elements.replyLabel.textContent = asking ? msg("modify.shell.yourAnswerToJigsmith") : msg("modify.shell.replyToJigsmith");
     const marks = services.marks?.getState?.()?.marks?.length ?? 0;
     const carry = state.surface === 'conversation' && !asking && marks > 0 && sharesDraft();
     if (elements.draftCarry) elements.draftCarry.hidden = !carry;
@@ -2060,7 +2060,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     root.classList?.remove('modify-float-quick');
     const wasLocked = barLocked;
     barLocked = false;
-    if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));
+    if (wasLocked) document.dispatchEvent(new CustomEvent('jigsmith:modify-bar-lock', { detail: { locked: false } }));
     for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide', 'answerIn', 'forced']) delete root.dataset[key];
   }
 }

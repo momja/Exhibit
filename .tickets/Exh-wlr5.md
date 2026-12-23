@@ -14,7 +14,7 @@ tags: [connectors, permissions, ux, security]
 
 Decide when an updated artifact may keep using an account that a viewer already linked. [Exh-eq3p](Exh-eq3p.md) proposes suspending access after every source change. Evaluate that proposal and alternatives before choosing a policy. A change from reading to writing can use the same service, account and API origin.
 
-This is future planning work under [connector security](Exh-qkl7.md). The [MCP experience](Exh-8ymb.md) can ship independently using the access decisions Exhibit currently enforces.
+This is future planning work under [connector security](Exh-qkl7.md). The [MCP experience](Exh-8ymb.md) can ship independently using the access decisions Jigsmith currently enforces.
 
 ## Acceptance Criteria
 

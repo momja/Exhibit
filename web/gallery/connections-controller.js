@@ -169,7 +169,7 @@ export default class extends Controller {
   changed(message) {
     this.feedbackTarget.textContent = message;
     this.feedbackTarget.classList.remove('is-error');
-    document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed', { bubbles: true }));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:connections-changed', { bubbles: true }));
   }
 
   async action(event, work) {

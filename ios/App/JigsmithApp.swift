@@ -2,8 +2,8 @@ import SwiftUI
 import WidgetKit
 
 @main
-struct ExhibitApp: App {
-    @UIApplicationDelegateAdaptor(ExhibitDelegate.self) private var delegate
+struct JigsmithApp: App {
+    @UIApplicationDelegateAdaptor(JigsmithDelegate.self) private var delegate
     @State private var session = LibrarySession.forLaunch()
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
@@ -12,7 +12,7 @@ struct ExhibitApp: App {
         WindowGroup {
             Group {
                 if !session.ready {
-                    ProgressView("Opening Exhibit")
+                    ProgressView("Opening Jigsmith")
                 } else if session.client == nil {
                     ConnectView()
                 } else {
@@ -33,11 +33,11 @@ struct ExhibitApp: App {
                 if phase == .active && session.ready { Task { await session.refresh() } }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
-                ExhibitHome.reload()
+                JigsmithHome.reload()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 if phase == .active && session.ready { Task { await session.refresh() } }
-                ExhibitHome.reload()
+                JigsmithHome.reload()
             }
         }
     }
@@ -67,7 +67,7 @@ final class LibrarySession {
     private(set) var home: HomeManager?
     var client: DeviceClient? { home?.client }
     var browserRequest: URL?
-    private var pendingLink: (id: String, destination: ExhibitRoute.Destination)?
+    private var pendingLink: (id: String, destination: JigsmithRoute.Destination)?
     private(set) var tools: [Tool] = []
     var path: [Tool] = []
     private(set) var edits: [String: UUID] = [:]
@@ -106,14 +106,14 @@ final class LibrarySession {
         // Tests must neither restore an enrollment nor capture a real website.
         let process = ProcessInfo.processInfo
         if process.environment["XCTestConfigurationFilePath"] != nil ||
-            process.arguments.contains("-ExhibitUITestOnboarding") {
-            let configured = process.arguments.contains("-ExhibitUITestWebsite")
-            let session = LibrarySession(defaultWebsite: configured ? Origin("https://exhibit.example.org") : nil)
+            process.arguments.contains("-JigsmithUITestOnboarding") {
+            let configured = process.arguments.contains("-JigsmithUITestWebsite")
+            let session = LibrarySession(defaultWebsite: configured ? Origin("https://jigsmith.example.org") : nil)
             session.ready = true
             return session
         }
         #endif
-        let website = Bundle.main.object(forInfoDictionaryKey: "ExhibitWebsiteURL") as? String
+        let website = Bundle.main.object(forInfoDictionaryKey: "JigsmithWebsiteURL") as? String
         return LibrarySession(defaultWebsite: website.flatMap(Origin.init))
     }
 
@@ -163,7 +163,7 @@ final class LibrarySession {
         let origin: Origin
         if let customAddress {
             guard let server = Origin(customAddress) else {
-                message = String(localized: "Enter an HTTPS address without a path, like https://exhibit.example.com.")
+                message = String(localized: "Enter an HTTPS address without a path, like https://jigsmith.example.com.")
                 return
             }
             origin = server
@@ -190,9 +190,9 @@ final class LibrarySession {
             pairingCode = ""
             message = detail
         } catch MobileError.incompatible where customAddress != nil {
-            message = String(localized: "This website doesn’t support sign-in from this app. Check the address or ask the server owner to update Exhibit.")
+            message = String(localized: "This website doesn’t support sign-in from this app. Check the address or ask the server owner to update Jigsmith.")
         } catch MobileError.offline where customAddress != nil {
-            message = String(localized: "Couldn’t reach Exhibit. Check the server address and your connection. For a local server, allow Local Network access in Settings.")
+            message = String(localized: "Couldn’t reach Jigsmith. Check the server address and your connection. For a local server, allow Local Network access in Settings.")
         } catch { message = error.localizedDescription }
     }
 
@@ -282,7 +282,7 @@ final class LibrarySession {
     }
 
     func open(_ url: URL) {
-        guard let route = ExhibitRoute(url: url) else { return }
+        guard let route = JigsmithRoute(url: url) else { return }
         switch route {
         case .setup:
             path = []
@@ -321,8 +321,8 @@ final class LibrarySession {
         path = [tool]
         // A system setting may have changed while both processes were gone.
         // A cached arrow always opens this tool. Redraw only on a mismatch.
-        let appControls = ExhibitHome.useAppControls
-        if (destination == .tool) != appControls { ExhibitHome.reload() }
+        let appControls = JigsmithHome.useAppControls
+        if (destination == .tool) != appControls { JigsmithHome.reload() }
         if destination == .browser && !appControls && binding.active && home.statuses[binding.id] == nil && !home.hideDetails {
             browserRequest = account?.origin.widgetDestination(binding.id)
         }

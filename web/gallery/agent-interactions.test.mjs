@@ -17,9 +17,9 @@ async function fixture() {
   });
   const { document, byId } = page;
   document.getElementById = id => id === 'agent-interaction-request' ? current : byId(id);
-  document.addEventListener('exhibit:permission-saved', event => saved.push({ ...event.detail }));
+  document.addEventListener('jigsmith:permission-saved', event => saved.push({ ...event.detail }));
   const { respondToInteraction, refreshInteraction } = await page.loadModule(script);
-  await document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'session' } });
+  await document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'session' } });
 
   function card(state, revision, committed = false) {
     const el = document.createElement('section');

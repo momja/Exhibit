@@ -13,7 +13,7 @@ import (
 )
 
 func TestForwardedRequestUsesTheCommonHeaderAndBodyBoundary(t *testing.T) {
-	g := testGate(t, []string{"https://api.example.test"}, Limits{MaxRequestBytes: 8, MaxResponseBytes: 8, UserAgent: "Exhibit-Relay/1"})
+	g := testGate(t, []string{"https://api.example.test"}, Limits{MaxRequestBytes: 8, MaxResponseBytes: 8, UserAgent: "Jigsmith-Relay/1"})
 	req, _ := http.NewRequest(http.MethodPost, "https://api.example.test/data", strings.NewReader("payload"))
 	req.Host = "forged.example"
 	req.Header = http.Header{"Accept": {"application/json"}, "Cookie": {"session=private"}, "Authorization": {"Bearer forged"}, "X-Forwarded-For": {"127.0.0.1"}, "User-Agent": {"browser"}, "X-Api-Key": {"forged"}}
@@ -23,7 +23,7 @@ func TestForwardedRequestUsesTheCommonHeaderAndBodyBoundary(t *testing.T) {
 				t.Errorf("guest authority reached vendor: %s", key)
 			}
 		}
-		if clean.Host != "api.example.test" || clean.Header.Get("Accept") != "application/json" || clean.Header.Get("User-Agent") != "Exhibit-Relay/1" {
+		if clean.Host != "api.example.test" || clean.Header.Get("Accept") != "application/json" || clean.Header.Get("User-Agent") != "Jigsmith-Relay/1" {
 			t.Errorf("incorrect sanitized request: %s %#v", clean.Host, clean.Header)
 		}
 		body, err := io.ReadAll(clean.Body)

@@ -13,11 +13,11 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -338,7 +338,7 @@ func TestNoPageHandsASessionVisitorTheServiceToken(t *testing.T) {
 		preview := row.route == "/api/artifacts/{artifactID}/preview"
 		if preview {
 			// Exercise the successful response that carries both preview credentials.
-			req.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(artifactID, defaultOwnerID))
+			req.Header.Set("X-Jigsmith-State-Channel", ro.tokens.ArtifactChannel(artifactID, defaultOwnerID))
 		}
 		w := httptest.NewRecorder()
 		ro.ServeHTTP(w, req)

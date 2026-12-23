@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // get404 issues a GET and returns the recorder without asserting a status, so
@@ -45,13 +45,13 @@ func TestHTMLRoutesRenderStyled404(t *testing.T) {
 			assert.Equal(t, "text/html; charset=utf-8", w.Header().Get("Content-Type"))
 
 			page := w.Body.String()
-			assert.Contains(t, page, `class="exhibit-404__frame"`,
+			assert.Contains(t, page, `class="jigsmith-404__frame"`,
 				"the 404 hero is the brand mark knocked off level")
 			assert.Contains(t, page, "Page not found")
 			assert.Contains(t, page, `<link rel="stylesheet" href="`+assetURL("gallery/notfound.css")+`">`)
 			// The way out is the app's real controls, not decoration: the
 			// gallery link and a GET form the index already answers via ?q=.
-			assert.Contains(t, page, `<form class="exhibit-404__find" action="/" method="get">`)
+			assert.Contains(t, page, `<form class="jigsmith-404__find" action="/" method="get">`)
 			assert.Contains(t, page, `<a class="btn" href="/">`)
 			// Whatever was asked for is echoed back so the reader can see the
 			// typo they arrived with.
@@ -70,9 +70,9 @@ func TestNotFoundHeroUsesHangingVariantAsImage(t *testing.T) {
 	assert.NotContains(t, page, `class="logo-wire"`, "the wire belongs to the hanging variant, drawn as an image")
 	// html/template escapes the data URI's '+' as &#43; in the attribute, same
 	// as it already does for the favicon link — the browser decodes it back.
-	hero := strings.ReplaceAll(exhibitHangingLogoDataURI, "+", "&#43;")
-	assert.Contains(t, page, `<img class="exhibit-404__frame" src="`+hero+`"`)
-	assert.NotEqual(t, exhibitLogoDataURI, exhibitHangingLogoDataURI)
+	hero := strings.ReplaceAll(jigsmithHangingLogoDataURI, "+", "&#43;")
+	assert.Contains(t, page, `<img class="jigsmith-404__frame" src="`+hero+`"`)
+	assert.NotEqual(t, jigsmithLogoDataURI, jigsmithHangingLogoDataURI)
 }
 
 // The requested path is attacker-controlled URL text. It reaches the template
@@ -104,7 +104,7 @@ func TestAPI404sStayPlain(t *testing.T) {
 
 			require.Equal(t, http.StatusNotFound, w.Code)
 			assert.Equal(t, "404 page not found\n", w.Body.String())
-			assert.NotContains(t, w.Body.String(), "exhibit-404")
+			assert.NotContains(t, w.Body.String(), "jigsmith-404")
 		})
 	}
 }
@@ -123,7 +123,7 @@ func TestNotFoundStylesheetCarriesTheKnock(t *testing.T) {
 	assert.Contains(t, css, "8%{rotate:-15deg}", "struck on the left")
 	// No swing under reduced motion — the frame just hangs crooked.
 	assert.Contains(t, css, "@media (prefers-reduced-motion:reduce){")
-	assert.Contains(t, css, ".exhibit-404__frame{animation:none;rotate:-3deg}")
+	assert.Contains(t, css, ".jigsmith-404__frame{animation:none;rotate:-3deg}")
 	// Mobile hangs off the 640px breakpoint the other page sheets share.
 	assert.Contains(t, css, "@media (max-width:640px){")
 

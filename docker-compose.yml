@@ -42,7 +42,7 @@ services:
       - GUARDRAIL_API_KEY=${GUARDRAIL_API_KEY:-}
       # The headless browser server features share; the first is link-preview
       # images of shares (av-rclm). Empty = no browser, and every preview is
-      # the Exhibit logo card. With `docker compose --profile chromium up -d
+      # the Jigsmith logo card. With `docker compose --profile chromium up -d
       # chrome`, set this to ws://chrome:9222. The browser must be able to
       # reach RENDER_ORIGIN by name (docs/deployment.md §2).
       - CHROMIUM_CDP_URL=${CHROMIUM_CDP_URL:-}
@@ -55,12 +55,12 @@ services:
       #
       #   docker compose --profile replication-local up -d minio
       #   docker run --rm --network=<this>_default minio/mc \
-      #     mb --ignore-existing http://minioadmin:minioadmin@minio:9000/exhibit
+      #     mb --ignore-existing http://minioadmin:minioadmin@minio:9000/jigsmith
       #   docker compose up -d app
       #
       # See docs/deployment.md §7 — and note Litestream backs up the database
       # only, so the bucket (or DATA_DIR/blobs) still needs its own backup.
-      # - BLOB_S3_BUCKET=exhibit
+      # - BLOB_S3_BUCKET=jigsmith
       # - BLOB_S3_ENDPOINT=http://minio:9000
       # - BLOB_S3_ACCESS_KEY_ID=${MINIO_ROOT_USER:-minioadmin}
       # - BLOB_S3_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
@@ -69,14 +69,14 @@ services:
   mcp:
     build: .
     profiles: ["mcp"]
-    entrypoint: ["/exhibit-mcp"]
+    entrypoint: ["/jigsmith-mcp"]
     command: []
     ports:
       - "8090:8090"
     environment:
-      - EXHIBIT_URL=http://app:8080
-      - EXHIBIT_PUBLIC_URL=${EXHIBIT_PUBLIC_URL:-${APP_ORIGIN:-http://localhost:8080}}
-      - EXHIBIT_AI_KINDS=${EXHIBIT_AI_KINDS:-}
+      - JIGSMITH_URL=http://app:8080
+      - JIGSMITH_PUBLIC_URL=${JIGSMITH_PUBLIC_URL:-${APP_ORIGIN:-http://localhost:8080}}
+      - JIGSMITH_AI_KINDS=${JIGSMITH_AI_KINDS:-}
       - MCP_PUBLIC_URL=${MCP_PUBLIC_URL:-http://localhost:8090/mcp}
       - MCP_ADDR=:8090
       - MAX_REQUEST_BODY_BYTES=${MAX_REQUEST_BODY_BYTES:-}

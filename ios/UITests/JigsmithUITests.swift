@@ -1,6 +1,6 @@
 import XCTest
 
-final class ExhibitUITests: XCTestCase {
+final class JigsmithUITests: XCTestCase {
     @MainActor
     private func capture(_ name: String, in app: XCUIApplication) {
         let screen = XCTAttachment(screenshot: app.screenshot())
@@ -16,7 +16,7 @@ final class ExhibitUITests: XCTestCase {
         XCTAssertFalse(app.textFields["server"].exists)
         XCTAssertFalse(app.switches["private-sign-in"].exists)
         XCTAssertFalse(app.switches["self-hosted"].exists)
-        XCTAssertFalse(app.debugDescription.contains("exhibit.example.org"))
+        XCTAssertFalse(app.debugDescription.contains("jigsmith.example.org"))
     }
 
     @MainActor
@@ -24,7 +24,7 @@ final class ExhibitUITests: XCTestCase {
         let field = app.textFields["server"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["clear-server"].exists)
-        XCTAssertFalse(app.debugDescription.contains("exhibit.example.org"))
+        XCTAssertFalse(app.debugDescription.contains("jigsmith.example.org"))
         try app.performAccessibilityAudit()
         // Keep the invalid URL short enough for one line, even at XXXL.
         let height = field.frame.height
@@ -43,10 +43,10 @@ final class ExhibitUITests: XCTestCase {
     @MainActor
     func testConfiguredWebsiteAndAdvancedOptions() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-ExhibitUITestOnboarding", "-ExhibitUITestWebsite"]
+        app.launchArguments = ["-JigsmithUITestOnboarding", "-JigsmithUITestWebsite"]
         app.launch()
         assertHostedSignIn(in: app)
-        XCTAssertEqual(app.buttons["connect"].label, "Sign in to Exhibit")
+        XCTAssertEqual(app.buttons["connect"].label, "Sign in to Jigsmith")
         capture("Hosted sign-in", in: app)
         try app.performAccessibilityAudit()
 
@@ -56,7 +56,7 @@ final class ExhibitUITests: XCTestCase {
         let server = app.textFields["server"]
         XCTAssertTrue(selfHosted.waitForExistence(timeout: 5))
         XCTAssertFalse(server.exists)
-        XCTAssertFalse(app.debugDescription.contains("exhibit.example.org"))
+        XCTAssertFalse(app.debugDescription.contains("jigsmith.example.org"))
         capture("Advanced sign-in", in: app)
         try app.performAccessibilityAudit()
         otherAccount.tap()
@@ -90,14 +90,14 @@ final class ExhibitUITests: XCTestCase {
     func testConfiguredWebsiteInSpanishAtLargeType() throws {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-ExhibitUITestOnboarding", "-ExhibitUITestWebsite", "-AppleLanguages", "(es)",
+            "-JigsmithUITestOnboarding", "-JigsmithUITestWebsite", "-AppleLanguages", "(es)",
             "-AppleLocale", "es_ES", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
         ]
         app.launch()
         assertHostedSignIn(in: app)
         let advanced = app.buttons["advanced"]
         XCTAssertEqual(advanced.label, "Opciones avanzadas")
-        XCTAssertEqual(app.buttons["connect"].label, "Iniciar sesión en Exhibit")
+        XCTAssertEqual(app.buttons["connect"].label, "Iniciar sesión en Jigsmith")
         capture("Hosted sign-in in Spanish at large type", in: app)
         try app.performAccessibilityAudit()
         advanced.tap()
@@ -113,7 +113,7 @@ final class ExhibitUITests: XCTestCase {
     @MainActor
     func testFirstLaunchAccessibility() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-ExhibitUITestOnboarding"]
+        app.launchArguments = ["-JigsmithUITestOnboarding"]
         app.launch()
         XCTAssertTrue(app.buttons["advanced"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.textFields["server"].exists)
@@ -132,7 +132,7 @@ final class ExhibitUITests: XCTestCase {
     func testSpanishOnboardingAtLargeType() throws {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-ExhibitUITestOnboarding", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES",
+            "-JigsmithUITestOnboarding", "-AppleLanguages", "(es)", "-AppleLocale", "es_ES",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
         ]
         app.launch()
@@ -141,7 +141,7 @@ final class ExhibitUITests: XCTestCase {
         try app.performAccessibilityAudit()
         app.buttons["advanced"].tap()
         XCTAssertTrue(app.textFields["server"].waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons["connect"].label, "Iniciar sesión en Exhibit")
+        XCTAssertEqual(app.buttons["connect"].label, "Iniciar sesión en Jigsmith")
         capture("Self-hosting only in Spanish at large type", in: app)
         try app.performAccessibilityAudit()
     }

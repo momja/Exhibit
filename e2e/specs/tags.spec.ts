@@ -46,7 +46,7 @@ test('tag refresh honors session expiry through htmx login recovery', async ({ p
   await page.goto(`/artifacts/${artifact.id}/edit`);
   await page.locator('#tags-panel > summary').click();
   await context.clearCookies();
-  await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('exhibit:tags-changed')));
+  await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('jigsmith:tags-changed')));
   await expect(page).toHaveURL(/\/auth\/login\?/);
 });
 
@@ -62,7 +62,7 @@ test('tag refresh renders a missing-artifact notice without a script error', asy
     await page.locator('#tags-panel > summary').click();
     expect((await api.delete(`/api/artifacts/${artifact.id}`)).ok()).toBeTruthy();
     removed = true;
-    await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('exhibit:tags-changed')));
+    await page.evaluate(() => document.body.dispatchEvent(new CustomEvent('jigsmith:tags-changed')));
     await expect(page.locator('#tags-body')).toHaveText('Artifact not found. It may have been deleted.');
     await expect(page.locator('#tag-add-name')).toHaveCount(0);
     expect(errors).toEqual([]);

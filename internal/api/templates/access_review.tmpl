@@ -30,7 +30,7 @@
 
 {{define "accessReviewItems"}}
 <div class="request-list" data-setup-id="{{.Setup.ID}}" data-revision="{{.Revision}}">
-  <p id="access-intro">{{if not .Setup.ID}}{{msg "templates.accessReview.exhibit"}}{{else if .Suggestions}}{{msgHTML "templates.accessReview.combined" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{else if or .Setup.Connections .Setup.AI}}{{msgHTML "templates.accessReview.requested" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{else}}{{msgHTML "templates.accessReview.siteScan" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{end}}</p>
+  <p id="access-intro">{{if not .Setup.ID}}{{msg "templates.accessReview.jigsmith"}}{{else if .Suggestions}}{{msgHTML "templates.accessReview.combined" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{else if or .Setup.Connections .Setup.AI}}{{msgHTML "templates.accessReview.requested" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{else}}{{msgHTML "templates.accessReview.siteScan" "agent" (tag "strong" (tag "bdi" .Setup.Agent))}}{{end}}</p>
   {{if .Shared}}<p class="access-warning">{{msg "templates.accessReview.shared"}}</p>{{end}}
   {{if .SharedData}}<p class="access-warning">{{msg "templates.accessReview.sharedData"}}</p>{{end}}
   {{if .AnySite}}<p class="access-warning">{{msg "templates.accessReview.anySite"}}</p>{{end}}

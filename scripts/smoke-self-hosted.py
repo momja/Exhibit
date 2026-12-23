@@ -51,7 +51,7 @@ def run(binary):
         for marker in ('clerk-publishable-key', 'clerk-frontend-api', '/clerk.js', 'data-controller="clerk"'):
             check(marker not in html, f'Unexpected Clerk bootstrap: {marker}')
 
-    with tempfile.TemporaryDirectory(prefix='exhibit-self-hosted-') as directory:
+    with tempfile.TemporaryDirectory(prefix='jigsmith-self-hosted-') as directory:
         # Deliberately do not inherit the caller's environment or load .env files.
         env = {
             'APP_ORIGIN': origin, 'RENDER_ORIGIN': f'http://127.0.0.1:{render_port}',

@@ -8,7 +8,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 // Rows written before av-i7hd were stored verbatim, so artifact_network_origins

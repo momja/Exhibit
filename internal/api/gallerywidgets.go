@@ -4,7 +4,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // openGalleryWidget refreshes the short-lived render credential when an

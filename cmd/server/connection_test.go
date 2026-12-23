@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,8 +13,8 @@ func TestConnectionRecoveryRequiresExactTargetAndRemoteRevocation(t *testing.T) 
 	ctx := t.Context()
 	dir := t.TempDir()
 	t.Setenv("DATA_DIR", dir)
-	t.Setenv("EXHIBIT_SECRET", "connection-recovery-test-only")
-	t.Setenv("EXHIBIT_SECRET_FILE", "")
+	t.Setenv("JIGSMITH_SECRET", "connection-recovery-test-only")
+	t.Setenv("JIGSMITH_SECRET_FILE", "")
 	confirm := []string{"forget-unreadable", "1", "lost", "--remote-revoked"}
 	require.Error(t, connectionCommand(ctx, confirm))
 	require.NoFileExists(t, filepath.Join(dir, "app.db"))
@@ -48,7 +48,7 @@ func TestConnectionRecoveryRequiresExactTargetAndRemoteRevocation(t *testing.T) 
 		require.Error(t, connectionCommand(ctx, args), "%v", args)
 	}
 	t.Run("missing server key", func(t *testing.T) {
-		t.Setenv("EXHIBIT_SECRET", "")
+		t.Setenv("JIGSMITH_SECRET", "")
 		require.Error(t, connectionCommand(ctx, confirm))
 		require.NoFileExists(t, filepath.Join(dir, "secret.key"))
 	})

@@ -10,7 +10,7 @@
  *
  * This module has no imports on purpose: it is exercised directly by
  * `node --test` (edit.test.ts) with no dependencies, and imported by
- * exhibit.ts, which runs inside pi via jiti.
+ * jigsmith.ts, which runs inside pi via jiti.
  */
 
 /** One targeted replacement inside an edit_artifact call. */

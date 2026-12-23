@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentguidance"
-	"github.com/momja/Exhibit/internal/api"
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/api"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // agentKeyReader supplies inference ledger and key access.
@@ -26,7 +26,7 @@ type agentKeyReader interface {
 
 // newInferenceService reads the artifact inference configuration (Exh-zue3):
 //
-//	INFERENCE_ENABLED         off by default; on turns window.exhibit.ai on
+//	INFERENCE_ENABLED         off by default; on turns window.jigsmith.ai on
 //	INFERENCE_MODEL           chat model for complete() (required in platform mode)
 //	INFERENCE_DECISION_MODEL  classifier model for decide() (optional)
 //	INFERENCE_MOCK_URL        tests and demos only: every provider request

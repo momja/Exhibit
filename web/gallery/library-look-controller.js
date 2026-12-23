@@ -65,6 +65,6 @@ export default class extends Controller {
       choices.disabled = false;
     }
     // hx-disable keeps the same fieldset locked while htmx replaces its radios.
-    document.body.dispatchEvent(new CustomEvent('exhibit:library-look-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:library-look-changed'));
   }
 }

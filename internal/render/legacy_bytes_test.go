@@ -13,7 +13,7 @@ import (
 
 // Goldens were measured by substituting serveDoc verbatim from 99452599,
 // before running this fixture, and re-measured when every render gained the
-// window.exhibit.ai stand-in and the document channels (Exh-zue3). The random
+// window.jigsmith.ai stand-in and the document channels (Exh-zue3). The random
 // public link and the channel derived from the fixture's signing key are normalized.
 // The artifact and version goldens were re-measured again when framed renders
 // gained the artifact bar script (Exh-i8q4); widget and share bytes did not move.

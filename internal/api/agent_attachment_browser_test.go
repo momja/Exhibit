@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -78,7 +78,7 @@ cat <<'EVENTS'
 {"type":"message_end","message":{"role":"user","content":"Settled prompt"}}
 {"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Settled reply"}}
 {"type":"message_update","assistantMessageEvent":{"type":"text_end","content":"Settled reply"}}
-{"type":"extension_ui_request","method":"notify","message":"exhibit_transcript_size:%d"}
+{"type":"extension_ui_request","method":"notify","message":"jigsmith_transcript_size:%d"}
 {"type":"agent_settled"}
 EVENTS
 while [ ! -f "%s" ]; do sleep 0.01; done
@@ -88,7 +88,7 @@ cat <<'EVENTS'
 {"type":"message_end","message":{"role":"user","content":"In-flight prompt"}}
 {"type":"message_start","message":{"role":"assistant"}}
 {"type":"tool_execution_start","toolName":"edit_artifact","toolCallId":"edit-1"}
-{"type":"tool_execution_end","toolName":"edit_artifact","toolCallId":"edit-1","result":{"details":{"exhibit":"artifact_saved","action":"updated"}}}
+{"type":"tool_execution_end","toolName":"edit_artifact","toolCallId":"edit-1","result":{"details":{"jigsmith":"artifact_saved","action":"updated"}}}
 {"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"**In-flight reply**"}}
 EVENTS
 exec cat >/dev/null
@@ -188,7 +188,7 @@ exec cat >/dev/null
 	rows, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`[...document.querySelectorAll("#messages > *")]
 		.map(row => (row.querySelector("[data-message-source]")?.dataset.messageSource ?? row.textContent).trim())`))
 	require.NoError(t, err)
-	notice := "This conversation is running in another tab. You can answer Exhibit’s questions here."
+	notice := "This conversation is running in another tab. You can answer Jigsmith’s questions here."
 	if entry == "Reload" {
 		notice = "Reconnected to your conversation."
 	}

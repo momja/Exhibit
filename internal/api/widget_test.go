@@ -410,7 +410,7 @@ func TestWidgetGenerateTakesNoCallerPrompt(t *testing.T) {
 	// authenticates the stream.
 	assert.Contains(t, src, "apiEventSource(")
 	assert.Contains(t, src, "started.sse_ticket")
-	assert.Contains(t, src, "'exhibit_widget_saved'")
+	assert.Contains(t, src, "'jigsmith_widget_saved'")
 	// A one-shot session is closed once it has done its job.
 	assert.Contains(t, src, "artifactJobURLs(started)")
 	assert.Contains(t, src, "apiFetch(job.close, { method: 'DELETE' })")

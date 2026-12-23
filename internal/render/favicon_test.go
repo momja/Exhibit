@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/artifacticon"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/artifacticon"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 

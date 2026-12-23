@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

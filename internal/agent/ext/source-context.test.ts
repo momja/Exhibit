@@ -18,7 +18,7 @@ function rig({saved = [], fail = false, revision = 'r1'} = {}) {
       reads++;
       if (unavailable) throw new Error('offline');
       return {artifactId: 'a', sourceRevision: currentRevision, artifact: {body: 'SOURCE-' + currentRevision},
-        result: {content: [{type: 'text', text: 'SOURCE-' + currentRevision}], details: {exhibit: 'artifact_read'}}};
+        result: {content: [{type: 'text', text: 'SOURCE-' + currentRevision}], details: {jigsmith: 'artifact_read'}}};
     },
     revision: async () => { if (unavailable) throw new Error('offline'); return currentRevision; },
     adopt: snapshot => adopted.push(snapshot),

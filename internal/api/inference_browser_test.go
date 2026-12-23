@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/mockllm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -127,7 +127,7 @@ func serveInferenceBrowser(t *testing.T, ro *Router, hostDelay time.Duration) *h
 // asks available() at the top of its script, before the host page's module
 // graph has run — forced here by holding back inference-host.js — and the call
 // must still settle with the true answer rather than be lost. Then the owner's
-// first complete() raises the dialog in Exhibit's chrome, Allow records the
+// first complete() raises the dialog in Jigsmith's chrome, Allow records the
 // approval, and the answer reaches the artifact, which saves both results so
 // the test can read them through the state API.
 func TestInferenceBridgeBrowser(t *testing.T) {
@@ -149,9 +149,9 @@ window.addEventListener('message', function (event) {
 window.addEventListener('storage', function (event) {
   if (event.key === 'resync') localStorage.setItem('syncedValue', event.newValue);
 });
-window.exhibit.ai.available().then(function (a) {
+window.jigsmith.ai.available().then(function (a) {
   localStorage.setItem('available', JSON.stringify(a));
-  return window.exhibit.ai.complete({ prompt: 'Summarize' });
+  return window.jigsmith.ai.complete({ prompt: 'Summarize' });
 }).then(function (text) {
   localStorage.setItem('windowReceivedAIResult', String(windowReceivedAIResult));
   localStorage.setItem('answer', text);
@@ -201,7 +201,7 @@ func TestInferenceNotNowIsRememberedForTheLoadBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	rt := withPlatformInference(t, ro)
 	body := `<!doctype html><html><head><script>
-function ask() { return window.exhibit.ai.complete({ prompt: 'Summarize' }).then(function () { return 'ok'; }, function (e) { return e.code; }); }
+function ask() { return window.jigsmith.ai.complete({ prompt: 'Summarize' }).then(function () { return 'ok'; }, function (e) { return e.code; }); }
 ask().then(function (first) {
   localStorage.setItem('first', first);
   return ask();
@@ -245,9 +245,9 @@ var g = canvas.getContext('2d'), px = g.createImageData(900, 900);
 for (var i = 0; i < px.data.length; i++) px.data[i] = (i * 2654435761) % 256; // noise compresses badly
 g.putImageData(px, 0, 0);
 var dataURL = canvas.toDataURL('image/jpeg', 0.9);
-window.exhibit.ai.available().then(function (a) {
+window.jigsmith.ai.available().then(function (a) {
   if (!a.images) throw Object.assign(new Error('no images'), { code: 'no_images' });
-  return window.exhibit.ai.complete({ messages: [{ role: 'user', content: [
+  return window.jigsmith.ai.complete({ messages: [{ role: 'user', content: [
     { type: 'text', text: 'Describe this.' },
     { type: 'image', mimeType: 'image/jpeg', data: dataURL },
   ] }] });
@@ -294,13 +294,13 @@ var exif = 'Exif\0\0MM\0*GPSLatitude ` + marker + `';
 var app1 = '\xff\xe1' + String.fromCharCode((exif.length + 2) >> 8, (exif.length + 2) & 255) + exif;
 var tagged = btoa(jpeg.slice(0, 2) + app1 + jpeg.slice(2));
 function send(data) {
-  return window.exhibit.ai.complete({ messages: [{ role: 'user', content: [
+  return window.jigsmith.ai.complete({ messages: [{ role: 'user', content: [
     { type: 'text', text: 'Describe this.' },
     { type: 'image', mimeType: 'image/jpeg', data: data },
   ] }] }).then(function (text) { return text; }, function (e) { return e.code + ': ' + e.message; });
 }
 function settle(payload) {
-  return window.exhibit.ai.complete(payload).then(function () { return 'sent'; }, function (e) { return e.code + ': ' + e.message; });
+  return window.jigsmith.ai.complete(payload).then(function () { return 'sent'; }, function (e) { return e.code + ': ' + e.message; });
 }
 // A well-formed PNG of n bytes: IHDR, one IDAT of zeros, IEND.
 function png(n) {
@@ -414,7 +414,7 @@ canvas.width = 900; canvas.height = 900;
 var g = canvas.getContext('2d'), px = g.createImageData(900, 900);
 for (var i = 0; i < px.data.length; i++) px.data[i] = (i * 2654435761) % 256;
 g.putImageData(px, 0, 0);
-window.exhibit.ai.complete({ messages: [{ role: 'user', content: [
+window.jigsmith.ai.complete({ messages: [{ role: 'user', content: [
   { type: 'text', text: 'Describe this.' },
   { type: 'image', mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.9) },
 ] }] }).then(function () { localStorage.setItem('answer', 'ok'); },

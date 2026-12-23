@@ -15,10 +15,10 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -64,7 +64,7 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 		if width == 390 {
 			// A portable artifact with its own override keeps that theme when
 			// the library preference changes.
-			body = `<html class="exhibit-ui-v1"><body><main>Theme demo</main></body></html>`
+			body = `<html class="jigsmith-ui-v1"><body><main>Theme demo</main></body></html>`
 		}
 		session, artifact, _, events, unsubscribe := askMockThemeWithBody(t, h, body)
 		if width == 390 {
@@ -79,7 +79,7 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 		if width == 390 {
 			check(`document.documentElement.dataset.galleryTheme === 'iris'`)
 		}
-		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
+		if dir := os.Getenv("JIGSMITH_REVIEW_DIR"); dir != "" {
 			require.NoError(t, os.MkdirAll(dir, 0755))
 			run(chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-interaction-id]').scrollIntoView({block:'start'})`))
 			shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
@@ -111,7 +111,7 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 			prompt := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "mock-choose-theme"})
 			require.Equal(t, http.StatusAccepted, prompt.Code, prompt.Body.String())
 			seen := awaitEvent(t, events, func(line string) bool {
-				return strings.Contains(line, `"exhibit_interaction"`) && strings.Contains(line, `"pending":true`)
+				return strings.Contains(line, `"jigsmith_interaction"`) && strings.Contains(line, `"pending":true`)
 			}, "the second theme card")
 			var request struct {
 				RequestID string `json:"requestId"`
@@ -123,7 +123,7 @@ func TestAgentThemeChoiceBrowser(t *testing.T) {
 			require.Equal(t, store.LookTide, lookOf())
 			settles(t, events, 1)
 		case 390:
-			run(chromedp.Evaluate[chromedp.Void](`window.__frameBefore = document.querySelector('#live-artifact-frame').contentWindow; window.__themeAnswers = []; document.addEventListener('exhibit:modify-preview-request', event => { if (event.detail?.kind === 'theme' && event.detail.response) event.detail.response.then(answer => window.__themeAnswers.push(answer)); });`))
+			run(chromedp.Evaluate[chromedp.Void](`window.__frameBefore = document.querySelector('#live-artifact-frame').contentWindow; window.__themeAnswers = []; document.addEventListener('jigsmith:modify-preview-request', event => { if (event.detail?.kind === 'theme' && event.detail.response) event.detail.response.then(answer => window.__themeAnswers.push(answer)); });`))
 			run(chromedp.Click(chromedp.CSS(`[data-controller="agent-theme"] input[value="studio"]`)),
 				chromedp.Click(chromedp.CSS(`[data-controller="agent-theme"] [type="submit"]`)),
 				chromedp.Poll[chromedp.Void](`document.querySelector('[data-interaction-id]')?.dataset.pending === 'false' && document.querySelector('.question-completed')?.textContent.includes('Theme set to Studio.') && document.documentElement.dataset.galleryTheme === 'iris'`),

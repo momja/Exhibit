@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/mockllm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // A whole agent turn, in process: a real `pi --mode rpc` sidecar loaded with
-// the exhibit extension, talking to a deterministic stand-in LLM
+// the jigsmith extension, talking to a deterministic stand-in LLM
 // (internal/mockllm) and calling back into this router over HTTP. It exists to
 // hold the parts of av-e0yj that only appear when the pieces are wired
 // together — what actually lands in the model's context, and what a save
@@ -226,7 +226,7 @@ func TestPiRunsWithoutAnExplicitModel(t *testing.T) {
 				h.router.cfg.PlatformAgentKey.Model = ""
 			} else {
 				w := doJSON(t, h.router, "PUT", "/api/agent/key", map[string]string{
-					"provider": "exhibit-mock", "model": "",
+					"provider": "jigsmith-mock", "model": "",
 				})
 				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			}
@@ -236,7 +236,7 @@ func TestPiRunsWithoutAnExplicitModel(t *testing.T) {
 			session = resume(t, h.router, id, session)
 			prompt(t, h.router, session, "now make it red")
 			assert.Contains(t, artifactBody(t, h.router, id), "#d64545")
-			assert.Contains(t, keptConversation(t, h.router, id, session, 2).SessionFile, `"provider":"exhibit-mock"`)
+			assert.Contains(t, keptConversation(t, h.router, id, session, 2).SessionFile, `"provider":"jigsmith-mock"`)
 		})
 	}
 }
@@ -287,13 +287,13 @@ func newPiHarnessWith(t *testing.T, platform bool, guardrail *agent.Guardrail) *
 	if platform {
 		// No agent_keys row at all — the point of the mode.
 		r.cfg.PlatformAgentKey = &PlatformKey{
-			Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "platform-mock-key",
+			Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "platform-mock-key",
 		}
 		return &piHarness{router: r, llm: rec, workRoot: workRoot}
 	}
 
 	w := doJSON(t, r, "PUT", "/api/agent/key", map[string]string{
-		"provider": "exhibit-mock", "model": "exhibit-mock-1", "api_key": "mock-key",
+		"provider": "jigsmith-mock", "model": "jigsmith-mock-1", "api_key": "mock-key",
 	})
 	require.Equal(t, http.StatusOK, w.Code)
 
@@ -486,7 +486,7 @@ func TestAgentSessionOffersCodemodeAndNoBuiltinTool(t *testing.T) {
 
 // The sandbox computes and cannot call a model (Exh-9sy8). Pi's own
 // `builtin:codemode` exposes a `models` bridge that makes provider requests with
-// the session key and cannot be narrowed to particular models, so Exhibit
+// the session key and cannot be narrowed to particular models, so Jigsmith
 // registers the same tool through Pi's factory with `models: false`. A script
 // that asks for the global gets `undefined`, which is what the assertion below
 // reads out of the tool result.
@@ -541,7 +541,7 @@ func TestCodemodeSpillStaysInsideTheSessionScratch(t *testing.T) {
 
 // Elements the user selected in the preview are untrusted too — an element's
 // outerHTML is the artifact's own markup — so the prompt says only that
-// something was selected, in a sentence Exhibit wrote, and the elements come
+// something was selected, in a sentence Jigsmith wrote, and the elements come
 // back from get_selection as a tool result.
 func TestAgentSelectionReachesTheModelAsAToolResult(t *testing.T) {
 	h := newPiHarness(t)
@@ -617,14 +617,14 @@ func TestAgentSaveEventCarriesTheSessionsArtifact(t *testing.T) {
 				ArtifactID string `json:"artifactId"`
 				Action     string `json:"action"`
 			}
-			if json.Unmarshal(raw.Data, &ev) != nil || ev.Type != "exhibit_artifact_saved" {
+			if json.Unmarshal(raw.Data, &ev) != nil || ev.Type != "jigsmith_artifact_saved" {
 				continue
 			}
 			assert.Equal(t, id, ev.ArtifactID)
 			assert.Equal(t, "updated", ev.Action)
 			return
 		case <-deadline:
-			t.Fatal("no exhibit_artifact_saved event after an update")
+			t.Fatal("no jigsmith_artifact_saved event after an update")
 		}
 	}
 }

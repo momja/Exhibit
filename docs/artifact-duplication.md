@@ -10,7 +10,7 @@ original title followed by ` (copy)` and two unchecked options:
   viewers' private state. In shared-data mode, the shared board is the owner's
   state and is therefore included.
 
-The shared action-menu controller emits `exhibit:duplicate` with the artifact
+The shared action-menu controller emits `jigsmith:duplicate` with the artifact
 ID, title, and visible menu trigger. The shared native-modal Stimulus controller
 opens the dialog, sets initial focus, and returns focus to that trigger on
 cancellation. The feature's form owns saving and vetoes dismissal while a
@@ -24,7 +24,7 @@ collection membership. It starts with its own
 initial version. Previous versions, historical state snapshots, agent
 conversations, usage records and credentials do not travel with it.
 
-After success, the modal closes and a bubbling `exhibit:artifacts-changed` event
+After success, the modal closes and a bubbling `jigsmith:artifacts-changed` event
 asks its gallery to clear the active search and reset paging. The existing
 htmx search form refreshes `/partials/gallery-grid`, using the same card partial
 as the initial page. Clearing the search ensures a renamed copy remains visible.

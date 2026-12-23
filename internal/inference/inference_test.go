@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // fakeRuntime answers from a script and records every job.

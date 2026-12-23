@@ -14,7 +14,7 @@
  * crooked and still.
  */
 (function() {
-  var frame = document.querySelector('.exhibit-404__frame');
+  var frame = document.querySelector('.jigsmith-404__frame');
   if (!frame) return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 

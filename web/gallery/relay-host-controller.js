@@ -23,7 +23,7 @@ export default class extends Controller {
     this.consentQueue = Promise.resolve();
     if (this.hasFramePolicyTarget) {
       const next = this.framePolicyTarget.content.querySelector('meta');
-      const existing = document.head.querySelector('meta[data-exhibit-frame-policy]');
+      const existing = document.head.querySelector('meta[data-jigsmith-frame-policy]');
       if (existing && existing.content !== next?.content) {
         // CSP policies persist for this document's lifetime. Replacing a
         // template cannot widen its earlier exact private-policy path.
@@ -32,7 +32,7 @@ export default class extends Controller {
         return;
       }
       const policy = this.framePolicyTarget.content.cloneNode(true);
-      policy.querySelector('meta')?.setAttribute('data-exhibit-frame-policy', '');
+      policy.querySelector('meta')?.setAttribute('data-jigsmith-frame-policy', '');
       document.head.appendChild(policy);
     }
     this.onMessage = event => this.receive(event);
@@ -43,7 +43,7 @@ export default class extends Controller {
       this.resetChannel(false);
     };
     this.onReplacing = () => this.resetChannel(false);
-    document.addEventListener('exhibit:preview-replacing', this.onReplacing);
+    document.addEventListener('jigsmith:preview-replacing', this.onReplacing);
     this.frame?.addEventListener('load', this.onLoad);
     this.navigationObserver = new MutationObserver(records => {
       if (records.some(record => record.attributeName === 'src')) this.resetChannel(true);
@@ -57,7 +57,7 @@ export default class extends Controller {
   disconnect() {
     this.active = false;
     this.navigationObserver?.disconnect();
-    document.removeEventListener('exhibit:preview-replacing', this.onReplacing);
+    document.removeEventListener('jigsmith:preview-replacing', this.onReplacing);
     this.frame?.removeEventListener('load', this.onLoad);
     window.removeEventListener('message', this.onMessage);
     this.resetChannel(false);
@@ -78,7 +78,7 @@ export default class extends Controller {
   receive(event) {
     const frame = this.element.querySelector(this.frameSelectorValue);
     if (!frame || event.source !== frame.contentWindow || event.origin !== 'null') return;
-    if (!this.active || !this.acceptChannel || event.data?.__exhibitRelayChannel !== true || !event.ports?.[0]) return;
+    if (!this.active || !this.acceptChannel || event.data?.__jigsmithRelayChannel !== true || !event.ports?.[0]) return;
     this.acceptChannel = false;
     this.port = event.ports[0];
     const port = this.port;
@@ -95,15 +95,15 @@ export default class extends Controller {
     const generation = this.generation;
     if (!this.active || !port || !frame?.isConnected) return;
     if (!data || typeof data.id !== 'string' || data.id.length > 120) return;
-    if (data.__exhibitConnection === true) {
+    if (data.__jigsmithConnection === true) {
       await this.connectionRequest(data, port, generation);
       return;
     }
-    if (data.__exhibitRelayAbort === true) {
+    if (data.__jigsmithRelayAbort === true) {
       this.requests.get(data.id)?.abort();
       return;
     }
-    if (data.__exhibitRelay !== true || this.requests.has(data.id)) return;
+    if (data.__jigsmithRelay !== true || this.requests.has(data.id)) return;
     const input = data.request;
     if (!input || typeof input.url !== 'string' || input.url.length > 8192 ||
         typeof input.method !== 'string' || typeof input.body_base64 !== 'string' ||
@@ -114,7 +114,7 @@ export default class extends Controller {
     try {
       const send = () => viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay', {
         method: 'POST', body: JSON.stringify(input), signal: controller.signal,
-        headers: { 'X-Exhibit-Relay-Policy': policy }
+        headers: { 'X-Jigsmith-Relay-Policy': policy }
       });
       let { response, result } = await requestRelay(send, input.method, controller.signal);
       if (result.code === 'relay_consent_required') {
@@ -127,10 +127,10 @@ export default class extends Controller {
       }
       if (!response.ok) throw new Error(result.error || msg('relay.refused'));
       if (controller.signal.aborted || generation !== this.generation || !this.active) return;
-      port.postMessage({ __exhibitRelayResponse: true, id: data.id, response: result });
+      port.postMessage({ __jigsmithRelayResponse: true, id: data.id, response: result });
     } catch (error) {
       if (!controller.signal.aborted && frame.isConnected && generation === this.generation && this.active) {
-        port.postMessage({ __exhibitRelayResponse: true, id: data.id, error: error.message || msg('relay.failed') });
+        port.postMessage({ __jigsmithRelayResponse: true, id: data.id, error: error.message || msg('relay.failed') });
       }
     } finally {
       if (this.requests.get(data.id) === controller) this.requests.delete(data.id);
@@ -143,7 +143,7 @@ export default class extends Controller {
     this.requests.set(data.id, controller);
     try {
       let path = '/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/connections';
-      let options = { signal: controller.signal, headers: { 'X-Exhibit-Relay-Policy': this.policyValue } };
+      let options = { signal: controller.signal, headers: { 'X-Jigsmith-Relay-Policy': this.policyValue } };
       if (data.action === 'standin' && typeof data.connection_id === 'string' && data.connection_id.length <= 100) {
         path += '/' + encodeURIComponent(data.connection_id) + '/standin';
         options.method = 'POST';
@@ -153,9 +153,9 @@ export default class extends Controller {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || msg('relay.connectionRefused'));
       const value = data.action === 'list' ? result.grants.map(grant => grant.connection) : result;
-      if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __exhibitRelayResponse: true, id: data.id, connection: value });
+      if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __jigsmithRelayResponse: true, id: data.id, connection: value });
     } catch (error) {
-      if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __exhibitRelayResponse: true, id: data.id, error: error.message });
+      if (this.active && generation === this.generation && !controller.signal.aborted) port.postMessage({ __jigsmithRelayResponse: true, id: data.id, error: error.message });
     } finally {
       if (this.requests.get(data.id) === controller) this.requests.delete(data.id);
     }
@@ -165,10 +165,10 @@ export default class extends Controller {
     // Another request may have obtained the needed consent while queued.
     const grant = await currentPermission(async () => {
       const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
-        signal, headers: { 'X-Exhibit-Relay-Policy': this.policyValue }
+        signal, headers: { 'X-Jigsmith-Relay-Policy': this.policyValue }
       });
       if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
-      return { ...await response.json(), revision: response.headers.get('X-Exhibit-Prompt-Revision') };
+      return { ...await response.json(), revision: response.headers.get('X-Jigsmith-Prompt-Revision') };
     });
     if (!grant || !this.active || signal.aborted) return false;
     if (grant.allowed) return true;
@@ -194,7 +194,7 @@ export default class extends Controller {
     this.allowTarget.disabled = true;
     try {
       const response = await viewerFetch('/api/artifacts/' + encodeURIComponent(this.artifactIdValue) + '/relay-grant', {
-        method: 'PUT', headers: { 'X-Exhibit-Relay-Policy': this.policyValue, 'X-Exhibit-Prompt-Revision': this.promptRevision || '' },
+        method: 'PUT', headers: { 'X-Jigsmith-Relay-Policy': this.policyValue, 'X-Jigsmith-Prompt-Revision': this.promptRevision || '' },
         body: JSON.stringify({ allowed: true })
       });
       stale = response.status === 409;

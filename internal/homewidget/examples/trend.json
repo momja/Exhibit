@@ -3,7 +3,7 @@
   "title": "Run Log",
   "bindings": {
     "distance": {
-      "key": "exhibit.run-tracker.v1",
+      "key": "jigsmith.run-tracker.v1",
       "path": [
         "runs"
       ],
@@ -14,7 +14,7 @@
       "days": 30
     },
     "weeks": {
-      "key": "exhibit.run-tracker.v1",
+      "key": "jigsmith.run-tracker.v1",
       "path": [
         "runs"
       ],
@@ -73,5 +73,5 @@
       "bars"
     ]
   },
-  "empty": "Log a run in Exhibit"
+  "empty": "Log a run in Jigsmith"
 }

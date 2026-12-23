@@ -2,7 +2,7 @@
 // failures, never the exception, its message, a stack, a URL or a DOM node.
 (() => {
   if (window.parent === window) return;
-  const config = __EXHIBIT_DIAGNOSTICS__;
+  const config = __JIGSMITH_DIAGNOSTICS__;
   if (!config.channel) return;
   const events = [];
   let droppedAt = 0;

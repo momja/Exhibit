@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -380,7 +380,7 @@ func TestListOriginDecisionsReturnsBothKinds(t *testing.T) {
 	assert.Equal(t, store.DecisionAllow, decisions[1].Decision)
 }
 
-// An agent session is steered by text Exhibit did not author, so it must not be
+// An agent session is steered by text Jigsmith did not author, so it must not be
 // able to approve its own network egress — the one decision the whole
 // scan/approve/allowlist model reserves for a person. agentSubResources is a
 // deny-by-default allowlist, and this pins that `origins` stays off it.

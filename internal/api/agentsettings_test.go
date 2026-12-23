@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -30,7 +30,7 @@ func TestSettingsAgentSectionIsForBYOKOwnersOnly(t *testing.T) {
 		`id="agent-provider"`, `id="agent-model"`, `id="agent-thinking"`, `id="agent-secret"`,
 		`id="agent-replace"`,
 		`data-controller="agent-settings"`, `data-agent-settings-target="status"`, `role="status"`,
-		"Exhibit Mock (testing)",
+		"Jigsmith Mock (testing)",
 	} {
 		assert.Contains(t, page, present)
 	}
@@ -50,6 +50,6 @@ func TestSettingsAgentSectionIsForBYOKOwnersOnly(t *testing.T) {
 	enablePlatformMode(in.ro)
 	page = in.page(t)
 	assert.NotContains(t, page, `id="agent"`)
-	assert.NotContains(t, page, "Exhibit Mock")
+	assert.NotContains(t, page, "Jigsmith Mock")
 	assert.NotContains(t, page, `data-controller="agent-settings"`)
 }

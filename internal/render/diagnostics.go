@@ -59,5 +59,5 @@ func (p previewDocument) diagnosticsScript(appOrigin, artifactID, preamble strin
 		// One newline from prependToHead and one between scripts.
 		"offset": p.extraLines + strings.Count(preamble, "\n") + strings.Count(diagnosticsJS, "\n") + 2,
 	})
-	return "\n<script>" + strings.Replace(diagnosticsJS, "__EXHIBIT_DIAGNOSTICS__", string(config), 1) + "</script>"
+	return "\n<script>" + strings.Replace(diagnosticsJS, "__JIGSMITH_DIAGNOSTICS__", string(config), 1) + "</script>"
 }

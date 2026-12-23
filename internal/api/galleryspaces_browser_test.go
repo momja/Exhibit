@@ -14,9 +14,9 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -142,7 +142,7 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
 		for _, state := range []struct{ path, heading, hint, action string }{
 			{"/", "No starred artifacts yet", "Open an artifact’s menu and choose Star.", "/search"},
 			{"/shared", "Nothing shared yet", "Share an artifact or ask someone to share one with you.", "/search"},
-			{"/search", "Welcome to Exhibit", "", "/new"},
+			{"/search", "Welcome to Jigsmith", "", "/new"},
 			{"/search?q=missing", "No artifacts match your search.", "Search for a different title, keyword, or tag.", "/search"},
 			{"/search?tag=Empty", "No artifacts match your filters.", "", "/search"},
 		} {

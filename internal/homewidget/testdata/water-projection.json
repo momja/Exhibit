@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "title": "Water",
-  "empty": "Set up your water tracker in Exhibit",
+  "empty": "Set up your water tracker in Jigsmith",
   "status": "ready",
   "head_seq": 12,
   "access_generation": 4,

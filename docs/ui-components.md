@@ -31,9 +31,9 @@ mutation, page JS dispatches an event. Keep markup in Go templates and
 let htmx swap the rendered region.
 Load `{{asset "htmx/htmx.min.js"}}` from the app origin.
 
-- For [`hx-trigger="exhibit:tags-changed from:body"`](../internal/api/templates/edit.tmpl),
+- For [`hx-trigger="jigsmith:tags-changed from:body"`](../internal/api/templates/edit.tmpl),
   dispatch on `document.body`.
-- For gallery cards, bubble `exhibit:artifacts-changed` from
+- For gallery cards, bubble `jigsmith:artifacts-changed` from
   [inside the gallery](../web/gallery/artifact-stars-controller.js) to reuse
   the current search and filter refresh.
 

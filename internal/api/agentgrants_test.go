@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -486,7 +486,7 @@ func TestLibraryGrantCannotWriteSavedData(t *testing.T) {
 }
 
 func TestCoreNeverServesMCP(t *testing.T) {
-	for _, endpoint := range []string{"", "https://exhibit.example.test/mcp"} {
+	for _, endpoint := range []string{"", "https://jigsmith.example.test/mcp"} {
 		t.Run(endpoint, func(t *testing.T) {
 			r := newTestRouter(t)
 			r.cfg.MCPURL = endpoint

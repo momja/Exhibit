@@ -15,13 +15,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/api"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/mcpserver"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/api"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/mcpserver"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -118,7 +118,7 @@ func connectRemote(t *testing.T, endpoint, token string) *mcp.ClientSession {
 	client := mcp.NewClient(&mcp.Implementation{Name: "remote-test", Version: "test"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint,
 		HTTPClient: &http.Client{Transport: remoteHeaders{http.Header{
-			"Authorization": {"Bearer " + token}, "Cookie": {"exhibit_session=must-not-be-forwarded"},
+			"Authorization": {"Bearer " + token}, "Cookie": {"jigsmith_session=must-not-be-forwarded"},
 		}}}}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = session.Close() })
@@ -170,7 +170,7 @@ func TestRemoteMCPToolsUseTheCoreAPIAndGrantProvenance(t *testing.T) {
 	require.Contains(t, remoteCall(t, session, "search_artifacts", map[string]any{"query": "water tracker"}), created.Artifact.ID)
 	read := remoteCall(t, session, "get_artifact", map[string]any{"artifact_id": created.Artifact.ID})
 	require.Contains(t, read, "Water today: 2")
-	require.Contains(t, read, "[Open in Exhibit](http://app.test/artifacts/"+created.Artifact.ID+")")
+	require.Contains(t, read, "[Open in Jigsmith](http://app.test/artifacts/"+created.Artifact.ID+")")
 	require.NotContains(t, read, f.core.URL)
 	remoteCall(t, session, "edit_artifact", map[string]any{"artifact_id": created.Artifact.ID, "edits": []map[string]string{{"oldText": "Water today: 2", "newText": "Water today: 3"}}})
 	require.Contains(t, remoteCall(t, session, "get_artifact", map[string]any{"artifact_id": created.Artifact.ID}), "Water today: 3")
@@ -203,7 +203,7 @@ func TestRemoteMCPOnlyAcceptsLibraryBearersAndOwnOrigin(t *testing.T) {
 		want    int
 	}{
 		{"none", nil, 401},
-		{"cookie only", http.Header{"Cookie": {"exhibit_session=valid-owner-session"}}, 401},
+		{"cookie only", http.Header{"Cookie": {"jigsmith_session=valid-owner-session"}}, 401},
 		{"operator", http.Header{"Authorization": {"Bearer " + remoteOperatorToken}}, 401},
 		{"Pi", http.Header{"Authorization": {"Bearer " + pi.Token()}}, 401},
 		{"garbage", http.Header{"Authorization": {"Bearer exgrant_forged"}}, 401},
@@ -336,7 +336,7 @@ func TestRemoteMCPProtectedResourceMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Discovery must work without contacting a running core or presenting a grant.
 			handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
-				BaseURL: "http://core.internal:8080", ExhibitPublicURL: "https://exhibit.example.test",
+				BaseURL: "http://core.internal:8080", JigsmithPublicURL: "https://jigsmith.example.test",
 				PublicURL: tc.publicURL,
 			})
 			require.NoError(t, err)
@@ -351,9 +351,9 @@ func TestRemoteMCPProtectedResourceMetadata(t *testing.T) {
 				var metadata oauthex.ProtectedResourceMetadata
 				require.NoError(t, json.Unmarshal([]byte(body), &metadata))
 				assert.Equal(t, tc.resource, metadata.Resource)
-				assert.Equal(t, []string{"https://exhibit.example.test"}, metadata.AuthorizationServers)
+				assert.Equal(t, []string{"https://jigsmith.example.test"}, metadata.AuthorizationServers)
 				assert.Equal(t, []string{"header"}, metadata.BearerMethodsSupported)
-				assert.Equal(t, "Exhibit", metadata.ResourceName)
+				assert.Equal(t, "Jigsmith", metadata.ResourceName)
 
 				for _, method := range []string{"HEAD", "POST", "PUT", "PATCH", "DELETE"} {
 					status, _, body := remoteRequest(t, service.URL+path, method, "", nil)
@@ -393,7 +393,7 @@ func TestRemoteMCPOAuthChallenges(t *testing.T) {
 		}{
 			{"missing", nil, false},
 			{"empty", http.Header{"Authorization": {""}}, false},
-			{"cookie only", http.Header{"Cookie": {"exhibit_session=ignored"}}, false},
+			{"cookie only", http.Header{"Cookie": {"jigsmith_session=ignored"}}, false},
 			{"missing bearer value", http.Header{"Authorization": {"Bearer"}}, true},
 			{"wrong scheme", http.Header{"Authorization": {"Basic abc"}}, true},
 			{"extra fields", http.Header{"Authorization": {"Bearer first second"}}, true},
@@ -416,14 +416,14 @@ func TestRemoteMCPOAuthChallenges(t *testing.T) {
 	}
 }
 
-func TestRemoteMCPExhibitPublicURL(t *testing.T) {
+func TestRemoteMCPJigsmithPublicURL(t *testing.T) {
 	for _, tc := range []struct{ name, baseURL, publicURL, issuer string }{
 		{"default to core address", "https://core.example.test:8443", "", "https://core.example.test:8443"},
-		{"public override", "http://core.internal:8080", "https://exhibit.example.test", "https://exhibit.example.test"},
-		{"trailing slash", "http://core.internal:8080", "https://exhibit.example.test/", "https://exhibit.example.test"},
+		{"public override", "http://core.internal:8080", "https://jigsmith.example.test", "https://jigsmith.example.test"},
+		{"trailing slash", "http://core.internal:8080", "https://jigsmith.example.test/", "https://jigsmith.example.test"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: tc.baseURL, ExhibitPublicURL: tc.publicURL})
+			handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: tc.baseURL, JigsmithPublicURL: tc.publicURL})
 			require.NoError(t, err)
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest("GET", "/.well-known/oauth-protected-resource/mcp", nil))
@@ -434,17 +434,17 @@ func TestRemoteMCPExhibitPublicURL(t *testing.T) {
 		})
 	}
 	for _, publicURL := range []string{
-		"/relative", "exhibit.example.test", "ftp://exhibit.example.test", "https:///missing-host",
-		"https://user:password@exhibit.example.test", "https://exhibit.example.test/oauth",
-		"https://exhibit.example.test/?query=1", "https://exhibit.example.test?", "https://exhibit.example.test#fragment", "https://exhibit.example.test#",
+		"/relative", "jigsmith.example.test", "ftp://jigsmith.example.test", "https:///missing-host",
+		"https://user:password@jigsmith.example.test", "https://jigsmith.example.test/oauth",
+		"https://jigsmith.example.test/?query=1", "https://jigsmith.example.test?", "https://jigsmith.example.test#fragment", "https://jigsmith.example.test#",
 	} {
 		t.Run(publicURL, func(t *testing.T) {
-			_, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: "http://core.internal:8080", ExhibitPublicURL: publicURL})
-			require.ErrorContains(t, err, "EXHIBIT_PUBLIC_URL")
+			_, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: "http://core.internal:8080", JigsmithPublicURL: publicURL})
+			require.ErrorContains(t, err, "JIGSMITH_PUBLIC_URL")
 		})
 	}
 	_, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{BaseURL: "https://core.example.test/api"})
-	require.ErrorContains(t, err, "EXHIBIT_PUBLIC_URL", "the default issuer must also be an origin")
+	require.ErrorContains(t, err, "JIGSMITH_PUBLIC_URL", "the default issuer must also be an origin")
 }
 
 func TestRemoteMCPSDKDiscoversAuthorizationServer(t *testing.T) {
@@ -452,7 +452,7 @@ func TestRemoteMCPSDKDiscoversAuthorizationServer(t *testing.T) {
 	defer service.Close()
 	endpoint := "http://" + service.Listener.Addr().String() + "/agent/connect"
 	handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
-		BaseURL: "http://core.internal:8080", ExhibitPublicURL: "https://exhibit.example.test",
+		BaseURL: "http://core.internal:8080", JigsmithPublicURL: "https://jigsmith.example.test",
 		PublicURL: endpoint,
 	})
 	require.NoError(t, err)
@@ -471,7 +471,7 @@ func TestRemoteMCPSDKDiscoversAuthorizationServer(t *testing.T) {
 	defer cancel()
 	metadata, err := oauthex.GetProtectedResourceMetadata(ctx, metadataURL, endpoint, service.Client())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"https://exhibit.example.test"}, metadata.AuthorizationServers)
+	assert.Equal(t, []string{"https://jigsmith.example.test"}, metadata.AuthorizationServers)
 	// Authorization-server discovery and consent belong to the next story.
 }
 
@@ -496,7 +496,7 @@ func TestRemoteMCPOlderCoreConfirmsOnlySource(t *testing.T) {
 	t.Cleanup(core.Close)
 	for _, origin := range []string{"", "https://app.example.test:9443/"} {
 		handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
-			BaseURL: core.URL, ExhibitPublicURL: origin, PublicURL: "https://agent.example.test/mcp",
+			BaseURL: core.URL, JigsmithPublicURL: origin, PublicURL: "https://agent.example.test/mcp",
 			AIKinds: []string{"complete"},
 		})
 		require.NoError(t, err)
@@ -513,9 +513,9 @@ func TestRemoteMCPOlderCoreConfirmsOnlySource(t *testing.T) {
 		assert.NotContains(t, out, "fixture-credential")
 		if origin == "" {
 			assert.NotContains(t, out, "artifact_url")
-			assert.NotContains(t, out, "Open in Exhibit")
+			assert.NotContains(t, out, "Open in Jigsmith")
 		} else {
-			assert.Contains(t, out, "[Open in Exhibit]("+origin+"artifacts/"+id+")")
+			assert.Contains(t, out, "[Open in Jigsmith]("+origin+"artifacts/"+id+")")
 		}
 	}
 	assert.Equal(t, int64(2), creates.Load(), "no automatic retry against an older core")

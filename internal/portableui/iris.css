@@ -1,7 +1,7 @@
-@layer exhibit-ui{
+@layer jigsmith-ui{
 /* Iris: violet accents, monospaced display for a technical edge.
    Pale lavender by day, ultraviolet after dark. */
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#f3f1fa;--ex-surface-2:#ffffff;
 --ex-ink:#241a3d;--ex-muted:#6a5f86;
 --ex-accent:#6d28d9;--ex-on-accent:#f7f3ff;
@@ -10,7 +10,7 @@
 --ex-font-display:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
 --ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 @media (prefers-color-scheme:dark){
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#161129;--ex-surface-2:#201840;
 --ex-ink:#eae4f9;--ex-muted:#aba0c9;
 --ex-accent:#b79cff;--ex-on-accent:#1c1038;

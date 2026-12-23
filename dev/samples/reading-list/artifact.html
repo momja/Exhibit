@@ -6,7 +6,7 @@
 <title>Reading List</title>
 <style>
 /* ---------------------------------------------------------------------------
-   Reading List — a self-contained Exhibit artifact.
+   Reading List — a self-contained Jigsmith artifact.
    Everything (styles, script, icons) is inline: no network references at all,
    so the per-artifact CSP can stay at connect-src 'none'.
    State lives under one localStorage key, which the companion widget reads.
@@ -211,7 +211,7 @@ h2{margin:0;font-size:13px;font-weight:650;text-transform:uppercase;letter-spaci
 	   and shape, so treat both as a published contract:
 	     {"books":[{id,title,author,pages,read,status,current,finishedAt}]}
 	   ===================================================================== */
-	var KEY = 'exhibit.reading-list.v1';
+	var KEY = 'jigsmith.reading-list.v1';
 	var STATUSES = ['reading', 'queued', 'finished'];
 
 	var books = load();

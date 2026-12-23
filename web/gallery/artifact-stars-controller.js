@@ -5,7 +5,7 @@ export default class extends Controller {
   connect() {
     this.pending = new Set();
     this.abort = new AbortController();
-    this.element.addEventListener('exhibit:star', event => this.star(event.detail), {signal: this.abort.signal});
+    this.element.addEventListener('jigsmith:star', event => this.star(event.detail), {signal: this.abort.signal});
   }
 
   async star({artifactID, starred}) {
@@ -18,7 +18,7 @@ export default class extends Controller {
         method: 'PUT', body: JSON.stringify({starred: starred === 'true'}), signal: this.abort.signal,
       });
       if (!response.ok) throw new Error('Could not save star');
-      if (!this.abort.signal.aborted) this.element.dispatchEvent(new CustomEvent('exhibit:artifacts-changed', {bubbles: true}));
+      if (!this.abort.signal.aborted) this.element.dispatchEvent(new CustomEvent('jigsmith:artifacts-changed', {bubbles: true}));
     } catch {
       if (!this.abort.signal.aborted) error.hidden = false;
     } finally {

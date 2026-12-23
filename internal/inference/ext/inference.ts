@@ -1,5 +1,5 @@
 /**
- * Exhibit's artifact inference worker (Exh-zue3).
+ * Jigsmith's artifact inference worker (Exh-zue3).
  *
  * Loaded into ONE long-lived `pi --mode rpc` process that serves every
  * artifact AI call on the instance (internal/inference/worker.go). It is not
@@ -24,7 +24,7 @@
  * Nothing here mutates registry-wide auth, and provider error text is never
  * forwarded: it can echo inputs and credentials.
  *
- * EXHIBIT_INFERENCE_MOCK_URL (operator-set, tests and demos only) sends every
+ * JIGSMITH_INFERENCE_MOCK_URL (operator-set, tests and demos only) sends every
  * provider request to that server, keeping the request path, so Pi's real
  * adapters talk to internal/mockllm. Requests cannot choose an endpoint.
  */
@@ -32,7 +32,7 @@ import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { DEFAULT_POLICY, screen } from "./guard.ts";
 
-const SIGNAL = "exhibit_inference:";
+const SIGNAL = "jigsmith_inference:";
 // Matches maxEnvelope in worker.go: room for complete()'s images as base64.
 const MAX_ENVELOPE = 8 * 1024 * 1024;
 const MAX_ACTIVE = 16;
@@ -41,7 +41,7 @@ type Reply = { id: string; result?: unknown; error?: string; usage?: unknown };
 
 export default function (pi: ExtensionAPI) {
 	const active = new Map<string, AbortController>();
-	const mockURL = process.env.EXHIBIT_INFERENCE_MOCK_URL ?? "";
+	const mockURL = process.env.JIGSMITH_INFERENCE_MOCK_URL ?? "";
 	const fetchOverride = mockURL
 		? { fetch: (url: any, init: any) => fetch(mockURL.replace(/\/$/, "") + new URL(String(url)).pathname, init) }
 		: {};
@@ -56,13 +56,13 @@ export default function (pi: ExtensionAPI) {
 
 	if (mockURL) {
 		// BYOK viewers whose agent key is the mock provider resolve here.
-		pi.registerProvider("exhibit-mock", {
-			name: "Exhibit Mock",
+		pi.registerProvider("jigsmith-mock", {
+			name: "Jigsmith Mock",
 			baseUrl: mockURL,
-			apiKey: "$EXHIBIT_MOCK_API_KEY",
+			apiKey: "$JIGSMITH_MOCK_API_KEY",
 			api: "openai-completions",
 			models: [{
-				id: "exhibit-mock-1", name: "Exhibit Mock 1", reasoning: false, input: ["text", "image"],
+				id: "jigsmith-mock-1", name: "Jigsmith Mock 1", reasoning: false, input: ["text", "image"],
 				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 128000, maxTokens: 8192,
 			}],
 		} as any);

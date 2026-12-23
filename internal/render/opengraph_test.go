@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 var genericPNG = []byte("generic-card-png")
@@ -158,7 +158,7 @@ func TestPreviewTagsEscapeTheTitle(t *testing.T) {
 }
 
 // Every id that is not a live link — a granted artifact's, a revoked link's, one never
-// issued — answers the same 404, carrying Exhibit's generic tags and nothing
+// issued — answers the same 404, carrying Jigsmith's generic tags and nothing
 // that came from an artifact. Identical bytes, or the preview of a pasted id
 // would say which kind of dead it is.
 func TestDeadLinksCarryOnlyGenericTagsAndAreIndistinguishable(t *testing.T) {
@@ -187,7 +187,7 @@ func TestDeadLinksCarryOnlyGenericTagsAndAreIndistinguishable(t *testing.T) {
 			t.Fatalf("%s: a dead link's page carries artifact-derived metadata: %s", id, body)
 		}
 		for _, want := range []string{
-			`<meta property="og:title" content="Exhibit">`,
+			`<meta property="og:title" content="Jigsmith">`,
 			`<meta property="og:image" content="https://render.test/og.png">`,
 		} {
 			if !strings.Contains(body, want) {

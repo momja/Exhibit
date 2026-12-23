@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // The account panel lists only the current owner's durable connections.
@@ -73,7 +73,7 @@ func (ro *Router) agentGrantsPanel(r *http.Request) (*agentGrantsPanelView, erro
 	view := &agentGrantsPanelView{MCPURL: ro.cfg.MCPURL, RefreshHeaders: string(encodedHeaders)}
 	if view.MCPURL != "" {
 		// Keep operator-configured URLs literal even with shell metacharacters.
-		view.ClaudeCommand = "claude mcp add --transport http exhibit '" + strings.ReplaceAll(view.MCPURL, "'", "'\\''") + "'"
+		view.ClaudeCommand = "claude mcp add --transport http jigsmith '" + strings.ReplaceAll(view.MCPURL, "'", "'\\''") + "'"
 	}
 	view.MCPURLField = copyFieldView{ID: "agent-mcp-url", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.mcpEndpoint"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyUrl"), Value: view.MCPURL}
 	view.CommandField = copyFieldView{ID: "agent-mcp-command", Label: messages.Text(requestLocale(r), "server.api.agentgrants.panel.claudeCode"), CopyLabel: messages.Text(requestLocale(r), "server.api.agentgrants.panel.copyCommand"), Value: view.ClaudeCommand}

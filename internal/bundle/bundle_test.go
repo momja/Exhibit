@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Jigsmith/internal/egress"
 )
 
 func unpack(t *testing.T, app *Bundle) string {
@@ -53,7 +53,7 @@ func unpack(t *testing.T, app *Bundle) string {
 func TestBundleContainsRequirementsWithoutConnectionIdentityOrSecrets(t *testing.T) {
 	app := New("Connected example", "<!doctype html><html><head></head><body>Hello</body></html>", map[string]string{"count": "2"}, []string{"https://api.example"}, []ConnectionRequirement{{Name: "Weather", Kind: "api-key", Origin: "https://api.example", Header: "X-API-Key"}})
 	dir := unpack(t, app)
-	for _, name := range []string{"serve.mjs", "host.js", "shim.js", "index.html", "state.json", "exhibit.json", "README.md"} {
+	for _, name := range []string{"serve.mjs", "host.js", "shim.js", "index.html", "state.json", "jigsmith.json", "README.md"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestBundleContainsRequirementsWithoutConnectionIdentityOrSecrets(t *testing
 	if read.Page != app.Page || read.State["count"] != "2" || len(read.Manifest.Connections) != 1 {
 		t.Fatalf("bundle changed during read: %#v", read)
 	}
-	raw, _ := os.ReadFile(filepath.Join(dir, "exhibit.json"))
+	raw, _ := os.ReadFile(filepath.Join(dir, "jigsmith.json"))
 	for _, field := range []string{"secret", "connection_id", "owner_id", "artifact_id", "server.js"} {
 		if bytes.Contains(raw, []byte(field)) {
 			t.Errorf("export contains credential or original identity field %s", field)
@@ -77,7 +77,7 @@ func TestBundleContainsRequirementsWithoutConnectionIdentityOrSecrets(t *testing
 }
 
 func TestReadRejectsUnsafeAndDuplicateArchives(t *testing.T) {
-	for _, names := range [][]string{{"../exhibit.json"}, {"root/../../escape"}, {"root/exhibit.json", "other/index.html"}, {"root/exhibit.json", "root/exhibit.json"}} {
+	for _, names := range [][]string{{"../jigsmith.json"}, {"root/../../escape"}, {"root/jigsmith.json", "other/index.html"}, {"root/jigsmith.json", "root/jigsmith.json"}} {
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
 		for _, name := range names {
@@ -116,7 +116,7 @@ func localRequest(t *testing.T, client *http.Client, base, authority, method, pa
 		request.Header.Set("Origin", "http://"+authority)
 		request.Header.Set("Content-Type", contentType)
 		if token != "" {
-			request.Header.Set("X-Exhibit-CSRF", token)
+			request.Header.Set("X-Jigsmith-CSRF", token)
 		}
 	}
 	response, err := client.Do(request)
@@ -154,7 +154,7 @@ func TestGoRunnerHostOriginCSRFAndOpaqueRender(t *testing.T) {
 		t.Fatal("forged Host accepted")
 	}
 	response.Body.Close()
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "GET", "/__exhibit/connect", "", "", "")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "GET", "/__jigsmith/connect", "", "", "")
 	if response.Header.Get("Referrer-Policy") != "same-origin" {
 		t.Error("connect form must preserve its same-origin Origin header for CSRF validation")
 	}
@@ -162,7 +162,7 @@ func TestGoRunnerHostOriginCSRFAndOpaqueRender(t *testing.T) {
 		t.Error("connect page can be framed")
 	}
 	token := csrfFromPage(t, bodyText(t, response))
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "GET", "/__exhibit/render", "", "", "")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "GET", "/__jigsmith/render", "", "", "")
 	if !strings.Contains(response.Header.Get("Content-Security-Policy"), "sandbox allow-scripts") || !strings.Contains(response.Header.Get("Content-Security-Policy"), "connect-src 'none'") {
 		t.Error("direct render is not sandboxed")
 	}
@@ -171,10 +171,10 @@ func TestGoRunnerHostOriginCSRFAndOpaqueRender(t *testing.T) {
 		t.Error("frame contains host authority or unescaped state")
 	}
 	for _, origin := range []string{"null", "http://evil.example", ""} {
-		request, _ := http.NewRequest("POST", fixture.URL+"/__exhibit/state", strings.NewReader(`{"op":"set","key":"stolen","value":"yes"}`))
+		request, _ := http.NewRequest("POST", fixture.URL+"/__jigsmith/state", strings.NewReader(`{"op":"set","key":"stolen","value":"yes"}`))
 		request.Host = "runner.example:8787"
 		request.Header.Set("Origin", origin)
-		request.Header.Set("X-Exhibit-CSRF", token)
+		request.Header.Set("X-Jigsmith-CSRF", token)
 		response, err := fixture.Client().Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -184,12 +184,12 @@ func TestGoRunnerHostOriginCSRFAndOpaqueRender(t *testing.T) {
 		}
 		response.Body.Close()
 	}
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "POST", "/__exhibit/state", `{"op":"set","key":"count","value":"3"}`, "", "application/json")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "POST", "/__jigsmith/state", `{"op":"set","key":"count","value":"3"}`, "", "application/json")
 	if response.StatusCode != 403 {
 		t.Fatal("accepted missing CSRF")
 	}
 	response.Body.Close()
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "POST", "/__exhibit/state", `{"op":"set","key":"count","value":"3"}`, token, "application/json")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example:8787", "POST", "/__jigsmith/state", `{"op":"set","key":"count","value":"3"}`, token, "application/json")
 	if response.StatusCode != 204 {
 		t.Fatalf("state save failed: %s", bodyText(t, response))
 	}
@@ -241,27 +241,27 @@ func TestGoLocalConnectionStaysOutsideFrameAndUsesSharedGate(t *testing.T) {
 	defer s.Close()
 	fixture := httptest.NewServer(s)
 	defer fixture.Close()
-	response := localRequest(t, fixture.Client(), fixture.URL, "runner.example", "GET", "/__exhibit/connect", "", "", "")
+	response := localRequest(t, fixture.Client(), fixture.URL, "runner.example", "GET", "/__jigsmith/connect", "", "", "")
 	token := csrfFromPage(t, bodyText(t, response))
 	input := relayRequest{URL: provider.URL + "/data", Method: "GET", Policy: s.framePolicy, Headers: map[string]string{"Authorization": "Bearer attacker", "Cookie": "bad=yes", "Origin": "https://evil.example", "X-Forwarded-For": "127.0.0.1"}}
 	payload, _ := json.Marshal(input)
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/relay", string(payload), token, "application/json")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/relay", string(payload), token, "application/json")
 	if response.StatusCode != 409 || providerCalls != 0 {
 		t.Fatal("missing local connection did not prompt")
 	}
 	response.Body.Close()
 	form := url.Values{"csrf": {token}, "index": {"0"}, "kind": {"bearer"}, "secret": {"local-secret"}, "action": {"connect"}}
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 	if strings.Contains(bodyText(t, response), "local-secret") {
 		t.Error("connect UI returned credential")
 	}
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/relay", string(payload), token, "application/json")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/relay", string(payload), token, "application/json")
 	if response.StatusCode != 409 || !strings.Contains(bodyText(t, response), `"reload":true`) {
 		t.Error("old frame retained authority after a connection change")
 	}
 	input.Policy = s.framePolicy
 	payload, _ = json.Marshal(input)
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/relay", string(payload), token, "application/json")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/relay", string(payload), token, "application/json")
 	var result relayResponse
 	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
 		t.Fatal(err)
@@ -273,7 +273,7 @@ func TestGoLocalConnectionStaysOutsideFrameAndUsesSharedGate(t *testing.T) {
 	if result.Headers["Set-Cookie"] != "" {
 		t.Fatal("unsafe response headers forwarded")
 	}
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "GET", "/__exhibit/render", "", "", "")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "GET", "/__jigsmith/render", "", "", "")
 	if strings.Contains(bodyText(t, response), "local-secret") {
 		t.Error("credential reached artifact frame")
 	}
@@ -309,19 +309,19 @@ func TestGoBasicAccessURLCacheQuotaAndNoPrivateEndpointLeak(t *testing.T) {
 	defer s.Close()
 	fixture := httptest.NewServer(s)
 	defer fixture.Close()
-	response := localRequest(t, fixture.Client(), fixture.URL, "runner.example", "GET", "/__exhibit/connect", "", "", "")
+	response := localRequest(t, fixture.Client(), fixture.URL, "runner.example", "GET", "/__jigsmith/connect", "", "", "")
 	token := csrfFromPage(t, bodyText(t, response))
 	access, _ := url.Parse(provider.URL + "/private/access")
 	access.User = url.UserPassword("username", "secret")
 	form := url.Values{"csrf": {token}, "index": {"0"}, "kind": {"basic"}, "access_url": {access.String()}, "daily_limit": {"1"}, "cache_minutes": {"10"}, "action": {"connect"}}
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 	connected := bodyText(t, response)
 	if !strings.Contains(connected, "Connected locally") || strings.Contains(connected, "private/access") || strings.Contains(connected, "username") && strings.Contains(connected, access.String()) {
 		t.Fatalf("connect failed or returned private access URL: %s", connected)
 	}
 	for i := 0; i < 2; i++ {
 		input, _ := json.Marshal(relayRequest{URL: provider.URL + "/accounts", Method: "GET", Policy: s.framePolicy})
-		response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/relay", string(input), token, "application/json")
+		response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/relay", string(input), token, "application/json")
 		body := bodyText(t, response)
 		if response.StatusCode != 200 || strings.Contains(body, "/private/access/") {
 			t.Fatalf("private path leaked: %d %s", response.StatusCode, body)
@@ -331,7 +331,7 @@ func TestGoBasicAccessURLCacheQuotaAndNoPrivateEndpointLeak(t *testing.T) {
 		t.Fatalf("Basic response cache missed: %d calls", calls)
 	}
 	input, _ := json.Marshal(relayRequest{URL: provider.URL + "/accounts?fresh=1", Method: "GET", Policy: s.framePolicy})
-	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__exhibit/relay", string(input), token, "application/json")
+	response = localRequest(t, fixture.Client(), fixture.URL, "runner.example", "POST", "/__jigsmith/relay", string(input), token, "application/json")
 	if response.StatusCode != 429 || calls != 1 {
 		t.Fatalf("daily quota not enforced: %d calls, %s", calls, bodyText(t, response))
 	}
@@ -354,7 +354,7 @@ func TestCredentialHeadersCannotControlTransport(t *testing.T) {
 func ExampleNew() {
 	app := New("Weather", "<h1>Weather</h1>", nil, []string{"https://api.example"}, []ConnectionRequirement{{Name: "Weather API", Kind: "api-key", Origin: "https://api.example", Header: "X-API-Key"}})
 	fmt.Println(app.Manifest.Format)
-	// Output: exhibit-relay
+	// Output: jigsmith-relay
 }
 
 // Both shipped runners use this fixture to exercise response reuse and quota
@@ -416,7 +416,7 @@ func exerciseLocalConnectionSafety(t *testing.T, runner string) {
 		defer fixture.Close()
 		base, authority = fixture.URL, "runner.example"
 	}
-	response := localRequest(t, client, base, authority, "GET", "/__exhibit/connect", "", "", "")
+	response := localRequest(t, client, base, authority, "GET", "/__jigsmith/connect", "", "", "")
 	token := csrfFromPage(t, bodyText(t, response))
 	var policy string
 	policyPattern := regexp.MustCompile(`(?:const policy = |var policy = )"([A-Za-z0-9_-]+)"`)
@@ -425,12 +425,12 @@ func exerciseLocalConnectionSafety(t *testing.T, runner string) {
 		access, _ := url.Parse(origin + "/private%3Ctoken%3E")
 		access.User = url.UserPassword("api-user", "api-password")
 		form := url.Values{"csrf": {token}, "index": {"0"}, "kind": {"basic"}, "access_url": {access.String()}, "cache_minutes": {"1"}, "daily_limit": {strconv.Itoa(limit)}, "action": {"connect"}}
-		response := localRequest(t, client, base, authority, "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+		response := localRequest(t, client, base, authority, "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 		text := bodyText(t, response)
 		if !strings.Contains(text, "Connected locally") || strings.Contains(text, "private%3Ctoken%3E") || strings.Contains(text, "api-password") {
 			t.Fatalf("connection failed or returned access data: %s", text)
 		}
-		response = localRequest(t, client, base, authority, "GET", "/__exhibit/render", "", "", "")
+		response = localRequest(t, client, base, authority, "GET", "/__jigsmith/render", "", "", "")
 		match := policyPattern.FindStringSubmatch(bodyText(t, response))
 		if len(match) != 2 {
 			t.Fatal("render omitted policy token")
@@ -440,7 +440,7 @@ func exerciseLocalConnectionSafety(t *testing.T, runner string) {
 	request := func(path string, headers map[string]string) (int, relayResponse) {
 		t.Helper()
 		input, _ := json.Marshal(relayRequest{URL: origin + path, Method: "GET", Policy: policy, Headers: headers})
-		response := localRequest(t, client, base, authority, "POST", "/__exhibit/relay", string(input), token, "application/json")
+		response := localRequest(t, client, base, authority, "POST", "/__jigsmith/relay", string(input), token, "application/json")
 		defer response.Body.Close()
 		var result relayResponse
 		_ = json.NewDecoder(response.Body).Decode(&result)

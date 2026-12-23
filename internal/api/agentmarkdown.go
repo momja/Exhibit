@@ -14,7 +14,7 @@ import (
 	"github.com/yuin/goldmark/v2/renderer"
 	"github.com/yuin/goldmark/v2/renderer/html"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 var agentMarkdownParser = parser.New(parser.WithExtensions(extension.GFMParser))
@@ -99,7 +99,7 @@ func (stream *agentMarkdownStream) processEvent(line []byte, render bool) []byte
 	if json.Unmarshal(line, &event) != nil {
 		return line
 	}
-	if event.Type == "agent_end" || event.Type == "agent_settled" || event.Type == "exhibit_session_closed" {
+	if event.Type == "agent_end" || event.Type == "agent_settled" || event.Type == "jigsmith_session_closed" {
 		if render && stream.dirty {
 			line = stream.renderSnapshot(line)
 		}
@@ -130,7 +130,7 @@ func (stream *agentMarkdownStream) processEvent(line []byte, render bool) []byte
 			stream.oversized = true
 			stream.dirty = false
 			if render {
-				return decorateAgentEvent(line, "exhibitMessageText", source)
+				return decorateAgentEvent(line, "jigsmithMessageText", source)
 			}
 			return line
 		}
@@ -140,7 +140,7 @@ func (stream *agentMarkdownStream) processEvent(line []byte, render bool) []byte
 			return line
 		}
 		if stream.rendered {
-			return decorateAgentEvent(line, "exhibitMessagePending", true)
+			return decorateAgentEvent(line, "jigsmithMessagePending", true)
 		}
 		return stream.renderSnapshot(line)
 	case "text_end":
@@ -162,7 +162,7 @@ func (stream *agentMarkdownStream) flush() []byte {
 	if !stream.dirty {
 		return nil
 	}
-	return stream.renderSnapshot([]byte(`{"type":"exhibit_message"}`))
+	return stream.renderSnapshot([]byte(`{"type":"jigsmith_message"}`))
 }
 
 func (stream *agentMarkdownStream) renderSnapshot(line []byte) []byte {
@@ -176,7 +176,7 @@ func renderAgentEvent(line []byte, source string) []byte {
 	if err != nil {
 		return line
 	}
-	return decorateAgentEvent(line, "exhibitMessageHTML", fragment)
+	return decorateAgentEvent(line, "jigsmithMessageHTML", fragment)
 }
 
 func decorateAgentEvent(line []byte, key string, value any) []byte {

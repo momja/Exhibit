@@ -9,10 +9,10 @@ priority: 2
 assignee: Max Omdal
 parent: Exh-avau
 ---
-# Add the Exhibit static demo build command
+# Add the Jigsmith static demo build command
 
-Wire an offline subcommand such as `exhibit build --manifest <path>` into the existing Exhibit binary. Load the manifest and dedicated seed library, call the shared gallery and artifact renderers, and copy the production assets needed by the generated pages. Use stable artifact paths and shared URL construction for root and subpath deployments. Stage the output so a failed or interrupted build never replaces the last usable bundle.
+Wire an offline subcommand such as `jigsmith build --manifest <path>` into the existing Jigsmith binary. Load the manifest and dedicated seed library, call the shared gallery and artifact renderers, and copy the production assets needed by the generated pages. Use stable artifact paths and shared URL construction for root and subpath deployments. Stage the output so a failed or interrupted build never replaces the last usable bundle.
 
 ## Acceptance
 
-A documented command builds the same usable file tree from a fresh checkout without a running Exhibit service. Invalid input fails clearly and leaves the previous output intact. Serving the directory as static files is sufficient to browse the demo.
+A documented command builds the same usable file tree from a fresh checkout without a running Jigsmith service. Invalid input fails clearly and leaves the previous output intact. Serving the directory as static files is sufficient to browse the demo.

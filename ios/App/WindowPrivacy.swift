@@ -1,6 +1,6 @@
 import UIKit
 
-final class ExhibitDelegate: NSObject, UIApplicationDelegate {
+final class JigsmithDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
@@ -29,7 +29,7 @@ final class WindowPrivacy: NSObject, UIWindowSceneDelegate {
 
     func cover(_ window: UIView) {
         guard !covers.contains(where: { $0.superview === window }) else { return }
-        let surface = UIImageView(image: UIImage(resource: .exhibitLogo))
+        let surface = UIImageView(image: UIImage(resource: .jigsmithLogo))
         surface.contentMode = .center
         surface.backgroundColor = UIColor(resource: .paper)
         surface.frame = window.bounds

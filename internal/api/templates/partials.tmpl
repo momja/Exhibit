@@ -17,7 +17,7 @@
 <link rel="apple-touch-icon" href="{{asset "icons/apple-touch-icon-180.png"}}">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Exhibit">{{end}}
+<meta name="apple-mobile-web-app-title" content="Jigsmith">{{end}}
 
 {{/* fontsHead loads the brand typefaces (Exh-wjqh), self-hosted from the app
      origin like icons and htmx: no third-party host sees a page view, and no
@@ -310,7 +310,7 @@
     <div class="modal-body">
       <fieldset id="share-body" class="modal-fields" aria-label="{{msg "templates.partials.sharingControls"}}"
         hx-get="/partials/share-panel?artifact={{.ID}}"
-        hx-trigger="exhibit:shares-changed from:body"
+        hx-trigger="jigsmith:shares-changed from:body"
         hx-swap="innerHTML">{{template "sharePanelBody" .Share}}</fieldset>
     </div>
     <div class="modal-actions modal-footer">
@@ -472,7 +472,7 @@
     <p>{{msgHTML "templates.partials.triedContact" "origin" (tag "code" "" "id" "net-origin")}}</p>
     <p class="text-sm muted" id="net-directive"></p>
     <div id="net-warning-list" hx-get="/partials/network-warnings"
-         hx-trigger="exhibit:network-origin-warning from:body"
+         hx-trigger="jigsmith:network-origin-warning from:body"
          hx-vals='js:{artifact: document.getElementById("net-warning-list").dataset.artifact}'
          hx-swap="innerHTML" hx-sync="this:replace"></div>
     <p>{{msg "templates.partials.allowNetworkHelp"}}</p>

@@ -13,7 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
-	"github.com/momja/Exhibit/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/agentguidance"
 )
 
 const DefaultMaxRequestBodyBytes int64 = 32 << 20
@@ -26,12 +26,12 @@ const protectedResourcePath = "/.well-known/oauth-protected-resource"
 // The service has no credential of its own; each session carries its caller's.
 type HTTPConfig struct {
 	BaseURL             string
-	ExhibitPublicURL    string // Public app origin for private artifact links and OAuth.
+	JigsmithPublicURL   string // Public app origin for private artifact links and OAuth.
 	PublicURL           string
 	Version             string
 	MaxRequestBodyBytes int64
-	// AIKinds are the window.exhibit.ai kinds the core offers artifacts
-	// ("complete", "decide"), from EXHIBIT_AI_KINDS. The instructions teach
+	// AIKinds are the window.jigsmith.ai kinds the core offers artifacts
+	// ("complete", "decide"), from JIGSMITH_AI_KINDS. The instructions teach
 	// exactly these; empty says nothing about AI. This process runs no
 	// inference itself, so the operator states what the core is configured
 	// with; a kind named here that the core lacks still fails safely, because
@@ -45,20 +45,20 @@ type HTTPConfig struct {
 // continuations. Tools then use the same bearer over the ordinary HTTP API.
 func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 	if _, err := serviceURL(cfg.BaseURL); err != nil {
-		return nil, fmt.Errorf("EXHIBIT_URL: %w", err)
+		return nil, fmt.Errorf("JIGSMITH_URL: %w", err)
 	}
-	issuer, err := serviceURL(firstNonEmpty(cfg.ExhibitPublicURL, cfg.BaseURL))
+	issuer, err := serviceURL(firstNonEmpty(cfg.JigsmithPublicURL, cfg.BaseURL))
 	if err != nil {
-		return nil, fmt.Errorf("EXHIBIT_PUBLIC_URL: %w", err)
+		return nil, fmt.Errorf("JIGSMITH_PUBLIC_URL: %w", err)
 	}
 	if issuer.Path != "" && issuer.Path != "/" {
-		return nil, fmt.Errorf("EXHIBIT_PUBLIC_URL: must be an origin without a path")
+		return nil, fmt.Errorf("JIGSMITH_PUBLIC_URL: must be an origin without a path")
 	}
 	issuer.Path, issuer.RawPath = "", ""
 	// OAuth historically defaults its issuer to the API address. That may
 	// be an internal host, so never use that default for an artifact link.
 	appOrigin := ""
-	if cfg.ExhibitPublicURL != "" {
+	if cfg.JigsmithPublicURL != "" {
 		appOrigin = issuer.String()
 	}
 	if cfg.PublicURL == "" {
@@ -86,7 +86,7 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 		Resource:               public.String(),
 		AuthorizationServers:   []string{issuer.String()},
 		BearerMethodsSupported: []string{"header"},
-		ResourceName:           "Exhibit",
+		ResourceName:           "Jigsmith",
 	})
 	unauthorized := func(w http.ResponseWriter, r *http.Request, message string) {
 		challenge := fmt.Sprintf("Bearer resource_metadata=%q", metadataURL.String())
@@ -101,7 +101,7 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 	}
 	ai, err := agentguidance.AIFor(cfg.AIKinds)
 	if err != nil {
-		return nil, fmt.Errorf("EXHIBIT_AI_KINDS: %w", err)
+		return nil, fmt.Errorf("JIGSMITH_AI_KINDS: %w", err)
 	}
 	instructions := InstructionsFor(ai)
 	if cfg.MaxRequestBodyBytes == 0 {
@@ -154,7 +154,7 @@ func NewHTTPHandler(cfg HTTPConfig) (http.Handler, error) {
 			if status == http.StatusUnauthorized {
 				unauthorized(w, r, "invalid or non-library agent credential")
 			} else {
-				http.Error(w, "Exhibit credential verification is unavailable", status)
+				http.Error(w, "Jigsmith credential verification is unavailable", status)
 			}
 			return
 		}

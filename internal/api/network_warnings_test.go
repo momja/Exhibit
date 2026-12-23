@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/scanner"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/scanner"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -106,11 +106,11 @@ func TestNetworkWarningsAndConnectionRequestsSlotIntoTheModifyConversation(t *te
 
 	assert.Contains(t, page, `id="agent-network-warnings" class="modify-notice-slot"
              hx-get="/partials/network-warnings?artifact=`+id+`"
-             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:network-warnings-changed from:body"
+             hx-trigger="load, jigsmith:artifact-saved from:body, jigsmith:network-warnings-changed from:body"
              hx-swap="innerHTML" hx-sync="this:replace"`)
 	assert.Contains(t, page, `id="agent-connection-requests" class="modify-notice-slot" data-connections-target="requestList"
              hx-get="/partials/agent-connection-requests?artifact=`+id+`"
-             hx-trigger="load, exhibit:artifact-saved from:body, exhibit:connection-requested from:body, exhibit:connections-changed from:body, connections:resume"
+             hx-trigger="load, jigsmith:artifact-saved from:body, jigsmith:connection-requested from:body, jigsmith:connections-changed from:body, connections:resume"
              hx-swap="innerHTML" hx-sync="this:replace"`)
 
 	// Inside the live conversation, after the transcript, so a notice never

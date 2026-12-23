@@ -74,12 +74,12 @@ private enum Keychain {
     private static func query(_ audience: Audience) throws -> [String: Any] {
         var item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.momja.Exhibit.mobile",
+            kSecAttrService as String: "com.momja.Jigsmith.mobile",
             kSecAttrAccount as String: audience.rawValue,
             kSecAttrSynchronizable as String: false
         ]
         if audience == .widget {
-            guard let group = Bundle.main.object(forInfoDictionaryKey: "ExhibitWidgetKeychain") as? String,
+            guard let group = Bundle.main.object(forInfoDictionaryKey: "JigsmithWidgetKeychain") as? String,
                   !group.isEmpty else { throw MobileError.locked }
             item[kSecAttrAccessGroup as String] = group
         }
@@ -147,10 +147,10 @@ struct DeviceVault: Sendable {
     private var file: URL { directory.appending(path: "account.json") }
 
     init() throws {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "ExhibitAppGroup") as? String,
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "JigsmithAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw MobileError.locked }
-        try self.init(directory: container.appending(path: "Exhibit", directoryHint: .isDirectory))
+        try self.init(directory: container.appending(path: "Jigsmith", directoryHint: .isDirectory))
     }
 
     init(directory: URL) throws {

@@ -21,7 +21,7 @@ async function setup(kind, responses, answer = true) {
   });
   page.document.body = page.byId('body');
   for (const name of ['state-imported', 'assets-imported', 'assets-changed']) {
-    page.document.body.addEventListener('exhibit:' + name, () => events.push(name));
+    page.document.body.addEventListener('jigsmith:' + name, () => events.push(name));
   }
   await page.loadModule(script);
   const input = page.byId(kind + '-import-file');

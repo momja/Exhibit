@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -140,7 +140,7 @@ func TestGuardrailUsageIsOperatorSpendEvenInABYOKSession(t *testing.T) {
 	guardUsage.Input = 10
 	guardUsage.Output = 2
 	guardUsage.Cost.Total = 0.001
-	s.RecordGuardrailUsage("exhibit-guard", "guard-model", guardUsage)
+	s.RecordGuardrailUsage("jigsmith-guard", "guard-model", guardUsage)
 
 	assert.Equal(t, int64(0), ownerTotals(t, db).CostMicros,
 		"guardrail overhead is not the owner's budget problem")
@@ -168,7 +168,7 @@ func TestTheMeteringProbeKeepsLinesItCannotFullyParse(t *testing.T) {
 	s, db := newMeteringSession(t, false)
 
 	events := feed(t, s, `{"type":"extension_ui_request","id":"1","method":"notify",`+
-		`"message":"exhibit_guard:usage {\"provider\":\"p\",\"model\":\"m\",`+
+		`"message":"jigsmith_guard:usage {\"provider\":\"p\",\"model\":\"m\",`+
 		`\"usage\":{\"input\":10,\"output\":2,\"cost\":{\"total\":0.001}}}","notifyType":"info"}`)
 	assert.Empty(t, events, "a usage signal is metered, never forwarded")
 	instance, err := db.InstanceAgentSpend(context.Background(), time.Time{})
@@ -177,8 +177,8 @@ func TestTheMeteringProbeKeepsLinesItCannotFullyParse(t *testing.T) {
 		"the usage signal inside the notification is still metered")
 
 	events = feed(t, s, `{"type":"extension_ui_request","id":"2","method":"notify",`+
-		`"message":"exhibit_guard:blocked p(violates)=0.99","notifyType":"warning"}`)
-	require.NotNil(t, find(events, "exhibit_guard_blocked"),
+		`"message":"jigsmith_guard:blocked p(violates)=0.99","notifyType":"warning"}`)
+	require.NotNil(t, find(events, "jigsmith_guard_blocked"),
 		"a block signal must survive the probe — this is what stops the prompt")
 }
 
@@ -240,7 +240,7 @@ func TestGuardrailSpendDoesNotHideTheReconcileGap(t *testing.T) {
 	var guardUsage Usage
 	guardUsage.Input = 50
 	guardUsage.Cost.Total = 0.005
-	s.RecordGuardrailUsage("exhibit-guard", "guard-model", guardUsage)
+	s.RecordGuardrailUsage("jigsmith-guard", "guard-model", guardUsage)
 	feed(t, s, `{"type":"message_end","message":{"role":"assistant",`+
 		`"usage":{"input":100,"output":10,"cacheRead":0,"cacheWrite":0,"totalTokens":110,"cost":{"total":0.01}}}}`)
 

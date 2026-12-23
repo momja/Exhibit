@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Jigsmith/internal/egress"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -159,7 +159,7 @@ func TestManagedOAuthRemainsInsideViewerGrantsGateAndIdlePruning(t *testing.T) {
 			if id == "someone-elses" {
 				tag = "tenant:exhibit:2"
 			}
-			fmt.Fprintf(w, `{"connection_id":%q,"provider_config_key":"slack","tags":{"exhibit_owner":%q},"end_user":{"id":%q},"credentials":{"type":"OAUTH2","access_token":"nango-access-secret-5783","refresh_token":"nango-refresh-secret-1648"}}`, id, tag, tag)
+			fmt.Fprintf(w, `{"connection_id":%q,"provider_config_key":"slack","tags":{"jigsmith_owner":%q},"end_user":{"id":%q},"credentials":{"type":"OAUTH2","access_token":"nango-access-secret-5783","refresh_token":"nango-refresh-secret-1648"}}`, id, tag, tag)
 		default:
 			t.Errorf("unexpected managed endpoint %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -215,20 +215,20 @@ func TestManagedCompletionPollsBoundFlowTagsAndIsIdempotent(t *testing.T) {
 				Tags map[string]string `json:"tags"`
 			}
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-			flowID = body.Tags["exhibit_flow"]
+			flowID = body.Tags["jigsmith_flow"]
 			require.NotEmpty(t, flowID)
 			fmt.Fprint(w, `{"data":{"token":"session-token","connect_link":"https://connect.nango.dev/?session_token=session-token"}}`)
 		case "/connections":
 			polls.Add(1)
-			assert.Equal(t, flowID, r.URL.Query().Get("tags[exhibit_flow]"))
+			assert.Equal(t, flowID, r.URL.Query().Get("tags[jigsmith_flow]"))
 			assert.Equal(t, "tenant:exhibit:1", r.URL.Query().Get("tags[end_user_id]"))
 			if !ready.Load() {
 				fmt.Fprint(w, `{"connections":[]}`)
 				return
 			}
-			fmt.Fprintf(w, `{"connections":[{"connection_id":"new-managed","provider_config_key":"slack","tags":{"exhibit_flow":%q,"exhibit_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"},"errors":[]}]}`, flowID)
+			fmt.Fprintf(w, `{"connections":[{"connection_id":"new-managed","provider_config_key":"slack","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"},"errors":[]}]}`, flowID)
 		case "/connections/new-managed":
-			fmt.Fprintf(w, `{"connection_id":"new-managed","provider_config_key":"slack","tags":{"exhibit_flow":%q,"exhibit_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"access_token":"secret-never-returned"}}`, flowID)
+			fmt.Fprintf(w, `{"connection_id":"new-managed","provider_config_key":"slack","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"access_token":"secret-never-returned"}}`, flowID)
 		default:
 			w.WriteHeader(404)
 		}

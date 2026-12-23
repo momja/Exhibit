@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 func TestAgentMarkdown(t *testing.T) {
@@ -91,7 +91,7 @@ func TestAgentMarkdownStream(t *testing.T) {
 	fragment := func(line []byte) string {
 		t.Helper()
 		var event struct {
-			HTML string `json:"exhibitMessageHTML"`
+			HTML string `json:"jigsmithMessageHTML"`
 		}
 		rendered := stream.renderEvent(line)
 		if flush := stream.flush(); flush != nil {
@@ -162,7 +162,7 @@ func TestAgentMarkdownCoalescesLongRepliesAndFlushesInterruption(t *testing.T) {
 		var event map[string]any
 		require.NoError(t, json.Unmarshal(rendered, &event))
 		assert.Equal(t, delta, event["assistantMessageEvent"].(map[string]any)["delta"])
-		if _, ok := event["exhibitMessageHTML"]; ok {
+		if _, ok := event["jigsmithMessageHTML"]; ok {
 			snapshots++
 		}
 		// Model a stream with 256 tiny deltas between coalescing ticks.
@@ -177,7 +177,7 @@ func TestAgentMarkdownCoalescesLongRepliesAndFlushesInterruption(t *testing.T) {
 	assert.Less(t, wireBytes, 3<<20, "a 64 KiB reply must not amplify into hundreds of MiB")
 	assert.Nil(t, stream.flush())
 	var final struct {
-		HTML string `json:"exhibitMessageHTML"`
+		HTML string `json:"jigsmithMessageHTML"`
 	}
 	require.NoError(t, json.Unmarshal(stream.renderEvent(markdownWireEvent("text_end", source.String(), 0)), &final))
 	assert.Contains(t, final.HTML, "<p>"+source.String()+"</p>")

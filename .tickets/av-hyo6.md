@@ -11,7 +11,7 @@ tags: [hosted, agent, backend]
 ---
 # Epic: User metrics — per-owner usage measurement and limits
 
-Nothing in Exhibit measures what an owner consumes. Storage has no number ([[av-1in5]] covers that side), and the agent has none either: `internal/agent/agent.go` recognizes prompts, aborts and the three synthetic `exhibit_*` save events, and reads no token usage off Pi's stream at all. That was correct while the agent was strictly BYO key — the user's tokens were billed by their own provider, so there was nothing for Exhibit to count.
+Nothing in Jigsmith measures what an owner consumes. Storage has no number ([[av-1in5]] covers that side), and the agent has none either: `internal/agent/agent.go` recognizes prompts, aborts and the three synthetic `jigsmith_*` save events, and reads no token usage off Pi's stream at all. That was correct while the agent was strictly BYO key — the user's tokens were billed by their own provider, so there was nothing for Jigsmith to count.
 
 [[av-siqf]] changes the premise. Once an instance can supply the credential, every session bills to *its* provider account, and an instance that cannot attribute that spend to an owner cannot price it, cannot cap it, and cannot tell a runaway session from a heavy user.
 

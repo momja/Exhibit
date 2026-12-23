@@ -10,7 +10,7 @@ assignee: Max Omdal
 parent: Exh-ivro
 tags: [bazarre]
 ---
-# Review Exhibit publishing and import UI and security
+# Review Jigsmith publishing and import UI and security
 
 Use code-review skill with parallel standards/spec agents; independent security and UI passes including unnecessary copy.
 

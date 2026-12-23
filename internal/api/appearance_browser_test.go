@@ -11,7 +11,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Both halves of every thumbnail must be on show, one above the other.
@@ -197,7 +197,7 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 	b.wait(`document.querySelector('[data-theme-update-target=button]') && !document.getElementById('artifact-themes') &&
 		!document.getElementById('presentation-summary-text').textContent && document.documentElement.dataset.galleryTheme === 'grove'`)
 	b.check(`document.querySelector('meta[name="theme-color"][media*="light"]').content === document.getElementById('artifact-theme-result').dataset.chromeLight`)
-	saveSource(`<main class="exhibit-ui-v1">Reading timer</main>`)
+	saveSource(`<main class="jigsmith-ui-v1">Reading timer</main>`)
 	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked') && document.documentElement.dataset.galleryTheme === 'iris'`)
 	b.check(`!document.querySelector('[data-theme-update-target=button]')`)
 	b.eval(`document.querySelector('#artifact-themes input[value=kiln]').click()`)
@@ -235,7 +235,7 @@ func TestDelayedAppearanceRefreshBrowser(t *testing.T) {
 				if (event.detail.ctx === ctx) window.oldPanelFinished = true;
 			});
 		}, { once:true });
-		document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+		document.body.dispatchEvent(new CustomEvent('jigsmith:source-changed'));
 	})()`)
 	b.wait(`typeof window.releasePanel === 'function'`)
 	b.eval(`document.querySelector('#artifact-themes input[value=nightshade]').click()`)
@@ -256,7 +256,7 @@ func TestDelayedAppearanceRefreshBrowser(t *testing.T) {
 func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	ro.cfg.Actions = testActionRunner(t)
-	source := strings.Replace(runTrackerSource(t), "<html ", `<html class="exhibit-ui-v1" `, 1)
+	source := strings.Replace(runTrackerSource(t), "<html ", `<html class="jigsmith-ui-v1" `, 1)
 	id := createArtifact(t, ro, map[string]any{"title": "Run log", "body": source})
 	approveTracker(t, ro, id)
 	before, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)

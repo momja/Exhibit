@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -80,7 +80,7 @@ func TestRelayPolicySurvivesARestart(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPut, "/api/artifacts/"+id+"/state", strings.NewReader(`{"key":"water","value":"4"}`))
 		r.Header.Set("Authorization", authHeader())
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Exhibit-Relay-Policy", policy)
+		r.Header.Set("X-Jigsmith-Relay-Policy", policy)
 		w := httptest.NewRecorder()
 		server.ServeHTTP(w, r)
 		return w

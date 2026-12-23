@@ -409,7 +409,7 @@ import { msg } from './messages.js';
     return !!document.getElementById('action-protected');
   }
 
-  document.body.addEventListener('exhibit:protected-data', () => {
+  document.body.addEventListener('jigsmith:protected-data', () => {
     if (loaded) render();
   });
 
@@ -497,7 +497,7 @@ import { msg } from './messages.js';
   function api(method, path, body) {
     return apiFetch(path, {
       method,
-      headers: body?.expected ? { 'X-Exhibit-State-Match': '1' } : {},
+      headers: body?.expected ? { 'X-Jigsmith-State-Match': '1' } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   }
@@ -508,11 +508,11 @@ import { msg } from './messages.js';
   // rather than a path segment — see that file for why a key of ".." made
   // this URL delete the artifact (av-hh1o).
   function stateURL() {
-    return window.ExhibitState.url(ID);
+    return window.JigsmithState.url(ID);
   }
 
   function stateDeleteURL(key) {
-    return window.ExhibitState.deleteURL(ID, key);
+    return window.JigsmithState.deleteURL(ID, key);
   }
 
   async function loadState() {
@@ -638,7 +638,7 @@ import { msg } from './messages.js';
 
   // An import replaces the inspector's client-side working copy, preserving
   // the source and widget editor buffers elsewhere on this page.
-  document.body.addEventListener('exhibit:state-imported', event => {
+  document.body.addEventListener('jigsmith:state-imported', event => {
     // Replacement has committed. Discard the old draft even if the refresh
     // fails, so a later Save cannot restore keys from before the import.
     entries = [];

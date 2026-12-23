@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 type connectionChatStart struct {

@@ -1,4 +1,4 @@
-# Exhibit — Agent Integration
+# Jigsmith — Agent Integration
 
 The build-and-modify-with-AI surface (epic `Exh-yvhp`, grown out of `av-q3wo`),
 and the main way artifacts are made. A conversation on the artifact page lets the
@@ -10,7 +10,7 @@ ingest path.
 
 Pi (`pi-mono`, Mario Zechner's agent harness) runs as a **sidecar subprocess**,
 one per chat session, spawned by the Go service as
-`pi --mode rpc --session <scratch>/session.jsonl --no-extensions --no-builtin-tools -e codemode.ts --tools +codemode -e exhibit.ts`.
+`pi --mode rpc --session <scratch>/session.jsonl --no-extensions --no-builtin-tools -e codemode.ts --tools +codemode -e jigsmith.ts`.
 The image ships `pi`; unlike the satellites in architecture §3.6 it is not
 optional. The service talks strict JSONL over stdin/stdout (Pi's RPC mode) and
 fans events out to the browser over SSE.
@@ -20,7 +20,7 @@ browser chat UI ──POST prompt──► Go service ──JSONL stdin──►
       ▲                              │                          │
       └────────── SSE events ◄───────┘◄───JSONL stdout──────────┘
                                                                 │ tool calls
-                        exhibit API (single write path) ◄───────┘
+                        jigsmith API (single write path) ◄───────┘
                         POST /api/artifacts · PATCH /api/artifacts/:id
 ```
 
@@ -35,9 +35,9 @@ or legacy `set_state` / `delete_state` for stored state
 `get_permissions` and `request_permission` in browser Modify,
 `ask_user` for questions in the chat, and `choose_theme` for choosing the
 library theme from the Settings themes —
-all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
+all registered by a Pi extension (`internal/agent/ext/jigsmith.ts`,
 materialized to the data dir at startup). Artifact tools call back into the
-Exhibit HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
+Jigsmith HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
 **never** auto-approved — the chat UI tells the user when a saved artifact has
 a network footprint awaiting approval.
 
@@ -58,7 +58,7 @@ One more tool sits with them: Pi's own `codemode`, a JavaScript sandbox with no
 filesystem, network, or timers. It runs a script and returns only what the
 script prints or returns, so the agent converts, hashes, sums, sorts and parses
 exactly instead of in its head (a dark-mode colour it derived, a sorted list, a
-byte count). `internal/agent/ext/codemode.ts`, materialized beside the exhibit
+byte count). `internal/agent/ext/codemode.ts`, materialized beside the jigsmith
 extension at startup, registers the tool through Pi's exported factory; the
 spawn loads it with `-e codemode.ts` and activates it with `--tools +codemode`,
 since a tool registered inactive is otherwise only described. An operator role
@@ -81,7 +81,7 @@ model the conversation uses — under an OpenRouter key it reaches 74 image mode
 and 45 classifiers, under opencode-go a couple of Jev classifiers — and nothing
 narrows it further: Pi's `codemode` settings are `mode` and `inlineBudget`, and
 a script can reach the object by any expression (`globalThis['mod' + 'els']`),
-so refusing scripts that mention it would not be enforcement. Exhibit therefore
+so refusing scripts that mention it would not be enforcement. Jigsmith therefore
 loads `ext/codemode.ts` instead, which registers the very same tool through Pi's
 exported factory with `models: false`: the catalog, classifiers and image
 generation do not exist inside the sandbox, and a script can neither choose a
@@ -110,7 +110,7 @@ an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
 its scratch directory (`<scratch>/tmp`), so those files leave with the rest of
 the scratch instead of persisting in the server's temp directory. Pi's
 `store()`/`load()` values are written into the session file as custom entries:
-Exhibit keeps that file as the conversation and never projects those entries
+Jigsmith keeps that file as the conversation and never projects those entries
 into the transcript.
 
 ## Suggesting a connection
@@ -129,14 +129,14 @@ For an enabled app missing an active link, call `request_connection` once
 with the provider ID and a reason such as “Show upcoming meetings on your
 dashboard.” Skip pending requests and respect dismissal. Modify shows the
 reason and lets the person dismiss the suggestion or choose Review. If the
-person leaves during a build or edit, Exhibit shows missed suggestions in
+person leaves during a build or edit, Jigsmith shows missed suggestions in
 **Review access** when they next open the artifact. They can come back
 through **More → Review access**. No credential, recipe or account ID goes
 into the tool call. The suggestion grants no access and sends no reply.
 Wait for the person’s next message and check the link again before assuming
 access.
 
-In the artifact, `await window.exhibit.connections.list()` returns the
+In the artifact, `await window.jigsmith.connections.list()` returns the
 current viewer’s granted accounts as an array. Match `provider`,
 `status === "active"` and the exact API origin in `origins`. Use the
 reviewed endpoint if present and fetch without credentials. Origin and
@@ -146,10 +146,10 @@ owner’s account details in a shared artifact.
 
 ## External agents (MCP)
 
-An agent of your own can connect to Exhibit and work across your library
+An agent of your own can connect to Jigsmith and work across your library
 (Exh-17a5). Pi above remains the built-in, one-artifact chat; the external path
-is the optional `exhibit-mcp` service, speaking Streamable HTTP and calling the
-same Exhibit API. It reaches only artifacts you own, including new ones, never
+is the optional `jigsmith-mcp` service, speaking Streamable HTTP and calling the
+same Jigsmith API. It reaches only artifacts you own, including new ones, never
 those shared with you. There is no local connector. If Settings has no
 **Connected agents** panel, the operator has not enabled MCP; see
 [deployment.md](deployment.md#53-optional-remote-mcp-service).
@@ -161,7 +161,7 @@ ready-to-run Claude Code command. Both are shown before any token is issued.
 You can also replace `<MCP_URL>` below with the address shown in the panel:
 
 ```sh
-claude mcp add --transport http exhibit <MCP_URL>
+claude mcp add --transport http jigsmith <MCP_URL>
 ```
 
 Then run `/mcp` in Claude Code, choose **Authenticate**, and approve the connection
@@ -229,20 +229,20 @@ in `internal/agentguidance` keep the artifact format, widget contract and
 
 For example, ask an agent to build a briefing that shows today’s meetings
 and optionally summarizes the ones you select. Its reply should include one
-**Open in Exhibit** link and explain what still needs your review. The agent
+**Open in Jigsmith** link and explain what still needs your review. The agent
 can finish immediately. The saved artifact and its requests survive the end
 of the conversation.
 
 Your MCP client controls how links appear in chat. It may also ask you
-to confirm the write before Exhibit receives it. Confirming a save in the
+to confirm the write before Jigsmith receives it. Confirming a save in the
 client gives the artifact no account, network or AI permissions.
 
 Follow the link or open the artifact in your library. Sign in with the
 account you connected to the agent. On the first visit with new requests,
-Exhibit explains the access and shows the agent’s reasons. Choose **Review**
+Jigsmith explains the access and shows the agent’s reasons. Choose **Review**
 to connect a calendar or pick an existing account. Signing in and linking
 the account are separate steps. Decide which sites to allow, whether
-Exhibit can send requests through its server and whether to allow AI.
+Jigsmith can send requests through its server and whether to allow AI.
 Choose **Not now** to use the rest of the artifact. Return from **More →
 Review access** to finish later. You can decline or defer even a request
 the agent marked as essential.
@@ -269,7 +269,7 @@ account credentials or AI allowance.
 3. Send the **whole** desired `setup` with every source change. The owner
    can skip any item. Mark enhancements `optional`. Use a short plain-text
    reason describing each feature, with no links or account details.
-   Exhibit derives sites from the source and provider configuration.
+   Jigsmith derives sites from the source and provider configuration.
 
 For a service whose returned ID is `calendar`, an instance offering
 `complete()` can accept these tool arguments. The example uses
@@ -321,7 +321,7 @@ inside the artifact.
 async function loadMeetings() {
   const origin = "https://calendar.example"
   try {
-    const links = await window.exhibit?.connections?.list()
+    const links = await window.jigsmith?.connections?.list()
     const ready = links?.some(link => link.provider === "calendar" &&
       link.status === "active" && link.origins.includes(origin))
     if (!ready) return showDisconnected()
@@ -336,7 +336,7 @@ async function loadMeetings() {
 
 Use ordinary credential-free `fetch`. Never choose the first account,
 hard-code an account identifier or ask for a key in the artifact or chat.
-Before enabling an AI feature, check `await window.exhibit.ai.available()`
+Before enabling an AI feature, check `await window.jigsmith.ai.available()`
 for its method. Show what would be sent and call it only on the user’s
 explicit action. Keep the meetings readable if the user skips AI, the
 provider is unavailable or a call fails. See [connections](relay-connectors.md)
@@ -344,9 +344,9 @@ and [artifact AI](inference.md).
 
 ### Following the owner’s theme
 
-Default to `<html class="exhibit-ui-v1">` with native controls in a new
+Default to `<html class="jigsmith-ui-v1">` with native controls in a new
 artifact. Use `--ex-surface`, `--ex-ink`, `--ex-accent` and `--ex-font-body`
-for custom layouts. Exhibit supplies the stylesheet and palette. Native
+for custom layouts. Jigsmith supplies the stylesheet and palette. Native
 buttons need explicit colors to follow the palette.
 
 ```css
@@ -379,7 +379,7 @@ the owner made it [private](#private-saved-data-exh-uf6a).
 The core rejects permission changes from library grants, including raw API
 requests that try to set `network_allowlist`, unrestricted networking or
 capability approvals. Account selection, linking, consent and dismissal all
-stay in Exhibit. MCP has no direct relay or AI spending tool. The agent can
+stay in Jigsmith. MCP has no direct relay or AI spending tool. The agent can
 still write code that runs with an artifact’s existing permissions.
 
 No MCP tool directly replaces or erases saved data. An owner can allow a
@@ -416,7 +416,7 @@ htmx, Copy, history and continuation at desktop, 390px, and 320px widths. Captur
 its screenshots with:
 
 ```sh
-AGENT_MARKDOWN_SCREENSHOT_DIR="/tmp/exhibit-review/agent-markdown" \
+AGENT_MARKDOWN_SCREENSHOT_DIR="/tmp/jigsmith-review/agent-markdown" \
   go test ./internal/api -run '^TestAgentMarkdownBrowser$' -count=1
 ```
 
@@ -434,7 +434,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   different target. The [state tools](#artifact-state-av-lvi1) use the same
   binding. This matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
-  target from `EXHIBIT_ARTIFACT_ID`, or from the API's response to the first
+  target from `JIGSMITH_ARTIFACT_ID`, or from the API's response to the first
   create.
 - **Edits are surgical by default, rewrites by exception.** `edit_artifact`
   carries pi-style `edits[{oldText, newText}]` (exact match first, fuzzy
@@ -449,7 +449,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   retrying. `edit_widget` follows the same contract for its independent widget
   snapshot. Full rewrites still use `write_artifact` or `set_widget`, with the
   revision of the source already read. Engine: `internal/agent/ext/edit.ts`
-  (pure, node-tested); wiring: `ext/exhibit.ts`.
+  (pure, node-tested); wiring: `ext/jigsmith.ts`.
 - **The API refuses anything outside the scope.** The sidecar authenticates
   with a per-session credential (`internal/agentscope`) that resolves to
   (owner, artifact), not the service token. The [route allowlist](security.md#51-pi-a-per-session-credential-scoped-to-one-artifact) includes
@@ -476,7 +476,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   credential to the id it just wrote. The binding never comes from a tool
   result, which model-supplied arguments shape. It is also where the session's
   own notion of "my artifact" comes from — the preview pane, the transcript,
-  and every synthetic `exhibit_*` event read `Session.ArtifactID()`, which is
+  and every synthetic `jigsmith_*` event read `Session.ArtifactID()`, which is
   the grant, not the tool result.
 - The credential is revoked when the subprocess exits.
 
@@ -504,7 +504,7 @@ preserve source roles through resume and compaction; see security §5.2.
 
 `ext/source-context.ts` exposes `installSourceContext` with `read`, `revision`,
 `adopt`, and optional `current` callbacks. `readArtifact()` is the shared local
-loader in `exhibit.ts`; `artifactSourceSnapshot(artifact, assetSummary)` formats
+loader in `jigsmith.ts`; `artifactSourceSnapshot(artifact, assetSummary)` formats
 an already-known response without I/O. The loader never adopts a prefetch.
 The edit snapshot layer calls `rememberSource(snapshot.artifact)` from
 `adoptPreparedSource` and remember that displayed snapshot's metadata, preserving
@@ -574,7 +574,7 @@ A new request starts at revision 1; every accepted transition increments it.
 Only blocking pending interactions pause the runaway-turn clock and suspend
 ordinary prompts. Idle-session expiration still applies while waiting.
 
-`exhibit_interaction` SSE events contain the request ID, kind, current state,
+`jigsmith_interaction` SSE events contain the request ID, kind, current state,
 revision, pending flag and blocking flag. A permission decision sets
 `decisionCommitted` after a save so the turn can acknowledge it even when
 the agent made no artifact edit. `agent-interactions.js` fetches
@@ -713,8 +713,8 @@ value as fixed text to reproduce byte-for-byte, since a value the user didn't
 ask to change silently reformatting (JSON key order, spacing, `1.0` vs `1`)
 would be a defect the API has no way to catch — it never inspects the string
 it's asked to store. A `set_state`/`delete_state` call emits a synthetic
-`exhibit_state_changed` event so the chat UI re-renders the preview through
-the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
+`jigsmith_state_changed` event so the chat UI re-renders the preview through
+the same htmx fragment swap `jigsmith_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
 
@@ -750,7 +750,7 @@ Modify and send “Check preview diagnostics”. Turn Private on and repeat.
 The browser test checks the model inputs and can save review screenshots.
 
 ```sh
-EXHIBIT_REVIEW_DIR=/tmp/exhibit-review/diagnostics \
+JIGSMITH_REVIEW_DIR=/tmp/jigsmith-review/diagnostics \
   go test ./internal/api -run '^TestModifyDiagnosticsBrowser$' -count=1
 ```
 
@@ -819,7 +819,7 @@ Two controls decide it, and the API enforces both in one place
   session starts (a prepared one included, before anything is sent), tickets
   and the change's own answer carry `private_state`
   with a `privacy_revision`, and every page attached to the conversation hears
-  an `exhibit_privacy` event with both. Every stream opens with one, read after
+  an `jigsmith_privacy` event with both. Every stream opens with one, read after
   the page subscribed, so whatever it missed — a gap, a replaced prefix, a
   change made before it attached — the toggle starts from the truth and later
   changes arrive with higher revisions. A page ignores a report older than the
@@ -868,8 +868,8 @@ it, never interactive, one fact large, ~272×132 fluid, always an empty state,
 static-with-no-script for a stateless tool), so the agent builds one by default
 and a tool arrives in the library with a face.
 
-A widget save emits `exhibit_widget_saved` rather than reusing
-`exhibit_artifact_saved`: the artifact body didn't change, only the tile beside
+A widget save emits `jigsmith_widget_saved` rather than reusing
+`jigsmith_artifact_saved`: the artifact body didn't change, only the tile beside
 it, and the event carries the origins the *artifact's* allowlist doesn't cover
 — already blocked at render, so the chat says so plainly instead of offering an
 approval that isn't pending. Both events re-fetch the same preview fragment, and
@@ -881,7 +881,7 @@ the pane renders the tile so the default one is visible too — that being what
 `POST /api/artifacts/:id/widget/generate` runs the agent as a *function* rather
 than a chat: it creates a session with `CreateOpts.WidgetOnly`, sends one fixed
 server-side prompt, and returns the session id. The caller subscribes to the
-same SSE route the chat uses and waits for `exhibit_widget_saved`, so the whole
+same SSE route the chat uses and waits for `jigsmith_widget_saved`, so the whole
 feature adds a route and no streaming machinery.
 
 `WidgetOnly` exists because the ordinary modify-an-artifact scoping tells the
@@ -905,7 +905,7 @@ widget branch so the path is covered end to end. Note the button's route is
   to new ones.
 - `PUT/GET/DELETE /api/agent/key` — one configured provider key per owner
   (`agent_keys` table). The key crosses the wire once on PUT, is sealed with
-  AES-256-GCM (`internal/secrets`) under the server secret (`EXHIBIT_SECRET`
+  AES-256-GCM (`internal/secrets`) under the server secret (`JIGSMITH_SECRET`
   env, else a generated `data/secret.key`), and is never returned — GET yields
   only `sk-…1234`-style hints.
 - The same section saves an optional per-owner `thinking_level` with the key.
@@ -926,22 +926,22 @@ widget branch so the path is covered end to end. Note the button's route is
   otherwise take precedence over the BYO key and silently bill the operator's
   account.
 
-The same env carries the exhibit-side contract, and nothing broader than the
+The same env carries the jigsmith-side contract, and nothing broader than the
 session needs:
 
 | Var | Value |
 |-----|-------|
-| `EXHIBIT_API_URL` | app origin the tools call back into |
-| `EXHIBIT_TOKEN` | the session's **scoped** credential — not the service token |
-| `EXHIBIT_ARTIFACT_ID` | the session's artifact (empty in create mode) |
-| `EXHIBIT_SELECTION_FILE` | where `get_selection` reads the elements the user picked |
-| `EXHIBIT_MODIFY` | `1` only for browser conversations started on an existing artifact |
-| `EXHIBIT_TIME_ZONE_FILE` | where `get_current_time` reads the IANA time zone the person's browser last reported |
-| `EXHIBIT_SESSION_ID` | this session's id |
-| `EXHIBIT_MAX_BODY_BYTES` | the API's request body limit (`MAX_REQUEST_BODY_BYTES`). Every tool's write checks against it before sending, so an oversized write fails with a message the model can act on instead of an upload the API refuses (av-ombn) |
+| `JIGSMITH_API_URL` | app origin the tools call back into |
+| `JIGSMITH_TOKEN` | the session's **scoped** credential — not the service token |
+| `JIGSMITH_ARTIFACT_ID` | the session's artifact (empty in create mode) |
+| `JIGSMITH_SELECTION_FILE` | where `get_selection` reads the elements the user picked |
+| `JIGSMITH_MODIFY` | `1` only for browser conversations started on an existing artifact |
+| `JIGSMITH_TIME_ZONE_FILE` | where `get_current_time` reads the IANA time zone the person's browser last reported |
+| `JIGSMITH_SESSION_ID` | this session's id |
+| `JIGSMITH_MAX_BODY_BYTES` | the API's request body limit (`MAX_REQUEST_BODY_BYTES`). Every tool's write checks against it before sending, so an oversized write fails with a message the model can act on instead of an upload the API refuses (av-ombn) |
 
 Supported providers: Anthropic, OpenAI, Google Gemini, OpenRouter, OpenCode
-Go, plus `exhibit-mock` when `MOCK_LLM_URL` is set.
+Go, plus `jigsmith-mock` when `MOCK_LLM_URL` is set.
 
 ## Platform mode: the instance supplies the key (av-siqf)
 
@@ -1092,9 +1092,9 @@ screen costs is recorded in the ledger tagged `guardrail` (below), and the
 limits over it are the spend cap's (av-99f4, above).
 
 - **A second Pi extension.** `internal/agent/ext/guard.ts` is embedded and
-  materialized beside `exhibit.ts`, and loaded with its own `-e` only when a
-  guardrail is configured. It imports nothing from `exhibit.ts`, and its whole
-  contract is `EXHIBIT_GUARD_*` in the sidecar's environment, so it could leave
+  materialized beside `jigsmith.ts`, and loaded with its own `-e` only when a
+  guardrail is configured. It imports nothing from `jigsmith.ts`, and its whole
+  contract is `JIGSMITH_GUARD_*` in the sidecar's environment, so it could leave
   this repository as a Pi package.
 - **Its own model and key.** The key travels as a per-request `apiKey` option,
   which takes precedence over Pi's own credential lookup, so the guardrail and
@@ -1110,17 +1110,17 @@ limits over it are the spend cap's (av-99f4, above).
   else: stored artifact source reaches the model as a tool result, never in the
   message (av-5s7g), so the whole message is what the screen judges and the
   agent and the screen see the same words. (`guard.ts` still accepts an
-  optional `EXHIBIT_GUARD_DATA_FENCE` for a host that does attach data to a
+  optional `JIGSMITH_GUARD_DATA_FENCE` for a host that does attach data to a
   message; this one leaves it unset.)
 - **The host owns the reply.** The extension signals a block with one
-  `ctx.ui.notify` whose message starts `exhibit_guard:`. `Session.handleLine`
-  swallows that line, logs its detail, and broadcasts `exhibit_guard_blocked`
+  `ctx.ui.notify` whose message starts `jigsmith_guard:`. `Session.handleLine`
+  swallows that line, logs its detail, and broadcasts `jigsmith_guard_blocked`
   carrying `agent.GuardrailBlockedReply`. No extension or model text reaches
   the user on a block. The chat renders it as a system message; the edit
   page's Generate button reports it as a failure.
 - **Every screen reports what it spent.** Pi meters nothing an extension
   hook spends, so after each screen that got a model answer (allowed,
-  blocked, or unparseable) the extension sends `exhibit_guard:usage` with
+  blocked, or unparseable) the extension sends `jigsmith_guard:usage` with
   `{provider, model, usage}` in Pi's usage shape. `handleGuardSignal` matches
   the word after the prefix exactly: only `blocked` and `error` are refusals,
   and a usage report is swallowed and handed to `noteGuardUsage`. It is
@@ -1146,7 +1146,7 @@ now, and the system prompt says it has no other clock.
 The instant comes from the Pi subprocess's own clock. The time zone comes from
 the person's browser: the page sends `time_zone` with each prompt, the server
 checks it is shaped like an IANA name (it is repeated to the model, so it must
-not be able to carry a sentence) and writes it to `EXHIBIT_TIME_ZONE_FILE`. A
+not be able to carry a sentence) and writes it to `JIGSMITH_TIME_ZONE_FILE`. A
 prompt without one keeps the last zone. With no zone, or one the runtime does
 not know, the tool answers in UTC and says the zone is unknown. The browser's
 zone is also the one the artifact reads its own dates in, so a date the agent
@@ -1197,7 +1197,7 @@ saves is the date the tool shows.
   is retained alongside the starting transcript, each bounded by the session
   file limit.
   If retention has run past the supplied cursor, the stream emits
-  `exhibit_stream_gap` before the suffix. This includes a new attachment
+  `jigsmith_stream_gap` before the suffix. This includes a new attachment
   whose in-flight updates have already expired. The gap warns about missing
   live updates and leaves the installed transcript prefix and tool rows in
   place, so a retained tool completion can update its existing row. An
@@ -1210,7 +1210,7 @@ saves is the date the tool shows.
   cursor. The server therefore decides the boundary when the stream is opened,
   under the same lock that captures `oldest`: if the replay can no longer
   bridge from `since` and a settlement has advanced past it, the stream first
-  sends `exhibit_attachment` with that settlement's rows, with `id:` set to its
+  sends `jigsmith_attachment` with that settlement's rows, with `id:` set to its
   sequence and `since` taken from it. The page swaps those rows in at the top
   of the transcript, keeping anything it added after them, and applies no
   event at or below the new cursor. If the settlement does not cover the whole
@@ -1253,7 +1253,7 @@ saves is the date the tool shows.
   `running`, read under the same lock as the prefix, because the replay after
   it may no longer hold the running turn's start. The page then counts the
   turn as running until it sees `agent_settled`, and after an
-  `exhibit_stream_gap` it assumes a turn may be running until the next settle,
+  `jigsmith_stream_gap` it assumes a turn may be running until the next settle,
   so a reloaded page never sends into a turn as a steer. After the process exits, the
   address reads as that conversation's stored transcript instead.
   A non-persisted `pagehide` discards unused preparation and leaves a
@@ -1266,9 +1266,9 @@ saves is the date the tool shows.
   overflow byte. Files beyond that ceiling are refused even if their final
   entry is unfinished; within the ceiling, only complete lines are kept.
 - When a save-tool call succeeds, the session emits a synthetic
-  `exhibit_artifact_saved` event. A committed action or legacy state write emits the
-  analogous `exhibit_state_changed` event, and `set_widget`/`edit_widget` the
-  `exhibit_widget_saved` one. All three name the session's own artifact, read
+  `jigsmith_artifact_saved` event. A committed action or legacy state write emits the
+  analogous `jigsmith_state_changed` event, and `set_widget`/`edit_widget` the
+  `jigsmith_widget_saved` one. All three name the session's own artifact, read
   from the credential's scope rather than from the tool result. The artifact
   page uses any of them to refresh its live frame (see below).
 
@@ -1553,8 +1553,8 @@ capture leaves the sandbox only as data posted to that host.
 |-----|---------|
 | `PI_BIN` | pi executable (default `pi`). If missing, the server boots and every agent route answers `503`: a broken install, not a configuration |
 | `AGENT_THINKING_LEVEL` | instance baseline (default `medium`): `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. BYOK owners may override it in Settings → Agent; hosted/platform sessions use only this baseline. Applied to new/resumed sessions and widget generation via `--thinking`; invalid values fail startup. Pi adjusts the level to model support |
-| `EXHIBIT_SECRET` | optional server secret for key encryption (else `data/secret.key` is generated) |
-| `MOCK_LLM_URL` | dev/test only: enables the `exhibit-mock` provider pointing at `cmd/mockllm` |
+| `JIGSMITH_SECRET` | optional server secret for key encryption (else `data/secret.key` is generated) |
+| `MOCK_LLM_URL` | dev/test only: enables the `jigsmith-mock` provider pointing at `cmd/mockllm` |
 | `AGENT_API_KEY` | the instance's own provider key — set it to enable platform mode; unset is BYOK |
 | `AGENT_PROVIDER` | which provider that key is for; required with `AGENT_API_KEY`, and an unknown one fails at startup |
 | `AGENT_MODEL` | optional model for platform sessions; the operator's choice, never surfaced |
@@ -1580,8 +1580,8 @@ so the whole pipeline is testable without real provider credentials.
 hand; Go tests mount `mockllm.Handler()` on an httptest server and spawn a
 real pi sidecar against it (`internal/api/agent_pipeline_test.go` and
 `agent_platform_pipeline_test.go`, both skipped when `pi` is not installed).
-`exhibit-mock` is a valid `AGENT_PROVIDER`, so platform mode is exercised end
-to end with no real credential. The exhibit extension registers the provider only
+`jigsmith-mock` is a valid `AGENT_PROVIDER`, so platform mode is exercised end
+to end with no real credential. The jigsmith extension registers the provider only
 when `MOCK_LLM_URL` is set.
 
 ### Pi runtime compatibility
@@ -1591,7 +1591,7 @@ which contains **Pi 1.10.0**. It runs natively on glibc Linux without Node or np
 The build verifies SHA-256 hashes pinned alongside the version, uses the baseline
 non-AVX2 archive for amd64 and the ARM64 archive for arm64, and retains the whole
 release directory (assets, native helpers and license notices). The default
-JIT-off build loads Exhibit's unchanged TypeScript extensions from the files the
+JIT-off build loads Jigsmith's unchanged TypeScript extensions from the files the
 Go manager materializes. The extensions are **not compiled into** this binary:
 that would require coordinating installed paths/timestamps with materialization.
 
@@ -1605,10 +1605,10 @@ remains an option for source installs (`npm install -g --ignore-scripts
 --engine-strict @earendil-works/pi-coding-agent@1.10.0`).
 
 The [upstream Pi release notes](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/CHANGELOG.md)
-and the real-agent suites cover Exhibit's RPC and session contracts:
+and the real-agent suites cover Jigsmith's RPC and session contracts:
 
 - Pi 1.0 requires `--model` when passing `--provider`. When the configured
-  model is empty, Exhibit now omits both flags, preserving Pi 0.99.1's
+  model is empty, Jigsmith now omits both flags, preserving Pi 0.99.1's
   automatic authenticated model selection (it ignored `--provider` alone).
   The isolated subprocess environment supplies only the configured key.
   Explicit model selection still uses `--provider` and `--model` together.
@@ -1635,11 +1635,11 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   remains private and unchanged for persistence and resume.
   Failures that Pi is retrying and user cancellations do not create error
   bubbles; the composer continues to follow `agent_settled`.
-- Session files remain version 3 JSONL. Exhibit keeps Pi's bytes, restores
+- Session files remain version 3 JSONL. Jigsmith keeps Pi's bytes, restores
   them with `--session`, and runs from `/` so the recorded directory exists
   on resume. An actual 0.99.1 transcript is kept under `internal/api/testdata`
   and resumed with the current Pi in the API suite.
-- Pi 1.3.0 restores active tools on resume. Exhibit's explicit
+- Pi 1.3.0 restores active tools on resume. Jigsmith's explicit
   `--no-builtin-tools` still selects the extension's tools on every spawn, and
   `--tools +codemode` adds the sandbox the same way on every spawn, resumed or
   not.
@@ -1648,18 +1648,18 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   without the model bridge; `internal/agent/ext/codemode.ts` is that call and
   `models: false`. A pin bump must keep that export and option. Losing the
   export is loud — the extension fails to load, Pi exits 1 with the error on
-  stderr, and Exhibit logs that stderr at debug — while a runtime that accepted
+  stderr, and Jigsmith logs that stderr at debug — while a runtime that accepted
   the option and ignored it would be caught by
   `TestCodemodeSandboxCannotReachModels`, which asserts the global's absence in
   a real sandbox.
-  Pi 1.2.0 also expanded `before_agent_start` to custom-message runs; Exhibit
+  Pi 1.2.0 also expanded `before_agent_start` to custom-message runs; Jigsmith
   currently uses no such handler. A future handler reading `event.prompt`
   must first check `event.messageType === "user"`.
-- Pi 1.5.0 validates tool arguments with `@earendil-works/pi-schema`. Exhibit's
+- Pi 1.5.0 validates tool arguments with `@earendil-works/pi-schema`. Jigsmith's
   extension tools declare the plain JSON Schema subset of TypeBox, so their
   schemas stay valid and keep their coercion; only the wording of a rejection
   shown to the model differs. Pi 1.6.0 hands extensions `readonly` render
-  arrays that a component reuses while it is unchanged; Exhibit registers no
+  arrays that a component reuses while it is unchanged; Jigsmith registers no
   message or tool renderers, so it copies nothing before drawing.
 - Pi 1.9.1 adds a `model` section to the structured system prompt naming the
   provider and model. Pi 1.10.0 sends that prompt as a `role: "system"` message
@@ -1668,7 +1668,7 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   event stream keeps the rest of the prompt without exposing the model;
   stored session files remain Pi's original bytes.
 - Pi 1.9.0 changed codemode's prompt and `api()` lookup, and Pi 1.10.0 changed
-  `reachesTools` to return no tools. Exhibit calls
+  `reachesTools` to return no tools. Jigsmith calls
   `createCodemodeExtension({models: false})` and registers no `reachesTools`
   consumer, so the sandbox contract and export stay unchanged.
 
@@ -1697,8 +1697,8 @@ resume tests cover reading prior conversations with the new runtime.
 ## Extraction plan (epic `Exh-i0ll`)
 
 The agent is a PoC guest in this repository, not a permanent resident. The
-target shape is a **separate repository (`exhibit-agent`) holding a separate
-Go service** that integrates with Exhibit exclusively through the HTTP API —
+target shape is a **separate repository (`jigsmith-agent`) holding a separate
+Go service** that integrates with Jigsmith exclusively through the HTTP API —
 the same "optional satellite" standing as the thumbnail worker, just with a
 UI. Steps, in order:
 
@@ -1711,7 +1711,7 @@ UI. Steps, in order:
    able to write its own history could plant instructions in a conversation the
    user later continues. Today the write is the manager's, server code that no
    model output reaches, and Pi alone writes the file.
-2. **Exhibit-side seams** (`Exh-hz3g`): an `AGENT_URL` config that, when set,
+2. **Jigsmith-side seams** (`Exh-hz3g`): an `AGENT_URL` config that, when set,
    points the gallery "Agent" link and the detail-page "Modify with agent"
    action at the external agent UI; plus an additional configured embedder
    origin accepted by the render-surface bridges (snippet picker activation
@@ -1719,18 +1719,18 @@ UI. Steps, in order:
    `APP_ORIGIN` — the agent service's chat page must be allowed to embed
    render iframes with both working).
 3. **Extraction** (`Exh-k75k`): move `internal/agent` (sessions, pi sidecar,
-   `ext/exhibit.ts`), `internal/secrets` + the `agent_keys` storage, the
+   `ext/jigsmith.ts`), `internal/secrets` + the `agent_keys` storage, the
    `/agent` chat UI, the agent API routes, and `internal/mockllm` +
-   `cmd/mockllm` into the new repo. Config: `EXHIBIT_URL` + `EXHIBIT_TOKEN`,
+   `cmd/mockllm` into the new repo. Config: `JIGSMITH_URL` + `JIGSMITH_TOKEN`,
    `PI_BIN`, its own port and secret. The browser talks only to the agent
-   service, which **proxies** every Exhibit read/write through the API — no
-   CORS opened on Exhibit, no token in page JS. Then delete the agent code
-   from Exhibit core.
+   service, which **proxies** every Jigsmith read/write through the API — no
+   CORS opened on Jigsmith, no token in page JS. Then delete the agent code
+   from Jigsmith core.
 
-What stays in Exhibit, because it is genuinely core: the
+What stays in Jigsmith, because it is genuinely core: the
 `internal/agentscope` registry and the scope check in `authMiddleware`
-(authorization is Exhibit's to keep, so an extracted agent service would
-obtain a session credential from Exhibit rather than mint one), the
+(authorization is Jigsmith's to keep, so an extracted agent service would
+obtain a session credential from Jigsmith rather than mint one), the
 `agent_transcripts` table and its endpoints (artifact provenance belongs to
 the artifact), and the snippet picker (`internal/render/snippet.go` — a
 render-surface capability any embedding host can drive, not agent code).

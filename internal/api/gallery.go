@@ -19,14 +19,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/artifacticon"
-	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/scanner"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/tile"
+	"github.com/momja/Jigsmith/internal/artifacticon"
+	"github.com/momja/Jigsmith/internal/color"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/scanner"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/tile"
 )
 
 // renderURLs mints the render-origin URLs one page render points its frames at.
@@ -590,7 +590,7 @@ func (ro *Router) openArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if protected {
-			http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.connectedDataAvailableIsolatedExhibitPreview"), http.StatusForbidden)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.connectedDataAvailableIsolatedJigsmithPreview"), http.StatusForbidden)
 			return
 		}
 	}
@@ -886,8 +886,8 @@ func renderNotFoundPage(loc messages.Locale, requestedPath, theme string) (strin
 	return renderPage(loc, "notfound", notFoundPageData{
 		GalleryTheme:  theme,
 		Header:        notFoundHeader(),
-		Favicon:       template.URL(exhibitLogoDataURI),
-		LogoImage:     template.URL(exhibitHangingLogoDataURI),
+		Favicon:       template.URL(jigsmithLogoDataURI),
+		LogoImage:     template.URL(jigsmithHangingLogoDataURI),
 		RequestedPath: requestedPath,
 		ArtifactPath:  strings.HasPrefix(requestedPath, "/artifacts/"),
 	})
@@ -1260,7 +1260,7 @@ func galleryTemplate(r *http.Request) string {
 
 func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
 	return renderPage(creds.locale(), name, galleryPageData{
-		Favicon:         template.URL(exhibitLogoDataURI),
+		Favicon:         template.URL(jigsmithLogoDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
 		Spaces:          spaces,
@@ -1287,7 +1287,7 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 	return renderPage(creds.locale(), "new", newPageData{
 		GalleryTheme:     theme,
 		Header:           subpageHeader(messages.Text(creds.locale(), "server.api.gallery.addArtifact")),
-		Favicon:          template.URL(exhibitLogoDataURI),
+		Favicon:          template.URL(jigsmithLogoDataURI),
 		AgentUnavailable: agentUnavailable,
 		pageCredentials:  creds,
 	})
@@ -1636,7 +1636,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		Header:              editorHeader(a.ID, navigation),
 		Return:              navigation,
 		NetworkWarnings:     scanner.Warnings(src, a.SourceURL),
-		Favicon:             template.URL(exhibitLogoDataURI),
+		Favicon:             template.URL(jigsmithLogoDataURI),
 		ID:                  a.ID,
 		Title:               a.Title,
 		Src:                 src,

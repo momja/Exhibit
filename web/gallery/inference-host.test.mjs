@@ -1,4 +1,4 @@
-/* The host half of window.exhibit.ai always answers (Exh-v81w).
+/* The host half of window.jigsmith.ai always answers (Exh-v81w).
  *
  * An artifact's complete() promise settles only when the host posts a reply
  * through the call's port. These drive the built, embedded inference-host.js
@@ -148,7 +148,7 @@ test('a setup-only edit invalidates the AI availability check on a running page'
   try {
     assert.equal((await p.call(null, 'available'))[0].value.complete, true);
     requested = true;
-    events.dispatchEvent(new Event('exhibit:setup-changed'));
+    events.dispatchEvent(new Event('jigsmith:setup-changed'));
     assert.equal((await p.call(null, 'available'))[0].value.complete, false);
   } finally {
     stop();
@@ -185,18 +185,18 @@ test('a first-use AI prompt cannot overlap a review opened during the consent lo
 test('an in-place edit refreshes AI availability and cannot inherit a pending approval', async () => {
   const lookups = [], approvals = [], sent = [];
   const p = page(async (_, options) => {
-    sent.push(options.headers.get('X-Exhibit-Source-Revision'));
+    sent.push(options.headers.get('X-Jigsmith-Source-Revision'));
     return Response.json({ value: 'done' });
   }, headers => {
-    const source = headers.get('X-Exhibit-Source-Revision');
+    const source = headers.get('X-Jigsmith-Source-Revision');
     lookups.push(source);
     return Response.json({ ...availableState, approved: false, consented: false }, {
-      headers: { 'X-Exhibit-Prompt-Revision': 'prompt-' + source },
+      headers: { 'X-Jigsmith-Prompt-Revision': 'prompt-' + source },
     });
   });
   const { dialog, allow } = approvalDialog();
   window.apiFetch = async (_, { headers, body }) => {
-    approvals.push([JSON.parse(body).expected_source_revision, headers['X-Exhibit-Prompt-Revision']]);
+    approvals.push([JSON.parse(body).expected_source_revision, headers['X-Jigsmith-Prompt-Revision']]);
     return { ok: true };
   };
   const stop = connectInferenceHost({ artifactId: () => 'a1', title: () => 'Tool' });
@@ -259,7 +259,7 @@ test('a delayed AI lookup belongs to the document that asked for it', async () =
 test('a historical preview leaves declared AI to the current owner review', async () => {
   const lookups = [], notes = [];
   const p = page(null, headers => {
-    lookups.push(headers.get('X-Exhibit-Inference-Channel'));
+    lookups.push(headers.get('X-Jigsmith-Inference-Channel'));
     return { ...availableState, approved: false, consented: false, review_required: true };
   });
   const { dialog } = approvalDialog();

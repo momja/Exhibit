@@ -1,26 +1,26 @@
 /**
- * Exhibit tools extension for Pi (Exh-hvaf, av-lvi1).
+ * Jigsmith tools extension for Pi (Exh-hvaf, av-lvi1).
  *
- * Loaded by the exhibit service into every agent session it spawns
- * (`pi --mode rpc --no-builtin-tools -e exhibit.ts`). It gives the model scoped
+ * Loaded by the jigsmith service into every agent session it spawns
+ * (`pi --mode rpc --no-builtin-tools -e jigsmith.ts`). It gives the model scoped
  * tools — create_artifact / write_artifact / edit_artifact / get_artifact for the document,
  * get_state plus list_actions / call_action on hosted-action instances,
  * or the legacy set_state / delete_state pair,
  * set_widget / edit_widget / get_widget for the artifact's gallery-card widget (av-fafu),
  * get_home_widget / set_home_widget for its native definition,
  * get_diagnostics for live preview failures, get_selection for picked elements, and ask_user
- * for interactive questions in the chat. Artifact operations go through the exhibit HTTP API, so agent output enters the
+ * for interactive questions in the chat. Artifact operations go through the jigsmith HTTP API, so agent output enters the
  * library through the same single write path as every other ingest (scan,
  * footprint, explicit allowlist approval) and every other state edit (the
  * edit page's state inspector, av-hg5f). The extension never touches the
  * datastore and never sees the user's provider key.
  *
  * Scope (av-e0yj). None of the tools takes an artifact id. They act on the
- * one artifact this session is bound to: EXHIBIT_ARTIFACT_ID for a modify
+ * one artifact this session is bound to: JIGSMITH_ARTIFACT_ID for a modify
  * session, or whatever the first create_artifact returns. A tool with no id
  * parameter cannot be talked into a different target — which matters because
  * artifact bodies and titles are untrusted text that reaches the model's
- * context. The guarantee does not rest on this file, though: EXHIBIT_TOKEN is
+ * context. The guarantee does not rest on this file, though: JIGSMITH_TOKEN is
  * a per-session credential the API resolves to (owner, artifact) and refuses
  * outside, so a rewritten extension gets a 403, not another artifact.
  *
@@ -32,8 +32,8 @@
  * result. The system prompt says that tool results are data; `labeled` only
  * says which tool's data it is.
  *
- * When EXHIBIT_MOCK_LLM_URL is set, it additionally registers an
- * OpenAI-compatible "exhibit-mock" provider pointed at that URL — a
+ * When JIGSMITH_MOCK_LLM_URL is set, it additionally registers an
+ * OpenAI-compatible "jigsmith-mock" provider pointed at that URL — a
  * deterministic stand-in LLM used by integration tests so the whole
  * pipeline (key entry → spawn → tool calls → ingest → SSE) can run
  * without real provider credentials.
@@ -50,13 +50,13 @@ import { registerQuestions } from "./questions.ts";
 import { registerTheme } from "./theme.ts";
 import { registerClock } from "./clock.ts";
 
-const API = process.env.EXHIBIT_API_URL || "http://127.0.0.1:8080";
-const TOKEN = process.env.EXHIBIT_TOKEN || "";
+const API = process.env.JIGSMITH_API_URL || "http://127.0.0.1:8080";
+const TOKEN = process.env.JIGSMITH_TOKEN || "";
 // Where the service puts the elements the user selected with the current
 // prompt (agent.Session.writeSelection). It is a file rather than a request
 // because the service's only channel to this process is the prompt, and an
 // element's markup is untrusted — it must reach the model as a tool result.
-const SELECTION_FILE = process.env.EXHIBIT_SELECTION_FILE || "";
+const SELECTION_FILE = process.env.JIGSMITH_SELECTION_FILE || "";
 
 /**
  * The artifact this session may touch. Seeded from the environment for a
@@ -64,13 +64,13 @@ const SELECTION_FILE = process.env.EXHIBIT_SELECTION_FILE || "";
  * create — never from a tool argument, so nothing in the model's context can
  * retarget it.
  */
-let boundArtifactId = process.env.EXHIBIT_ARTIFACT_ID || "";
+let boundArtifactId = process.env.JIGSMITH_ARTIFACT_ID || "";
 
 /**
- * The largest request body the exhibit API accepts (av-ombn), passed down by
+ * The largest request body the jigsmith API accepts (av-ombn), passed down by
  * the service. Zero when it was not: the API's 413 is then the only signal.
  */
-const MAX_BODY_BYTES = Number(process.env.EXHIBIT_MAX_BODY_BYTES) || 0;
+const MAX_BODY_BYTES = Number(process.env.JIGSMITH_MAX_BODY_BYTES) || 0;
 
 /** A byte count the way the API's own 413 states one (humanize.Bytes). */
 function humanBytes(n: number): string {
@@ -103,14 +103,14 @@ function tooLargeError(method: string, path: string, size: number, limit: number
 		? `this write is ${sizeText} and the instance accepts at most ${limitText} per request`
 		: `this write is ${sizeText}, more than the instance accepts`;
 	return new Error(
-		`exhibit API ${method} ${path} refused: ${over}. Nothing was saved; what is stored is unchanged, ` +
+		`jigsmith API ${method} ${path} refused: ${over}. Nothing was saved; what is stored is unchanged, ` +
 			"and sending the same content again will fail the same way. Make it smaller first. Large " +
 			"inline data (base64-encoded images, fonts or wasm) is the usual cause.",
 	);
 }
 
 /** The limit a 413 names, or 0 when it came from something other than the
- * exhibit API (a proxy in front of it, say) and names none. */
+ * jigsmith API (a proxy in front of it, say) and names none. */
 function limitFrom413(text: string): number {
 	try {
 		const n = Number(JSON.parse(text)?.limit_bytes);
@@ -141,7 +141,7 @@ const privateStateResult = (tool: string) => ({
 	content: [{ type: "text" as const, text: tool === "get_diagnostics"
 		? "Private mode blocks preview diagnostics. Nothing was read. Debug from the source and the user's description. Do not retry unless the person turns Private off."
 		: PRIVATE_STATE_REFUSAL }],
-	details: { exhibit: "state_private" },
+	details: { jigsmith: "state_private" },
 	isError: true,
 });
 
@@ -171,7 +171,7 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 		const cause = (err as any)?.cause?.code || (err as any)?.cause?.message || (err instanceof Error ? err.message : String(err));
 		const sending = size > 0 ? ` while sending ${humanBytes(size)}` : "";
 		throw new Error(
-			`exhibit API ${method} ${path} got no response (${cause})${sending}. ` +
+			`jigsmith API ${method} ${path} got no response (${cause})${sending}. ` +
 				"Nothing confirms whether it was saved; read it back before assuming either way.",
 		);
 	}
@@ -197,7 +197,7 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 		try { refusal = JSON.parse(text); } catch { /* A proxy may return HTML. */ }
 		if (refusal?.code === "storage_quota_exceeded") {
 			throw new Error(
-				`exhibit API ${method} ${path} refused: ${refusal.error}. Nothing was saved. ` +
+				`jigsmith API ${method} ${path} refused: ${refusal.error}. Nothing was saved. ` +
 					"Storage includes previous versions, so rewriting a smaller document still adds bytes. " +
 					"Ask the owner to free storage or raise the allowance before saving again.",
 			);
@@ -207,7 +207,7 @@ async function api(method: string, path: string, body?: unknown, signal?: AbortS
 	if (!resp.ok) {
 		let data: any;
 		try { data = JSON.parse(text); } catch { /* Non-JSON upstream errors are still reported. */ }
-		throw Object.assign(new Error(`exhibit API ${method} ${path} -> ${resp.status}: ${text.slice(0, 300)}`), { status: resp.status, data });
+		throw Object.assign(new Error(`jigsmith API ${method} ${path} -> ${resp.status}: ${text.slice(0, 300)}`), { status: resp.status, data });
 	}
 	return text ? JSON.parse(text) : null;
 }
@@ -243,7 +243,7 @@ function formatState(state: Record<string, string>): string {
 		.join("\n\n");
 }
 
-/** Say which tool's data a result is, in Exhibit's own words. The label is a
+/** Say which tool's data a result is, in Jigsmith's own words. The label is a
  * constant at every call site; the content after it is the untrusted part. */
 function labeled(label: string, content: string): string {
 	return `${label}\n\n${content}`;
@@ -277,11 +277,11 @@ export default function (pi: ExtensionAPI) {
 	let stateSnapshot: Map<string, string> | null = null;
 	let homeSnapshot: { artifact: string; revision: string; source: string } | null = null;
 	// The server independently enforces this allowlist on the grant.
-	const themeUpdate = process.env.EXHIBIT_THEME_UPDATE === "1";
-	const oneShot = themeUpdate || process.env.EXHIBIT_WIDGET_ONLY === "1";
-	const mobile = process.env.EXHIBIT_MOBILE === "1";
-	const hostedActions = !oneShot && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
-	const document = process.env.EXHIBIT_WIDGET_DOCUMENT === "home-widget" ? "home_widget" : "widget";
+	const themeUpdate = process.env.JIGSMITH_THEME_UPDATE === "1";
+	const oneShot = themeUpdate || process.env.JIGSMITH_WIDGET_ONLY === "1";
+	const mobile = process.env.JIGSMITH_MOBILE === "1";
+	const hostedActions = !oneShot && process.env.JIGSMITH_HOSTED_ACTIONS === "1";
+	const document = process.env.JIGSMITH_WIDGET_DOCUMENT === "home-widget" ? "home_widget" : "widget";
 	const permitted = new Set(themeUpdate
 		? ["get_artifact", "edit_artifact"]
 		: ["get_artifact", "get_state", "get_" + document, "set_" + document]);
@@ -322,7 +322,7 @@ export default function (pi: ExtensionAPI) {
 	// A background action has no chat surface to answer a dialog. The iPhone
 	// app has its own transcript and no theme-choice card yet.
 	if (!oneShot) registerQuestions(pi);
-	const browserModify = !oneShot && process.env.EXHIBIT_MODIFY === "1" && !!boundArtifactId;
+	const browserModify = !oneShot && process.env.JIGSMITH_MODIFY === "1" && !!boundArtifactId;
 	if (browserModify) {
 		registerPermissions(pi, api, requireBoundArtifact);
 	}
@@ -334,9 +334,9 @@ export default function (pi: ExtensionAPI) {
 		// later prompt may append before Go reads the notification.
 		const file = ctx.sessionManager.getSessionFile();
 		const info = file && statSync(file, { throwIfNoEntry: false });
-		if (info && info.size > 0) ctx.ui.notify(`exhibit_transcript_size:${info.size}`, "info");
+		if (info && info.size > 0) ctx.ui.notify(`jigsmith_transcript_size:${info.size}`, "info");
 	});
-	if (process.env.EXHIBIT_CONNECTIONS_ENABLED === "1" && !oneShot) {
+	if (process.env.JIGSMITH_CONNECTIONS_ENABLED === "1" && !oneShot) {
 		registerAPIConnectors(pi, api, requireBoundArtifact);
 		register({
 			name: "list_connections",
@@ -359,7 +359,7 @@ export default function (pi: ExtensionAPI) {
 				}));
 				const pending = (response.pending_requests || []).map((request: any) => request.provider)
 					.filter((provider: unknown) => typeof provider === "string");
-				return ok(labeled("connection metadata for this session's artifact:", JSON.stringify({ connections, providers, pending })), { exhibit: "connections_listed", artifactId: target });
+				return ok(labeled("connection metadata for this session's artifact:", JSON.stringify({ connections, providers, pending })), { jigsmith: "connections_listed", artifactId: target });
 			},
 		});
 		register({
@@ -375,26 +375,26 @@ export default function (pi: ExtensionAPI) {
 				const response = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/agent-connections", { provider: params.provider, reason: params.reason });
 				if (response.status === "already_linked") {
 					return ok("An active account is already linked for this provider. No suggestion was created. Check list_connections for its origins and use the viewer’s runtime connection list.", {
-						exhibit: "connection_already_linked", artifactId: target,
+						jigsmith: "connection_already_linked", artifactId: target,
 					});
 				}
-				return ok("Suggestion saved. The person can review or dismiss it in Modify or Review access. Exhibit shows missed suggestions when they reopen the artifact. This grants no access. Keep the disconnected state until an active link is confirmed. Do not repeat the request.", {
-					exhibit: "connection_requested", artifactId: target, provider: params.provider,
+				return ok("Suggestion saved. The person can review or dismiss it in Modify or Review access. Jigsmith shows missed suggestions when they reopen the artifact. This grants no access. Keep the disconnected state until an active link is confirmed. Do not repeat the request.", {
+					jigsmith: "connection_requested", artifactId: target, provider: params.provider,
 					requestId: response.request?.id,
 				});
 			},
 		});
 	}
-	if (process.env.EXHIBIT_MOCK_LLM_URL) {
-		pi.registerProvider("exhibit-mock", {
-			name: "Exhibit Mock",
-			baseUrl: process.env.EXHIBIT_MOCK_LLM_URL,
-			apiKey: "$EXHIBIT_MOCK_API_KEY",
+	if (process.env.JIGSMITH_MOCK_LLM_URL) {
+		pi.registerProvider("jigsmith-mock", {
+			name: "Jigsmith Mock",
+			baseUrl: process.env.JIGSMITH_MOCK_LLM_URL,
+			apiKey: "$JIGSMITH_MOCK_API_KEY",
 			api: "openai-completions",
 			models: [
 				{
-					id: "exhibit-mock-1",
-					name: "Exhibit Mock 1",
+					id: "jigsmith-mock-1",
+					name: "Jigsmith Mock 1",
 					reasoning: false,
 					input: ["text", "image"],
 					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -409,7 +409,7 @@ export default function (pi: ExtensionAPI) {
 		name: "create_artifact",
 		label: "Create artifact",
 		description:
-			"Save a brand-new artifact into the Exhibit library and bind this session to it. " +
+			"Save a brand-new artifact into the Jigsmith library and bind this session to it. " +
 			"body must be a complete HTML document. " +
 			"Available only until this session has an artifact; afterwards use edit_artifact (small changes) or write_artifact (full rewrite). " +
 			"Returns the artifact id, its render URL, and the scanned network footprint (origins " +
@@ -437,7 +437,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			text += warningText(warnings);
 			return ok(text, {
-				exhibit: "artifact_saved",
+				jigsmith: "artifact_saved",
 				action: "created",
 				artifactId: r.artifact.id,
 				title: params.title,
@@ -495,7 +495,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		text += warningText(warnings);
 		return ok(text, {
-			exhibit: "artifact_saved",
+			jigsmith: "artifact_saved",
 			action: "updated",
 			artifactId: a.id || target,
 			title: a.title,
@@ -601,7 +601,7 @@ export default function (pi: ExtensionAPI) {
 		const meta = `id: ${a.id}\ntitle: ${oneLine(a.title)}\n` +
 			`allowlist: [${(a.network_allowlist || []).join(", ")}]\n` + assets;
 		const result = ok(labeled("current source of the artifact this session is editing:", meta + "\n\n" + (a.body || "")), {
-			exhibit: "artifact_read",
+			jigsmith: "artifact_read",
 			artifactId: target,
 		});
 		return { artifactId: target, sourceRevision: a.source_revision, artifact: a, assetSummary: assets, result };
@@ -663,7 +663,7 @@ export default function (pi: ExtensionAPI) {
 			const state = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/state");
 			stateSnapshot = new Map(Object.entries(state as Record<string, string>));
 			return ok(formatState(state), {
-				exhibit: "state_read",
+				jigsmith: "state_read",
 				artifactId: target,
 				keys: Object.keys(state),
 			});
@@ -679,7 +679,7 @@ export default function (pi: ExtensionAPI) {
 			async execute(_id, _params, signal) {
 				const target = requireBoundArtifact();
 				const list = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/actions", undefined, signal);
-				return ok(JSON.stringify(list), { exhibit: "actions_read", artifactId: target });
+				return ok(JSON.stringify(list), { jigsmith: "actions_read", artifactId: target });
 			},
 		});
 		register({
@@ -698,7 +698,7 @@ export default function (pi: ExtensionAPI) {
 				const result = await api("POST", "/api/artifacts/" + encodeURIComponent(target) + "/actions",
 					{ name, arguments: args, version, revision, operation_id }, signal);
 				if (result?.committed !== true) throw new Error("Save unconfirmed. Check saved data before retrying.");
-				return ok(JSON.stringify(result), { exhibit: "state_changed", artifactId: target, action: name });
+				return ok(JSON.stringify(result), { jigsmith: "state_changed", artifactId: target, action: name });
 			},
 		});
 	} else if (!oneShot) {
@@ -726,7 +726,7 @@ export default function (pi: ExtensionAPI) {
 				});
 				seen?.set(params.key, params.value);
 				return ok(`Set state key ${JSON.stringify(params.key)}.`, {
-					exhibit: "state_changed",
+					jigsmith: "state_changed",
 					artifactId: target,
 					action: "set",
 					key: params.key,
@@ -760,7 +760,7 @@ export default function (pi: ExtensionAPI) {
 							"/state?key=" + encodeURIComponent(params.key),
 					);
 					return ok(`Deleted state key ${JSON.stringify(params.key)}.`, {
-						exhibit: "state_changed",
+						jigsmith: "state_changed",
 						artifactId: target,
 						action: "deleted_key",
 						key: params.key,
@@ -768,7 +768,7 @@ export default function (pi: ExtensionAPI) {
 				}
 				await api("DELETE", "/api/artifacts/" + encodeURIComponent(target) + "/state");
 				return ok("Erased all state on this session's artifact.", {
-					exhibit: "state_changed",
+					jigsmith: "state_changed",
 					artifactId: target,
 					action: "cleared_all",
 				});
@@ -808,7 +808,7 @@ export default function (pi: ExtensionAPI) {
 				`artifact already uses, or inline it.`;
 		}
 		return ok(text, {
-			exhibit: "widget_saved",
+			jigsmith: "widget_saved",
 			artifactId: target,
 			widgetUrl: r.widget_url,
 			unapproved,
@@ -885,7 +885,7 @@ export default function (pi: ExtensionAPI) {
 				const r = await api("GET", path);
 				widgetSnapshot = { body: r.body || "", revision: revision(r.widget_revision) };
 				return ok(labeled("current gallery widget of the artifact this session is editing:", r.body || ""), {
-					exhibit: "widget_read",
+					jigsmith: "widget_read",
 					artifactId: target,
 				});
 			} catch (err) {
@@ -898,7 +898,7 @@ export default function (pi: ExtensionAPI) {
 					if (typeof token !== "string") throw err;
 					widgetSnapshot = { body: null, revision: revision(token), missing: true };
 					return ok("This artifact has no widget yet.", {
-						exhibit: "widget_read",
+						jigsmith: "widget_read",
 						artifactId: target,
 						missing: true,
 					});
@@ -924,7 +924,7 @@ export default function (pi: ExtensionAPI) {
 			homeSnapshot = { artifact: target, revision: revision(doc.home_widget_revision), source };
 			const note = doc.compatible ? "" : "The tool's source changed. Check storage compatibility with the owner.\n";
 			return ok(note + (doc.body ? labeled("current Home Screen JSON:", doc.body) : "This artifact has no Home Screen widget yet."),
-				{ exhibit: "home_widget_read", artifactId: target });
+				{ jigsmith: "home_widget_read", artifactId: target });
 		},
 	});
 
@@ -950,9 +950,9 @@ export default function (pi: ExtensionAPI) {
 				homeSnapshot = { artifact: target, revision: revision(saved.home_widget_revision), source: revision(saved.source_revision) };
 			}
 			return ok(saved.compatible
-				? "Saved the Home Screen definition. The user reviews access in Exhibit on their device."
+				? "Saved the Home Screen definition. The user reviews access in Jigsmith on their device."
 				: "The saved definition still needs an owner compatibility review.", {
-				exhibit: "home_widget_saved", artifactId: target,
+				jigsmith: "home_widget_saved", artifactId: target,
 			});
 		},
 	});
@@ -972,14 +972,14 @@ export default function (pi: ExtensionAPI) {
 				const result = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/agent-diagnostics", undefined, signal);
 				if (!result?.available) {
 					return ok("The live preview did not respond. No diagnostics were read. Work from the source and the user's description.",
-						{ exhibit: "diagnostics_unavailable" });
+						{ jigsmith: "diagnostics_unavailable" });
 				}
 				const { version, width, height, events, truncated } = result.preview;
 				const status = result.current ? "The preview matches the current version." :
 					"The preview is showing an older version. These events do not verify the current source.";
 				const report = { version, width, height, events, truncated: !!truncated };
 				return ok(labeled(status + " Recent preview diagnostics, oldest first (line is approximate, age_ms is time since the last occurrence):",
-					JSON.stringify(report)), { exhibit: "diagnostics_read", count: events.length });
+					JSON.stringify(report)), { jigsmith: "diagnostics_read", count: events.length });
 			},
 		});
 	}
@@ -1005,13 +1005,13 @@ export default function (pi: ExtensionAPI) {
 				}
 			}
 			if (elements.length === 0) {
-				return ok("Nothing is selected.", { exhibit: "selection_read", count: 0 });
+				return ok("Nothing is selected.", { jigsmith: "selection_read", count: 0 });
 			}
 			const blocks = elements.map((e, i) =>
 				elements.length > 1 ? `--- element ${i + 1} of ${elements.length} ---\n${e}` : e,
 			);
 			return ok(labeled("element(s) the user selected in the artifact preview:", blocks.join("\n\n")), {
-				exhibit: "selection_read",
+				jigsmith: "selection_read",
 				count: elements.length,
 			});
 		},

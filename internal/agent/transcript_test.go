@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -169,7 +169,7 @@ func TestReadSessionFileReturnsOnlyWholeLines(t *testing.T) {
 
 func TestPreparedSourceProjectionHidesPreparationNoiseAndSource(t *testing.T) {
 	file := `{"type":"message","message":{"role":"user","content":"make it green"}}
-{"type":"custom","customType":"exhibit_source_read","data":{"snapshot":{"artifact":{"body":"PRIVATE SOURCE"}},"callId":"exhibit_source_1"}}
+{"type":"custom","customType":"jigsmith_source_read","data":{"snapshot":{"artifact":{"body":"PRIVATE SOURCE"}},"callId":"jigsmith_source_1"}}
 {"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Done"}]}}
 `
 	assert.Equal(t, []TranscriptMessage{

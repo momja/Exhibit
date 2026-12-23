@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 type exportedAsset struct {
@@ -48,7 +48,7 @@ func (ro *Router) exportAssets(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "export assets: list assets", err)
 		return
 	}
-	file, err := os.CreateTemp("", "exhibit-assets-*.zip")
+	file, err := os.CreateTemp("", "jigsmith-assets-*.zip")
 	if err != nil {
 		serverError(w, r, "export assets: create archive", err)
 		return

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agentscope"
 )
 
 // Only a Modify conversation makes its own privacy choice (Exh-uf6a). A

@@ -1,4 +1,4 @@
-// Keep Clerk's Profile and Security intact. Exhibit settings have their own
+// Keep Clerk's Profile and Security intact. Jigsmith settings have their own
 // page, reached from this same account menu rather than a second header button.
 import { msg } from './messages.js';
 

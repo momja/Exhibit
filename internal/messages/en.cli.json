@@ -1,50 +1,50 @@
 {
-  "cmd.exhibitMcp.maxBodyPositive": {
+  "cmd.jigsmithMcp.maxBodyPositive": {
     "message": "MAX_REQUEST_BODY_BYTES must be a positive integer",
-    "description": "exhibit-mcp startup error when the MAX_REQUEST_BODY_BYTES environment variable is not a positive integer. Keep the variable name as is."
+    "description": "jigsmith-mcp startup error when the MAX_REQUEST_BODY_BYTES environment variable is not a positive integer. Keep the variable name as is."
   },
-  "cmd.exhibitMcp.usage": {
-    "message": "usage: exhibit-mcp",
-    "description": "exhibit-mcp command-line usage line. 'exhibit-mcp' is the command name; do not translate it."
+  "cmd.jigsmithMcp.usage": {
+    "message": "usage: jigsmith-mcp",
+    "description": "jigsmith-mcp command-line usage line. 'jigsmith-mcp' is the command name; do not translate it."
   },
-  "cmd.exhibitRun.addrFlag": {
+  "cmd.jigsmithRun.addrFlag": {
     "message": "listen address (loopback by default)",
-    "description": "Help text for the -addr flag of exhibit-run, the local runner for an exported app: the network address it listens on."
+    "description": "Help text for the -addr flag of jigsmith-run, the local runner for an exported app: the network address it listens on."
   },
-  "cmd.exhibitRun.credentialsHint": {
+  "cmd.jigsmithRun.credentialsHint": {
     "message": "Open Connections to enter local credentials. Saved data: {path}",
-    "description": "Log line printed when exhibit-run starts. Tells the operator to open the Connections page in the app to enter credentials. {path} is the file where the app's saved data is written."
+    "description": "Log line printed when jigsmith-run starts. Tells the operator to open the Connections page in the app to enter credentials. {path} is the file where the app's saved data is written."
   },
-  "cmd.exhibitRun.publicHostFlag": {
+  "cmd.jigsmithRun.publicHostFlag": {
     "message": "Another exact host:port this runner accepts",
-    "description": "Help text for the -public-host flag of exhibit-run: an extra host:port the runner accepts requests for."
+    "description": "Help text for the -public-host flag of jigsmith-run: an extra host:port the runner accepts requests for."
   },
-  "cmd.exhibitRun.running": {
+  "cmd.jigsmithRun.running": {
     "message": "{title} is running at http://{address}/",
-    "description": "Log line printed when exhibit-run starts. {title} is the app's title; {address} is host:port, e.g. 127.0.0.1:8787. {title} arrives already in quotation marks, with any special characters escaped."
+    "description": "Log line printed when jigsmith-run starts. {title} is the app's title; {address} is host:port, e.g. 127.0.0.1:8787. {title} arrives already in quotation marks, with any special characters escaped."
   },
-  "cmd.exhibitRun.usage": {
-    "message": "usage: exhibit-run [-addr host:port] [-public-host name:port] <app.zip | directory>",
-    "description": "exhibit-run command-line usage line. Keep the command name, flags and argument syntax as is."
+  "cmd.jigsmithRun.usage": {
+    "message": "usage: jigsmith-run [-addr host:port] [-public-host name:port] <app.zip | directory>",
+    "description": "jigsmith-run command-line usage line. Keep the command name, flags and argument syntax as is."
   },
   "cmd.server.connectionForgotten": {
-    "message": "Removed the saved connection and its grants locally. Exhibit did not contact the provider.",
+    "message": "Removed the saved connection and its grants locally. Jigsmith did not contact the provider.",
     "description": "Success message for an operator who has independently revoked an unreadable connection and removed the local record."
   },
   "cmd.server.connectionLegacySecretFailed": {
-    "message": "Exhibit couldn’t verify every connection and agent key. The key conversion was rolled back. Check the original secret, the new server key and the trusted backup.",
+    "message": "Jigsmith couldn’t verify every connection and agent key. The key conversion was rolled back. Check the original secret, the new server key and the trusted backup.",
     "description": "The operator supplied a previous short secret for the offline upgrade. The operation left saved connections and agent keys unchanged."
   },
   "cmd.server.connectionLegacySecretInput": {
-    "message": "Supply the original short EXHIBIT_SECRET through a file or pipe on standard input. Preserve the exact bytes, including any whitespace.",
-    "description": "The offline upgrade needs a nonempty old secret shorter than 16 bytes after trimming outer whitespace. Keep EXHIBIT_SECRET unchanged."
+    "message": "Supply the original short JIGSMITH_SECRET through a file or pipe on standard input. Preserve the exact bytes, including any whitespace.",
+    "description": "The offline upgrade needs a nonempty old secret shorter than 16 bytes after trimming outer whitespace. Keep JIGSMITH_SECRET unchanged."
   },
   "cmd.server.connectionRecoveryRefused": {
     "message": "No matching unreadable connection was found. Use Disconnect for a readable account.",
     "description": "Operator recovery refused the selected account. Disconnect is the usual action in the Connections interface."
   },
   "cmd.server.connectionUpgradeResult": {
-    "message": "Of the saved connections, Exhibit upgraded {upgraded} and could not verify {unreadable}. Check the original server key and backup before resuming service.\n",
+    "message": "Of the saved connections, Jigsmith upgraded {upgraded} and could not verify {unreadable}. Check the original server key and backup before resuming service.\n",
     "description": "Offline credential upgrade result. {upgraded} and {unreadable} are formatted counts of saved connections successfully upgraded and left unverified, respectively."
   },
   "cmd.server.connectionUsage": {
@@ -73,15 +73,15 @@
   },
   "cmd.server.legacyProxyNeedsToken": {
     "message": "configure AUTH_TOKEN and protect all app-origin routes at the proxy",
-    "description": "exhibit server startup error when EXHIBIT_LEGACY_NO_LOGIN is set without a real AUTH_TOKEN. Keep AUTH_TOKEN as is."
+    "description": "jigsmith server startup error when JIGSMITH_LEGACY_NO_LOGIN is set without a real AUTH_TOKEN. Keep AUTH_TOKEN as is."
   },
   "cmd.server.mobileCodeRequirements": {
     "message": "requires an HTTPS legacy instance with MOBILE_LEGACY_PAIRING=1 and no accounts",
-    "description": "Error of ‘exhibit mobile code’ when the server cannot pair a device by code. Keep MOBILE_LEGACY_PAIRING=1 as is."
+    "description": "Error of ‘jigsmith mobile code’ when the server cannot pair a device by code. Keep MOBILE_LEGACY_PAIRING=1 as is."
   },
   "cmd.server.mobileUsage": {
     "message": "use code, cancel, list, or revoke DEVICE_ID",
-    "description": "Usage error of the ‘exhibit mobile’ subcommand. code, cancel, list and revoke are its subcommands and DEVICE_ID its argument; keep them as they are."
+    "description": "Usage error of the ‘jigsmith mobile’ subcommand. code, cancel, list and revoke are its subcommands and DEVICE_ID its argument; keep them as they are."
   },
   "cmd.server.needsLoginName": {
     "message": "needs a login name",
@@ -105,7 +105,7 @@
   },
   "cmd.server.pairingCodeNote": {
     "message": "Single use. Expires in five minutes. Keep private.",
-    "description": "Printed by ‘exhibit mobile code’ before the pairing code it issues."
+    "description": "Printed by ‘jigsmith mobile code’ before the pairing code it issues."
   },
   "cmd.server.passwordChanged": {
     "message": "password changed for {name}\n",
@@ -125,7 +125,7 @@
   },
   "cmd.server.revokeNeedsDevice": {
     "message": "provide a device ID",
-    "description": "Error of ‘exhibit mobile revoke’ when no device ID is given."
+    "description": "Error of ‘jigsmith mobile revoke’ when no device ID is given."
   },
   "cmd.server.setHashHint": {
     "message": "Set this as LOGIN_PASSWORD_HASH (with LOGIN_USERNAME):",

@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 type hostedLoginStub struct{}
@@ -155,7 +155,7 @@ func TestClerkEmailChangeUpdatesProfileAndShareLookup(t *testing.T) {
 	require.True(t, ok)
 	h.email = "new@example.test"
 	// Recipient resolution must already use the new address before the recipient
-	// revisits Exhibit and before the cached local profile is refreshed.
+	// revisits Jigsmith and before the cached local profile is refreshed.
 	_, err := ro.resolveRecipient(context.Background(), "old@example.test")
 	require.ErrorIs(t, err, store.ErrNotFound)
 	recipient, err := ro.resolveRecipient(context.Background(), h.email)
@@ -212,7 +212,7 @@ func TestClerkUnifiedAccountPages(t *testing.T) {
 	page = get("/settings", "clerk:member")
 	require.Equal(t, 200, page.Code)
 	require.Equal(t, "no-store", page.Header().Get("Cache-Control"))
-	require.Contains(t, page.Body.String(), "Settings — Exhibit")
+	require.Contains(t, page.Body.String(), "Settings — Jigsmith")
 	require.Equal(t, 1, strings.Count(page.Body.String(), `data-clerk-mode-value="user"`), "Settings keeps the same single account menu as the gallery")
 	require.Contains(t, page.Body.String(), `class="app-header"`)
 	require.NotContains(t, page.Body.String(), "Interactive demo")

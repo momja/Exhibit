@@ -50,7 +50,7 @@ function initializeSharePanel() {
     rememberDisclosures();
     needsRefresh = true;
     dialog.pending = true;
-    document.body.dispatchEvent(new CustomEvent('exhibit:shares-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:shares-changed'));
   }
 
   function finishRefresh() {
@@ -77,7 +77,7 @@ function initializeSharePanel() {
     else status('');
   }
   document.getElementById('share-open').addEventListener('click', event => open(event.currentTarget));
-  document.addEventListener('exhibit:review-sharing', event => open(event.target));
+  document.addEventListener('jigsmith:review-sharing', event => open(event.target));
 
   async function request(path, options) {
     const response = await apiFetch(path, options);

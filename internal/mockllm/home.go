@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/homewidget"
 )
 
 // These fixtures are model outputs, outside both the app's template list and
@@ -58,7 +58,7 @@ func homePlan(messages []chatMessage, system, prompt, source string, bound bool)
 		if goal {
 			return homeReply("I set the daily goal to ten glasses and added the last seven days to the medium widget. Your progress is still there.")
 		}
-		return homeReply("I saved the Home Screen widget. Preview it and review its access in Exhibit on your device.")
+		return homeReply("I saved the Home Screen widget. Preview it and review its access in Jigsmith on your device.")
 	}
 	if result, ok := results["create_artifact"]; ok && !strings.HasPrefix(result, "Created artifact ") {
 		return homeReply("The new tool could not be saved.")
@@ -103,9 +103,9 @@ func homePlan(messages []chatMessage, system, prompt, source string, bound bool)
 	}
 	design := ""
 	switch {
-	case strings.Contains(source, "exhibit.reading-list.v1"):
+	case strings.Contains(source, "jigsmith.reading-list.v1"):
 		design = "reading"
-	case strings.Contains(source, "exhibit.run-tracker.v1"):
+	case strings.Contains(source, "jigsmith.run-tracker.v1"):
 		design = "trend"
 	case strings.Contains(source, "checklist.v1"):
 		design = "checklist"

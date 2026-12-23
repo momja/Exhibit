@@ -52,9 +52,9 @@ authoritative for sizing, system appearances and accessibility.
   metered turn when available. The server supplies the prompt, artifact and
   limited tool set. A 202 supplies `session_id`, `stream_id` and an initial
   single-use `sse_ticket`. Use the existing [agent API](api.md) for a new
-  ticket on every reconnect. On `exhibit_home_widget_saved` fetch the current
+  ticket on every reconnect. On `jigsmith_home_widget_saved` fetch the current
   document. Preserve a dirty draft and compare it with the incoming copy.
-  The gallery event remains `exhibit_widget_saved`.
+  The gallery event remains `jigsmith_widget_saved`.
 - In Pi or MCP read the current tool source and `get_home_widget` for
   that tool before `set_home_widget`. Read dependencies again after a
   conflict. A session cannot borrow another artifact's revisions. Pi stays
@@ -283,10 +283,10 @@ before changing writer versions.
 
 The frame host and saved-data editor send the original string as
 `"expected":{"value":"…"}`, using null for a missing key. A conditional
-DELETE includes `X-Exhibit-State-Match: 1` and this same body, or
+DELETE includes `X-Jigsmith-State-Match: 1` and this same body, or
 `{"expected":{"all":{…}}}` for a complete clear. These preconditions apply
 to browser writes on all tools. Owner API clients omitting them retain the
-previous last-write-wins behavior. `X-Exhibit-Version` independently guards
+previous last-write-wins behavior. `X-Jigsmith-Version` independently guards
 against content replacement. The server checks both in one transaction.
 A conflict returns 409 and the browser retains unsaved edits until a person
 reloads. For the frame host, a dropped connection, a server error or an

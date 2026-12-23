@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,8 +21,8 @@ func TestThemeUpdateRequiresAnUnmarkedArtifact(t *testing.T) {
 		compatible bool
 		status     int
 	}{
-		{`<h1>Weather</h1><style>.exhibit-ui-v1{}</style>`, false, http.StatusServiceUnavailable},
-		{`<main class="custom exhibit-ui-v1">Weather</main>`, true, http.StatusConflict},
+		{`<h1>Weather</h1><style>.jigsmith-ui-v1{}</style>`, false, http.StatusServiceUnavailable},
+		{`<main class="custom jigsmith-ui-v1">Weather</main>`, true, http.StatusConflict},
 	} {
 		id := createArtifact(t, ro, map[string]any{"title": "Weather", "body": tc.body})
 		page := getPage(t, ro, "/artifacts/"+id+"/edit")
@@ -63,7 +63,7 @@ func TestThemeUpdateGrantOnlyEditsBoundSource(t *testing.T) {
 	credential := doWithToken(t, ro, "GET", "/api/agent/credential", grant.Token(), nil)
 	require.JSONEq(t, `{"scope":"artifact","artifact_id":"`+id+`","theme_update_only":true}`, credential.Body.String())
 	revision := contentRevisionForTest(t, ro, id)
-	edits := []map[string]string{{"oldText": "<main>", "newText": `<main class="exhibit-ui-v1">`}}
+	edits := []map[string]string{{"oldText": "<main>", "newText": `<main class="jigsmith-ui-v1">`}}
 	for _, payload := range []map[string]any{
 		{"body": "<main>Replaced</main>", "expected_source_revision": revision},
 		{"edits": edits, "expected_source_revision": revision, "title": "Renamed"},
@@ -75,7 +75,7 @@ func TestThemeUpdateGrantOnlyEditsBoundSource(t *testing.T) {
 	patch := map[string]any{"edits": edits, "expected_source_revision": revision}
 	saved := doWithToken(t, ro, "PATCH", path, grant.Token(), patch)
 	require.Equal(t, http.StatusOK, saved.Code, saved.Body.String())
-	require.Equal(t, `<main class="exhibit-ui-v1">Tool</main>`, artifactBody(t, ro, id))
+	require.Equal(t, `<main class="jigsmith-ui-v1">Tool</main>`, artifactBody(t, ro, id))
 	require.Equal(t, http.StatusConflict, doWithToken(t, ro, "PATCH", path, grant.Token(), patch).Code)
 }
 
@@ -96,10 +96,10 @@ func TestThemeUpdateBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
 	b.wait(`document.querySelector('[data-theme-update-target=button]:disabled') && document.querySelector('#theme-agent-hint').innerText.includes('Adding theme support')`)
 	require.Eventually(t, func() bool {
-		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.querySelector('#presentation-panel')?.open && document.querySelector('#body').value.includes('class="exhibit-ui-v1"') && document.querySelector('#artifact-themes .library-choice input:checked') && !document.querySelector('[data-theme-update-target=button]')`))
+		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.querySelector('#presentation-panel')?.open && document.querySelector('#body').value.includes('class="jigsmith-ui-v1"') && document.querySelector('#artifact-themes .library-choice input:checked') && !document.querySelector('[data-theme-update-target=button]')`))
 		return err == nil && ok
 	}, 35*time.Second, 100*time.Millisecond)
-	require.Equal(t, `<html><body class="exhibit-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
+	require.Equal(t, `<html><body class="jigsmith-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
 }
 
 // Even a successful agent turn can end without a usable theme marker.
@@ -192,7 +192,7 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 
 	// The agent has saved but is still working, four minutes in.
 	step()
-	waitForBody(t, h.router, id, func(body string) bool { return strings.Contains(body, "exhibit-ui-v1") }, "the agent to save")
+	waitForBody(t, h.router, id, func(body string) bool { return strings.Contains(body, "jigsmith-ui-v1") }, "the agent to save")
 	h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id).StartedAt = time.Now().Add(-4 * time.Minute)
 	b.run(chromedp.Navigate(app.URL + "/activity"))
 	b.run(chromedp.Navigate(settings))
@@ -203,7 +203,7 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 		window.streams = 0;
 		window.apiEventSource = (...stream) => { window.streams++; return connect(...stream); };
 		window.drawn = document.querySelector('[data-theme-update-target=action]');
-		document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+		document.body.dispatchEvent(new CustomEvent('jigsmith:source-changed'));
 	}`)
 	b.wait(`!drawn.isConnected && ` + running("Still adding theme support"))
 	b.check(`streams === 0`)
@@ -211,10 +211,10 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 
 	finish()
 	require.Eventually(t, func() bool {
-		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!document.querySelector('#artifact-themes') && document.querySelector('#body').value.includes('class="exhibit-ui-v1"')`))
+		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!document.querySelector('#artifact-themes') && document.querySelector('#body').value.includes('class="jigsmith-ui-v1"')`))
 		return err == nil && ok
 	}, 35*time.Second, 100*time.Millisecond)
-	require.Equal(t, `<html><body class="exhibit-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
+	require.Equal(t, `<html><body class="jigsmith-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
 }
 
 // A controller taken out of the page loses its stream. Put back, it asks the
@@ -340,7 +340,7 @@ func TestThemeUpdateSurvivesACancelledStart(t *testing.T) {
 	require.Eventually(t, func() bool { return h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id) != nil }, 20*time.Second, time.Millisecond)
 	leave()
 	<-answered
-	waitForBody(t, h.router, id, func(body string) bool { return strings.Contains(body, "exhibit-ui-v1") }, "the update to finish without its page")
+	waitForBody(t, h.router, id, func(body string) bool { return strings.Contains(body, "jigsmith-ui-v1") }, "the update to finish without its page")
 }
 
 // holdModel stops every model request until step lets one through or finish

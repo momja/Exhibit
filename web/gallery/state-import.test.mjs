@@ -140,7 +140,7 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
         else old.resolve(olderRead === 'HTTP error' ? new Response(null, { status: 500 }) : Response.json({ obsolete: 'old' }));
       };
     }
-    const refresh = page.document.body.dispatchEvent({ type: 'exhibit:state-imported' });
+    const refresh = page.document.body.dispatchEvent({ type: 'jigsmith:state-imported' });
     imported.resolve(Response.json({ imported: 'new' }));
     await refresh;
     const keys = () => page.byId('state-rows').children.map(row => row.dataset.key);

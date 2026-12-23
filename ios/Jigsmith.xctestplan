@@ -8,26 +8,26 @@
   ],
   "defaultOptions": {
     "targetForVariableExpansion": {
-      "containerPath": "container:Exhibit.xcodeproj",
+      "containerPath": "container:Jigsmith.xcodeproj",
       "identifier": "04906FA625598B41562A3531",
-      "name": "Exhibit"
+      "name": "Jigsmith"
     }
   },
   "testTargets": [
     {
       "parallelizable": false,
       "target": {
-        "containerPath": "container:Exhibit.xcodeproj",
+        "containerPath": "container:Jigsmith.xcodeproj",
         "identifier": "6DAC3051A11149672D0A0668",
-        "name": "ExhibitTests"
+        "name": "JigsmithTests"
       }
     },
     {
       "parallelizable": false,
       "target": {
-        "containerPath": "container:Exhibit.xcodeproj",
+        "containerPath": "container:Jigsmith.xcodeproj",
         "identifier": "355FD7125149B6528A09A66B",
-        "name": "ExhibitUITests"
+        "name": "JigsmithUITests"
       }
     }
   ],

@@ -5,21 +5,21 @@ import (
 	"fmt"
 	"html"
 
-	"github.com/momja/Exhibit/internal/artifacticon"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/artifacticon"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-// ExhibitProductOrigin is the single destination for anonymous-share attribution.
-const ExhibitProductOrigin = "https://exhibit.dizzard.net"
+// JigsmithProductOrigin is the single destination for anonymous-share attribution.
+const JigsmithProductOrigin = "https://app.jigsmith.io"
 
 // attributedShare gives viewport-based tools their own reduced viewport. srcdoc
 // inherits the response CSP; the child also has an explicit opaque sandbox.
 // Artifact code never shares the bar's DOM. Eligible public shares may request
 // same-context navigation; the wrapper has no app credentials or capabilities.
 //
-// The bar is Exhibit's chrome, not the artifact's, so it wears the document's
+// The bar is Jigsmith's chrome, not the artifact's, so it wears the document's
 // resolved look — the artifact override, then its owner's library default.
 // Inlining the look's token block keeps one palette for the frame and the bar;
 // the artifact's structural vocabulary is deliberately absent, because no
@@ -35,7 +35,7 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
  addEventListener('message',event=>{
    if(event.source!==tool.contentWindow||event.origin!=='null')return;
    const data=event.data;
-   if(!data||data.exhibitPublicNavigate!==true||typeof data.url!=='string')return;
+   if(!data||data.jigsmithPublicNavigate!==true||typeof data.url!=='string')return;
    if(!navigator.userActivation||!navigator.userActivation.isActive)return;
    if(data.url.length>8192||data.url.trim()!==data.url)return;
    let destination;try{destination=new URL(data.url)}catch{return}
@@ -76,7 +76,7 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
      cleanup();
      if(!canceled)setTimeout(()=>{
        // The wrapper independently checks activation and this exact child.
-       parent.postMessage({exhibitPublicNavigate:true,url:destination.href},'*');
+       parent.postMessage({jigsmithPublicNavigate:true,url:destination.href},'*');
      },0);
    };
    const bubbleTail=index=>listen(path[index],()=>{
@@ -124,7 +124,7 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
  </script>`)
 	mark := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(rd.cfg.FaviconSVG))
 	// The frame keeps its neutral backing for transparent author documents.
-	// Only Exhibit-owned chrome takes the artifact palette.
+	// Only Jigsmith-owned chrome takes the artifact palette.
 	chrome := portableui.Chrome(look)
 	loc := messages.EnglishUS // a share has no reader's request locale yet
 	return fmt.Sprintf(`<!doctype html><html lang="%s" class="%s" data-look="%s"><head>%s<meta charset="utf-8"><meta name="theme-color" media="(prefers-color-scheme: light)" content="%s"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="%s"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title><link rel="icon" href="%s"><style>%s
@@ -136,7 +136,7 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
  a[href]{text-decoration:underline;text-underline-offset:2px}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:1px}
  img{width:16px;height:20px;object-fit:contain}iframe{display:block;border:0;width:100%%;height:100%%;min-height:0;background:#fff}
  @media(prefers-color-scheme:dark){iframe{background:#17191e}}
- </style></head><body><header aria-label="%s"><a id="exhibit-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">%s</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
- if(window.self!==window.top){const a=document.getElementById('exhibit-attribution');a.removeAttribute('href');a.title=%s;}
- </script>%s</body></html>`, loc, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), html.EscapeString(messages.Text(loc, "runtime.render.attribution.label")), ExhibitProductOrigin, mark, html.EscapeString(messages.Text(loc, "runtime.render.attribution.madeWith")), html.EscapeString(a.Title), html.EscapeString(body), messages.ScriptLiteral(loc, "runtime.render.attribution.openShare"), navigation)
+ </style></head><body><header aria-label="%s"><a id="jigsmith-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">%s</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
+ if(window.self!==window.top){const a=document.getElementById('jigsmith-attribution');a.removeAttribute('href');a.title=%s;}
+ </script>%s</body></html>`, loc, portableui.Class, html.EscapeString(look), meta, chrome.Light, chrome.Dark, html.EscapeString(a.Title), artifacticon.DataURI(a.Tags), portableui.LookTokens(look), html.EscapeString(messages.Text(loc, "runtime.render.attribution.label")), JigsmithProductOrigin, mark, html.EscapeString(messages.Text(loc, "runtime.render.attribution.madeWith")), html.EscapeString(a.Title), html.EscapeString(body), messages.ScriptLiteral(loc, "runtime.render.attribution.openShare"), navigation)
 }

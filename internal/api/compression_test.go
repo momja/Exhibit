@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/rendertoken"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

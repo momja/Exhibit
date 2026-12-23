@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -106,7 +106,7 @@ func TestReadingAConversationReturnsOnlyWhatWasSaid(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
-// The history is the owner's. A session credential — steered by text Exhibit did
+// The history is the owner's. A session credential — steered by text Jigsmith did
 // not author — cannot read the conversations before it: deny-by-default, and
 // `transcripts` has no entry in agentSubResources.
 func TestAnAgentCredentialCannotReadConversations(t *testing.T) {
@@ -170,9 +170,9 @@ func TestTranscriptFragmentDistinguishesUnavailableDiagnostics(t *testing.T) {
 	r, id := newConversationFixture(t)
 	// Providers can reuse a call ID. Each row keeps its own outcome.
 	const read = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"d","name":"get_diagnostics"}]}}` + "\n"
-	const file = read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","details":{"exhibit":"diagnostics_unavailable","unknown":"SECRET"}}}
-` + read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","details":{"exhibit":"diagnostics_read"}}}
-` + read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","isError":true,"details":{"exhibit":"state_private"}}}`
+	const file = read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","details":{"jigsmith":"diagnostics_unavailable","unknown":"SECRET"}}}
+` + read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","details":{"jigsmith":"diagnostics_read"}}}
+` + read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","isError":true,"details":{"jigsmith":"state_private"}}}`
 	keepConversation(t, r, id, "checks", "Check preview errors", file)
 	frag := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=checks")
 	assert.Contains(t, frag, `<div class="tool-chip"><i class="ph ph-info" aria-hidden="true"></i> Couldn’t reach the live preview</div>`)

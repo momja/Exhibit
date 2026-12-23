@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Jigsmith/internal/color"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
 )
 
 // templatesFS carries the gallery page templates in the binary. Unlike the
@@ -116,7 +116,7 @@ func renderPage(loc messages.Locale, name string, data any) (string, error) {
 	return b.String(), nil
 }
 
-// requestLocale is the locale a request's copy is rendered in. Exhibit ships
+// requestLocale is the locale a request's copy is rendered in. Jigsmith ships
 // US English only, so it is always EnglishUS; this is the one place a language
 // preference will be read from when a translation exists.
 func requestLocale(*http.Request) messages.Locale { return messages.EnglishUS }

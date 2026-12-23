@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 )
 
 func TestNewTakesDevToolsEndpointsOnly(t *testing.T) {

@@ -45,7 +45,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  const pendingWidget = new Promise(resolve=>{finishWidget=resolve;});
  const p=await load([sourceSaved,pendingWidget]);
  let refreshed=0;
- p.document.body.addEventListener('exhibit:widget-saved',()=>refreshed++);
+ p.document.body.addEventListener('jigsmith:widget-saved',()=>refreshed++);
  const saving=p.context.save();
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(p.api.calls.length,2);
@@ -147,7 +147,7 @@ test('retrying a failed widget save retains the source network approval gate', a
  })};
  const p=await load([sourceWithNewOrigin,conflict,sourceSaved,widgetSaved]);
  let reviews=0;
- p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
+ p.document.body.addEventListener('jigsmith:network-approval-changed',()=>reviews++);
  await p.context.save();
  assert.equal(p.timers.length,0);
  await p.context.save();
@@ -162,8 +162,8 @@ test('new network warnings require review even when the origin footprint is unch
   network_warnings:[{code:'no_cors',message:'Opaque response'}]
  })}],'');
  let warnings=0,reviews=0;
- p.document.body.addEventListener('exhibit:network-warnings-changed',()=>warnings++);
- p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
+ p.document.body.addEventListener('jigsmith:network-warnings-changed',()=>warnings++);
+ p.document.body.addEventListener('jigsmith:network-approval-changed',()=>reviews++);
  assert.equal(await p.context.save(),false);
  assert.equal(p.context.artifactDirty(),true,'warning review keeps Save and leave from navigating');
  assert.equal(warnings,1);

@@ -15,8 +15,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Artifact version history (store/versions.go). Two routes and nothing else:
@@ -27,7 +27,7 @@ import (
 // Both are owner-only. An agent session's credential cannot reach either
 // (agentSubResources is deny-by-default and has no entry for `versions`):
 // returning an artifact to an earlier state is a decision for a person, and a
-// session steered by text Exhibit did not author must not be able to make it.
+// session steered by text Jigsmith did not author must not be able to make it.
 
 // versionProvenance says what produced the version this request is about to
 // write. An agent's writes are labelled with the session its credential was

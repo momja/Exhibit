@@ -20,8 +20,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // profileAccount is the signed-in account as its owner sees it.
@@ -227,7 +227,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := renderPage(requestLocale(r), "profile", profilePageData{
 		Header:          profileHeader(creds.Clerk),
-		Favicon:         template.URL(exhibitLogoDataURI),
+		Favicon:         template.URL(jigsmithLogoDataURI),
 		Account:         acct,
 		AgentGrants:     agentGrants,
 		Devices:         newMobileDeviceViews(requestLocale(r), devices),

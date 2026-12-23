@@ -18,11 +18,11 @@ For a new development instance on T3 Code, create a private key once and
 reuse it on every start. Keep the key directory separate from the database.
 
 ```bash
-install -d -m 700 "$HOME/.config/exhibit-dev"
-key="$HOME/.config/exhibit-dev/connector.key"
+install -d -m 700 "$HOME/.config/jigsmith-dev"
+key="$HOME/.config/jigsmith-dev/connector.key"
 if [ ! -e "$key" ]; then (umask 077 && openssl rand 32 > "$key"); fi
 
-DATA_DIR=/tmp/exhibit-connectors EXHIBIT_SECRET_FILE="$key" \
+DATA_DIR=/tmp/jigsmith-connectors JIGSMITH_SECRET_FILE="$key" \
 ADDR=:18080 RENDER_ADDR=:18081 \
 APP_ORIGIN=http://t3code:18080 RENDER_ORIGIN=http://t3code:18081 \
 AUTH_TOKEN=your-dev-service-token \
@@ -40,8 +40,8 @@ connectors on an existing instance.
 | --- | --- |
 | `RELAY_ENABLED` | Enable the authenticated API relay and its permission UI. |
 | `CONNECTORS_ENABLED` | Enable the experimental connection framework. |
-| `EXHIBIT_SECRET` | Stable secret from the deployment secret store. With connectors enabled, at least 16 bytes after trimming outer whitespace. Use a random value, such as the output of `openssl rand -hex 32`. |
-| `EXHIBIT_SECRET_FILE` | Alternative to `EXHIBIT_SECRET`. Supply an existing file containing exactly 32 raw bytes on a separate mount outside `DATA_DIR`. |
+| `JIGSMITH_SECRET` | Stable secret from the deployment secret store. With connectors enabled, at least 16 bytes after trimming outer whitespace. Use a random value, such as the output of `openssl rand -hex 32`. |
+| `JIGSMITH_SECRET_FILE` | Alternative to `JIGSMITH_SECRET`. Supply an existing file containing exactly 32 raw bytes on a separate mount outside `DATA_DIR`. |
 | `CONNECTORS_CUSTOM_ENABLED` | Also enable advanced custom API key, Bearer and Basic setup; off by default. |
 | `CONNECTORS_OAUTH_ENABLED` | Enable the reviewed native GitHub OAuth flow. |
 | `CONNECTORS_VENDOR_ENABLED` | Enable operator-reviewed managed OAuth providers. |
@@ -61,16 +61,16 @@ pre-existing allow row silently becomes a relay or connection grant.
 
 ## Upgrading saved connections
 
-1. Stop Exhibit and keep a trusted pre-upgrade database backup. Back up the
+1. Stop Jigsmith and keep a trusted pre-upgrade database backup. Back up the
    original server key separately. Protect both backups against modification.
-2. If your existing `EXHIBIT_SECRET` is shorter than 16 bytes after trimming
+2. If your existing `JIGSMITH_SECRET` is shorter than 16 bytes after trimming
    outer whitespace, follow [the short secret procedure](#replacing-a-short-server-secret)
    below in place of steps 2 and 3. Otherwise keep its exact value. If
-   Exhibit generated `DATA_DIR/secret.key`, move the original 32-byte file
-   unchanged to a separate secret mount and set `EXHIBIT_SECRET_FILE` to its
+   Jigsmith generated `DATA_DIR/secret.key`, move the original 32-byte file
+   unchanged to a separate secret mount and set `JIGSMITH_SECRET_FILE` to its
    path. Restrict read access to the server. Leave no copy on the data volume.
    The file contains binary key material. Pasting its hex or base64 encoding
-   into `EXHIBIT_SECRET` would produce a different key.
+   into `JIGSMITH_SECRET` would produce a different key.
 3. For an existing database with saved connections, run
    `server connection upgrade` once with the new binary, the original
    `DATA_DIR` and exactly one external key source. Use the stopped,
@@ -82,13 +82,13 @@ pre-existing allow row silently becomes a relay or connection grant.
    saved owner, account and settings. It exits without contacting providers
    or starting a listener. If interrupted, rerun it on the same trusted
    snapshot. It skips accounts already upgraded.
-5. Start Exhibit normally. Verify a known account before resuming scheduled
+5. Start Jigsmith normally. Verify a known account before resuming scheduled
    work. The first requests fetch fresh responses. The server checks key
    length and file location. Operators must ensure randomness, separate
    storage and independent backups.
 
 Fresh installations skip the upgrade command. With connectors disabled and
-neither key setting, Exhibit retains the generated-key behavior. Opening a
+neither key setting, Jigsmith retains the generated-key behavior. Opening a
 database with the new binary, even with connectors disabled, applies the
 schema migration and clears pre-upgrade response caches. Ordinary startup
 never converts an old credential. Old or unreadable accounts appear as
@@ -98,21 +98,21 @@ administrator. Owners can also choose [local removal](#recovering-an-unreadable-
 
 ### Replacing a short server secret
 
-Older releases allowed short values of `EXHIBIT_SECRET`. A new key alone
+Older releases allowed short values of `JIGSMITH_SECRET`. A new key alone
 cannot open the data encrypted with that value. For this case only, convert
 the saved connections and all personal agent provider keys together.
 
-1. Keep Exhibit stopped. Preserve the trusted backup and the old secret
-   separately. Configure a new, stable random `EXHIBIT_SECRET` or an external
-   32-byte `EXHIBIT_SECRET_FILE` as the destination. Use this new key for
+1. Keep Jigsmith stopped. Preserve the trusted backup and the old secret
+   separately. Configure a new, stable random `JIGSMITH_SECRET` or an external
+   32-byte `JIGSMITH_SECRET_FILE` as the destination. Use this new key for
    the command and every subsequent startup.
 2. Supply the original, nonempty environment value through a protected pipe
    or file outside the data volume, preserving every byte. The following
-   example assumes the old secret is mounted at `/run/secrets/exhibit-previous`.
+   example assumes the old secret is mounted at `/run/secrets/jigsmith-previous`.
    An extra newline changes the key. Keep both secrets out of command arguments.
 
    ```sh
-   server connection upgrade --legacy-secret-stdin < /run/secrets/exhibit-previous
+   server connection upgrade --legacy-secret-stdin < /run/secrets/jigsmith-previous
    ```
 
 3. The command accepts the old secret only during this offline conversion.
@@ -140,7 +140,7 @@ credentials. To keep the account, choose **Get help** and ask the administrator
 to check the server key and upgrade. To discard it, choose **Remove connection**
 beside **Account unavailable** or on the help page and confirm. This permanently
 removes the local connection and its links to all artifacts, even if an
-upgrade could have recovered it. Saved artifact data remains. Exhibit makes
+upgrade could have recovered it. Saved artifact data remains. Jigsmith makes
 no provider calls. Check the provider’s settings and revoke access separately.
 
 Use **Disconnect** for verified accounts, including expired sign-ins.
@@ -152,7 +152,7 @@ access remains. This command also protects accounts that can still be upgraded.
 1. Confirm the account and revocation independently of the damaged row.
    For an advanced connection, confirm that the provider key was revoked
    or that there was no remote access to revoke.
-   Stop Exhibit and keep a backup. Check the configured key against a known
+   Stop Jigsmith and keep a backup. Check the configured key against a known
    working account and confirm the local owner and connection IDs.
 2. With the same `DATA_DIR` and external key, run
    `server connection forget-unreadable <owner-id> <connection-id> --remote-revoked`.
@@ -160,7 +160,7 @@ access remains. This command also protects accounts that can still be upgraded.
    The command makes no provider calls. It removes the selected local
    connection and its grants only if it is unreadable with the supplied key.
    A wrong key can cause data loss.
-3. Restart Exhibit. The owner can now add a new connection and approve its
+3. Restart Jigsmith. The owner can now add a new connection and approve its
    destinations or complete profile deletion.
 
 ## Provider setup
@@ -212,20 +212,20 @@ modes fail startup without printing configuration values. Native GitHub OAuth,
 Nango providers and Composio providers can operate together.
 
 The vendor interface covers start, completion, status, injection or forwarding,
-and revocation. Exhibit retains grants, entitlement checks, the allowlist,
+and revocation. Jigsmith retains grants, entitlement checks, the allowlist,
 credential-origin binding, quota reservations, encrypted caching, stand-ins and logs.
 Vendor errors become `needs_reconnect`, `rate_limited`, `refused` or
 `upstream_error`, with safe messages shared by the relay and trusted UI.
 
 ### Delivery modes and migration
 
-Nango uses **inject** mode: Exhibit retrieves managed credentials and authorizes
+Nango uses **inject** mode: Jigsmith retrieves managed credentials and authorizes
 each checked hop through its own egress gate. Provider response bodies do not
-pass through Nango. Composio uses **forward** mode: Exhibit checks the initial
+pass through Nango. Composio uses **forward** mode: Jigsmith checks the initial
 exact origin, operator policy, public DNS answers, method, headers and body
 before handing a sanitized request to Composio. The same deadline and decoded
 response limits apply. Composio performs the provider dial and redirects, so
-Exhibit cannot pin that dial, check its redirect hops or scrub reflected
+Jigsmith cannot pin that dial, check its redirect hops or scrub reflected
 credentials it never receives. The grant preview and saved connection identify
 the engine, delivery mode and this limitation. There is no silent fallback from
 inject to forward mode.
@@ -242,7 +242,7 @@ using another connection slot.
 Cached responses and stand-ins are invalidated when the credential is replaced.
 It does not move an existing account to another vendor or expand its API origins.
 Keep the original engine's operator key configured until its connections are
-removed. Exhibit retries retiring the previous authorization if the provider
+removed. Jigsmith retries retiring the previous authorization if the provider
 is temporarily unavailable.
 Migration 049 pins earlier managed connections to Nango. The credential
 upgrade recovers any missing account reference from the encrypted record
@@ -250,24 +250,24 @@ and checks that an existing reference matches before sealing it.
 
 Migration 052 records unfinished managed authorizations before authentication
 starts. If consent succeeds but local completion fails (for example, because
-the account limit changed), Exhibit revokes the unused remote account. Failed
+the account limit changed), Jigsmith revokes the unused remote account. Failed
 revocation stays in a durable queue and is retried by maintenance after restart.
 Abandoned authorizations are also cleaned up; Nango flow ownership remains
 until the provider's authentication session expires. Cleanup checks for an
 already-saved account before revoking, and account deletion drains unfinished
 authorizations as well as saved connections.
 
-When you confirm a replacement, Exhibit checks the saved connection and any
+When you confirm a replacement, Jigsmith checks the saved connection and any
 artifact review again. One database transaction saves the new authorization
 and changes the pending cleanup record to point to the old authorization.
-Only then does Exhibit ask the provider to retire the old one. A failed
+Only then does Jigsmith ask the provider to retire the old one. A failed
 retirement stays queued across restarts. If the review changes before the
-transaction commits, the original account stays in place and Exhibit retires
+transaction commits, the original account stays in place and Jigsmith retires
 the unused replacement instead.
 
 Indeterminate provider outcomes need operator attention: a lost Composio setup
 response can omit the remote account ID, and a Nango response can omit a usable
-session expiry. Exhibit retains these records in `pending_vendor_connections`
+session expiry. Jigsmith retains these records in `pending_vendor_connections`
 for operator reconciliation. Keep the original engine configured,
 reconcile the pinned owner/provider/flow metadata against the vendor account,
 and remove a pending record only after confirming no remote authorization
@@ -296,7 +296,7 @@ provide a supported token-export path; this requires forward mode.
 [Token custody](https://docs.composio.dev/docs/security/token-custody).
 Proxy Execute supports HTTP endpoints beyond predefined tools, but restricts
 absolute targets to the connected account's scheme and registrable domain;
-Exhibit applies a stricter exact-origin policy. The adapter uses documented
+Jigsmith applies a stricter exact-origin policy. The adapter uses documented
 methods and header/query parameters, preserves upstream status and safe headers,
 and reconstructs the parsed data response. Binary download URLs are refused;
 no vendor-supplied download host is fetched. Encoded upload envelopes must also
@@ -308,7 +308,7 @@ smaller than the relay's one MiB.
 Composio processes proxied request and response data. Its published standard
 retention stores payload logs for up to one year. Zero Data Retention is a
 separate project/plan control for covered calls, with metadata still retained;
-managed OAuth apps require Enterprise for that coverage. Exhibit neither
+managed OAuth apps require Enterprise for that coverage. Jigsmith neither
 configures nor verifies this vendor setting. Review it before granting access.
 [Privacy policy](https://composio.dev/privacy),
 [ZDR scope and exclusions](https://docs.composio.dev/docs/security/zero-data-retention).
@@ -323,7 +323,7 @@ providers may require cleanup in the provider's own settings.
    connections** in Settings. Choose an app and select **Connect**. Give the account a name you’ll recognize and sign in.
    Signing in saves the account privately. No artifact has access yet.
    Use **Add another account** under a saved account to sign in again.
-   Give each account a distinct name, such as Work or Personal. Exhibit
+   Give each account a distinct name, such as Work or Personal. Jigsmith
    numbers repeated names to help you check your selection before linking.
 2. For an account you’ve already connected, choose **Link to artifact**.
    Search for the artifact and select it. If you started inside an artifact,
@@ -344,11 +344,11 @@ providers may require cleanup in the provider's own settings.
    “Show my next three meetings.” The app is attached to this message only.
    Choose **×** on its name to remove it without unlinking the account.
    You can also choose **Build** beside an account already linked to the artifact.
-   The first request through Exhibit may ask for separate permission.
+   The first request through Jigsmith may ask for separate permission.
    People using a shared artifact can link their own accounts and open the
    artifact without editing it.
 
-The Exhibit agent can suggest a connection in **Modify**. If you leave
+The Jigsmith agent can suggest a connection in **Modify**. If you leave
 during a build or edit, **Review access** shows any suggestions you missed
 when you next open the artifact. Choose **Not now** to keep using it and
 return through **More → Review access**. A suggestion you already saw
@@ -362,12 +362,12 @@ from **Modify**, **Continue conversation** takes you back to the original
 chat when available in the same tab. Linking never sends a message.
 Use **Back to chat** if you cancel sign-in. This tab keeps an unsent text
 reply for up to 15 minutes during review. If leaving would discard an
-attachment, marks or a queued change, Exhibit asks you first.
+attachment, marks or a queued change, Jigsmith asks you first.
 
 Expand an account to see which artifacts use it, add another account,
 reconnect, or disconnect it. For **Account unavailable**, choose **Get help**
 to recover it or [**Remove connection**](#recovering-an-unreadable-account)
-to remove it from Exhibit only. To remove access for one artifact, open its
+to remove it from Jigsmith only. To remove access for one artifact, open its
 connection and choose **Unlink from artifact**. Saved results remain.
 
 ### Starting from an external agent
@@ -375,11 +375,11 @@ connection and choose **Unlink from artifact**. Saved results remain.
 A connected MCP agent can [discover named services and suggest
 access](agent.md#building-with-connections-and-ai) while building an
 artifact. It can see whether an account is saved and whether a link needs
-repair. The person chooses the account in Exhibit. Already linked custom
+repair. The person chooses the account in Jigsmith. Already linked custom
 sites can be discovered by origin. Private paths and account details stay
 out of discovery. An agent can still read the artifact’s source and saved data.
 
-Follow **Open in Exhibit** or open the artifact from the library. In
+Follow **Open in Jigsmith** or open the artifact from the library. In
 **Review access**, choose **Review** beside the account you want to use.
 If you have no saved account, choose **Review** beside the service to sign
 in. Choose **Reconnect** to repair a broken link. Check the account and
@@ -409,9 +409,9 @@ The latter is split into origin, credentials and a private base path. Credential
 and the base path stay encrypted; artifact paths are relative to the saved base
 URL. A private base ending in `/private/api` and an artifact request for
 `/accounts` becomes `/private/api/accounts` at the provider. Safe metadata and
-stand-in access URLs expose only the origin and a virtual `/` root. Exhibit
+stand-in access URLs expose only the origin and a virtual `/` root. Jigsmith
 does not redeem setup tokens or make a claim request. Redeem any token outside
-Exhibit and paste the resulting URL only into the trusted connect UI.
+Jigsmith and paste the resulting URL only into the trusted connect UI.
 
 Each generic connection can set a maximum number of provider requests per UTC
 day and a GET response reuse interval in minutes. Zero or blank means no daily
@@ -427,7 +427,7 @@ encrypted credentials, private endpoint mapping, quota/cache settings, grants
 and saved-data provenance. Existing artifacts continue using their public
 paths; no reconnect is required.
 
-**There is no read-only connection** (Exh-cxzb). Exhibit once split reads from
+**There is no read-only connection** (Exh-cxzb). Jigsmith once split reads from
 writes by HTTP method, and that boundary was wrong in both directions: a GET can
 change data (an unsubscribe link, a one-time token, an export that starts a
 job), and a POST can be a pure read (a GraphQL query, a search body). It also
@@ -457,14 +457,14 @@ Unapproved origins still require the ordinary network approval, and operator
 policy remains enforced. The artifact page and its conversation use the same
 origin-approval flow.
 
-If a linked account cannot be verified, Exhibit cannot tell which destination
+If a linked account cannot be verified, Jigsmith cannot tell which destination
 it used to cover. For that viewer and artifact, the server pauses anonymous
 relay requests and public cache hits until the account is recovered or unlinked.
 Other verified connections still work. The saved network approvals stay intact.
 
 Credential custody protects the secret. Once an API response reaches artifact
 code, that code can process it, save it and send it to other approved origins.
-Exhibit cannot guarantee that returned data stays at the source API. Review the
+Jigsmith cannot guarantee that returned data stays at the source API. Review the
 artifact and its network permissions before giving it sensitive account access.
 
 Removing a grant or revoking a connection stops future credential use without
@@ -494,10 +494,10 @@ saved data grants no account access. Removing a connection does not erase copies
 already saved or downloaded.
 
 Artifact code uses ordinary HTTPS `fetch` with no credentials. Safe granted
-metadata is available from `await window.exhibit.connections.list()`, including
+metadata is available from `await window.jigsmith.connections.list()`, including
 provider, origins and any public endpoint. Models can call `list_connections`
 and `request_connection` using a provider ID from the returned list; configured
-managed services are named individually. Requests appear in Exhibit and grant nothing until a
+managed services are named individually. Requests appear in Jigsmith and grant nothing until a
 person completes them. Each request provides a setup action that keeps the
 originating tool in view. The person still reviews and allows the connection
 for that tool; merely asking or finishing sign-in grants no tool access.
@@ -521,9 +521,9 @@ name, origin, credential header, base path and limits. A replacement Basic URL
 must match the stored destination and base path.
 
 For GitHub and managed accounts, signing in may select a different account at
-the provider. Exhibit cannot reliably verify that it is the same account.
+the provider. Jigsmith cannot reliably verify that it is the same account.
 After returning from sign-in, check the saved account name and linked artifacts
-in Exhibit. Choose **Use new sign-in** only if you want those artifacts and
+in Jigsmith. Choose **Use new sign-in** only if you want those artifacts and
 their scheduled requests to use the selected account, including any requests
 that can make changes. If you’re unsure which account you selected, choose
 **Cancel** and sign in again.
@@ -535,7 +535,7 @@ cleanup. Existing links and schedules keep using the saved connection.
 Confirmation clears cached responses and stand-ins. It does not approve
 new origins or create links to other tools.
 
-When enabled, `window.exhibit.connections.get(connectionId)` obtains an inert,
+When enabled, `window.jigsmith.connections.get(connectionId)` obtains an inert,
 expiring stand-in. The relay accepts it only for its viewer, connection,
 designated header and reviewed origin; misuse is refused. Stand-ins do not
 grant network permission and should never be persisted in source, state,
@@ -556,7 +556,7 @@ add no response-data destination ceiling to links, scripts, styles, fonts, image
 loads or other browser requests. Source and document authority checks continue
 to protect the trusted host bridge and state synchronization.
 
-Private connected documents open only inside Exhibit, with an opaque sandbox
+Private connected documents open only inside Jigsmith, with an opaque sandbox
 and an exact parent frame policy. Code edits keep the same document path.
 On refresh, the app obtains a fresh signed URL and source-specific API policy.
 It closes the old document's relay port and discards its browsing context
@@ -592,7 +592,7 @@ the disclosed exception for the vendor’s provider dial and redirects:
   five redirects and a fifteen-second request deadline. Gzip and deflate are
   decoded before the response byte limit is applied.
 - Safe response headers only. Set-Cookie, hop-by-hop fields and upstream CORS
-  policy are not delivered. The User-Agent identifies `Exhibit-Relay/1` and the
+  policy are not delivered. The User-Agent identifies `Jigsmith-Relay/1` and the
   instance URL.
 
 Relay token buckets allow bursts of 120 requests per owner, 60 per artifact and
@@ -622,7 +622,7 @@ maintenance runs at startup and every six hours even with connectors disabled.
 Deleted SQLite pages can be reused; these limits bound retained cache data,
 not the database file's historical high-water size.
 
-Exhibit scrubs known reflected credentials and private paths before sealing
+Jigsmith scrubs known reflected credentials and private paths before sealing
 a cached response. A per-entry marker lets a later hit substitute the
 current viewer’s active stand-in or a neutral redaction. Operator keys
 always receive a neutral redaction. The cache stores no credential snapshot.
@@ -651,7 +651,7 @@ the relay adds any granted connection's credential when the schedule runs.
 ## Portable exports
 
 **Download app** includes all current saved data, including connected-account
-results, in a ZIP with `index.html`, `state.json`, `exhibit.json`,
+results, in a ZIP with `index.html`, `state.json`, `jigsmith.json`,
 the browser bridge, `serve.mjs` and a README. Its manifest contains allowed
 origins and nonsecret connection requirements, with no original connection IDs,
 access paths or credentials. Review saved results before giving the ZIP to
@@ -659,17 +659,17 @@ someone else; erase unwanted saved data first if necessary. **Export JSON** also
 includes saved results but no connection credentials. The single-file **Download
 file** export includes source and assets, without stored localStorage data or
 connection credentials. It lists origins that still require a relay. Neither form
-silently carries an Exhibit grant.
+silently carries a Jigsmith grant.
 
-Unpack and run `node serve.mjs`, or build `go build ./cmd/exhibit-run` and run
-`exhibit-run app.zip`. The Go runner also accepts a directory. Node is covered
+Unpack and run `node serve.mjs`, or build `go build ./cmd/jigsmith-run` and run
+`jigsmith-run app.zip`. The Go runner also accepts a directory. Node is covered
 by the parity tests; Bun and Deno may use their Node compatibility support.
-The export records the resolved theme ID in `exhibit.json` and embeds its palette in `serve.mjs`. The Go runner reads the ID and loads its built-in palette. Both runners’ toolbars and Connections pages follow the system light or dark preference offline.
+The export records the resolved theme ID in `jigsmith.json` and embeds its palette in `serve.mjs`. The Go runner reads the ID and loads its built-in palette. Both runners’ toolbars and Connections pages follow the system light or dark preference offline.
 
 Saved data persists locally. ZIP-based Go runs write a `.state.json` file beside
 the ZIP. Use the local app's **Connections** page to re-enter API keys, bearer
 tokens, Basic credentials or a pasted Basic credential URL. Local secrets live
-in runner memory until it stops; `EXHIBIT_CONNECTIONS` can supply local generic
+in runner memory until it stops; `JIGSMITH_CONNECTIONS` can supply local generic
 credentials as JSON instead. OAuth/managed exports reconnect as local bearer
 requirements rather than exporting an existing provider token or vendor binding.
 Local stand-in and OAuth acquisition flows are not exported.
@@ -686,7 +686,7 @@ only at matching origins. Multiple connections and approved standalone requests
 work together after disconnects, credential replacement and runner restarts.
 Legacy policy sidecars do not narrow network access. Response bytes never enter
 the host DOM. The listener defaults to loopback. An explicitly exposed listener can configure
-an additional exact authority using `EXHIBIT_PUBLIC_HOST` or `-public-host`.
+an additional exact authority using `JIGSMITH_PUBLIC_HOST` or `-public-host`.
 
 ## Backend decision and validation
 

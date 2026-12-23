@@ -31,7 +31,7 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, o
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
     const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifactId) + '/preview', {
-      headers: { 'X-Exhibit-State-Channel': channel }, signal
+      headers: { 'X-Jigsmith-State-Channel': channel }, signal
     });
     if (!response.ok) return 'failed';
     const preview = await response.json();
@@ -65,7 +65,7 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, o
     // element, its load listeners and the surrounding application intact.
     const parent = frame.parentNode;
     const sibling = frame.nextSibling;
-    document.dispatchEvent(new CustomEvent('exhibit:preview-replacing'));
+    document.dispatchEvent(new CustomEvent('jigsmith:preview-replacing'));
     frame.remove();
     document.body.dataset.relayHostPolicyValue = preview.policy;
     frame.dataset.sourceRevision = preview.source_revision;

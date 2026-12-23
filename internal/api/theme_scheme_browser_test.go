@@ -11,8 +11,8 @@ import (
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,11 +100,11 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, export.Body.Bytes(), 0600))
 		file := url.URL{Scheme: "file", Path: path}
 		b.run(chromedp.Navigate(file.String()))
-		dark := background(".exhibit-ui-v1")
+		dark := background(".jigsmith-ui-v1")
 		checkExportContrast(t, b, look, "dark")
 		setScheme("light")
 		checkExportContrast(t, b, look, "light")
-		require.NotEqual(t, dark, background(".exhibit-ui-v1"), "%s export must repaint without a reload", look)
+		require.NotEqual(t, dark, background(".jigsmith-ui-v1"), "%s export must repaint without a reload", look)
 	}
 }
 
@@ -113,7 +113,7 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 func checkExportContrast(t *testing.T, b modalBrowser, look, scheme string) {
 	t.Helper()
 	tokens, err := chromedp.Run(b.ctx, chromedp.Evaluate[map[string]string](`(() => {
-		const style = getComputedStyle(document.querySelector('.exhibit-ui-v1'));
+		const style = getComputedStyle(document.querySelector('.jigsmith-ui-v1'));
 		const names = ['surface', 'surface-2', 'ink', 'muted', 'accent', 'on-accent', 'focus'];
 		return Object.fromEntries(names.map(name => ['--' + name, style.getPropertyValue('--ex-' + name).trim()]));
 	})()`))
@@ -174,10 +174,10 @@ func TestArtifactToolbarAppearanceBrowser(t *testing.T) {
 func TestPortableComponentRootBrowser(t *testing.T) {
 	b := newModalBrowser(t, 320)
 	body := `<!doctype html><meta charset=utf-8>
-<main class="exhibit-ui-v1 ex-doc">Document</main>
-<section class="exhibit-ui-v1 ex-widget">Widget</section>
-<div class="exhibit-ui-v1" style="height:120px"><section class="ex-widget" id="standalone">Widget</section></div>
-<div class="exhibit-ui-v1"><main class="ex-doc" style="height:360px">
+<main class="jigsmith-ui-v1 ex-doc">Document</main>
+<section class="jigsmith-ui-v1 ex-widget">Widget</section>
+<div class="jigsmith-ui-v1" style="height:120px"><section class="ex-widget" id="standalone">Widget</section></div>
+<div class="jigsmith-ui-v1"><main class="ex-doc" style="height:360px">
   <h1>Reading timer</h1>
   <section class="ex-widget"><strong class="ex-widget-figure">5</strong> minutes read</section>
   <button>Add 5 minutes</button>

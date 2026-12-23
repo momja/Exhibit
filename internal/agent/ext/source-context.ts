@@ -3,7 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 // Custom DATA entries are persisted by Pi and excluded from model context.
 // Only projectSourceRead creates messages: source stays exclusively tool data.
-export const SOURCE_READ_ENTRY = "exhibit_source_read";
+export const SOURCE_READ_ENTRY = "jigsmith_source_read";
 export interface ArtifactSourceSnapshot {
 	artifactId: string;
 	sourceRevision?: string;
@@ -122,13 +122,13 @@ export function installSourceContext(pi: ExtensionAPI, options: {
 					const recordedSnapshot = structuredClone(snapshot);
 					options.adopt?.(snapshot);
 					const read: SourceRead = { anchor: user.id, userTimestamp: user.message.timestamp,
-						userContentHash: contentHash(user.message.content), callId: "exhibit_source_" + randomUUID(), snapshot: recordedSnapshot };
+						userContentHash: contentHash(user.message.content), callId: "jigsmith_source_" + randomUUID(), snapshot: recordedSnapshot };
 					reads.set(user.id, read);
 					shownSnapshot = snapshot;
 					shownAnchor = user.id;
 					forceFresh = false;
 					pi.appendEntry(SOURCE_READ_ENTRY, read);
-					ctx.ui.notify("exhibit_source:prepared", "info");
+					ctx.ui.notify("jigsmith_source:prepared", "info");
 				}
 			} catch {
 				// Never replay a stale read for the current accepted prompt.

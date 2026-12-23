@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -67,7 +67,7 @@ func TestRemoveUnavailableConnectionFromMemberSession(t *testing.T) {
 	in.ro.cfg.Connections = connectors.New(connectors.Config{Store: db, Box: in.ro.cfg.Secrets})
 	ctx := t.Context()
 	// Both accounts await an offline upgrade. They are still unavailable
-	// to Exhibit even if an operator could recover them later.
+	// to Jigsmith even if an operator could recover them later.
 	sealed, err := in.ro.cfg.Secrets.Encrypt(`{"value":"fixture"}`)
 	require.NoError(t, err)
 	for id, owner := range map[string]int64{"mine": in.member.ID, "theirs": in.admin.ID} {

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Jigsmith/internal/egress"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

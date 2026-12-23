@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/auth"
+	"github.com/momja/Jigsmith/internal/auth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -70,7 +70,7 @@ import { msg } from './messages.js';
       { method: 'POST' }
     ).then(function (res) {
       if (res.ok) {
-        document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
+        document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
         window.location.reload();
         return;
       }

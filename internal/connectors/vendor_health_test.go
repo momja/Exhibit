@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -53,7 +53,7 @@ func newNangoHealthFixture(t *testing.T, s *Service, handler http.HandlerFunc) (
 		if f.foreignOwner.Load() {
 			owner = "tenant:exhibit:2"
 		}
-		fmt.Fprintf(w, `{"connection_id":"health-account","provider_config_key":"notes","tags":{"exhibit_owner":%q},"end_user":{"id":%q},"credentials":{"type":"OAUTH2","access_token":"nango-health-access-4913","refresh_token":"nango-health-refresh-3097"}}`, owner, owner)
+		fmt.Fprintf(w, `{"connection_id":"health-account","provider_config_key":"notes","tags":{"jigsmith_owner":%q},"end_user":{"id":%q},"credentials":{"type":"OAUTH2","access_token":"nango-health-access-4913","refresh_token":"nango-health-refresh-3097"}}`, owner, owner)
 	}))
 	t.Cleanup(f.managed.Close)
 	s.cfg.VendorEnabled = true

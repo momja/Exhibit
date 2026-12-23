@@ -9,11 +9,11 @@ priority: 2
 assignee: Max Omdal
 tags: [agent, evals]
 ---
-# Expose the Exhibit agent to the standalone evaluation CLI
+# Expose the Jigsmith agent to the standalone evaluation CLI
 
-Split the evaluation harness and prompt evolution into a public Apache-2.0 repository. Keep a versioned local development adapter in Exhibit.
+Split the evaluation harness and prompt evolution into a public Apache-2.0 repository. Keep a versioned local development adapter in Jigsmith.
 
 ## Acceptance Criteria
 
-The standalone CLI runs the mock suite and evolves prompts against an isolated real Exhibit instance without importing Exhibit internals. No production eval routes.
+The standalone CLI runs the mock suite and evolves prompts against an isolated real Jigsmith instance without importing Jigsmith internals. No production eval routes.
 

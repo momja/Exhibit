@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/agentguidance"
 )
 
 var updateInstructionGoldens = flag.Bool("update-instruction-goldens", false, "rewrite testdata/instructions-*.golden")
 
-// The instructions teach exactly the window.exhibit.ai kinds the instance
+// The instructions teach exactly the window.jigsmith.ai kinds the instance
 // offers (Exh-15tf). "neither" is the text of an instance without inference
 // and must stay byte-identical to what it was before inference existed.
 func TestInstructionsMatchGoldens(t *testing.T) {
@@ -50,8 +50,8 @@ func TestInstructionsMatchGoldens(t *testing.T) {
 }
 
 func TestInstructionsDescribeOnlyOfferedKinds(t *testing.T) {
-	if off := InstructionsFor(agentguidance.AI{}); strings.Contains(off, "exhibit.ai") {
-		t.Error("instructions without inference mention window.exhibit.ai")
+	if off := InstructionsFor(agentguidance.AI{}); strings.Contains(off, "jigsmith.ai") {
+		t.Error("instructions without inference mention window.jigsmith.ai")
 	}
 	if decide := InstructionsFor(agentguidance.AI{Decide: true}); strings.Contains(decide, "complete({") || !strings.Contains(decide, "decide({") {
 		t.Error("decide-only instructions must teach decide() and not complete()")
@@ -80,7 +80,7 @@ func TestHTTPHandlerRefusesUnknownAIKind(t *testing.T) {
 // The artifact bar's overlay opt-in (Exh-i8q4) uses the names the render
 // preamble reads and sets; render_test.go asserts the same strings there.
 func TestInstructionsTeachTheBarOptIn(t *testing.T) {
-	for _, name := range []string{"exhibit-bar", `<meta name="exhibit-bar" content="overlay">`, "var(--exhibit-bar, 0px)"} {
+	for _, name := range []string{"jigsmith-bar", `<meta name="jigsmith-bar" content="overlay">`, "var(--jigsmith-bar, 0px)"} {
 		if !strings.Contains(Instructions, name) {
 			t.Errorf("instructions are missing %q", name)
 		}

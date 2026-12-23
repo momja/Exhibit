@@ -7,7 +7,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -54,7 +54,7 @@ func TestRemoveUnavailableConnectionBrowser(t *testing.T) {
 
 			b.run(chromedp.Click(chromedp.CSS(trigger)), chromedp.Click(chromedp.CSS(confirm)))
 			b.wait(`!document.querySelector('` + trigger + `') && document.querySelectorAll('.connect-recovery-actions').length === 2 &&
-				document.querySelector('.connect-feedback').innerText.includes('removed from Exhibit')`)
+				document.querySelector('.connect-feedback').innerText.includes('removed from Jigsmith')`)
 			journey.capture("removed", width)
 
 			// The refreshed rows still work. A recovered account must keep

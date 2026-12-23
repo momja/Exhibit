@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -197,7 +197,7 @@ func TestAnAgentCreatedArtifactIsAttributedToTheAgent(t *testing.T) {
 }
 
 // Returning an artifact to an earlier state is a person's decision. An agent
-// session — steered by text Exhibit did not author — can neither read the
+// session — steered by text Jigsmith did not author — can neither read the
 // history nor change it, which is deny-by-default and needs no code of its own:
 // `versions` has no entry in agentSubResources.
 func TestAnAgentCredentialCannotReachVersionHistory(t *testing.T) {
@@ -387,7 +387,7 @@ func TestSupersededFrameCannotOverwriteRestoredState(t *testing.T) {
 			req := httptest.NewRequest(method, path, strings.NewReader(body))
 			req.Header.Set("Authorization", authHeader())
 			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("X-Exhibit-Version", "2")
+			req.Header.Set("X-Jigsmith-Version", "2")
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, req)
 			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
@@ -396,7 +396,7 @@ func TestSupersededFrameCannotOverwriteRestoredState(t *testing.T) {
 			req = httptest.NewRequest(method, path, strings.NewReader(body))
 			req.Header.Set("Authorization", authHeader())
 			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("X-Exhibit-Version", "3")
+			req.Header.Set("X-Jigsmith-Version", "3")
 			w = httptest.NewRecorder()
 			r.ServeHTTP(w, req)
 			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())

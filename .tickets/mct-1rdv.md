@@ -11,7 +11,7 @@ tags: [agent, connectors, managed]
 ---
 # Add a reusable managed Connect account interaction to agent chat
 
-Make standard managed connection setup a reusable typed agent component. The agent requests an approved provider and supplies a reason; Exhibit offers a private Connect account card, drives the existing Nango/Composio authentication flow, and resumes the waiting agent with a safe outcome. Make this the default standard connection pattern; keep arbitrary API-key setup behind Advanced.
+Make standard managed connection setup a reusable typed agent component. The agent requests an approved provider and supplies a reason; Jigsmith offers a private Connect account card, drives the existing Nango/Composio authentication flow, and resumes the waiting agent with a safe outcome. Make this the default standard connection pattern; keep arbitrary API-key setup behind Advanced.
 
 Build on the typed interaction foundation in [Exh-leka](Exh-leka.md), reusing lifecycle hardening from [Exh-5kzm](Exh-5kzm.md) where applicable. Existing vendor adapters and browser-bound begin/complete routes already exist; this work connects them to durable agent interactions.
 

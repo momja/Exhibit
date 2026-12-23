@@ -60,7 +60,7 @@ const handshakeTokenParam = "__clerk_handshake"
 // Over HTTPS the cookie takes the __Host- prefix, which a sibling domain cannot
 // set, so the value cannot be planted from one either. Plain HTTP (a local
 // development setup) has no such prefix.
-const handshakeStateParam = "__exhibit_hs"
+const handshakeStateParam = "__jigsmith_hs"
 
 // The state proves the return belongs to this browser's handshake, not that
 // what it carries is this browser's session: a nonce somebody else obtained
@@ -72,7 +72,7 @@ const handshakeStateParam = "__exhibit_hs"
 // The count of handshakes started in a row is a cookie of its own, outliving
 // each state, so a browser whose renewed cookies still do not verify reaches
 // the login page after three tries rather than going round forever.
-const handshakeCountCookie = "exhibit_clerk_handshakes"
+const handshakeCountCookie = "jigsmith_clerk_handshakes"
 
 // Session tokens and handshake tokens share a signing key, so a token's
 // category is what says it is not, say, a machine token (@clerk/backend's
@@ -290,9 +290,9 @@ func (c *Clerk) tokenUser(ctx context.Context, token string) (string, error) {
 
 func (c *Clerk) stateCookieName() string {
 	if c.secureCookies {
-		return "__Host-exhibit_clerk_hs"
+		return "__Host-jigsmith_clerk_hs"
 	}
-	return "exhibit_clerk_hs"
+	return "jigsmith_clerk_hs"
 }
 
 func (c *Clerk) setHandshakeCookie(w http.ResponseWriter, name, value string, maxAge int) {

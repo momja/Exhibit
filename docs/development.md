@@ -7,7 +7,7 @@ declaration and use grows.
 
 Follow the [UI conventions](ui-components.md) for icons, scripts, partial updates,
 controllers and browser tests. Verify changes with screenshots and attach useful
-images to the PR. Keep review images outside the checkout (e.g. `/tmp/exhibit-review/`).
+images to the PR. Keep review images outside the checkout (e.g. `/tmp/jigsmith-review/`).
 Never commit them. Existing screenshots are historical evidence and need no refresh.
 
 ## Product copy

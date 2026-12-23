@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 )
 
 // A snapshot is the widget's tile at preview size, and its page reaches the

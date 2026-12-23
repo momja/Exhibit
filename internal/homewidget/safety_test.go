@@ -94,7 +94,7 @@ func TestScalarInputFilterAndDivisionByZero(t *testing.T) {
 func TestRunEmptyMalformedAndFuture(t *testing.T) {
 	d := example(t, "trend")
 	o := options()
-	const key = "exhibit.run-tracker.v1"
+	const key = "jigsmith.run-tracker.v1"
 	for _, raw := range []string{`{"runs":[{"id":"a","km":4,"date":"2025-02-29"}]}`, `{"runs":[{"id":"a","km":null,"date":"2024-02-16"}]}`, `{"runs":"not an array"}`} {
 		if _, err := d.Project(map[string]string{key: raw}, o); !errors.Is(err, ErrData) {
 			t.Fatal(err)

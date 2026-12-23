@@ -9,9 +9,9 @@ priority: 2
 assignee: Max Omdal
 parent: Exh-avau
 ---
-# Embed, publish and verify the static Exhibit demo
+# Embed, publish and verify the static Jigsmith demo
 
-Publish the generated files with the landing page deployment or to a dedicated static host it can frame. Put a titled responsive iframe and a standalone demo link in the hero. Configure host response headers to permit framing by the landing page, including nested artifact frames where applicable, and keep the embed isolated from signed-in Exhibit. Document the manifest, one-command build, local preview, publish from the same Exhibit revision, and rollback to the previous bundle. Use the existing landing page deployment pipeline where available.
+Publish the generated files with the landing page deployment or to a dedicated static host it can frame. Put a titled responsive iframe and a standalone demo link in the hero. Configure host response headers to permit framing by the landing page, including nested artifact frames where applicable, and keep the embed isolated from signed-in Jigsmith. Document the manifest, one-command build, local preview, publish from the same Jigsmith revision, and rollback to the previous bundle. Use the existing landing page deployment pipeline where available.
 
 ## Acceptance
 

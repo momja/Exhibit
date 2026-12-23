@@ -33,9 +33,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // minPasswordLength is the one rule imposed on an admin-set password. It is a
@@ -89,7 +89,7 @@ func (ro *Router) adminOnly(next http.Handler) http.Handler {
 // The cases, one per PrincipalKind:
 //
 //  1. **An agent session credential is never an admin.** It is steered by text
-//     Exhibit did not author (av-e0yj). agentScopeAllows already refuses every
+//     Jigsmith did not author (av-e0yj). agentScopeAllows already refuses every
 //     path outside its one artifact, so this is belt and braces; belt and
 //     braces is the correct amount for a check whose failure hands a prompt
 //     injection the user table.
@@ -622,8 +622,8 @@ func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 	page, err := renderPage(requestLocale(r), "admin", adminPageData{
 		GalleryTheme:        theme,
 		Header:              subpageHeader(messages.Text(requestLocale(r), "server.api.admin.accounts")),
-		Favicon:             template.URL(exhibitLogoDataURI),
-		LogoSVG:             template.HTML(exhibitLogoSVG),
+		Favicon:             template.URL(jigsmithLogoDataURI),
+		LogoSVG:             template.HTML(jigsmithLogoSVG),
 		Users:               views,
 		SelfID:              ownerIDFromCtx(r.Context()),
 		Entitlements:        ro.cfg.Entitlements,

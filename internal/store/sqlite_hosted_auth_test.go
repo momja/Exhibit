@@ -109,7 +109,7 @@ func TestHostedDeletionUsesProviderTimeWhenClockIsAhead(t *testing.T) {
 	require.NoError(t, err)
 	member, err := s.UpsertHostedUser(ctx, "clerk:member", "member@example.test", providerCreatedAt)
 	require.NoError(t, err)
-	// A second provider session, including one never presented to Exhibit,
+	// A second provider session, including one never presented to Jigsmith,
 	// may have a creation time further ahead of this server's wall clock.
 	providerCutoff := providerCreatedAt + 1000
 	_, err = s.DeleteHostedAccount(ctx, member.ID, providerCutoff)

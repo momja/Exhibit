@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
@@ -53,7 +53,7 @@ func TestGalleryRedesignBrowser(t *testing.T) {
 			poll(`document.querySelector('[data-href="/artifacts/owned-tool"] [data-action-menu-target="trigger"]')?.checkVisibility({opacityProperty: true, visibilityProperty: true}) && window.clerkCalls?.mount===1`)
 			run(`window.originalHeader=document.querySelector('header');window.originalDocument=document;document.querySelector('[data-href="/artifacts/owned-tool"] .card-actions-trigger').click()`)
 			poll(`document.querySelector('.card-actions-menu:not([hidden])')`)
-			run(`document.querySelector('.card-actions-menu:not([hidden]) [data-action-menu-event-param="exhibit:star"]').click()`)
+			run(`document.querySelector('.card-actions-menu:not([hidden]) [data-action-menu-event-param="jigsmith:star"]').click()`)
 			poll(`document.querySelector('.card-star') && location.search==='?q=Owned'`)
 			run(`document.querySelector('.gallery-spaces a[href="/"]').click()`)
 			poll(`location.pathname==='/' && document.querySelectorAll('.card').length===1`)
@@ -68,7 +68,7 @@ func TestGalleryRedesignBrowser(t *testing.T) {
 			poll(`document.querySelector('[data-controller="action-menu"]')`)
 			run(`document.querySelector('.card-actions-trigger').click()`)
 			poll(`document.querySelector('.card-actions-menu:not([hidden])')`)
-			run(`document.querySelector('.card-actions-menu:not([hidden]) [data-action-menu-event-param="exhibit:star"]').click()`)
+			run(`document.querySelector('.card-actions-menu:not([hidden]) [data-action-menu-event-param="jigsmith:star"]').click()`)
 			poll(`!document.querySelector('.card') && document.querySelector('.empty')`)
 			run(`document.querySelector('.gallery-spaces a[href="/activity"]').click()`)
 			poll(`location.pathname==='/activity' && document.querySelector('.activity-item[href*="conversation=color-chat"]') && document.documentElement.scrollWidth<=innerWidth`)

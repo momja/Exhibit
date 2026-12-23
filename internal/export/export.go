@@ -30,8 +30,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // BlobReader fetches an asset's bytes by blob id.

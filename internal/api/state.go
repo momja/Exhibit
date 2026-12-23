@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // stateViewer is the one principal every state route needs: whoever is looking
@@ -27,7 +27,7 @@ func stateViewer(r *http.Request) store.ViewerID {
 func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 	artifactID := urlParamID(r, "artifactID")
 	w.Header().Set("Cache-Control", "no-store")
-	if channel := r.Header.Get("X-Exhibit-State-Channel"); channel != "" && !ro.artifactChannelMatches(r, artifactID, channel) {
+	if channel := r.Header.Get("X-Jigsmith-State-Channel"); channel != "" && !ro.artifactChannelMatches(r, artifactID, channel) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.state.reloadArtifactSyncSavedDataSigned"))
 		return
 	}
@@ -56,7 +56,7 @@ func (ro *Router) getState(w http.ResponseWriter, r *http.Request) {
 // must stop new state flowing into a document whose CSP is now out of date.
 // Ordinary API/editor state reads are not a frame bridge and need no token.
 func (ro *Router) stateFramePolicy(w http.ResponseWriter, r *http.Request, artifactID string) bool {
-	if len(r.Header.Values("X-Exhibit-Relay-Policy")) == 0 {
+	if len(r.Header.Values("X-Jigsmith-Relay-Policy")) == 0 {
 		return true
 	}
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), stateViewer(r), artifactID)
@@ -72,7 +72,7 @@ func (ro *Router) stateFramePolicy(w http.ResponseWriter, r *http.Request, artif
 }
 
 func (ro *Router) lockStateFramePolicy(w http.ResponseWriter, r *http.Request, artifactID string) (func(), bool) {
-	if len(r.Header.Values("X-Exhibit-Relay-Policy")) == 0 {
+	if len(r.Header.Values("X-Jigsmith-Relay-Policy")) == 0 {
 		return func() {}, true
 	}
 	ro.connectionDataMu.Lock()
@@ -132,7 +132,7 @@ func (ro *Router) setState(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 
-	if req.Expected == nil && r.Header.Get("X-Exhibit-State-Match") == "1" {
+	if req.Expected == nil && r.Header.Get("X-Jigsmith-State-Match") == "1" {
 		writeError(w, 400, messages.Text(requestLocale(r), "server.api.state.expectedRequired"))
 		return
 	}
@@ -202,7 +202,7 @@ func (ro *Router) deleteState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Header.Get("X-Exhibit-State-Match") == "1" {
+	if r.Header.Get("X-Jigsmith-State-Match") == "1" {
 		var req setStateRequest
 		if !decodeStrictJSON(w, r, &req) {
 			return
@@ -294,10 +294,10 @@ func (ro *Router) compareState(w http.ResponseWriter, r *http.Request, id string
 // Unversioned API edits are deliberate owner/agent actions. Frame writes carry
 // the version embedded with their code and are conditional on it still being current.
 func stateWriteVersion(w http.ResponseWriter, r *http.Request) ([]int, bool) {
-	if r.Header.Get("X-Exhibit-Version") == "" {
+	if r.Header.Get("X-Jigsmith-Version") == "" {
 		return nil, true
 	}
-	version, err := strconv.Atoi(r.Header.Get("X-Exhibit-Version"))
+	version, err := strconv.Atoi(r.Header.Get("X-Jigsmith-Version"))
 	if err != nil || version < 1 {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.state.invalidStateVersion"))
 		return nil, false

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -282,7 +282,7 @@ func TestComposioForwardUsesExactRecipeAndSanitizedDocumentedWireFormat(t *testi
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer frame-forged-credential")
 	req.Header.Set("X-Api-Key", "frame-forged-key")
-	req.Header.Set("Cookie", "exhibit-login=secret")
+	req.Header.Set("Cookie", "jigsmith-login=secret")
 	req.Header.Set("Origin", "https://app.example.test")
 	response, err := s.Do(context.Background(), 1, "app", req, testGate(t, "https://api.example.test"))
 	require.NoError(t, err)
@@ -338,7 +338,7 @@ func TestComposioStringResultsPreserveJSONMediaTypes(t *testing.T) {
 	for _, scenario := range []struct {
 		contentType string
 		json        bool
-	}{{"application/json", true}, {"application/problem+json; charset=utf-8", true}, {"Application/Vnd.Exhibit+Json; charset=utf-8", true}, {"text/plain; charset=utf-8", false}} {
+	}{{"application/json", true}, {"application/problem+json; charset=utf-8", true}, {"Application/Vnd.Jigsmith+Json; charset=utf-8", true}, {"text/plain; charset=utf-8", false}} {
 		t.Run(scenario.contentType, func(t *testing.T) {
 			s, _ := testService(t)
 			f := newComposioFixture(t, s, "https://api.example.test")
@@ -540,7 +540,7 @@ func TestNativeNangoAndComposioShareCredentialQuotaAndCachePolicy(t *testing.T) 
 				managed := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					assert.Equal(t, "Bearer nango-operator-key", r.Header.Get("Authorization"))
 					w.Header().Set("Content-Type", "application/json")
-					fmt.Fprint(w, `{"connection_id":"policy-reference","provider_config_key":"policy-api","tags":{"exhibit_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"policy-provider-secret"}}`)
+					fmt.Fprint(w, `{"connection_id":"policy-reference","provider_config_key":"policy-api","tags":{"jigsmith_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"policy-provider-secret"}}`)
 				}))
 				defer managed.Close()
 				s.cfg.VendorEnabled = true
@@ -638,7 +638,7 @@ func TestNangoAndComposioWorkTogetherWithIndependentApprovedAPIs(t *testing.T) {
 	nango := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "Bearer nango-operator-key", r.Header.Get("Authorization"))
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"connection_id":"nango-reference","provider_config_key":"nango-notes","tags":{"exhibit_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"simultaneous-nango-credential"}}`)
+		fmt.Fprint(w, `{"connection_id":"nango-reference","provider_config_key":"nango-notes","tags":{"jigsmith_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"simultaneous-nango-credential"}}`)
 	}))
 	defer nango.Close()
 	s.cfg.Vendor.BaseURL, s.cfg.Vendor.SecretKey = nango.URL, "nango-operator-key"

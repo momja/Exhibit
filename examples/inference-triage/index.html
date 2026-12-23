@@ -69,7 +69,7 @@ ol.actions{margin:8px 0 0;padding-left:20px}
 <body>
 <main>
   <h1>Feedback triage</h1>
-  <p class="lede">Collect feedback, sort it into bugs, requests, questions and praise, and keep a short summary of what to do next. Everything works by hand; AI can help when Exhibit offers it.</p>
+  <p class="lede">Collect feedback, sort it into bugs, requests, questions and praise, and keep a short summary of what to do next. Everything works by hand; AI can help when Jigsmith offers it.</p>
 
   <p id="ai-status" class="notice info" role="status">Checking whether AI is available…</p>
 
@@ -206,7 +206,7 @@ function newID() { return Date.now().toString(36) + Math.random().toString(36).s
 function isTriaged(item) { return Boolean(item.category); }
 
 // ---- AI availability ----------------------------------------------------------
-// window.exhibit.ai is always defined inside Exhibit. It reports nothing
+// window.jigsmith.ai is always defined inside Jigsmith. It reports nothing
 // available in a public link, a tab opened directly, a widget or an exported
 // copy; the typeof check also covers this file opened anywhere else.
 const ai = { complete: false, decide: false };
@@ -215,8 +215,8 @@ let busy = false;
 
 async function checkAI() {
   try {
-    const exhibitAI = window.exhibit && window.exhibit.ai;
-    const offered = exhibitAI ? await exhibitAI.available() : null;
+    const jigsmithAI = window.jigsmith && window.jigsmith.ai;
+    const offered = jigsmithAI ? await jigsmithAI.available() : null;
     ai.complete = Boolean(offered && offered.complete);
     ai.decide = Boolean(offered && offered.decide);
   } catch {
@@ -263,7 +263,7 @@ function showError(text) {
 // Every code gets an answer the person can act on. A kind that turns out to be
 // unavailable is switched off, with the reason shown beside its control.
 function explainAIError(err, kind) {
-  if (!err || err.name !== 'ExhibitAIError') {
+  if (!err || err.name !== 'JigsmithAIError') {
     return 'The AI request failed unexpectedly. Nothing was changed. ' + ((err && err.message) || '');
   }
   switch (err.code) {
@@ -271,9 +271,9 @@ function explainAIError(err, kind) {
       ai[kind] = false;
       return UNAVAILABLE;
     case 'not_approved':
-      return 'This tool isn’t allowed to use AI — you can allow it from Exhibit when it asks. Nothing was sent, and manual triage still works.';
+      return 'This tool isn’t allowed to use AI — you can allow it from Jigsmith when it asks. Nothing was sent, and manual triage still works.';
     case 'no_key':
-      return 'AI needs a key or an allowance on your Exhibit account first. ' + err.message;
+      return 'AI needs a key or an allowance on your Jigsmith account first. ' + err.message;
     case 'limit_reached':
       return 'Your AI allowance is used up for now. ' + err.message;
     case 'rate_limited':
@@ -399,7 +399,7 @@ async function runTriage(ids) {
       if (!item || isTriaged(item)) continue;
       setNote('triage-note', 'Triaging ' + (index + 1) + ' of ' + ids.length + '…');
       try {
-        const answer = await window.exhibit.ai.decide({ state: triageState(item), questions: TRIAGE_QUESTIONS });
+        const answer = await window.jigsmith.ai.decide({ state: triageState(item), questions: TRIAGE_QUESTIONS });
         const suggested = { ...item };
         applyJudgment(suggested, answer);
         judgments.set(id, suggested);
@@ -465,7 +465,7 @@ async function runSummary(text) {
   renderAIState();
   setNote('summary-note', 'Drafting…');
   try {
-    const result = await window.exhibit.ai.complete({
+    const result = await window.jigsmith.ai.complete({
       system: 'You summarise product feedback for the person who triages it. Be concrete and brief. Base everything on the list given.',
       messages: [{ role: 'user', content: 'Feedback, one item per line, with its triage in brackets:\n' + text }],
       schema: SUMMARY_SCHEMA,
@@ -659,7 +659,7 @@ $('triage-ai').addEventListener('click', startTriage);
 $('summary-ai').addEventListener('click', startSummary);
 $('summary-save').addEventListener('click', saveManualSummary);
 
-// Another device (or Exhibit's resync) changed the saved data.
+// Another device (or Jigsmith's resync) changed the saved data.
 window.addEventListener('storage', (event) => {
   if (event.key !== STORAGE_KEY && event.key !== null) return;
   data = load();

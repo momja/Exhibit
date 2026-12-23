@@ -1,4 +1,4 @@
-// Package auth is the seam between Exhibit and whatever proves who a visitor
+// Package auth is the seam between Jigsmith and whatever proves who a visitor
 // is (av-30rj).
 //
 // The whole vendor surface is two methods, because the identity provider is a

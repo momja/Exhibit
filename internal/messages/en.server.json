@@ -25,7 +25,7 @@
     "description": "Shown when one agent reply ran longer than the time limit and was stopped. {count} is a number of seconds."
   },
   "server.agent.cap.unresolved": {
-    "message": "Exhibit couldn’t check the spending limit. Your request was declined. Try again later.",
+    "message": "Jigsmith couldn’t check the spending limit. Your request was declined. Try again later.",
     "description": "Shown when the spending limit could not be checked, so the agent request was refused."
   },
   "server.agent.guardrailBlocked": {
@@ -50,7 +50,7 @@
   },
   "server.agent.tool.editingArtifact": {
     "message": "Editing artifact",
-    "description": "Status line while the agent edits the tool's source code. 'Artifact' is Exhibit's name for a saved tool."
+    "description": "Status line while the agent edits the tool's source code. 'Artifact' is Jigsmith's name for a saved tool."
   },
   "server.agent.tool.editingWidget": {
     "message": "Editing glance",
@@ -303,7 +303,7 @@
     "description": "API error when an agent conversation no longer exists, usually because it was closed."
   },
   "server.api.agent.storedAPIKeyUnreadableReEnter": {
-    "message": "Exhibit couldn’t read the saved API key. Enter it again in Settings.",
+    "message": "Jigsmith couldn’t read the saved API key. Enter it again in Settings.",
     "description": "API error when the saved AI provider key cannot be decrypted; enter it again on the Settings page."
   },
   "server.api.agent.streamingUnsupported": {
@@ -473,10 +473,10 @@
   },
   "server.api.appheader.addArtifact": {
     "message": "Add artifact",
-    "description": "Button in the app header that opens the page for adding a new tool. 'Artifact' is Exhibit's name for a saved tool."
+    "description": "Button in the app header that opens the page for adding a new tool. 'Artifact' is Jigsmith's name for a saved tool."
   },
-  "server.api.appheader.exhibit": {
-    "message": "Exhibit",
+  "server.api.appheader.jigsmith": {
+    "message": "Jigsmith",
     "description": "The product name, shown as the app header's title. Usually not translated."
   },
   "server.api.appheader.library": {
@@ -519,17 +519,17 @@
     "message": "Only the artifact's owner can set inference_approved",
     "description": "API error: only the tool's owner, not an agent, can allow it to use AI. Keep the field name as is."
   },
-  "server.api.artifacts.inferenceApprovedSetOnlyExhibitItself": {
-    "message": "inference_approved can only be set in Exhibit",
-    "description": "API error: allowing a tool to use AI can only be done in Exhibit's own pages. Keep the field name as is."
+  "server.api.artifacts.inferenceApprovedSetOnlyJigsmithItself": {
+    "message": "inference_approved can only be set in Jigsmith",
+    "description": "API error: allowing a tool to use AI can only be done in Jigsmith's own pages. Keep the field name as is."
   },
   "server.api.artifacts.lookSetByOwner": {
     "message": "Only the artifact's owner can set look",
-    "description": "API error: only the tool’s owner, not an agent, can choose the tool’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+    "description": "API error: only the tool’s owner, not an agent, can choose the tool’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
   "server.api.artifacts.lookUnsupported": {
     "message": "look must be a supported theme or empty to inherit",
-    "description": "API error when a theme name is not one Exhibit offers. Empty means the tool follows the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+    "description": "API error when a theme name is not one Jigsmith offers. Empty means the tool follows the library’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
   "server.api.artifacts.networkAllowlistArrayStrings": {
     "message": "network_allowlist must be an array of strings",
@@ -543,9 +543,9 @@
     "message": "Only the artifact's owner can set network_unrestricted",
     "description": "API error: only the tool's owner, not an agent, can give it unrestricted network access. Keep the field name as is."
   },
-  "server.api.artifacts.networkUnrestrictedSetOnlyExhibitItself": {
-    "message": "network_unrestricted can only be set in Exhibit",
-    "description": "API error: unrestricted network access can only be given in Exhibit's own pages. Keep the field name as is."
+  "server.api.artifacts.networkUnrestrictedSetOnlyJigsmithItself": {
+    "message": "network_unrestricted can only be set in Jigsmith",
+    "description": "API error: unrestricted network access can only be given in Jigsmith's own pages. Keep the field name as is."
   },
   "server.api.artifacts.agentStatePrivateBoolean": {
     "message": "agent_state_private must be true or false",
@@ -555,9 +555,9 @@
     "message": "Only the artifact’s owner can set agent_state_private",
     "description": "API error: an agent tried to change whether agents may use an artifact's saved data; only the owner can. Keep the field name as is."
   },
-  "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself": {
-    "message": "agent_state_private can only be set in Exhibit",
-    "description": "API error: whether agents may use an artifact's saved data can only be changed in Exhibit's own pages. Keep the field name as is."
+  "server.api.artifacts.agentStatePrivateSetOnlyJigsmithItself": {
+    "message": "agent_state_private can only be set in Jigsmith",
+    "description": "API error: whether agents may use an artifact's saved data can only be changed in Jigsmith's own pages. Keep the field name as is."
   },
   "server.api.artifacts.refetchCouldNotRefreshAsset": {
     "message": "refetch: could not refresh saved asset {url}; artifact unchanged",
@@ -584,7 +584,7 @@
     "description": "API error when the page's sign-in changed: reload before changing whether the tool may use AI."
   },
   "server.api.artifacts.requestFailed": {
-    "message": "Exhibit couldn’t complete the request.",
+    "message": "Jigsmith couldn’t complete the request.",
     "description": "Generic failure shown instead of an internal server error."
   },
   "server.api.artifacts.shareAttributionInheritShowHide": {
@@ -635,8 +635,8 @@
     "message": "You can’t edit this field.",
     "description": "The requested field cannot be updated."
   },
-  "server.api.auth.accountCannotAccessExhibitContactAdministrator": {
-    "message": "Your account cannot access Exhibit. Contact the administrator.",
+  "server.api.auth.accountCannotAccessJigsmithContactAdministrator": {
+    "message": "Your account cannot access Jigsmith. Contact the administrator.",
     "description": "Error page when a signed-in account is disabled or not allowed to use this instance."
   },
   "server.api.auth.accountCannotSignIn": {
@@ -685,7 +685,7 @@
   },
   "server.api.auth.sessionChanged": {
     "message": "The account signed in here changed. Reload the page to continue.",
-    "description": "Error the person sees on an Exhibit page when a change their browser sent again, after renewing a sign-in that expired while the page was put away, no longer matches the account it was first sent as (another account signed in, or none is), so the change was not made."
+    "description": "Error the person sees on a Jigsmith page when a change their browser sent again, after renewing a sign-in that expired while the page was put away, no longer matches the account it was first sent as (another account signed in, or none is), so the change was not made."
   },
   "server.api.bodylimit.couldNotReadBody": {
     "message": "could not read request body",
@@ -724,7 +724,7 @@
     "description": "API error when creating or renaming a tag to a name that is already used."
   },
   "server.api.connections.confirmRemoval": {
-    "message": "Confirm that you want to remove this connection from Exhibit.",
+    "message": "Confirm that you want to remove this connection from Jigsmith.",
     "description": "API error when the owner has not explicitly confirmed local removal of an unavailable connection."
   },
   "server.api.connections.connectionOrArtifactNotFound": {
@@ -776,7 +776,7 @@
     "description": "Error when the person's sign-in expired while connecting an account."
   },
   "server.api.connections.useDisconnect": {
-    "message": "Exhibit can verify this account again. Refresh Connections and choose Disconnect to remove it.",
+    "message": "Jigsmith can verify this account again. Refresh Connections and choose Disconnect to remove it.",
     "description": "Error when a saved account can now be verified and requires normal disconnection. Connections is the page name and Disconnect is the action in the account details."
   },
   "server.api.connections.reviewChanged": {
@@ -824,7 +824,7 @@
     "description": "Shown as the 'last used' time of a connected account that has not been used."
   },
   "server.api.connectionsPage.interrupted": {
-    "message": "Exhibit couldn’t verify this sign-in. Reopen the artifact and choose Review access to try again, or continue without this account.",
+    "message": "Jigsmith couldn’t verify this sign-in. Reopen the artifact and choose Review access to try again, or continue without this account.",
     "description": "On Connections when a provider returns to an expired browser session or the signed-in person has changed."
   },
   "server.api.connectionsPage.notConnected": {
@@ -873,11 +873,11 @@
   },
   "server.api.gallery.addArtifact": {
     "message": "Add artifact",
-    "description": "Heading of the page for adding a new tool. 'Artifact' is Exhibit's name for a saved tool."
+    "description": "Heading of the page for adding a new tool. 'Artifact' is Jigsmith's name for a saved tool."
   },
-  "server.api.gallery.connectedDataAvailableIsolatedExhibitPreview": {
-    "message": "Connected data is available in the isolated Exhibit preview.",
-    "description": "Error when a tool using connected data is opened outside Exhibit's preview."
+  "server.api.gallery.connectedDataAvailableIsolatedJigsmithPreview": {
+    "message": "Connected data is available in the isolated Jigsmith preview.",
+    "description": "Error when a tool using connected data is opened outside Jigsmith's preview."
   },
   "server.api.gallery.copyLink": {
     "message": "Copy link",
@@ -993,7 +993,7 @@
   },
   "server.api.gallerygrid.emptyGallery": {
     "message": "No artifacts in this gallery.",
-    "description": "Shown when a library page has no tools. 'Artifacts' is Exhibit's name for saved tools."
+    "description": "Shown when a library page has no tools. 'Artifacts' is Jigsmith's name for saved tools."
   },
   "server.api.gallerygrid.invalidGalleryOffset": {
     "message": "Invalid gallery offset",
@@ -1109,13 +1109,13 @@
     "message": "could not unpack {path} from the ZIP",
     "description": "When importing saved data into an artifact from the Stored data panel of its edit page. A file in the assets ZIP cannot be unpacked. {path} is the file’s path in the ZIP. {path} arrives already in quotation marks, with any special characters escaped."
   },
-  "server.api.inference.aiConsentGivenOnlyExhibitItself": {
-    "message": "AI consent is given only in Exhibit itself",
-    "description": "API error: agreeing to let a tool spend your AI allowance can only be done in Exhibit's own pages."
+  "server.api.inference.aiConsentGivenOnlyJigsmithItself": {
+    "message": "AI consent is given only in Jigsmith itself",
+    "description": "API error: agreeing to let a tool spend your AI allowance can only be done in Jigsmith's own pages."
   },
   "server.api.inference.appPageOnly": {
-    "message": "AI requests are accepted only from Exhibit itself.",
-    "description": "Error a tool receives when an AI request does not come from Exhibit's own page."
+    "message": "AI requests are accepted only from Jigsmith itself.",
+    "description": "Error a tool receives when an AI request does not come from Jigsmith's own page."
   },
   "server.api.inference.noConsent": {
     "message": "You have not allowed this artifact to use your AI allowance.",
@@ -1197,9 +1197,9 @@
     "message": "Choose an HTTP or HTTPS link without credentials.",
     "description": "Error when a tool tries to open a link that is not http/https or has a password in it."
   },
-  "server.api.navigation.reopenArtifactThroughExhibitRefreshAccess": {
-    "message": "Reopen this artifact in Exhibit to refresh access.",
-    "description": "Error page when a tool's access expired; open it again from Exhibit."
+  "server.api.navigation.reopenArtifactThroughJigsmithRefreshAccess": {
+    "message": "Reopen this artifact in Jigsmith to refresh access.",
+    "description": "Error page when a tool's access expired; open it again from Jigsmith."
   },
   "server.api.navigation.reopenAsViewer": {
     "message": "Reopen the artifact as the signed-in viewer.",
@@ -1290,8 +1290,8 @@
     "description": "API error: deleting an account requires being signed in."
   },
   "server.api.profile.accountDeletionPending": {
-    "message": "Exhibit deleted your account and library. Exhibit will keep trying to delete your sign-in account. You can sign out now.",
-    "description": "Confirmation after deleting an account: the Exhibit data is gone, and the sign-in account at the provider is still being deleted. 'Gallery' is the person's library."
+    "message": "Jigsmith deleted your account and library. Jigsmith will keep trying to delete your sign-in account. You can sign out now.",
+    "description": "Confirmation after deleting an account: the Jigsmith data is gone, and the sign-in account at the provider is still being deleted. 'Gallery' is the person's library."
   },
   "server.api.profile.artifactCount": {
     "=0": "no artifacts",
@@ -1309,7 +1309,7 @@
     "description": "A limit on connected accounts, shown on Settings. {count} is the number."
   },
   "server.api.profile.externalAccountConnectionsCouldNotAll": {
-    "message": "Exhibit couldn’t revoke all connections. Your account and library remain. Some connections may already be revoked. Ask the administrator to check the server key and provider, and enable any disabled connectors. Then retry deletion.",
+    "message": "Jigsmith couldn’t revoke all connections. Your account and library remain. Some connections may already be revoked. Ask the administrator to check the server key and provider, and enable any disabled connectors. Then retry deletion.",
     "description": "Error when deleting an account: some connected accounts could not be disconnected, so nothing was deleted."
   },
   "server.api.profile.lastAdminDeleteBlocked": {
@@ -1339,7 +1339,7 @@
   },
   "server.api.relay.apiRequestFailed": {
     "message": "The API request failed. Try again later.",
-    "description": "Error a tool receives when its API request through Exhibit failed."
+    "description": "Error a tool receives when its API request through Jigsmith failed."
   },
   "server.api.relay.connectionDailyLimit": {
     "message": "This connection reached its daily request limit.",
@@ -1354,8 +1354,8 @@
     "description": "Error a tool receives when connected accounts are turned off on this instance."
   },
   "server.api.relay.consentRequired": {
-    "message": "This artifact needs permission to send requests through Exhibit.",
-    "description": "Error a tool receives when the person has not allowed it to send API requests through Exhibit (the relay)."
+    "message": "This artifact needs permission to send requests through Jigsmith.",
+    "description": "Error a tool receives when the person has not allowed it to send API requests through Jigsmith (the relay)."
   },
   "server.api.relay.credentialMisuse": {
     "message": "A credential stand-in was used outside its approved origin or position. The request was blocked.",
@@ -1363,11 +1363,11 @@
   },
   "server.api.relay.crossSiteRelayRequestsRefused": {
     "message": "requests from other sites are refused",
-    "description": "API error when an API request through Exhibit came from another site."
+    "description": "API error when an API request through Jigsmith came from another site."
   },
   "server.api.relay.disabled": {
     "message": "Experimental server requests are disabled.",
-    "description": "Error a tool receives when the experimental relay (API requests through Exhibit) is turned off."
+    "description": "Error a tool receives when the experimental relay (API requests through Jigsmith) is turned off."
   },
   "server.api.relay.getHEADRequestsCannotCarryBody": {
     "message": "GET and HEAD requests cannot carry a body",
@@ -1375,36 +1375,36 @@
   },
   "server.api.relay.invalidRelayBodyEncoding": {
     "message": "invalid request body encoding",
-    "description": "Error when an API request through Exhibit has a body that cannot be decoded."
+    "description": "Error when an API request through Jigsmith has a body that cannot be decoded."
   },
   "server.api.relay.invalidRelayURL": {
     "message": "invalid request URL",
-    "description": "Error when an API request through Exhibit has a URL that is not valid."
+    "description": "Error when an API request through Jigsmith has a URL that is not valid."
   },
   "server.api.relay.rateLimited": {
     "one": "Relay request limit reached. Try again in {count} second.",
     "other": "Relay request limit reached. Try again in {count} seconds.",
-    "description": "Error a tool receives when it sent too many API requests through Exhibit. {count} is a number of seconds to wait."
+    "description": "Error a tool receives when it sent too many API requests through Jigsmith. {count} is a number of seconds to wait."
   },
   "server.api.relay.relayHeaderTooLarge": {
     "message": "request header is too large",
-    "description": "Error when an API request through Exhibit has a header that is too large."
+    "description": "Error when an API request through Jigsmith has a header that is too large."
   },
   "server.api.relay.relayRequestExceeds1MiB": {
     "message": "request exceeds 1 MiB",
-    "description": "Error when an API request through Exhibit is over 1 MiB."
+    "description": "Error when an API request through Jigsmith is over 1 MiB."
   },
   "server.api.relay.relayStorageUnavailable": {
     "message": "relay storage is unavailable",
-    "description": "Error when Exhibit cannot read the settings for API requests."
+    "description": "Error when Jigsmith cannot read the settings for API requests."
   },
   "server.api.relay.signUseConnectionsExperimentalRelay": {
     "message": "sign in to use connections and server requests",
-    "description": "API error: connected accounts and API requests through Exhibit require being signed in."
+    "description": "API error: connected accounts and API requests through Jigsmith require being signed in."
   },
   "server.api.relay.tooManyRelayHeaders": {
     "message": "too many request headers",
-    "description": "Error when an API request through Exhibit has too many headers."
+    "description": "Error when an API request through Jigsmith has too many headers."
   },
   "server.api.relay.trueFalse": {
     "message": "{name} must be true or false",
@@ -1412,11 +1412,11 @@
   },
   "server.api.relay.unsupportedRelayMethod": {
     "message": "unsupported request method",
-    "description": "Error when an API request through Exhibit uses an HTTP method that is not forwarded."
+    "description": "Error when an API request through Jigsmith uses an HTTP method that is not forwarded."
   },
-  "server.api.relay.useExhibitConfigureConnectionsRelayAccess": {
-    "message": "use Exhibit to configure connections and server requests",
-    "description": "API error: connections and relay access can only be changed in Exhibit's own pages."
+  "server.api.relay.useJigsmithConfigureConnectionsRelayAccess": {
+    "message": "use Jigsmith to configure connections and server requests",
+    "description": "API error: connections and relay access can only be changed in Jigsmith's own pages."
   },
   "server.api.relay.useHttpsUrl": {
     "message": "Use an HTTPS API URL.",
@@ -1436,7 +1436,7 @@
   },
   "server.api.relayschedules.allowRelayRequestsBeforeSchedulingRefresh": {
     "message": "allow server requests before scheduling a refresh",
-    "description": "API error: allow the tool to send API requests through Exhibit before scheduling a refresh."
+    "description": "API error: allow the tool to send API requests through Jigsmith before scheduling a refresh."
   },
   "server.api.relayschedules.allowanceExceeded": {
     "message": "The limit for scheduled refreshes has been reached.",
@@ -1515,8 +1515,8 @@
     "description": "Heading of the Search tab of the library."
   },
   "server.api.searchgallery.welcome": {
-    "message": "Welcome to Exhibit",
-    "description": "Heading shown in an empty library. 'Exhibit' is the product name."
+    "message": "Welcome to Jigsmith",
+    "description": "Heading shown in an empty library. 'Jigsmith' is the product name."
   },
   "server.api.sharelink.openSharedArtifact": {
     "message": "Open shared artifact",
@@ -1668,7 +1668,7 @@
   },
   "server.api.status.artifactNotFound": {
     "message": "artifact not found",
-    "description": "API error (HTTP 404) when a tool does not exist or is not yours. 'Artifact' is Exhibit's name for a saved tool."
+    "description": "API error (HTTP 404) when a tool does not exist or is not yours. 'Artifact' is Jigsmith's name for a saved tool."
   },
   "server.api.status.connectionAllowanceUnresolved": {
     "message": "connection allowance could not be resolved",
@@ -1684,7 +1684,7 @@
   },
   "server.api.status.experimentalRelayDisabled": {
     "message": "experimental relay is disabled",
-    "description": "API error when the experimental relay (API requests through Exhibit) is turned off."
+    "description": "API error when the experimental relay (API requests through Jigsmith) is turned off."
   },
   "server.api.status.notFound": {
     "message": "not found",
@@ -1884,235 +1884,235 @@
   },
   "server.inference.allowanceUnchecked": {
     "message": "Your AI allowance could not be checked. Try again later.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The person's AI allowance could not be checked."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The person's AI allowance could not be checked."
   },
   "server.inference.allowanceUsed": {
     "message": "You have used this month's AI allowance. It resets on {date}.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Also shown to the person. Their monthly AI allowance is used up. {date} is the reset date, e.g. Jan 1, 2027."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Also shown to the person. Their monthly AI allowance is used up. {date} is the reset date, e.g. Jan 1, 2027."
   },
   "server.inference.answersUnfit": {
     "message": "The AI service returned an answer that did not fit the questions.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI's answer did not fit the questions passed to decide()."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI's answer did not fit the questions passed to decide()."
   },
   "server.inference.boolCriteria": {
     "message": "A bool question's criteria are { true: \"…\", false: \"…\" }.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the expected shape of a yes/no question in decide(). Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Describes the expected shape of a yes/no question in decide(). Keep the code-like part as is."
   },
   "server.inference.busy": {
     "message": "AI is busy. Try again in a moment.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many requests right now."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Too many requests right now."
   },
   "server.inference.choiceCriteria": {
     "message": "A choice question's criteria map between 2 and {count} options to what each means.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A multiple-choice question in decide() needs 2 to {count} options."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A multiple-choice question in decide() needs 2 to {count} options."
   },
   "server.inference.choiceLabel": {
     "message": "Each choice needs a short label and a description.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Each option of a multiple-choice question needs a label and a description."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Each option of a multiple-choice question needs a label and a description."
   },
   "server.inference.criterionTooLong": {
     "message": "A criterion is too long.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. One of a question's criteria is too long."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. One of a question's criteria is too long."
   },
   "server.inference.decideQuestions": {
     "message": "decide() needs 1 to {count} questions.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. decide() needs 1 to {count} questions. Keep 'decide()' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. decide() needs 1 to {count} questions. Keep 'decide()' as is."
   },
   "server.inference.formatMismatch": {
     "message": "The AI answer did not match the requested format.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI's answer did not match the schema the tool asked for."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI's answer did not match the schema the tool asked for."
   },
   "server.inference.guardrailFailed": {
     "message": "The AI request could not be checked, so it was not sent.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The instance's safety screen could not check the request, so it was not sent."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The instance's safety screen could not check the request, so it was not sent."
   },
   "server.inference.guardrailRefused": {
     "message": "This AI request was refused by the instance's usage policy.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The instance's usage policy refused the request."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The instance's usage policy refused the request."
   },
   "server.inference.instanceAllowanceUnchecked": {
     "message": "The AI allowance could not be checked. Try again later.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The instance's AI budget could not be checked."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The instance's AI budget could not be checked."
   },
   "server.inference.instancePaused": {
     "message": "AI is paused on this instance until {date}.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Also shown to the person. AI is paused on the whole instance until {date}, e.g. Jan 1, 2027."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Also shown to the person. AI is paused on the whole instance until {date}, e.g. Jan 1, 2027."
   },
   "server.inference.instructionsLength": {
     "message": "Each question's instructions must be at most {count} characters.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Each question's instructions may be up to {count} characters."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Each question's instructions may be up to {count} characters."
   },
   "server.inference.keyUnreadable": {
     "message": "Your AI key could not be read. Try again later.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The person's saved AI provider key could not be decrypted."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The person's saved AI provider key could not be decrypted."
   },
   "server.inference.kindUnavailable": {
     "message": "This kind of AI call is not available here.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. This kind of AI call is not offered here."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. This kind of AI call is not offered here."
   },
   "server.inference.noAnswer": {
     "message": "The AI did not write an answer.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI produced no answer."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI produced no answer."
   },
   "server.inference.noImages": {
     "message": "The AI here cannot read images. Check available().images before sending one.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI model here cannot read images. Keep 'available().images' as is; it is code."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI model here cannot read images. Keep 'available().images' as is; it is code."
   },
   "server.inference.noKey": {
     "message": "Add your AI key to use AI in this artifact.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Also shown to the person. They need to add their own AI provider key."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Also shown to the person. They need to add their own AI provider key."
   },
   "server.inference.outOfRoom": {
     "message": "The AI ran out of room before it wrote an answer. Try a larger maxTokens.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI hit the length limit before answering. Keep 'maxTokens' as is; it is a parameter name."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI hit the length limit before answering. Keep 'maxTokens' as is; it is a parameter name."
   },
   "server.inference.payload.contentShape": {
     "message": "A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the allowed shape of a message's content. Keep the code-like parts as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Describes the allowed shape of a message's content. Keep the code-like parts as is."
   },
   "server.inference.payload.dataURL": {
     "message": "An image's data must be base64, or a base64 data: URL.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image's data must be base64 text or a base64 data: URL. Keep 'base64' and 'data:' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. An image's data must be base64 text or a base64 data: URL. Keep 'base64' and 'data:' as is."
   },
   "server.inference.payload.dataURLType": {
     "message": "An image's mimeType does not match its data: URL.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image's declared type does not match its data: URL. Keep 'mimeType' and 'data:' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. An image's declared type does not match its data: URL. Keep 'mimeType' and 'data:' as is."
   },
   "server.inference.payload.emptyText": {
     "message": "A message's text cannot be empty.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A message's text is empty."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A message's text is empty."
   },
   "server.inference.payload.imageAnimated": {
     "message": "Animated images are not supported. Send a still image.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Animated images are not accepted."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Animated images are not accepted."
   },
   "server.inference.payload.imageBase64": {
     "message": "An image's data must be base64 and not empty.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image's data is empty or not base64."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. An image's data is empty or not base64."
   },
   "server.inference.payload.imageCount": {
     "message": "complete() takes at most {count} images.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many images. {count} is the maximum. Keep 'complete()' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Too many images. {count} is the maximum. Keep 'complete()' as is."
   },
   "server.inference.payload.imageMalformed": {
     "message": "An image's data is not a valid {mimeType} file.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image file is damaged. {mimeType} is its type, e.g. image/png."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. An image file is damaged. {mimeType} is its type, e.g. image/png."
   },
   "server.inference.payload.imageMislabel": {
     "message": "An image's data is not the {mimeType} its mimeType says.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. An image's data is a different type than declared. {mimeType} is the declared type, e.g. image/png."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. An image's data is a different type than declared. {mimeType} is the declared type, e.g. image/png."
   },
   "server.inference.payload.imagePart": {
     "message": "An image part is { type: 'image', mimeType, data } with base64 data.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the shape of an image part. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Describes the shape of an image part. Keep the code-like part as is."
   },
   "server.inference.payload.imageRole": {
     "message": "Only user messages can contain images.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Only messages with the role 'user' may contain images."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Only messages with the role 'user' may contain images."
   },
   "server.inference.payload.imageSize": {
     "message": "Each image is limited to {size} MB. Make it smaller before sending.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. One image is too large. {size} is the limit in megabytes."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. One image is too large. {size} is the limit in megabytes."
   },
   "server.inference.payload.imageTotal": {
     "message": "complete() images are limited to {size} MB in total. Make them smaller before sending.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The images together are too large. {size} is the limit in megabytes. Keep 'complete()' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The images together are too large. {size} is the limit in megabytes. Keep 'complete()' as is."
   },
   "server.inference.payload.imageType": {
     "message": "Images must be PNG, JPEG or WebP (mimeType image/png, image/jpeg or image/webp).",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The accepted image formats. Keep the format and type names as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The accepted image formats. Keep the format and type names as is."
   },
   "server.inference.payload.lastUser": {
     "message": "The last message must be from the user.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The last message must have the role 'user'."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The last message must have the role 'user'."
   },
   "server.inference.payload.messageCount": {
     "message": "complete() needs 1 to {count} messages.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. complete() needs 1 to {count} messages."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. complete() needs 1 to {count} messages."
   },
   "server.inference.payload.messageShape": {
     "message": "Each message is { role, content }.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the shape of a message. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Describes the shape of a message. Keep the code-like part as is."
   },
   "server.inference.payload.partCount": {
     "message": "A message's content list needs 1 to {count} parts.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A message's content list needs 1 to {count} parts."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A message's content list needs 1 to {count} parts."
   },
   "server.inference.payload.partType": {
     "message": "A content part's type must be \"text\" or \"image\".",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A content part's type must be one of the quoted values. Keep them as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A content part's type must be one of the quoted values. Keep them as is."
   },
   "server.inference.payload.payloadShape": {
     "message": "complete() takes { messages, system?, schema?, maxTokens? }.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes what complete() accepts. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Describes what complete() accepts. Keep the code-like part as is."
   },
   "server.inference.payload.promptAndMessages": {
     "message": "Pass either prompt or messages, not both.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Pass 'prompt' or 'messages', not both. Keep both names as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Pass 'prompt' or 'messages', not both. Keep both names as is."
   },
   "server.inference.payload.role": {
     "message": "Each message's role must be \"user\" or \"assistant\".",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A message's role must be one of the quoted values. Keep them as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A message's role must be one of the quoted values. Keep them as is."
   },
   "server.inference.payload.textPart": {
     "message": "A text part is { type: 'text', text } with non-empty text.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Describes the shape of a text part. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Describes the shape of a text part. Keep the code-like part as is."
   },
   "server.inference.questionNames": {
     "message": "Question names must be identifiers of up to 40 letters, digits and underscores.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Question names in decide() must be identifiers of up to 40 letters, digits and underscores."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Question names in decide() must be identifiers of up to 40 letters, digits and underscores."
   },
   "server.inference.questionObject": {
     "message": "Each question must be an object.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Each question in decide() must be an object."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Each question in decide() must be an object."
   },
   "server.inference.questionType": {
     "message": "Question type must be \"bool\", \"choice\" or \"score\".",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A question's type must be one of the quoted values. Keep them as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A question's type must be one of the quoted values. Keep them as is."
   },
   "server.inference.schemaSize": {
     "message": "A schema is limited to {size} KB.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The JSON schema is too large. {size} is the limit in kilobytes."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The JSON schema is too large. {size} is the limit in kilobytes."
   },
   "server.inference.scoreCriteria": {
     "message": "A score question needs 2 to {count} levels, lowest first.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. A score question needs 2 to {count} levels, from lowest to highest."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. A score question needs 2 to {count} levels, from lowest to highest."
   },
   "server.inference.scoreLevel": {
     "message": "Each score level needs a description.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Each level of a score question needs a description."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Each level of a score question needs a description."
   },
   "server.inference.serviceFailed": {
     "message": "The AI service could not answer this request.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI provider could not answer."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI provider could not answer."
   },
   "server.inference.tooLong": {
     "message": "The AI request took too long and was stopped.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The AI request took too long and was stopped."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The AI request took too long and was stopped."
   },
   "server.inference.tooMany": {
     "message": "Too many AI requests. Try again in a moment.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many AI requests in a short time."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Too many AI requests in a short time."
   },
   "server.inference.tooManyAtOnce": {
     "message": "Too many AI requests at once. Try again in a moment.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. Too many AI requests running at the same time."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. Too many AI requests running at the same time."
   },
   "server.inference.unavailable": {
     "message": "AI is not available right now.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. AI is not available right now."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. AI is not available right now."
   },
   "server.inference.unavailableHere": {
     "message": "AI is not available here.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. AI is not available on this page or for this viewer."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. AI is not available on this page or for this viewer."
   },
   "server.inference.unknownMethod": {
     "message": "Unknown AI method.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The tool called an AI method that does not exist."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The tool called an AI method that does not exist."
   },
   "server.inference.usageNotRecorded": {
     "message": "The AI request stopped: its use could not be recorded.",
-    "description": "Error a tool's code receives from window.exhibit.ai, read by the tool's developer. The request stopped because its cost could not be recorded."
+    "description": "Error a tool's code receives from window.jigsmith.ai, read by the tool's developer. The request stopped because its cost could not be recorded."
   },
   "server.inference.completeTextLimit": {
     "message": "Limit the text in complete() to {limit} KB.",
@@ -2127,11 +2127,11 @@
     "description": "AI validation error. {limit} is the maximum size in KB. Keep decide() as written."
   },
   "server.scanner.warning.noCors": {
-    "message": "mode: 'no-cors' creates an opaque, unreadable response and is deliberately not routed through Exhibit's relay. Remove it to read the API response.",
+    "message": "mode: 'no-cors' creates an opaque, unreadable response and is deliberately not routed through Jigsmith's relay. Remove it to read the API response.",
     "description": "Warning shown when saving a tool whose code uses fetch mode 'no-cors', read by the tool's owner. Keep \"mode: 'no-cors'\" as is."
   },
   "server.scanner.warning.publicCorsProxy": {
-    "message": "This public CORS proxy sends your requests through a third party; Exhibit doesn't need it when its relay is enabled. Fetch the API directly.",
+    "message": "This public CORS proxy sends your requests through a third party; Jigsmith doesn't need it when its relay is enabled. Fetch the API directly.",
     "description": "Warning shown when saving a tool whose code sends requests through a public CORS proxy site."
   },
   "server.scanner.warning.sourceSiteApi": {
@@ -2168,7 +2168,7 @@
   },
   "server.api.actions.modifyEnded": {
     "message": "The Modify session ended.",
-    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the AI agent’s Modify session that asked for the action has closed. Modify is the name of Exhibit’s built-in agent."
+    "description": "API error returned when a tool, or an AI agent, runs one of the tool’s approved actions (changes to its saved data that the owner approved once). Sent when the AI agent’s Modify session that asked for the action has closed. Modify is the name of Jigsmith’s built-in agent."
   },
   "server.api.actions.noActions": {
     "message": "This artifact has no actions.",
@@ -2191,7 +2191,7 @@
     "description": "API error when someone other than the owner asks for a tool’s earlier Home Screen widget versions."
   },
   "server.api.homewidget.ownerConfirms": {
-    "message": "only the owner can confirm compatibility in Exhibit",
+    "message": "only the owner can confirm compatibility in Jigsmith",
     "description": "API error when someone other than the owner confirms that a Home Screen widget still fits the changed tool."
   },
   "server.api.homewidget.positiveVersion": {
@@ -2200,7 +2200,7 @@
   },
   "server.api.homewidget.revisionsRequired": {
     "message": "read the current Home Screen and source revisions before saving",
-    "description": "API error when a save of a tool’s Home Screen widget does not say which widget and tool versions it was based on. The Exhibit app or editor must read them first."
+    "description": "API error when a save of a tool’s Home Screen widget does not say which widget and tool versions it was based on. The Jigsmith app or editor must read them first."
   },
   "server.api.homewidget.timeZone": {
     "message": "use an IANA time zone",
@@ -2208,35 +2208,35 @@
   },
   "server.api.mobile.authorizationExpired": {
     "message": "device authorization expired or revoked",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the device was disconnected or its sign-in expired."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the device was disconnected or its sign-in expired."
   },
   "server.api.mobile.authorizationRequired": {
     "message": "device authorization required",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a request has no device credential."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when a request has no device credential."
   },
   "server.api.mobile.invalidCursor": {
     "message": "invalid cursor",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the app asks for a page of the library that cannot be read."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the app asks for a page of the library that cannot be read."
   },
   "server.api.mobile.nativeTokenRequired": {
     "message": "native token request required",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the sign-in request did not come from the app itself."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the sign-in request did not come from the app itself."
   },
   "server.api.mobile.needsOrigin": {
     "message": "mobile sign-in requires a configured HTTPS app origin",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server operator has not set up an HTTPS address."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the server operator has not set up an HTTPS address."
   },
   "server.api.mobile.pairLater": {
     "message": "try pairing later",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when too many pairing attempts were made."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when too many pairing attempts were made."
   },
   "server.api.mobile.scopeDenied": {
     "message": "credential scope denied",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the device credential does not cover the request."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the device credential does not cover the request."
   },
   "server.api.mobile.serverOwner": {
     "message": "Server owner",
-    "description": "Name shown for the account when an Exhibit server has no sign-in, so its single owner has no account name; e.g. on the page connecting the iPhone app."
+    "description": "Name shown for the account when a Jigsmith server has no sign-in, so its single owner has no account name; e.g. on the page connecting the iPhone app."
   },
   "server.api.mobile.signInDevices": {
     "message": "sign in to manage devices",
@@ -2244,43 +2244,43 @@
   },
   "server.api.mobile.unavailable": {
     "message": "service temporarily unavailable",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent on an unexpected server problem."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent on an unexpected server problem."
   },
   "server.api.mobile.wrongClient": {
     "message": "incorrect client or server",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the sign-in request is for a different app or server."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the sign-in request is for a different app or server."
   },
   "server.api.mobile.wrongRoute": {
     "message": "credential not valid on this route",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when an app credential is used on a route it may not use."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when an app credential is used on a route it may not use."
   },
   "server.api.mobileagent.checkChat": {
     "message": "check this conversation before sending another message",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the previous message may still be in progress."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the previous message may still be in progress."
   },
   "server.api.mobileagent.checkQuestion": {
     "message": "check the question before trying again",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether an answer to the AI agent’s question was received."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the server cannot tell whether an answer to the AI agent’s question was received."
   },
   "server.api.mobileagent.checkStop": {
     "message": "check this conversation before trying to stop it again",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether the AI agent stopped."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the server cannot tell whether the AI agent stopped."
   },
   "server.api.mobileagent.ended": {
     "message": "conversation ended",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the AI agent conversation ended while sending."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the AI agent conversation ended while sending."
   },
   "server.api.mobileagent.notActive": {
     "message": "conversation is no longer active on this device",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the app’s AI agent conversation was closed."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the app’s AI agent conversation was closed."
   },
   "server.api.mobileagent.unconfirmed": {
     "message": "could not confirm the message, check the conversation before trying again",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when the server cannot tell whether the message reached the AI agent."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when the server cannot tell whether the message reached the AI agent."
   },
   "server.api.mobileagent.uniqueRequest": {
     "message": "use a unique request identifier",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a message reuses an identifier."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when a message reuses an identifier."
   },
   "server.api.mobileconsent.expired": {
     "message": "consent expired, start again",
@@ -2300,7 +2300,7 @@
   },
   "server.api.mobileconsent.title": {
     "message": "Connect a device",
-    "description": "Heading of the page where the Exhibit iPhone or iPad app asks to connect to the account."
+    "description": "Heading of the page where the Jigsmith iPhone or iPad app asks to connect to the account."
   },
   "server.api.mobileconsent.wait": {
     "message": "wait before requesting another code",
@@ -2308,15 +2308,15 @@
   },
   "server.api.mobilehome.needsRepair": {
     "message": "this widget needs repair or a newer server",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a Home Screen widget’s definition cannot be used."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when a Home Screen widget’s definition cannot be used."
   },
   "server.api.mobilehome.reviewFirst": {
     "message": "review this widget before approving it",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a Home Screen widget is approved before its review was shown."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when a Home Screen widget is approved before its review was shown."
   },
   "server.api.mobilehome.tooManyActions": {
     "message": "too many actions, refresh shortly",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when a Home Screen widget makes changes too quickly."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when a Home Screen widget makes changes too quickly."
   },
   "server.api.mobilehome.unavailableTitle": {
     "message": "Widget unavailable",
@@ -2324,7 +2324,7 @@
   },
   "server.api.mobileschedules.unavailable": {
     "message": "schedules unavailable",
-    "description": "API error returned to the Exhibit iPhone and iPad app. Sent when scheduled data refreshes are turned off on this server."
+    "description": "API error returned to the Jigsmith iPhone and iPad app. Sent when scheduled data refreshes are turned off on this server."
   },
   "server.homewidget.starter.checklist": {
     "message": "Checklist",
@@ -2392,7 +2392,7 @@
   },
   "server.api.artifactAgent.alreadyThemed": {
     "message": "This artifact already supports themes.",
-    "description": "API error when someone asks the agent to add theme support to a tool that already has it. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+    "description": "API error when someone asks the agent to add theme support to a tool that already has it. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
   "server.api.libraryLook.invalidForm": {
     "message": "invalid form",
@@ -2400,39 +2400,39 @@
   },
   "server.api.libraryLook.setByOwner": {
     "message": "only the library owner can set the look",
-    "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+    "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Jigsmith’s pages and compatible tools; “look” is the field name."
   },
-  "server.api.libraryLook.setInExhibit": {
-    "message": "Change the library theme in Exhibit.",
-    "description": "API error: the library’s theme can only be changed from Exhibit’s own pages, such as Settings or the agent’s theme card. A theme restyles Exhibit’s pages and compatible tools."
+  "server.api.libraryLook.setInJigsmith": {
+    "message": "Change the library theme in Jigsmith.",
+    "description": "API error: the library’s theme can only be changed from Jigsmith’s own pages, such as Settings or the agent’s theme card. A theme restyles Jigsmith’s pages and compatible tools."
   },
   "server.api.themes.folio": {
     "message": "Folio",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Folio (a book’s leaf): warm paper colors and ink, with a serif display font."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Folio (a book’s leaf): warm paper colors and ink, with a serif display font."
   },
   "server.api.themes.grove": {
     "message": "Grove",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Grove (a small wood): botanical greens."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Grove (a small wood): botanical greens."
   },
   "server.api.themes.iris": {
     "message": "Iris",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Iris (the flower): violet accents."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Iris (the flower): violet accents."
   },
   "server.api.themes.kiln": {
     "message": "Kiln",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Kiln (a pottery oven): terracotta accents."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Kiln (a pottery oven): terracotta accents."
   },
   "server.api.themes.nightshade": {
     "message": "Nightshade",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Nightshade (a plant with dark berries): berry and lilac colors, with pink, lavender and cyan in dark mode."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Nightshade (a plant with dark berries): berry and lilac colors, with pink, lavender and cyan in dark mode."
   },
   "server.api.themes.studio": {
     "message": "Studio",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Studio (an artist’s workroom): cool neutrals with blue accents."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Studio (an artist’s workroom): cool neutrals with blue accents."
   },
   "server.api.themes.tide": {
     "message": "Tide",
-    "description": "Name of a color theme for Exhibit’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Tide (the sea’s rise and fall): coastal blue-greens."
+    "description": "Name of a color theme for Jigsmith’s pages and compatible tools, shown on its swatch in the theme picker on Settings and on a tool’s settings page. The themes are named after an object or place that suggests their colors; a translation may keep the English name if no equivalent fits. Tide (the sea’s rise and fall): coastal blue-greens."
   },
   "server.api.login.headlineApps": {
     "message": "A space for<br> <em>your</em> apps",

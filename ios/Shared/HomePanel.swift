@@ -30,7 +30,7 @@ struct WidgetMark: View {
     let side: CGFloat
 
     var body: some View {
-        let mark = Image(.exhibitLogo).resizable()
+        let mark = Image(.jigsmithLogo).resizable()
         Group {
             if mode == .fullColor {
                 mark
@@ -75,7 +75,7 @@ struct HomePanel: View {
             }
             VStack(alignment: .leading, spacing: 5) {
                 heading
-                Text("This layout doesn’t fit. Show fewer items in Exhibit.")
+                Text("This layout doesn’t fit. Show fewer items in Jigsmith.")
                     .font(.caption)
             }
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -94,7 +94,7 @@ struct HomePanel: View {
         return VStack(alignment: .leading, spacing: spacing) {
             heading.dynamicTypeSize(...statusSize)
             if value.status == .repair {
-                Label("Check saved data in Exhibit", systemImage: "wrench.and.screwdriver")
+                Label("Check saved data in Jigsmith", systemImage: "wrench.and.screwdriver")
                     .font(.callout)
             } else if items.isEmpty {
                 Text(verbatim: value.empty).font(.callout).lineLimit(size.isTall ? 6 : 3)
@@ -142,9 +142,9 @@ struct HomePanel: View {
             if size != .small || (notice == nil && !stale && value.source?.failed != true) {
                 let title = Text(verbatim: value.title).font(.subheadline.weight(.semibold))
                     .lineLimit(size.isTall ? 2 : 1)
-                if let binding, size != .small, let url = ExhibitHome.route(binding).url {
+                if let binding, size != .small, let url = JigsmithHome.route(binding).url {
                     Link(destination: url) { title }
-                        .accessibilityHint("Open this artifact in Exhibit")
+                        .accessibilityHint("Open this artifact in Jigsmith")
                 } else { title }
             }
             if let notice {
@@ -298,7 +298,7 @@ private struct HomeAction: View {
     var row: String?
 
     @ViewBuilder var body: some View {
-        if let id = context.binding, ExhibitHome.useAppControls, let url = ExhibitRoute.binding(id, .tool).url {
+        if let id = context.binding, JigsmithHome.useAppControls, let url = JigsmithRoute.binding(id, .tool).url {
             Link(destination: url) {
                 HStack(spacing: 4) {
                     if control.op == .setBoolean { rowLabel } else { title }
@@ -306,7 +306,7 @@ private struct HomeAction: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 44)
             }
-            .accessibilityHint("Open Exhibit to choose and confirm a change.")
+            .accessibilityHint("Open Jigsmith to choose and confirm a change.")
         } else if control.op == .setBoolean {
             toggle.toggleStyle(.button).buttonStyle(.plain)
         } else if mode != .fullColor {

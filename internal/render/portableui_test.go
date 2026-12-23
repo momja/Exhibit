@@ -14,14 +14,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 )
 
 const (
-	portableMarkedBody   = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.author{color:blue}</style></head><body><section class="exhibit-ui-v1"><h1>Reading</h1></section></body></html>`
-	portableMarkedWidget = `<html><head></head><body><figure class="exhibit-ui-v1"><span>42</span></figure></body></html>`
+	portableMarkedBody   = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.author{color:blue}</style></head><body><section class="jigsmith-ui-v1"><h1>Reading</h1></section></body></html>`
+	portableMarkedWidget = `<html><head></head><body><figure class="jigsmith-ui-v1"><span>42</span></figure></body></html>`
 )
 
 // newPortableFixture builds a renderer holding one artifact with marked
@@ -93,7 +93,7 @@ func TestPortableLiveRenderResolvesArtifactThenLibraryThenFolio(t *testing.T) {
 		if !strings.Contains(body, tc.want) {
 			t.Errorf("%s: live doc lacks %s:\n%s", tc.name, tc.want, body)
 		}
-		if !strings.Contains(body, "data-exhibit-ui=\"v1\"") {
+		if !strings.Contains(body, "data-jigsmith-ui=\"v1\"") {
 			t.Errorf("%s: live doc lacks the portable style element", tc.name)
 		}
 		if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
@@ -113,7 +113,7 @@ func TestPortableStyleSitsAheadOfPreambleAndAuthorStyles(t *testing.T) {
 	if !strings.HasPrefix(body, "<!DOCTYPE html>") {
 		t.Fatalf("doctype must stay first:\n%s", body)
 	}
-	styleAt := strings.Index(body, "data-exhibit-ui")
+	styleAt := strings.Index(body, "data-jigsmith-ui")
 	firstScriptAt := strings.Index(body, "<script")
 	authorAt := strings.Index(body, ".author{color:blue}")
 	if styleAt < 0 || firstScriptAt < 0 || authorAt < 0 {
@@ -133,7 +133,7 @@ func TestPortableUnmarkedLiveRenderAddsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := serve(t, rd, "abc")
-	if strings.Contains(body, "data-exhibit-ui") {
+	if strings.Contains(body, "data-jigsmith-ui") {
 		t.Fatalf("unmarked doc must not gain a style element:\n%s", body)
 	}
 	if !strings.Contains(body, "window.parent.postMessage") {

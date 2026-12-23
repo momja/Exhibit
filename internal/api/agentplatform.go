@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Platform mode: the instance supplies the agent credential (av-siqf).

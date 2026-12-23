@@ -42,8 +42,8 @@ async function importFile(kind, file, button, input, status) {
     if (kind === 'state') {
       await notifyStateImported();
     } else {
-      document.body.dispatchEvent(new Event('exhibit:assets-imported'));
-      document.body.dispatchEvent(new Event('exhibit:assets-changed'));
+      document.body.dispatchEvent(new Event('jigsmith:assets-imported'));
+      document.body.dispatchEvent(new Event('jigsmith:assets-changed'));
     }
   } catch (error) {
     status.textContent = msg(kind === 'state' ? 'storageImport.failedState' : 'storageImport.failedAssets', {

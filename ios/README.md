@@ -1,13 +1,13 @@
-# Exhibit on iPhone and iPad
+# Jigsmith on iPhone and iPad
 
-Exhibit connects to your existing library. A Home Screen widget reads the
+Jigsmith connects to your existing library. A Home Screen widget reads the
 same saved data as its tool in the browser. Use **Settings** in the app to
 check which account you’re using. For a local build see the
 [Simulator guide](Testing.md) and [signing and release checks](Release.md).
 
 ## Connect to your library
 
-1. Tap **Sign in to Exhibit**. Continue in the system browser.
+1. Tap **Sign in to Jigsmith**. Continue in the system browser.
 2. Check the account, device and permissions before connecting. If you
    need a different account, cancel, open **Advanced**, turn on **Use
    another account** and sign in again.
@@ -20,8 +20,8 @@ check which account you’re using. For a local build see the
 Open **Advanced** and turn on **Use a self-hosted server**. In builds
 that only support self-hosting, **Advanced** goes straight to the address
 field. Enter the HTTPS site root, leaving out paths, queries and fragments.
-Tap **Sign in to Exhibit**. For a site on your local network, allow Local
-Network access when iOS asks. Exhibit doesn’t scan for servers.
+Tap **Sign in to Jigsmith**. For a site on your local network, allow Local
+Network access when iOS asks. Jigsmith doesn’t scan for servers.
 
 Expand **Connection details** on the confirmation page to verify the
 address. On a server without login, ask the operator for a short-lived
@@ -32,7 +32,7 @@ code. After you sign in, **Settings** shows your self-hosted address.
 
 - **With chat** use **+** in the Library. Try “Make me a water tracker with
   a goal of eight glasses and a one-tap button. Show today on my Home
-  Screen.” Read the sharing notice before **Allow and send**. Exhibit
+  Screen.” Read the sharing notice before **Allow and send**. Jigsmith
   may send your chat, tool and saved data to its AI provider. Charges may
   apply. **Hide** leaves a running turn alone. Use **Stop** to interrupt it.
 - **Without an AI key** use **+** → **Choose a template**. Choose Water,
@@ -60,7 +60,7 @@ code. After you sign in, **Settings** shows your self-hosted address.
    data are visible to other users. Tapping **Allow on this device** lets
    this device request those values and actions.
 3. Touch and hold an empty area on the Home Screen. Use **Edit** → **Add
-   Widget**, or **+** on earlier versions. Search for Exhibit and swipe left
+   Widget**, or **+** on earlier versions. Search for Jigsmith and swipe left
    to the size you want. Tap **Add Widget**. Tap the new placement while
    arranging icons, or hold it later and choose **Edit Widget**. Tap **Choose**
    next to Tool. Match the eight-character code under **Allowed on this
@@ -72,7 +72,7 @@ code. After you sign in, **Settings** shows your self-hosted address.
    on iPhone. Both use the same extra-large layout. Select **Portrait layout**
    under **Extra large** to check the tall version on current devices.
 4. Tap the background to open the tool. Sign in to the same account in
-   the browser if prompted. Exhibit checks the current browser
+   the browser if prompted. Jigsmith checks the current browser
    account and device before redirecting to the tool. A control performs
    just its displayed action. Some changes require unlocking. With
    VoiceOver, follow [the confirmation steps](#using-voiceover).
@@ -89,7 +89,7 @@ may remain until reloaded. A signed-in phone can display sensitive material.
 
 ## Using VoiceOver
 
-Activate a control marked with an arrow to open the tool in Exhibit.
+Activate a control marked with an arrow to open the tool in Jigsmith.
 Under **Widget controls**, choose a size if the choices differ by size.
 Select the change, listen to its name, then choose **Save change** or
 **Cancel**. Check the updated value. Controls in the separate **Home
@@ -97,8 +97,8 @@ Screen** preview only simulate changes. To open the full tool, choose
 **Open tool in browser**.
 
 If you just turned VoiceOver on, an old control may refresh without
-saving. Activate the refreshed link, or open the tool in Exhibit.
-If you just turned VoiceOver off, an arrow may still open Exhibit once
+saving. Activate the refreshed link, or open the tool in Jigsmith.
+If you just turned VoiceOver off, an arrow may still open Jigsmith once
 before the ordinary controls return.
 
 ## Change or undo a widget
@@ -126,7 +126,7 @@ successful save or a failed attempt. The widget shows the local date and
 time of a confirmed save. With multiple sources it shows the oldest one.
 A refresh failure keeps that time and the last saved values visible.
 **Manage sources on the web** opens
-the controls in Exhibit. **Stop schedule** stops that job for your account
+the controls in Jigsmith. **Stop schedule** stops that job for your account
 and keeps saved values. A widget cannot contact a provider, run an agent,
 send a message or make purchases. Use the full tool for external actions.
 
@@ -148,7 +148,7 @@ send a message or make purchases. Use the full tool for external actions.
   preview and review the access rules again. If the tool disappeared,
   refresh the Library and check sharing with the owner.
 - **This layout doesn’t fit.** Try a larger widget or open the tool in
-  Exhibit. Use **Modify** to ask for fewer items in that size. For a
+  Jigsmith. Use **Modify** to ask for fewer items in that size. For a
   checklist, try showing just the next task in the small widget. Check
   the new layout in the preview before returning to the Home Screen.
 - **The control or value looks wrong.** Open the tool, use **Refresh
@@ -223,8 +223,8 @@ and [networking](https://developer.apple.com/documentation/widgetkit/making-netw
 
 ## For developers
 
-Open `Exhibit.xcodeproj` with Xcode and run **Exhibit** on an iOS 17 or
-newer simulator. The shared scheme builds the embedded **ExhibitWidgets**
+Open `Jigsmith.xcodeproj` with Xcode and run **Jigsmith** on an iOS 17 or
+newer simulator. The shared scheme builds the embedded **JigsmithWidgets**
 extension and has a test plan for the model and UI suites.
 
 The project is checked in. Changing file membership requires
@@ -234,7 +234,7 @@ Build products, simulator captures and test results belong outside the checkout.
 The icon and logo are compiled from `internal/api/logo.svg`. Paper, ink and
 panel colors follow `web/gallery/tokens.css`.
 
-Override `EXHIBIT_BUNDLE_ID`, `EXHIBIT_APP_GROUP` and `DEVELOPMENT_TEAM`
+Override `JIGSMITH_BUNDLE_ID`, `JIGSMITH_APP_GROUP` and `DEVELOPMENT_TEAM`
 in the ignored `ios/Local.xcconfig` or in a build invocation. Register a
 separate extension ID ending in `.Widgets`. Both profiles need the same App
 Group and the shared `.widgets` Keychain group. Only the app gets the
@@ -244,9 +244,9 @@ profile. Keep credentials and provisioning files out of source control.
 ### Default sign-in website
 
 In GitHub, open **Settings → Secrets and variables → Actions → New
-repository secret**. Name it `EXHIBIT_WEBSITE_URL` and enter the HTTPS
-origin of the [mobile-enabled Exhibit server](../docs/mobile.md), such
-as `https://exhibit.example.org`. An explicit port is fine. Use the app
+repository secret**. Name it `JIGSMITH_WEBSITE_URL` and enter the HTTPS
+origin of the [mobile-enabled Jigsmith server](../docs/mobile.md), such
+as `https://jigsmith.example.org`. An explicit port is fine. Use the app
 website, leaving out credentials, paths, queries, fragments and tokens.
 The sign-in screen keeps this address out of view. iOS can show the
 domain during browser authentication, and anyone with the installed app
@@ -254,8 +254,8 @@ or the download can read the URL from its Info.plist.
 
 Run **Actions → iOS → Run workflow** on a trusted branch. Only manual
 runs read the secret. Select the Release Simulator app option to keep
-the `Exhibit-Simulator` download for seven days. Extract the ZIP and drag
-`Exhibit.app` onto a running Simulator. The device archive is unsigned.
+the `Jigsmith-Simulator` download for seven days. Extract the ZIP and drag
+`Jigsmith.app` onto a running Simulator. The device archive is unsigned.
 This workflow does not publish an app or deploy the server.
 
 With the secret unset, **Advanced** offers self-hosted sign-in only.

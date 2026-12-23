@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 )
 
 // newWidgetRenderer builds a Renderer holding one artifact that has both a body

@@ -1,5 +1,5 @@
 // Package inference is the shared core every artifact AI call goes through
-// (Exh-hwjg). An artifact calls window.exhibit.ai.complete() or decide(); the
+// (Exh-hwjg). An artifact calls window.jigsmith.ai.complete() or decide(); the
 // host frame posts the call to POST /api/artifacts/:id/inference; the handler
 // resolves who is asking and hands this package a Call. Everything after that
 // is here, in one order, for every kind:
@@ -31,8 +31,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Kind is one family of call.
@@ -164,7 +164,7 @@ type Availability struct {
 	// Images is whether complete() accepts image parts for this viewer: the
 	// chat model reads images, and no text-only guardrail screens the call.
 	Images bool `json:"images"`
-	// Payer is "platform" (the viewer's Exhibit allowance), "own_key" (their
+	// Payer is "platform" (the viewer's Jigsmith allowance), "own_key" (their
 	// stored agent key) or "" when nothing is available.
 	Payer string `json:"payer,omitempty"`
 	// Reason explains an empty availability: "disabled", "no_key" or

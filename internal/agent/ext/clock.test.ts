@@ -29,7 +29,7 @@ describe("describeNow", () => {
 
 describe("get_current_time", () => {
 	it("reads the zone the service wrote", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "exhibit-clock-"));
+		const dir = mkdtempSync(join(tmpdir(), "jigsmith-clock-"));
 		try {
 			const file = join(dir, "timezone");
 			let tool: any;

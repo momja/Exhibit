@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,7 +69,7 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 	b.wait(`!!window.releaseGrant`)
 	b.run(chromedp.Click(chromedp.CSS("#pip-more")), chromedp.Click(chromedp.CSS("#review-access-open")))
 	b.wait(`!!window.releaseReview`)
-	ask := chromedp.Poll[chromedp.Void](`(window.exhibit.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code), true)`, frame)
+	ask := chromedp.Poll[chromedp.Void](`(window.jigsmith.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code), true)`, frame)
 	b.run(ask)
 	waitInArtifactFrame(t, b.ctx, `window.aiError === 'not_approved'`)
 	// A new site is reported only once per document. Hold that report
@@ -97,7 +97,7 @@ func TestMCPManualReviewPromptTimingBrowser(t *testing.T) {
 }
 
 // Dropping a private review during an outage must not move its decisions
-// into the runtime prompts when the artifact can reach Exhibit again.
+// into the runtime prompts when the artifact can reach Jigsmith again.
 func TestMCPReviewOutageBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	enableCalendarConnections(ro)
@@ -152,7 +152,7 @@ func TestMCPStaleRuntimeApprovalBrowser(t *testing.T) {
 	for _, item := range []struct {
 		kind, action, button, status string
 	}{
-		{"ai", `window.exhibit.ai.complete({prompt:"Summarize"})`, "#ai-allow", "#ai-modal [data-permission-status]"},
+		{"ai", `window.jigsmith.ai.complete({prompt:"Summarize"})`, "#ai-allow", "#ai-modal [data-permission-status]"},
 		{"relay", fmt.Sprintf("fetch(%q).then(r=>r.text())", upstream.URL+"/events"), "[data-relay-host-target=allow]", "[data-relay-host-target=error]"},
 	} {
 		body := `<p>Morning briefing</p><script>` + item.action + `.then(v=>document.body.dataset.result=v).catch(()=>{});</script>`
@@ -220,7 +220,7 @@ func TestMCPSetupChangeDuringLookupBrowser(t *testing.T) {
 	}`)
 	b.run(chromedp.Poll[chromedp.Void](`(
 		meetings().catch(() => window.relayRefused = true),
-		window.exhibit.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code),
+		window.jigsmith.ai.complete({prompt:'Summarize'}).catch(e => window.aiError = e.code),
 		true)`, frame))
 	b.wait(`window.relayPending && window.aiPending`)
 	// Queue a second site behind the first, then report a third after the
@@ -238,7 +238,7 @@ func TestMCPSetupChangeDuringLookupBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("#net-once")))
 	b.wait(`!document.getElementById('net-modal').open`)
 	report("https://new.example.test")
-	b.run(chromedp.Poll[chromedp.Void](`(window.exhibit.ai.available().then(v => window.unavailable = !v.complete), true)`, frame))
+	b.run(chromedp.Poll[chromedp.Void](`(window.jigsmith.ai.available().then(v => window.unavailable = !v.complete), true)`, frame))
 	waitInArtifactFrame(t, b.ctx, `window.unavailable`)
 	b.check(`!document.getElementById('net-modal').open`)
 	b.eval(`window.releaseReads()`)

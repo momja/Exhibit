@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/actions"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/actions"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Only this projection goes to Pi. Stored approval and current usability can

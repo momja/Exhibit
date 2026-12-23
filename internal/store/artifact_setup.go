@@ -10,7 +10,7 @@ import (
 	"maps"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 var ErrSetupConflict = errors.New("artifact setup or access changed")

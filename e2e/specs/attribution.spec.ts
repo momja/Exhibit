@@ -3,7 +3,7 @@ import type { Page, Frame } from '@playwright/test';
 import { renderOrigin } from '../environment';
 import { mkdir, writeFile } from 'node:fs/promises';
 
-const evidence = process.env.EXHIBIT_ATTRIBUTION_EVIDENCE || '/tmp/exhibit-review/banner/r2';
+const evidence = process.env.JIGSMITH_ATTRIBUTION_EVIDENCE || '/tmp/jigsmith-review/banner/r2';
 // On macOS WebKit, Tab can skip links and buttons. Option-Tab includes
 // them in normal keyboard order without changing the user's preferences.
 function traversal(browser: string) {
@@ -44,10 +44,10 @@ test('attribution viewport, theme, keyboard, hostile code and embed behavior', a
   await expect(tool.getByRole('button')).toBeVisible();
   // WebKit can restore focus inside the tool on reload. The bar must never
   // acquire it automatically; explicitly start a keyboard traversal at the link.
-  await expect(page.getByRole('link',{name:'made with exhibit'})).not.toBeFocused();
-  await expect(page.getByRole('link',{name:'made with exhibit'})).toHaveCSS('text-decoration-line','underline');
-  await page.getByRole('link',{name:'made with exhibit'}).focus();
-  await expect(page.getByRole('link',{name:'made with exhibit'})).toBeFocused();
+  await expect(page.getByRole('link',{name:'made with jigsmith'})).not.toBeFocused();
+  await expect(page.getByRole('link',{name:'made with jigsmith'})).toHaveCSS('text-decoration-line','underline');
+  await page.getByRole('link',{name:'made with jigsmith'}).focus();
+  await expect(page.getByRole('link',{name:'made with jigsmith'})).toBeFocused();
   await page.screenshot({path:`${evidence}/${info.project.name}-focus-${width}-${colorScheme}.png`});
   await page.keyboard.press(tab.forward);
   await expect(tool.getByRole('button')).toBeFocused();
@@ -63,14 +63,14 @@ test('attribution viewport, theme, keyboard, hostile code and embed behavior', a
   measurements.push({width,colorScheme,csp,geometry});
  }
  // No network request to the product is needed to measure navigation.
- await page.route('https://exhibit.dizzard.net/**',route=>route.fulfill({contentType:'text/html',body:'<title>Product destination</title>'}));
- await page.getByRole('link',{name:'made with exhibit'}).click();
- await expect(page).toHaveURL('https://exhibit.dizzard.net/');
+ await page.route('https://app.jigsmith.io/**',route=>route.fulfill({contentType:'text/html',body:'<title>Product destination</title>'}));
+ await page.getByRole('link',{name:'made with jigsmith'}).click();
+ await expect(page).toHaveURL('https://app.jigsmith.io/');
  await page.goto('about:blank');
  await page.goto('http://127.0.0.1:18382/?src='+encodeURIComponent(url));
  const embedURL=page.url();
  const shareFrame=page.frameLocator('iframe');
- const inert=shareFrame.locator('#exhibit-attribution');
+ const inert=shareFrame.locator('#jigsmith-attribution');
  await expect(inert).not.toHaveAttribute('href');
  await expect(inert).toHaveCSS('text-decoration-line','none');
  await inert.click(); expect(page.url()).toBe(embedURL);
@@ -111,8 +111,8 @@ test('native framed anchors under the actual share CSP sandbox',async({page,api,
  const csp=headers['content-security-policy'];
  expect(csp).toContain('sandbox allow-scripts allow-forms');
  expect(csp).not.toContain('frame-src');
- await page.route(`${renderOrigin}/native-anchor`,r=>r.fulfill({headers:{'content-security-policy':csp,'content-type':'text/html'},body:`<a href="https://exhibit.dizzard.net/native" target="_blank">popup</a><a href="https://exhibit.dizzard.net/native" target="_top">top</a><a href="https://exhibit.dizzard.net/native">self</a>`}));
- await page.route('https://exhibit.dizzard.net/**',r=>r.fulfill({contentType:'text/html',body:'<title>Native destination</title>'}));
+ await page.route(`${renderOrigin}/native-anchor`,r=>r.fulfill({headers:{'content-security-policy':csp,'content-type':'text/html'},body:`<a href="https://app.jigsmith.io/native" target="_blank">popup</a><a href="https://app.jigsmith.io/native" target="_top">top</a><a href="https://app.jigsmith.io/native">self</a>`}));
+ await page.route('https://app.jigsmith.io/**',r=>r.fulfill({contentType:'text/html',body:'<title>Native destination</title>'}));
  const messages:string[]=[];page.on('console',msg=>messages.push(msg.text()));
  await page.goto('http://127.0.0.1:18382/?src='+encodeURIComponent(renderOrigin+'/native-anchor'));
  const embedURL=page.url();
@@ -122,7 +122,7 @@ test('native framed anchors under the actual share CSP sandbox',async({page,api,
  await frame.getByText('top',{exact:true}).click();
  expect(page.url()).toBe(embedURL);
  await frame.getByText('self',{exact:true}).click();
- await expect.poll(async()=>(await childFrame(page)).url()).toBe('https://exhibit.dizzard.net/native');
+ await expect.poll(async()=>(await childFrame(page)).url()).toBe('https://app.jigsmith.io/native');
  await writeFile(`${evidence}/${info.project.name}-native-anchors.json`,JSON.stringify({csp,messages,popup:'blocked',top:'blocked',self:'navigated child',decision:'inert framed attribution avoids replacing the embedded tool'},null,2));
 });
 
@@ -151,12 +151,12 @@ test('initial keyboard input, autofocus and accessible return to attribution',as
    await expect(tool.locator('input')).toBeFocused();
    // Reverse traversal reaches the parent link, then forward returns to the tool.
    await page.keyboard.press(tab.back);
-   await expect(page.locator('#exhibit-attribution')).toBeFocused();
+   await expect(page.locator('#jigsmith-attribution')).toBeFocused();
    await page.keyboard.press(tab.forward);
    await expect(tool.locator('input')).toBeFocused();
    await page.keyboard.press(tab.back);
    await tool.goto('about:blank');
-   await expect(page.locator('#exhibit-attribution')).toBeFocused();
+   await expect(page.locator('#jigsmith-attribution')).toBeFocused();
   }
  }
  await writeFile(`${evidence}/${info.project.name}-initial-focus.json`,JSON.stringify(results,null,2));
@@ -198,9 +198,9 @@ test('scroll-heavy tool and light narrow/short embeds remain usable',async({page
   await page.goto('http://127.0.0.1:18382/?src='+encodeURIComponent(url));
   const outer=page.locator('iframe'); await outer.evaluate((el,h)=>el.style.height=`${h}px`,height);
   const shareFrame=(await childFrame(page));
-  await expect(shareFrame.locator('#exhibit-attribution')).not.toHaveAttribute('href');
-  await shareFrame.locator('#exhibit-attribution').evaluate(el=>(el as HTMLElement).focus());
-  await expect(shareFrame.locator('#exhibit-attribution')).not.toBeFocused();
+  await expect(shareFrame.locator('#jigsmith-attribution')).not.toHaveAttribute('href');
+  await shareFrame.locator('#jigsmith-attribution').evaluate(el=>(el as HTMLElement).focus());
+  await expect(shareFrame.locator('#jigsmith-attribution')).not.toBeFocused();
   const child=(await childFrame(await childFrame(page)));
   expect(await child.evaluate(()=>innerHeight)).toBe(height-36);
   await child.getByRole('button').click(); await expect(child.getByRole('button')).toHaveText('Done');
@@ -267,7 +267,7 @@ test('unapproved public shares retain the tool when links are refused and have n
  await expect.poll(()=>clicks).toContain('external-default:true');
  expect(tool.url()).toBe('about:srcdoc');
  await expect(tool.getByRole('heading',{name:'Details reached'})).toBeVisible();
- await expect(page.locator('#exhibit-attribution')).toBeVisible();
+ await expect(page.locator('#jigsmith-attribution')).toBeVisible();
  await writeFile(`${evidence}/${info.project.name}-hostless.json`,JSON.stringify({devices,fragment:'child scrolled to target without leaving srcdoc',external:'unapproved HTTP(S) click refused locally without losing the tool',externalURL:tool.url()},null,2));
 });
 
@@ -429,15 +429,15 @@ test('public navigation rejects forged source and unsafe destinations',async({pa
  const url=`${renderOrigin}/s/${share.id}`;const results=[];
  for(const destination of ['javascript:alert(1)','data:text/html,bad','https://user:password@example.test/path']){
   await page.goto(url);const tool=await childFrame(page);
-  await tool.locator('#send').evaluate((el,url)=>el.addEventListener('click',()=>parent.postMessage({exhibitPublicNavigate:true,url},'*')),destination);
+  await tool.locator('#send').evaluate((el,url)=>el.addEventListener('click',()=>parent.postMessage({jigsmithPublicNavigate:true,url},'*')),destination);
   await tool.locator('#send').click();
   await page.waitForTimeout(100);expect(page.url()).toBe(url);await expect(tool.getByRole('heading',{name:'Tool alive'})).toBeVisible();
   results.push({destination,rejected:true});
  }
  await page.goto(url);
- await page.evaluate(()=>{const b=document.createElement('button');b.textContent='Forged source';b.onclick=()=>window.postMessage({exhibitPublicNavigate:true,url:'https://example.test/forged'},'*');document.body.append(b)});
+ await page.evaluate(()=>{const b=document.createElement('button');b.textContent='Forged source';b.onclick=()=>window.postMessage({jigsmithPublicNavigate:true,url:'https://example.test/forged'},'*');document.body.append(b)});
  await page.getByRole('button',{name:'Forged source'}).click();await page.waitForTimeout(100);expect(page.url()).toBe(url);
- await page.evaluate(()=>{const b=document.createElement('button');b.textContent='Wrong origin';b.onclick=()=>window.dispatchEvent(new MessageEvent('message',{source:document.querySelector('iframe')!.contentWindow,origin:'https://untrusted.test',data:{exhibitPublicNavigate:true,url:'https://example.test/forged'}}));document.body.append(b)});
+ await page.evaluate(()=>{const b=document.createElement('button');b.textContent='Wrong origin';b.onclick=()=>window.dispatchEvent(new MessageEvent('message',{source:document.querySelector('iframe')!.contentWindow,origin:'https://untrusted.test',data:{jigsmithPublicNavigate:true,url:'https://example.test/forged'}}));document.body.append(b)});
  await page.getByRole('button',{name:'Wrong origin'}).click();await page.waitForTimeout(100);expect(page.url()).toBe(url);
  const tool=await childFrame(page);await tool.getByRole('link',{name:'Fragment'}).click();await expect(tool.getByRole('heading',{name:'End',exact:true})).toBeInViewport();expect(page.url()).toBe(url);
  await writeFile(`${evidence}/${info.project.name}-navigation-rejections.json`,JSON.stringify({results,forgedSourceRejected:true,wrongOriginRejected:true,fragment:'scrolled'},null,2));
@@ -448,7 +448,7 @@ test('fresh public context rejects an exact-child request without browser activa
  const artifact=await artifacts.create(`<h1>Tool alive</h1><script>
  addEventListener('load',()=>{
   console.log('unactivated-child:'+JSON.stringify({active:navigator.userActivation.isActive,ever:navigator.userActivation.hasBeenActive}));
-  parent.postMessage({exhibitPublicNavigate:true,url:'https://example.test/unactivated'},'*');
+  parent.postMessage({jigsmithPublicNavigate:true,url:'https://example.test/unactivated'},'*');
   setTimeout(()=>console.log('unactivated-complete'),250);
  });
  </script>`);
@@ -482,7 +482,7 @@ test('fresh public context rejects an exact-child request without browser activa
 });
 
 test('approved public child can spend real activation on a URL message without anchor attestation',async({page,api,artifacts},info)=>{
- const artifact=await artifacts.create(`<button onclick="parent.postMessage({exhibitPublicNavigate:true,url:'http://127.0.0.1:18382/navigation-redirect'},'*')">Visit destination</button>`);
+ const artifact=await artifacts.create(`<button onclick="parent.postMessage({jigsmithPublicNavigate:true,url:'http://127.0.0.1:18382/navigation-redirect'},'*')">Visit destination</button>`);
  await api.patch(`/api/artifacts/${artifact.id}`,{data:{share_attribution:'show',links_approved:true}});
  const {share}=await(await api.post('/api/shares',{data:{artifact_id:artifact.id}})).json();
 
@@ -500,7 +500,7 @@ test('another opaque frame cannot navigate an embedded public wrapper even with 
  const url=`${renderOrigin}/s/${share.id}`;
  await page.goto('http://127.0.0.1:18382/?src='+encodeURIComponent(url));
  const wrapper=await childFrame(page);await expect((await childFrame(wrapper)).getByRole('heading',{name:'Tool alive'})).toBeVisible();
- await page.evaluate(()=>{const f=document.createElement('iframe');f.title='Untrusted sender';f.setAttribute('sandbox','allow-scripts');f.srcdoc=`<button onclick="parent.frames[0].postMessage({exhibitPublicNavigate:true,url:'https://example.test/forged'},'*')">Send forged request</button>`;document.body.append(f)});
+ await page.evaluate(()=>{const f=document.createElement('iframe');f.title='Untrusted sender';f.setAttribute('sandbox','allow-scripts');f.srcdoc=`<button onclick="parent.frames[0].postMessage({jigsmithPublicNavigate:true,url:'https://example.test/forged'},'*')">Send forged request</button>`;document.body.append(f)});
  await page.frameLocator('iframe[title="Untrusted sender"]').getByRole('button').click();
  await page.waitForTimeout(200);expect(wrapper.url()).toBe(url);await expect((await childFrame(wrapper)).getByRole('heading',{name:'Tool alive'})).toBeVisible();
  await writeFile(`${evidence}/${info.project.name}-other-frame.json`,JSON.stringify({rejected:true,wrapper:wrapper.url(),host:page.url()},null,2));

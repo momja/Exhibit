@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // HasActiveConnection verifies only the selected personal account. The picker

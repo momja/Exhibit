@@ -7,12 +7,12 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-const replacementCookie = "exhibit_connection_replacement"
+const replacementCookie = "jigsmith_connection_replacement"
 
 // Only a digest appears in a URL or form. A second sign-in in another tab
 // invalidates the first form instead of changing the account it would apply.

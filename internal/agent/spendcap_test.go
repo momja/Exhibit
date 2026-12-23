@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -206,7 +206,7 @@ func TestTheInstanceCeilingStopsARunningRun(t *testing.T) {
 	for {
 		select {
 		case raw := <-events:
-			if strings.Contains(string(raw.Data), "exhibit_spend_cap") {
+			if strings.Contains(string(raw.Data), "jigsmith_spend_cap") {
 				assert.Contains(t, string(raw.Data), "Agent runs resume on")
 				assert.Error(t, s.capBeforePrompt(), "the next prompt is refused while the ceiling holds")
 				return

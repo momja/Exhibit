@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -74,7 +74,7 @@ func TestPiPermissionOwnerHandoffs(t *testing.T) {
 		"/artifacts/"+id+"/edit#actions-panel", `name="modify"`)
 	result := strings.Join(h.llm.messagesInRole("tool"), "\n")
 	require.Contains(t, result, "continuing does not grant permission")
-	for _, forbidden := range []string{"Exhibit confirmed this permission", "private-picker-secret", account.ID, "Reading list", "/connections?artifact=", "#schedule-url"} {
+	for _, forbidden := range []string{"Jigsmith confirmed this permission", "private-picker-secret", account.ID, "Reading list", "/connections?artifact=", "#schedule-url"} {
 		require.NotContains(t, result, forbidden)
 	}
 	p = assess()

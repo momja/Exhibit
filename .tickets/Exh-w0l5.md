@@ -8,9 +8,9 @@ type: task
 priority: 2
 assignee: Max Omdal
 ---
-# Compile-test Exhibit custom Pi tools under Pi Bolt
+# Compile-test Jigsmith custom Pi tools under Pi Bolt
 
-Inventory Exhibit Pi extensions; install pinned current Pi and Pi Bolt; build an isolated identical-tools RPC harness, compile and execute every tool, and measure fresh-process startup, short request latency, streamed CPU and RSS. Record reproducible results, verbatim diagnostics, blockers, and recommendation in docs. No product/auth changes or binary distribution.
+Inventory Jigsmith Pi extensions; install pinned current Pi and Pi Bolt; build an isolated identical-tools RPC harness, compile and execute every tool, and measure fresh-process startup, short request latency, streamed CPU and RSS. Record reproducible results, verbatim diagnostics, blockers, and recommendation in docs. No product/auth changes or binary distribution.
 
 ## Acceptance Criteria
 

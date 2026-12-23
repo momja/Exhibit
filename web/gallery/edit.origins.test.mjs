@@ -212,7 +212,7 @@ test('origin button changes immediately update the saved status', async () => {
   Object.defineProperty(controller, 'saveMessageTarget', {value: page.byId('save-message')});
   Object.defineProperty(controller, 'saveMessageTextTarget', {value: page.byId('save-message-text')});
   Object.defineProperty(controller, 'element', {value: page.document.body});
-  page.document.body.addEventListener('exhibit:editor-changed', () => controller.refresh());
+  page.document.body.addEventListener('jigsmith:editor-changed', () => controller.refresh());
   controller.refresh();
   assert.equal(page.byId('dirty-status').textContent, 'Saved');
   assert.equal(page.byId('save-button').disabled, true);

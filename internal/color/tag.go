@@ -3,8 +3,8 @@ package color
 import (
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // tagPalette pairs each preset with its name, which is a message so it reads

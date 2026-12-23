@@ -1,6 +1,6 @@
 package portableui
 
-import "github.com/momja/Exhibit/internal/store"
+import "github.com/momja/Jigsmith/internal/store"
 
 // ChromeColors are the light and dark ground colors used in theme-color metadata.
 type ChromeColors struct{ Light, Dark string }

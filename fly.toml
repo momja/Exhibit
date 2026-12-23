@@ -1,12 +1,12 @@
-# Exhibit on Fly.io. See docs/deployment.md §5.2 for the commands that go with
+# Jigsmith on Fly.io. See docs/deployment.md §5.2 for the commands that go with
 # this file.
 #
 # This file is committed and carries nothing specific to any one deployment: no
 # app name, no region, no hostnames, no secrets. Supply the app name with
 # `fly deploy -a <name>` and everything else with `fly secrets set`. What is
-# left here is true of every Fly deployment of Exhibit.
+# left here is true of every Fly deployment of Jigsmith.
 #
-# TWO ORIGINS, ONE PORT. Exhibit serves the app and the artifact renderer from
+# TWO ORIGINS, ONE PORT. Jigsmith serves the app and the artifact renderer from
 # two different hostnames, and that split is the artifact sandbox boundary
 # rather than a routing preference (docs/architecture.md §4). Fly's proxy routes
 # by port, not by Host header, so both hostnames terminate on one internal port
@@ -35,11 +35,11 @@
 # across deploys. `fly deploy -e` does not: it applies to one deploy, and the
 # next one without the same flags silently drops it.
 #
-#   APP_ORIGIN           https://exhibit.example.com
+#   APP_ORIGIN           https://jigsmith.example.com
 #   RENDER_ORIGIN        https://artifacts.example.com   (a different hostname)
 #   AUTH_TOKEN           the API bearer token
-#   EXHIBIT_SECRET       set a stable Fly secret. All connectors require this
-#                        or EXHIBIT_SECRET_FILE on a separate secret mount.
+#   JIGSMITH_SECRET       set a stable Fly secret. All connectors require this
+#                        or JIGSMITH_SECRET_FILE on a separate secret mount.
 #                        Preserve the existing key. See docs/deployment.md §5.2
 #   LOGIN_PASSWORD_HASH  with LOGIN_USERNAME, if you want a password login
 #   OIDC_CLIENT_SECRET   if you delegate login to an identity provider
@@ -58,7 +58,7 @@
   auto_start_machines = true
   processes = ["app"]
 
-# A TCP check, because Exhibit has no health endpoint. An HTTP check would have
+# A TCP check, because Jigsmith has no health endpoint. An HTTP check would have
 # to name a real route, and every app route worth checking is authenticated or a
 # redirect. This proves the listener accepts connections and claims nothing more.
 [checks]

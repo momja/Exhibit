@@ -20,7 +20,7 @@ export function initializeGallery(root) {
 
   function search() {
     clearTimeout(timer);
-    form.dispatchEvent(new Event('exhibit:gallery-search', { bubbles: true }));
+    form.dispatchEvent(new Event('jigsmith:gallery-search', { bubbles: true }));
   }
 
   function syncClear() {
@@ -44,7 +44,7 @@ export function initializeGallery(root) {
       search();
     });
     syncClear();
-    events.on(root, 'exhibit:artifacts-changed', () => {
+    events.on(root, 'jigsmith:artifacts-changed', () => {
       // Keep a dedicated Search query when artifacts change. Other galleries
       // clear their query to reveal a renamed copy.
       if (form.dataset.galleryPreserveQuery !== 'true') {

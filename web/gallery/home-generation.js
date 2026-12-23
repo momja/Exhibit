@@ -75,13 +75,13 @@ function watch(job, path, artifact, signal) {
         const seq = Number(message.lastEventId);
         if (Number.isSafeInteger(seq) && seq > cursor) cursor = seq;
         switch (event.type) {
-          case 'exhibit_home_widget_saved':
+          case 'jigsmith_home_widget_saved':
             if (event.artifactId === artifact) finish();
             break;
-          case 'exhibit_guard_blocked': finish(event.message || msg('home.generation.declined')); break;
-          case 'exhibit_spend_cap': finish(event.message || msg('home.generation.interrupted')); break;
+          case 'jigsmith_guard_blocked': finish(event.message || msg('home.generation.declined')); break;
+          case 'jigsmith_spend_cap': finish(event.message || msg('home.generation.interrupted')); break;
           case 'agent_settled':
-          case 'exhibit_session_closed':
+          case 'jigsmith_session_closed':
             finish(msg('home.generation.unconfirmed'));
         }
       };

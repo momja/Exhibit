@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 const (

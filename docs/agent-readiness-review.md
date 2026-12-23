@@ -4,11 +4,11 @@ Review and merge from bottom to top. Each PR targets the previous branch so its 
 
 | Order | PR | Change | Review focus |
 | --- | --- | --- | --- |
-| 1 | [#169](https://github.com/momja/Exhibit/pull/169) | Pi 1.3.0 | Runtime engine, RPC, usage, guardrail, old session compatibility |
-| 2 | [#170](https://github.com/momja/Exhibit/pull/170) | Source reuse prompts | Read on missing/stale/uncertain context; successful own saves need no reread |
-| 3 | [#171](https://github.com/momja/Exhibit/pull/171) | Source/widget OCC | Independent immutable revision tokens, atomic checks, no-op and quota races |
-| 4 | [#172](https://github.com/momja/Exhibit/pull/172) | Cached source and targeted edits | Local match resolution, exact patch spans, no hidden reads or rebases |
-| 5 | [#174](https://github.com/momja/Exhibit/pull/174) | Eager session/source preparation | Typing debounce, lifecycle races, structured roles, persistence and freshness |
+| 1 | [#169](https://github.com/momja/Jigsmith/pull/169) | Pi 1.3.0 | Runtime engine, RPC, usage, guardrail, old session compatibility |
+| 2 | [#170](https://github.com/momja/Jigsmith/pull/170) | Source reuse prompts | Read on missing/stale/uncertain context; successful own saves need no reread |
+| 3 | [#171](https://github.com/momja/Jigsmith/pull/171) | Source/widget OCC | Independent immutable revision tokens, atomic checks, no-op and quota races |
+| 4 | [#172](https://github.com/momja/Jigsmith/pull/172) | Cached source and targeted edits | Local match resolution, exact patch spans, no hidden reads or rebases |
+| 5 | [#174](https://github.com/momja/Jigsmith/pull/174) | Eager session/source preparation | Typing debounce, lifecycle races, structured roles, persistence and freshness |
 
 ## End-to-end contract
 

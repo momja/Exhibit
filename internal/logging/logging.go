@@ -120,7 +120,7 @@ func (w *statusWriter) Push(target string, opts *http.PushOptions) error {
 // [redacted]. A browser returning from Clerk's handshake (Exh-8409) carries a
 // signed bundle of fresh session cookies, a nonce for one, or the state that
 // binds them to it.
-var credentialQueryParams = []string{"__clerk_handshake", "__clerk_handshake_nonce", "__clerk_db_jwt", "__exhibit_hs"}
+var credentialQueryParams = []string{"__clerk_handshake", "__clerk_handshake_nonce", "__clerk_db_jwt", "__jigsmith_hs"}
 
 func redactQuery(raw string) string {
 	q, err := url.ParseQuery(raw)

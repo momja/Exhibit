@@ -12,7 +12,7 @@ document.addEventListener('click', async event => {
   const button = event.target.closest('[data-ai-revoke]');
   if (!button) return;
   const id = encodeURIComponent(button.dataset.aiRevoke);
-  const headers = { 'X-Exhibit-Inference-Channel': button.dataset.artifactChannel };
+  const headers = { 'X-Jigsmith-Inference-Channel': button.dataset.artifactChannel };
   button.disabled = true;
   const res = await (button.dataset.aiOwned === 'true'
     ? apiFetch('/api/artifacts/' + id, { method: 'PATCH', headers, body: JSON.stringify({ inference_approved: false }) })
@@ -24,5 +24,5 @@ document.addEventListener('click', async event => {
     return;
   }
   if (el) { el.hidden = false; el.textContent = msg('aiSettings.stopped'); }
-  document.body.dispatchEvent(new CustomEvent('exhibit:ai-permissions-changed', { bubbles: true }));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:ai-permissions-changed', { bubbles: true }));
 });

@@ -28,9 +28,9 @@ export function initializeDuplication(root) {
   events.on(dialog, 'modal:closed', () => {
     // An unconfirmed request may already have succeeded. Reconcile when the
     // person closes the modal too, without issuing another mutation.
-    if (pending) root.dispatchEvent(new CustomEvent('exhibit:artifacts-changed', { bubbles: true }));
+    if (pending) root.dispatchEvent(new CustomEvent('jigsmith:artifacts-changed', { bubbles: true }));
   });
-  events.on(root, 'exhibit:duplicate', event => {
+  events.on(root, 'jigsmith:duplicate', event => {
     if (modal.pending || dialog.open) return;
     artifactID = event.detail.artifactID;
     title.value = msg('duplicate.copyTitle', { title: event.detail.title });
@@ -94,7 +94,7 @@ export function initializeDuplication(root) {
     });
     if (duplicated && connected) {
       modal.close();
-      root.dispatchEvent(new CustomEvent('exhibit:artifacts-changed', { bubbles: true }));
+      root.dispatchEvent(new CustomEvent('jigsmith:artifacts-changed', { bubbles: true }));
     }
   });
   events.on(root.closest('[data-gallery]') || root, 'htmx:after:swap', () => {

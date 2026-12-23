@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -107,7 +107,7 @@ func TestDetailPageRendersLinkConfirmationModal(t *testing.T) {
 	assert.Contains(t, page, `aria-labelledby="link-title"`)
 	assert.Contains(t, page, `<h2 id="link-title">Allow opening links?</h2>`)
 	assert.Contains(t, page,
-		`This link opens <code id="link-host">example.com</code>. Approval lets this artifact open links to any site without asking again. Exhibit can’t verify site safety. Change access in Edit → Permissions.`)
+		`This link opens <code id="link-host">example.com</code>. Approval lets this artifact open links to any site without asking again. Jigsmith can’t verify site safety. Change access in Edit → Permissions.`)
 	assert.Contains(t, page, `id="link-allow"`)
 	assert.Contains(t, page, `id="link-block"`)
 

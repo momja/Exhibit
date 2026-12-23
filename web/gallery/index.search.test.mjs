@@ -162,8 +162,8 @@ test('an artifact change clears a filtered gallery and invalidates in-flight old
   const ctx = { sourceElement: form, request: { action: '/partials/gallery-grid?q=old%20title', signal: { aborted: false } } };
   await root.dispatchEvent(htmxEvent('htmx:before:request', ctx));
   let requested = 0;
-  form.addEventListener('exhibit:gallery-search', () => requested++);
-  await root.dispatchEvent({ type: 'exhibit:artifacts-changed' });
+  form.addEventListener('jigsmith:gallery-search', () => requested++);
+  await root.dispatchEvent({ type: 'jigsmith:artifacts-changed' });
   assert.equal(input.value, '');
   assert.equal(requested, 1);
   const stale = htmxEvent('htmx:before:swap', ctx);
@@ -191,8 +191,8 @@ test('an artifact change refreshes dedicated Search without clearing its query',
   input.value = 'chart';
   await input.dispatchEvent({ type: 'input' });
   let requested = 0;
-  form.addEventListener('exhibit:gallery-search', () => requested++);
-  await root.dispatchEvent({ type: 'exhibit:artifacts-changed' });
+  form.addEventListener('jigsmith:gallery-search', () => requested++);
+  await root.dispatchEvent({ type: 'jigsmith:artifacts-changed' });
   assert.equal(input.value, 'chart');
   assert.equal(requested, 1);
   await form.dispatchEvent({ type: 'submit' });

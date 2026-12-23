@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob/blobtest"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/blob/blobtest"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 )
 
 // av-52ll. The render surface is the read path that matters most — it is the

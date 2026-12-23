@@ -11,9 +11,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/mcpapi"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -189,7 +189,7 @@ func TestLibraryManifestInvalidSavesAreAtomic(t *testing.T) {
 	path := "/api/artifacts/" + id
 	current := readSavedSetup(t, ro, id)
 	for _, raw := range []string{
-		`null`, `[]`, `false`, `{"agent":"Exhibit"}`, `{"sites":["https://calendar.example.test"]}`,
+		`null`, `[]`, `false`, `{"agent":"Jigsmith"}`, `{"sites":["https://calendar.example.test"]}`,
 		`{"ai":null}`, `{"ai":{}}`, `{"ai":{"reason":false}}`, `{"ai":{"reason":"   "}}`,
 		`{"ai":{"reason":"Summary","optional":null}}`, `{"ai":{"reason":"Summary","optional":"true"}}`,
 		`{"ai":{"reason":"Summary","approved":true}}`, `{"ai":{"reason":"a","reason":"b"}}`,
@@ -267,7 +267,7 @@ func TestLibraryManifestFollowsOnlyCurrentSource(t *testing.T) {
 			"tasks":    {Name: "Tasks", Toolkit: "tasks", Origins: []string{"https://tasks.example.test"}},
 		}},
 	})
-	const body = `<html class="exhibit-ui-v1"><img src="https://tasks.example.test/b"><img src="https://Calendar.example.test:443/a"><p>Today</p></html>`
+	const body = `<html class="jigsmith-ui-v1"><img src="https://tasks.example.test/b"><img src="https://Calendar.example.test:443/a"><p>Today</p></html>`
 	const manifest = `{"connections":[{"provider":"calendar","reason":"Show my meetings."},{"provider":"tasks","reason":"Show tasks.","optional":true}],"ai":{"reason":"Summarize my meetings.","optional":true}}`
 	initial := readLibrarySave(t, doWithToken(t, ro, "POST", "/api/artifacts", token, map[string]any{
 		"title": "Calendar", "body": body, "setup": json.RawMessage(manifest),

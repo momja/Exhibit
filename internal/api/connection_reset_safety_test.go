@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +40,7 @@ func stateFrameRequest(ro *Router, id, method, suffix, body, policy string) *htt
 	req := httptest.NewRequest(method, "/api/artifacts/"+id+"/state"+suffix, strings.NewReader(body))
 	req.Header.Set("Authorization", authHeader())
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Exhibit-Relay-Policy", policy)
+	req.Header.Set("X-Jigsmith-Relay-Policy", policy)
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, req)
 	return w

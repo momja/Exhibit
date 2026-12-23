@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +29,7 @@ func newAccountRouter(t *testing.T, cred *auth.Credential) (*Router, store.Store
 	return newLoginTestRouter(t, nil, cred, func(c *Config) { c.LocalUsers = true })
 }
 
-// addAccount provisions an account exactly as `exhibit user add` does — same
+// addAccount provisions an account exactly as `jigsmith user add` does — same
 // store call, same hashing — so these tests exercise the path an operator
 // actually takes rather than a fixture that resembles it.
 func addAccount(t *testing.T, st store.Store, name, password string) *store.User {

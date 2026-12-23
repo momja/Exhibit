@@ -1,5 +1,5 @@
 // Package inferencetriage tests the example artifact in this directory: a
-// feedback triage tool that uses window.exhibit.ai.decide() to triage and
+// feedback triage tool that uses window.jigsmith.ai.decide() to triage and
 // complete() to summarise, and keeps working with either kind, or both,
 // missing (Exh-15tf).
 package inferencetriage
@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 )
 
 func readFile(t *testing.T, name string) string {
@@ -35,8 +35,8 @@ func readFile(t *testing.T, name string) string {
 func TestExampleSourceHandlesEveryAIOutcome(t *testing.T) {
 	tool := readFile(t, "index.html")
 	assert.Contains(t, tool, ".available()")
-	assert.Contains(t, tool, "window.exhibit.ai.decide(")
-	assert.Contains(t, tool, "window.exhibit.ai.complete(")
+	assert.Contains(t, tool, "window.jigsmith.ai.decide(")
+	assert.Contains(t, tool, "window.jigsmith.ai.complete(")
 	assert.Contains(t, tool, "schema: SUMMARY_SCHEMA")
 	for _, code := range []string{"unavailable", "not_approved", "no_key", "limit_reached", "invalid_request", "rate_limited", "provider_error", "invalid_output"} {
 		assert.Contains(t, tool, "'"+code+"'", "error code %s", code)
@@ -45,7 +45,7 @@ func TestExampleSourceHandlesEveryAIOutcome(t *testing.T) {
 	assert.Contains(t, tool, "color-scheme:light dark")
 
 	widget := readFile(t, "widget.html")
-	assert.NotContains(t, widget, "exhibit.ai", "a widget never calls AI")
+	assert.NotContains(t, widget, "jigsmith.ai", "a widget never calls AI")
 	assert.Contains(t, widget, "triage.v1", "the widget reads the tool's key")
 	assert.Contains(t, widget, "color-scheme:light dark")
 
@@ -55,9 +55,9 @@ func TestExampleSourceHandlesEveryAIOutcome(t *testing.T) {
 	}
 }
 
-// stub stands in for Exhibit's bridge, chosen by ?ai= on the page URL:
-// a comma list of offered kinds, "absent" for no window.exhibit at all (the
-// file opened outside Exhibit), and "reject" to offer both kinds but reject
+// stub stands in for Jigsmith's bridge, chosen by ?ai= on the page URL:
+// a comma list of offered kinds, "absent" for no window.jigsmith at all (the
+// file opened outside Jigsmith), and "reject" to offer both kinds but reject
 // every call as unavailable. It records calls and every uncaught error.
 const stub = `(() => {
   const mode = new URLSearchParams(location.search).get('ai') || '';
@@ -69,8 +69,8 @@ const stub = `(() => {
   const kinds = mode.split(',');
   const reject = kinds.includes('reject');
   const offered = { complete: reject || kinds.includes('complete'), decide: reject || kinds.includes('decide') };
-  const unavailable = () => Object.assign(new Error('AI is not available here.'), { name: 'ExhibitAIError', code: 'unavailable' });
-  window.exhibit = { ai: {
+  const unavailable = () => Object.assign(new Error('AI is not available here.'), { name: 'JigsmithAIError', code: 'unavailable' });
+  window.jigsmith = { ai: {
     available: async () => ({ ...offered }),
     decide: async (request) => {
       __calls.push({ kind: 'decide', request });

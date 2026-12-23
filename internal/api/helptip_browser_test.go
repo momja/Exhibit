@@ -10,7 +10,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 )
 
 // Help tips on their real pages (Exh-esty): the markup, the icon and the
@@ -120,13 +120,13 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 
 			// A refreshed panel brings a new button to the same tip.
 			b.eval(`window.oldInfo = document.querySelector('#actions-panel .help-tip-btn');
-				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
+				document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
 			b.wait(`!oldInfo.isConnected && !!document.querySelector('#actions-panel .help-tip-btn')`)
 			open("actions-panel", "actions-help")
 
 			// Refreshed behind an open tip, the panel still gets focus back.
 			b.eval(`window.oldInfo = document.querySelector('#actions-panel .help-tip-btn'); oldInfo.focus(); oldInfo.click();
-				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
+				document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
 			b.wait(`!oldInfo.isConnected && !!document.querySelector('#actions-panel .help-tip-btn')`)
 			b.check(`document.getElementById('actions-help').open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
@@ -151,7 +151,7 @@ func checkHelpTipFits(b modalBrowser, id string) {
 
 func captureHelpTip(b modalBrowser, name string, width int64) {
 	b.t.Helper()
-	dir := os.Getenv("EXHIBIT_REVIEW_DIR")
+	dir := os.Getenv("JIGSMITH_REVIEW_DIR")
 	if dir == "" {
 		return
 	}

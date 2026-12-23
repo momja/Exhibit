@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +29,7 @@ func askMockThemeWithBody(t *testing.T, h *piHarness, body string) (session, art
 	events, unsubscribe, _ = h.router.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
 	w := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "mock-choose-theme"})
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"exhibit_interaction"`) }, "the agent to offer themes")
+	seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"jigsmith_interaction"`) }, "the agent to offer themes")
 	var event struct {
 		RequestID string `json:"requestId"`
 	}

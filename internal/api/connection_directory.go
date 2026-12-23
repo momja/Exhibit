@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Setup can offer direct and managed sign-in for the same provider key.

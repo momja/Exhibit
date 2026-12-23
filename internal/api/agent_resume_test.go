@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,7 +42,7 @@ func newResumeRefusalRouterAt(t *testing.T) (*Router, string, string) {
 	require.NoError(t, err)
 	r.cfg.Agent, r.cfg.AgentCredentials, r.cfg.MockEnabled = mgr, creds, true
 	w := doJSON(t, r, "PUT", "/api/agent/key", map[string]string{
-		"provider": "exhibit-mock", "model": "exhibit-mock-1", "api_key": "k"})
+		"provider": "jigsmith-mock", "model": "jigsmith-mock-1", "api_key": "k"})
 	require.Equal(t, http.StatusOK, w.Code)
 	return r, blobDir, dbPath
 }
@@ -101,7 +101,7 @@ func TestAConversationKeptBeforeSessionFilesCannotBeResumed(t *testing.T) {
 
 // An upgrade must resume the bytes already in the database, rather than just
 // session files written by the version under test. This fixture is a settled
-// Exhibit read/write/reply turn recorded by Pi 0.99.1 (session format v3).
+// Jigsmith read/write/reply turn recorded by Pi 0.99.1 (session format v3).
 func TestPiResumesAConversationPersistedBy0991(t *testing.T) {
 	h := newPiHarness(t)
 	r := h.router
@@ -324,7 +324,7 @@ func TestResumingARunningConversationAttachesToIt(t *testing.T) {
 	body := bufio.NewReader(resp.Body)
 	line, err := body.ReadString('\n')
 	require.NoError(t, err)
-	assert.Equal(t, `data: {"privacy_revision":0,"private_state":false,"type":"exhibit_privacy"}`+"\n", line,
+	assert.Equal(t, `data: {"privacy_revision":0,"private_state":false,"type":"jigsmith_privacy"}`+"\n", line,
 		"a stream opens with what the conversation is held to")
 	_, err = body.ReadString('\n')
 	require.NoError(t, err)

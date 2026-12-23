@@ -32,9 +32,9 @@ type webManifest struct {
 // icon canvases use it. Page-level theme-color tags follow the resolved look.
 const manifestPaper = "#f1e9d6"
 
-var exhibitManifest = webManifest{
-	Name:      "Exhibit",
-	ShortName: "Exhibit",
+var jigsmithManifest = webManifest{
+	Name:      "Jigsmith",
+	ShortName: "Jigsmith",
 	Icons: []webManifestIcon{
 		{Src: "/assets/icons/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
 		{Src: "/assets/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
@@ -46,14 +46,14 @@ var exhibitManifest = webManifest{
 	StartURL:        "/",
 }
 
-var exhibitManifestJSON []byte
+var jigsmithManifestJSON []byte
 
 func init() {
-	b, err := json.Marshal(exhibitManifest)
+	b, err := json.Marshal(jigsmithManifest)
 	if err != nil {
-		panic(err) // exhibitManifest is a fixed literal; a marshal error here is a code bug
+		panic(err) // jigsmithManifest is a fixed literal; a marshal error here is a code bug
 	}
-	exhibitManifestJSON = b
+	jigsmithManifestJSON = b
 }
 
 // manifest serves GET /manifest.json on the app origin (av-fdcx). It is
@@ -61,5 +61,5 @@ func init() {
 // and no per-request store lookup.
 func (ro *Router) manifest(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/manifest+json")
-	w.Write(exhibitManifestJSON)
+	w.Write(jigsmithManifestJSON)
 }

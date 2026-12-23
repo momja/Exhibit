@@ -10,7 +10,7 @@ export default class extends Controller {
   // the source and approval generation for its own set of controls.
   summaryTargetConnected(summary) {
     if (summary.dataset.approval) {
-      document.body.dispatchEvent(new CustomEvent('exhibit:protected-data'));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:protected-data'));
     }
     if (this.confirmation) {
       if (this.hasStatusTarget) this.statusTarget.textContent = this.confirmation;
@@ -56,7 +56,7 @@ export default class extends Controller {
       }
       this.confirmation = suspend ? msg('actionSettings.paused') : msg('actionSettings.approved');
       this.statusTarget.textContent = this.confirmation;
-      document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
       this.statusTarget.textContent = msg('actionSettings.unconfirmed');

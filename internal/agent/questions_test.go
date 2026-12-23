@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -48,7 +48,7 @@ func TestQuestionAnswersReachTheWaitingToolOnce(t *testing.T) {
 	request, ok := s.Questions("request-1")
 	require.True(t, ok)
 	assert.True(t, request.Pending)
-	assert.Contains(t, string(s.backlog[0].Data), "exhibit_interaction")
+	assert.Contains(t, string(s.backlog[0].Data), "jigsmith_interaction")
 	answers := []QuestionAnswer{{ID: "view", Selected: []string{"Weekly"}}, {ID: "goal", Text: "Plan meals"}}
 	require.NoError(t, s.AnswerQuestions(request.ID, QuestionResponse{Answers: answers}))
 	var response struct {
@@ -155,7 +155,7 @@ func TestQuestionReplyPreservesAttachmentsAndSelectionFile(t *testing.T) {
 func TestRefusedQuestionReplyIsRemovedFromTheLiveSummary(t *testing.T) {
 	s, _ := newQuestionSession(t)
 	require.NoError(t, s.AnswerQuestions("request-1", QuestionResponse{Message: "refused text"}))
-	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"tool-1","toolName":"ask_user","result":{"details":{"exhibit":"questions_answered","requestId":"request-1","blocked":true}}}`))
+	s.handleLine([]byte(`{"type":"tool_execution_end","toolCallId":"tool-1","toolName":"ask_user","result":{"details":{"jigsmith":"questions_answered","requestId":"request-1","blocked":true}}}`))
 	request, _ := s.Questions("request-1")
 	assert.True(t, request.Blocked)
 	assert.True(t, request.Cancelled)

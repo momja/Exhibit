@@ -1,22 +1,22 @@
 package portableui
 
 import (
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"strings"
 	"testing"
 )
 
 func TestHasUIDetectsTheExactToken(t *testing.T) {
 	marked := []string{
-		`<section class="exhibit-ui-v1">x</section>`,
-		`<body class="lede exhibit-ui-v1">x</body>`,
-		`<html><head></head><body class="exhibit-ui-v1"><p>hi</p></body></html>`,
-		`<div CLASS="exhibit-ui-v1">attr names are case-insensitive</div>`,
-		`<div class='exhibit-ui-v1'>single quotes</div>`,
-		`<div class=exhibit-ui-v1>unquoted</div>`,
-		`<div class="a&#32;exhibit-ui-v1">entity-decoded space</div>`,
-		"<div\n\tclass=\"exhibit-ui-v1\">whitespace around name</div>",
-		`<figure class="exhibit-ui-v1"/>self-closing`,
+		`<section class="jigsmith-ui-v1">x</section>`,
+		`<body class="lede jigsmith-ui-v1">x</body>`,
+		`<html><head></head><body class="jigsmith-ui-v1"><p>hi</p></body></html>`,
+		`<div CLASS="jigsmith-ui-v1">attr names are case-insensitive</div>`,
+		`<div class='jigsmith-ui-v1'>single quotes</div>`,
+		`<div class=jigsmith-ui-v1>unquoted</div>`,
+		`<div class="a&#32;jigsmith-ui-v1">entity-decoded space</div>`,
+		"<div\n\tclass=\"jigsmith-ui-v1\">whitespace around name</div>",
+		`<figure class="jigsmith-ui-v1"/>self-closing`,
 	}
 	for _, body := range marked {
 		if !HasUI(body) {
@@ -27,14 +27,14 @@ func TestHasUIDetectsTheExactToken(t *testing.T) {
 
 func TestHasUIIgnoresNonOptIns(t *testing.T) {
 	unmarked := []string{
-		`<section class="exhibit-ui-v2">unknown versions pass through</section>`,
-		`<section class="my-exhibit-ui-v1">longer tokens are not the token</section>`,
-		`<section class="exhibit-ui-v10">prefixes are not the token</section>`,
-		`<!-- <div class="exhibit-ui-v1"> -->a comment is not markup</section>`,
-		`<script>var s = '<div class="exhibit-ui-v1">';</script>a string is not markup`,
-		`<style>.exhibit-ui-v1 { color: red; }</style>a selector is not markup`,
-		`<header class="exhibit-ui-v1x">nope</header>`,
-		`<p>exhibit-ui-v1 as bare text is not markup</p>`,
+		`<section class="jigsmith-ui-v2">unknown versions pass through</section>`,
+		`<section class="my-jigsmith-ui-v1">longer tokens are not the token</section>`,
+		`<section class="jigsmith-ui-v10">prefixes are not the token</section>`,
+		`<!-- <div class="jigsmith-ui-v1"> -->a comment is not markup</section>`,
+		`<script>var s = '<div class="jigsmith-ui-v1">';</script>a string is not markup`,
+		`<style>.jigsmith-ui-v1 { color: red; }</style>a selector is not markup`,
+		`<header class="jigsmith-ui-v1x">nope</header>`,
+		`<p>jigsmith-ui-v1 as bare text is not markup</p>`,
 		`<p class="">empty</p>`,
 		`<p>no class at all</p>`,
 		``,
@@ -48,13 +48,13 @@ func TestHasUIIgnoresNonOptIns(t *testing.T) {
 
 func TestInjectAddsExactlyOneStyleElement(t *testing.T) {
 	const css = ":root{--ex-ink:#111}"
-	body := `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.author{color:blue}</style></head><body class="exhibit-ui-v1"><p>hi</p></body></html>`
+	body := `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.author{color:blue}</style></head><body class="jigsmith-ui-v1"><p>hi</p></body></html>`
 	got := Inject(body, LookStudio, css)
-	if !strings.Contains(got, `<style data-exhibit-ui="v1" data-look="studio">`+"\n"+css+"\n</style>") {
+	if !strings.Contains(got, `<style data-jigsmith-ui="v1" data-look="studio">`+"\n"+css+"\n</style>") {
 		t.Fatalf("injected element missing or malformed:\n%s", got)
 	}
 	// Everything else is preserved: strip the one element and the body is back.
-	stripped := strings.Replace(got, `<style data-exhibit-ui="v1" data-look="studio">`+"\n"+css+"\n</style>\n", "", 1)
+	stripped := strings.Replace(got, `<style data-jigsmith-ui="v1" data-look="studio">`+"\n"+css+"\n</style>\n", "", 1)
 	if stripped != body {
 		t.Fatalf("injection rewrote author bytes:\n%s", stripped)
 	}
@@ -62,9 +62,9 @@ func TestInjectAddsExactlyOneStyleElement(t *testing.T) {
 
 func TestInjectOrdersStyleBeforeAuthorStyles(t *testing.T) {
 	const css = ":root{}"
-	body := `<html><head><style>.author{color:blue}</style><link rel="stylesheet" href="/a.css"></head><body class="exhibit-ui-v1">x</body></html>`
+	body := `<html><head><style>.author{color:blue}</style><link rel="stylesheet" href="/a.css"></head><body class="jigsmith-ui-v1">x</body></html>`
 	got := Inject(body, LookFolio, css)
-	styleAt := strings.Index(got, "data-exhibit-ui")
+	styleAt := strings.Index(got, "data-jigsmith-ui")
 	authorAt := strings.Index(got, ".author")
 	linkAt := strings.Index(got, "<link")
 	if styleAt < 0 || !(styleAt < authorAt && styleAt < linkAt) {
@@ -75,14 +75,14 @@ func TestInjectOrdersStyleBeforeAuthorStyles(t *testing.T) {
 func TestInjectKeepsTheDoctypeFirst(t *testing.T) {
 	const css = ":root{}"
 	for _, body := range []string{
-		`<!DOCTYPE html><html><body class="exhibit-ui-v1">x</body></html>`,
-		"<!DOCTYPE html>\n<html><head></head><body><section class=\"exhibit-ui-v1\">x</section></body></html>",
+		`<!DOCTYPE html><html><body class="jigsmith-ui-v1">x</body></html>`,
+		"<!DOCTYPE html>\n<html><head></head><body><section class=\"jigsmith-ui-v1\">x</section></body></html>",
 	} {
 		got := Inject(body, LookFolio, css)
 		if !strings.HasPrefix(got, "<!DOCTYPE html>") {
 			t.Fatalf("doctype must stay first (quirks mode otherwise):\n%s", got)
 		}
-		if !strings.Contains(got, "data-exhibit-ui") {
+		if !strings.Contains(got, "data-jigsmith-ui") {
 			t.Fatalf("style element missing:\n%s", got)
 		}
 	}
@@ -91,21 +91,21 @@ func TestInjectKeepsTheDoctypeFirst(t *testing.T) {
 func TestInjectHandlesHeadlessDocuments(t *testing.T) {
 	const css = ":root{}"
 	// A fragment with no document declaration: prepend is safe.
-	frag := `<section class="exhibit-ui-v1">x</section>`
-	if got := Inject(frag, LookFolio, css); !strings.HasPrefix(got, "<style data-exhibit-ui") {
+	frag := `<section class="jigsmith-ui-v1">x</section>`
+	if got := Inject(frag, LookFolio, css); !strings.HasPrefix(got, "<style data-jigsmith-ui") {
 		t.Fatalf("fragment injection must prepend:\n%s", got)
 	}
 	// An explicit </head> with no <head>: insert before the end tag.
-	weird := `<html></head><body class="exhibit-ui-v1">x</body></html>`
-	if got := Inject(weird, LookFolio, css); !strings.Contains(got, "<style data-exhibit-ui") {
+	weird := `<html></head><body class="jigsmith-ui-v1">x</body></html>`
+	if got := Inject(weird, LookFolio, css); !strings.Contains(got, "<style data-jigsmith-ui") {
 		t.Fatalf("headless injection lost the element:\n%s", got)
 	}
 }
 
 func TestInjectLeavesUnmarkedDocumentsByteIdentical(t *testing.T) {
 	bodies := []string{
-		`<!DOCTYPE html><html><head><script>var s = "exhibit-ui-v1";</script></head><body><p>legacy</p></body></html>`,
-		`<html><head></head><body class="exhibit-ui-v2">next version</body></html>`,
+		`<!DOCTYPE html><html><head><script>var s = "jigsmith-ui-v1";</script></head><body><p>legacy</p></body></html>`,
+		`<html><head></head><body class="jigsmith-ui-v2">next version</body></html>`,
 		`<html><head></head><body>plain</body></html>`,
 		``,
 	}
@@ -120,14 +120,14 @@ func TestInjectLeavesUnmarkedDocumentsByteIdentical(t *testing.T) {
 }
 
 func TestInjectWithEmptyCSSIsANoOp(t *testing.T) {
-	body := `<html><head></head><body class="exhibit-ui-v1">x</body></html>`
+	body := `<html><head></head><body class="jigsmith-ui-v1">x</body></html>`
 	if got := Inject(body, LookFolio, ""); got != body {
 		t.Fatalf("empty css must not add markup:\n%s", got)
 	}
 }
 
 func TestApplyResolvesLookThenInjects(t *testing.T) {
-	body := `<html><head></head><body class="exhibit-ui-v1">x</body></html>`
+	body := `<html><head></head><body class="jigsmith-ui-v1">x</body></html>`
 	// Styles resolves unknown to folio, so resolution is observable through
 	// the data-look marker and the embedded tokens.
 	if got := Apply(body, "studio", "folio"); !strings.Contains(got, `data-look="studio"`) {

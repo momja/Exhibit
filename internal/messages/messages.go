@@ -1,6 +1,6 @@
 // Package messages serves first-party product copy from the embedded catalogs.
 //
-// Every lookup names the locale it is for. Exhibit ships one catalog, US
+// Every lookup names the locale it is for. Jigsmith ships one catalog, US
 // English, so today every caller passes EnglishUS (request handlers through
 // one seam that will later read a preference). A message is a whole sentence
 // with named placeholders, {title}; callers pass values as name/value pairs and
@@ -29,7 +29,7 @@ import (
 // a message is rendered with.
 type Locale string
 
-// EnglishUS is the only locale Exhibit ships today.
+// EnglishUS is the only locale Jigsmith ships today.
 const EnglishUS Locale = "en-US"
 
 // CountArg is the value name a plural entry selects its form from.

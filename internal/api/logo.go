@@ -5,13 +5,13 @@ import (
 	"encoding/base64"
 )
 
-// exhibitLogoSVG is the flat Exhibit mark: the frame alone, in a tight
+// jigsmithLogoSVG is the flat Jigsmith mark: the frame alone, in a tight
 // viewBox, with no wire, nail or shadow (Exh-bv8l). It is the brand mark
 // everywhere except the 404 hero: the header, sign-in and Clerk pages, admin,
 // the app and render-origin favicons, and the PWA icons and logo OG card
 // rasterized from it (web/pwa-icons).
 //
-// The artwork descends from design_files/exhibit_logo.svg with editor-only
+// The artwork descends from design_files/jigsmith_logo.svg with editor-only
 // cruft stripped and the color.Brand* placeholders resolved to literal hex
 // values. The root carries only viewBox (no width/height) so CSS can size it,
 // plus role + aria-label for an accessible name. It is inlined in page
@@ -19,9 +19,9 @@ import (
 // ids, so any number of inline copies can share a page.
 //
 //go:embed logo.svg
-var exhibitLogoSVG string
+var jigsmithLogoSVG string
 
-// exhibitHangingLogoSVG is the same frame hung on a nail by a wire, for the
+// jigsmithHangingLogoSVG is the same frame hung on a nail by a wire, for the
 // places where the picture-on-a-wall metaphor helps: today only the 404 hero.
 // Nail, wire apex and frame centre share one vertical axis, the wire's legs
 // land symmetrically on the frame's outer top edge, and the wire matches the
@@ -37,16 +37,16 @@ var exhibitLogoSVG string
 // gradients or filters), so it cannot clash with another copy on the page.
 //
 //go:embed logo-hanging.svg
-var exhibitHangingLogoSVG string
+var jigsmithHangingLogoSVG string
 
-// exhibitLogoDataURI is the flat mark encoded as an image source, for a
+// jigsmithLogoDataURI is the flat mark encoded as an image source, for a
 // <link rel="icon"> or an <img>. base64 sidesteps the URL-escaping the SVG's
 // many '#' color values would otherwise need in a data URI.
-var exhibitLogoDataURI = svgDataURI(exhibitLogoSVG)
+var jigsmithLogoDataURI = svgDataURI(jigsmithLogoSVG)
 
-// exhibitHangingLogoDataURI is the hanging variant as an image source. The
+// jigsmithHangingLogoDataURI is the hanging variant as an image source. The
 // 404 hero uses it as an <img>, so the artwork lives in its own image document.
-var exhibitHangingLogoDataURI = svgDataURI(exhibitHangingLogoSVG)
+var jigsmithHangingLogoDataURI = svgDataURI(jigsmithHangingLogoSVG)
 
 func svgDataURI(svg string) string {
 	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))

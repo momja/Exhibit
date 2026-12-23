@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +35,7 @@ func TestArtifactPreviewRenewsSourcePolicy(t *testing.T) {
 				t.Helper()
 				r := httptest.NewRequest(http.MethodGet, "/api/artifacts/"+id+"/preview", nil)
 				r.Header.Set("Authorization", authHeader())
-				r.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(id, 1))
+				r.Header.Set("X-Jigsmith-State-Channel", ro.tokens.ArtifactChannel(id, 1))
 				w := httptest.NewRecorder()
 				ro.ServeHTTP(w, r)
 				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -87,7 +87,7 @@ func TestArtifactPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	get := func(channel, site, origin string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/api/artifacts/"+in.granted+"/preview", nil)
 		r.AddCookie(in.cookieTwo)
-		r.Header.Set("X-Exhibit-State-Channel", channel)
+		r.Header.Set("X-Jigsmith-State-Channel", channel)
 		r.Header.Set("Sec-Fetch-Site", site)
 		r.Header.Set("Origin", origin)
 		w := httptest.NewRecorder()

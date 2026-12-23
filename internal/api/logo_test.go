@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/color"
+	"github.com/momja/Jigsmith/internal/color"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +14,7 @@ import (
 // Neither artwork may declare an id: gradient and filter ids are what clash
 // when two inline copies share a page (Exh-bv8l).
 func TestLogoArtworkDeclaresNoIDs(t *testing.T) {
-	for name, svg := range map[string]string{"flat": exhibitLogoSVG, "hanging": exhibitHangingLogoSVG} {
+	for name, svg := range map[string]string{"flat": jigsmithLogoSVG, "hanging": jigsmithHangingLogoSVG} {
 		assert.NotRegexp(t, regexp.MustCompile(`\sid="`), svg, name)
 		assert.NotContains(t, svg, "<defs", name)
 		assert.NotContains(t, svg, "url(#", name)
@@ -24,21 +24,21 @@ func TestLogoArtworkDeclaresNoIDs(t *testing.T) {
 // The flat mark is the frame alone: no wire, nail or shadow.
 func TestFlatLogoIsFrameOnly(t *testing.T) {
 	for _, part := range []string{"logo-wire", "logo-nail", "logo-shadow", "<style", "<filter", "<circle"} {
-		assert.NotContains(t, exhibitLogoSVG, part)
+		assert.NotContains(t, jigsmithLogoSVG, part)
 	}
 }
 
 // The hanging variant hangs the very same frame: every frame element of the
 // flat mark appears verbatim in it.
 func TestHangingLogoContainsTheFlatFrame(t *testing.T) {
-	for _, line := range strings.Split(strings.TrimSpace(exhibitLogoSVG), "\n")[1:] {
+	for _, line := range strings.Split(strings.TrimSpace(jigsmithLogoSVG), "\n")[1:] {
 		if line == "</svg>" {
 			continue
 		}
-		assert.Contains(t, exhibitHangingLogoSVG, line)
+		assert.Contains(t, jigsmithHangingLogoSVG, line)
 	}
 	for _, part := range []string{"logo-wire", "logo-nail", "prefers-color-scheme:dark"} {
-		assert.Contains(t, exhibitHangingLogoSVG, part)
+		assert.Contains(t, jigsmithHangingLogoSVG, part)
 	}
 }
 
@@ -47,14 +47,14 @@ func TestHangingLogoContainsTheFlatFrame(t *testing.T) {
 // attributes, in both artworks.
 func TestLogoWireAndNailPaintIsNotInlineStyle(t *testing.T) {
 	tag := regexp.MustCompile(`<[^>]*class="logo-(?:wire|nail)"[^>]*>`)
-	for name, svg := range map[string]string{"flat": exhibitLogoSVG, "hanging": exhibitHangingLogoSVG} {
+	for name, svg := range map[string]string{"flat": jigsmithLogoSVG, "hanging": jigsmithHangingLogoSVG} {
 		for _, el := range tag.FindAllString(svg, -1) {
 			assert.NotContains(t, el, "style=", name+": "+el)
 		}
 	}
-	assert.Len(t, tag.FindAllString(exhibitHangingLogoSVG, -1), 2)
-	assert.Contains(t, exhibitHangingLogoSVG, ".logo-wire{stroke:#b4bac4}")
-	assert.Contains(t, exhibitHangingLogoSVG, ".logo-nail{fill:#b4bac4}")
+	assert.Len(t, tag.FindAllString(jigsmithHangingLogoSVG, -1), 2)
+	assert.Contains(t, jigsmithHangingLogoSVG, ".logo-wire{stroke:#b4bac4}")
+	assert.Contains(t, jigsmithHangingLogoSVG, ".logo-nail{fill:#b4bac4}")
 }
 
 // Both artworks are painted in the pigments of internal/color and no others
@@ -65,7 +65,7 @@ func TestLogoArtworkUsesBrandPigments(t *testing.T) {
 	pigments := []string{color.BrandBlue, color.BrandRed, color.BrandYellow, color.BrandWhite, color.BrandInk}
 	// Only the hanging mark has a wire (lightened in dark mode) and a shadow.
 	extras := map[string][]string{"flat": nil, "hanging": {"#b4bac4", "#000000"}}
-	for name, svg := range map[string]string{"flat": exhibitLogoSVG, "hanging": exhibitHangingLogoSVG} {
+	for name, svg := range map[string]string{"flat": jigsmithLogoSVG, "hanging": jigsmithHangingLogoSVG} {
 		allowed := map[string]bool{}
 		for _, c := range append(append([]string{}, pigments...), extras[name]...) {
 			allowed[c] = true
@@ -96,7 +96,7 @@ func svgNumber(t *testing.T, re, svg string) float64 {
 // on the frame's outer top edge; the wire stroke matches the frame's; the nail
 // shadow is offset exactly as the frame's is (one light direction).
 func TestHangingLogoGeometry(t *testing.T) {
-	svg := exhibitHangingLogoSVG
+	svg := jigsmithHangingLogoSVG
 	const eps = 1e-3
 	frame := regexp.MustCompile(`<rect style="fill:#f6efdc;stroke:#1f2a1c;stroke-width:([\d.]+)[^"]*" width="([\d.]+)" height="[\d.]+" x="([\d.]+)" y="([\d.]+)"`).FindStringSubmatch(svg)
 	require.NotNil(t, frame)

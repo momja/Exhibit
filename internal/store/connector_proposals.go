@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 var ErrConnectionDuplicate = errors.New("a connection already exists for this credential destination")

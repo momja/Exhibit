@@ -1,4 +1,4 @@
-/* Image metadata stripping for window.exhibit.ai (Exh-v81w).
+/* Image metadata stripping for window.jigsmith.ai (Exh-v81w).
  *
  * Every image a tool sends to complete() is rewritten before it leaves the
  * device, keeping only what is needed to draw its pixels: no location,

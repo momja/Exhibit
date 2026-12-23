@@ -6,9 +6,9 @@
 // the production BLOB_S3_* names: a developer who has the real bucket
 // configured in their shell must not have a test run reach into it.
 //
-//	EXHIBIT_TEST_S3_ENDPOINT=http://127.0.0.1:9000 \
-//	EXHIBIT_TEST_S3_ACCESS_KEY_ID=minioadmin \
-//	EXHIBIT_TEST_S3_SECRET_ACCESS_KEY=minioadmin \
+//	JIGSMITH_TEST_S3_ENDPOINT=http://127.0.0.1:9000 \
+//	JIGSMITH_TEST_S3_ACCESS_KEY_ID=minioadmin \
+//	JIGSMITH_TEST_S3_SECRET_ACCESS_KEY=minioadmin \
 //	go test ./...
 package blobtest
 
@@ -21,7 +21,7 @@ import (
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 
-	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Jigsmith/internal/blob"
 )
 
 // S3OrSkip returns a blob.Store backed by the configured bucket, namespaced to
@@ -33,18 +33,18 @@ import (
 // on.
 func S3OrSkip(t *testing.T) blob.Store {
 	t.Helper()
-	endpoint := os.Getenv("EXHIBIT_TEST_S3_ENDPOINT")
+	endpoint := os.Getenv("JIGSMITH_TEST_S3_ENDPOINT")
 	if endpoint == "" {
-		t.Skip("EXHIBIT_TEST_S3_ENDPOINT not set; skipping S3 blob backend test")
+		t.Skip("JIGSMITH_TEST_S3_ENDPOINT not set; skipping S3 blob backend test")
 	}
 	ctx := context.Background()
 
 	cfg := blob.S3Config{
-		Bucket:    envOr("EXHIBIT_TEST_S3_BUCKET", "exhibit-test"),
+		Bucket:    envOr("JIGSMITH_TEST_S3_BUCKET", "jigsmith-test"),
 		Endpoint:  endpoint,
-		Region:    os.Getenv("EXHIBIT_TEST_S3_REGION"),
-		AccessKey: os.Getenv("EXHIBIT_TEST_S3_ACCESS_KEY_ID"),
-		SecretKey: os.Getenv("EXHIBIT_TEST_S3_SECRET_ACCESS_KEY"),
+		Region:    os.Getenv("JIGSMITH_TEST_S3_REGION"),
+		AccessKey: os.Getenv("JIGSMITH_TEST_S3_ACCESS_KEY_ID"),
+		SecretKey: os.Getenv("JIGSMITH_TEST_S3_SECRET_ACCESS_KEY"),
 		Prefix:    "test/" + sanitize(t.Name()),
 	}
 

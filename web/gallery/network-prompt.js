@@ -87,7 +87,7 @@ export const networkPrompt = {
       if (warnings) {
         warnings.dataset.artifact = pending.artifactID;
         warnings.replaceChildren();
-        document.body.dispatchEvent(new CustomEvent('exhibit:network-origin-warning'));
+        document.body.dispatchEvent(new CustomEvent('jigsmith:network-origin-warning'));
       }
       document.getElementById('net-never').disabled = false;
       document.getElementById('net-allow').disabled = false;
@@ -102,11 +102,11 @@ export const networkPrompt = {
       showNext();
     }
     review?.addEventListener('modal:closed', resumeReports);
-    review?.addEventListener('exhibit:review-cancelled', resumeReports);
+    review?.addEventListener('jigsmith:review-cancelled', resumeReports);
     document.addEventListener('visibilitychange', resumeReports);
     document.addEventListener('close', resumeReports, true);
     review?.addEventListener('modal:disconnected', () => { queue.length = 0; });
-    document.addEventListener('exhibit:preview-replacing', () => {
+    document.addEventListener('jigsmith:preview-replacing', () => {
       pending = null;
       queue.length = 0;
       if (modal.open) close();
@@ -198,7 +198,7 @@ export const networkPrompt = {
       // (av-mf1x). Fire before the reload so the fragment re-fetch runs
       // while the frame refetches. A surface with no capability-cluster
       // target hears nothing, which is correct: there is no badge to refresh.
-      document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:capabilities-changed'));
       await reload();
     });
   },

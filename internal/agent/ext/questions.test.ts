@@ -20,7 +20,7 @@ test("ask_user waits for a whole batch and returns the person's choices and word
 	let respond;
 	const result = tool.execute("call-1", { questions }, controller.signal, null, {
 		ui: { input(title, placeholder, { signal }) {
-			assert.equal(title, "exhibit:questions:v1");
+			assert.equal(title, "jigsmith:questions:v1");
 			assert.deepEqual(JSON.parse(placeholder), { toolCallId: "call-1", questions });
 			assert.equal(signal, controller.signal);
 			return new Promise(resolve => { respond = resolve; });
@@ -68,7 +68,7 @@ test("ambiguous question IDs and repeated suggestions are refused before opening
 
 test("question replies share the configured guardrail and fail closed without exposing refused text", async () => {
 	const saved = { ...process.env };
-	Object.assign(process.env, { EXHIBIT_GUARD_PROVIDER: "guard", EXHIBIT_GUARD_MODEL: "screen", EXHIBIT_GUARD_API_KEY: "dummy-key" });
+	Object.assign(process.env, { JIGSMITH_GUARD_PROVIDER: "guard", JIGSMITH_GUARD_MODEL: "screen", JIGSMITH_GUARD_API_KEY: "dummy-key" });
 	try {
 		for (const reply of ["BLOCK", "unparseable", "error", "ALLOW"]) {
 			for (const body of [{ message: "private reply" }, { answers: [{ id: "layout", selected: ["private reply"], text: "user detail" }] }]) {
@@ -95,7 +95,7 @@ test("question replies share the configured guardrail and fail closed without ex
 					assert.equal(response.details.blocked, true);
 					assert.equal(response.details.cancelled, true);
 					assert.ok(!JSON.stringify(response).includes("private reply"));
-					assert.ok(notes.some(note => /exhibit_guard:(blocked|error)/.test(note)));
+					assert.ok(notes.some(note => /jigsmith_guard:(blocked|error)/.test(note)));
 				}
 			}
 		}

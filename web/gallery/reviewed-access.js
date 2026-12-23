@@ -56,7 +56,7 @@ export function reviewCovers(frame, kind, origin) {
 export async function currentPermission(read) {
   let changed = false;
   const invalidate = () => { changed = true; };
-  document.addEventListener('exhibit:setup-changed', invalidate);
+  document.addEventListener('jigsmith:setup-changed', invalidate);
   try {
     const result = await read();
     if (!changed) return result;
@@ -64,7 +64,7 @@ export async function currentPermission(read) {
     const latest = await read();
     return changed ? null : latest;
   } finally {
-    document.removeEventListener('exhibit:setup-changed', invalidate);
+    document.removeEventListener('jigsmith:setup-changed', invalidate);
   }
 }
 

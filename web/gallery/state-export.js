@@ -13,7 +13,7 @@ exportButton?.addEventListener('click', async () => {
   try {
     // Fetch saved strings afresh: the inspector may contain unsaved edits,
     // and another tab or device may have changed state since it was opened.
-    const response = await apiFetch(window.ExhibitState.url(ID));
+    const response = await apiFetch(window.JigsmithState.url(ID));
     if (!response.ok) throw new Error(msg('common.httpStatus', { status: response.status }));
     const state = await response.json();
     downloadBlob(new Blob(

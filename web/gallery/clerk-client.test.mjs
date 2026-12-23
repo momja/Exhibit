@@ -167,7 +167,7 @@ test('a start that failed starts again, fetching only what failed', async t => {
   globalThis.window.dispatchEvent = () => {};
   const { clerkClient } = await import(`data:text/javascript,${encodeURIComponent(source)}#retry`);
 
-  const first = globalThis.window.ExhibitClerk.start();
+  const first = globalThis.window.JigsmithClerk.start();
   assert.equal(first, clerkClient(), 'api.js reaches the same start');
   const failed = assert.rejects(first, /Account service unavailable/);
   page.scripts[0].onload();
@@ -187,7 +187,7 @@ test('a page of an instance without Clerk has nothing to start', async t => {
   const page = fakePage(t, 'complete');
   globalThis.document.querySelector = () => null;
   await import(`data:text/javascript,${encodeURIComponent(source)}#no-clerk`);
-  assert.equal(await globalThis.window.ExhibitClerk.start(), null);
+  assert.equal(await globalThis.window.JigsmithClerk.start(), null);
   assert.equal(page.scripts.length, 0);
 });
 
@@ -199,7 +199,7 @@ test('a start that keeps running out of time reports Clerk stalled until it load
   const page = fakePage(t, 'complete');
   let loads = 0, loaded = 0, finish;
   globalThis.window.Clerk = { load: () => { loads++; return new Promise(resolve => { finish = resolve; }); } };
-  globalThis.window.dispatchEvent = event => { if (event.type === 'exhibit:clerk-loaded') loaded++; };
+  globalThis.window.dispatchEvent = event => { if (event.type === 'jigsmith:clerk-loaded') loaded++; };
   const { clerkClient } = await import(`data:text/javascript,${encodeURIComponent(source)}#stalled`);
 
   for (let wait = 1; wait <= 4; wait++) {

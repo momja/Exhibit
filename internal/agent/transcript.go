@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // A stored conversation is Pi's session file, and that is for Pi: it holds the
@@ -101,7 +101,7 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 			continue
 		}
 		switch {
-		case entry.Type == "custom" && entry.CustomType == "exhibit_source_read":
+		case entry.Type == "custom" && entry.CustomType == "jigsmith_source_read":
 			// A host-prepared read is recorded explicitly, never attributed to
 			// the model as a tool it chose to call. Snapshot bytes stay private.
 			msgs = append(msgs, piMessage{Role: "prepared_source"})
@@ -265,12 +265,12 @@ func (row *TranscriptMessage) projectResult(name string, m piMessage) {
 	}
 	if name == "get_diagnostics" {
 		var status struct {
-			Exhibit string `json:"exhibit"`
+			Jigsmith string `json:"jigsmith"`
 		}
 		_ = json.Unmarshal(m.Details, &status)
-		row.Unavailable = !m.IsError && status.Exhibit != "diagnostics_read"
+		row.Unavailable = !m.IsError && status.Jigsmith != "diagnostics_read"
 		switch {
-		case m.IsError && status.Exhibit == "state_private":
+		case m.IsError && status.Jigsmith == "state_private":
 			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsPrivate")
 		case m.IsError:
 			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsFailed")
@@ -285,10 +285,10 @@ func (row *TranscriptMessage) projectResult(name string, m piMessage) {
 		return
 	}
 	var result struct {
-		Exhibit string `json:"exhibit"`
+		Jigsmith string `json:"jigsmith"`
 		QuestionRequest
 	}
-	if json.Unmarshal(m.Details, &result) != nil || result.Exhibit != "questions_answered" || !validQuestions(result.Questions) {
+	if json.Unmarshal(m.Details, &result) != nil || result.Jigsmith != "questions_answered" || !validQuestions(result.Questions) {
 		return
 	}
 	answer := QuestionResponse{Answers: result.Answers, Message: result.Message, Cancelled: result.Cancelled}

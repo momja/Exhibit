@@ -1,4 +1,4 @@
-# Verify Exhibit on iPhone and iPad
+# Verify Jigsmith on iPhone and iPad
 
 Run these commands from the repository root. They target disposable local
 resources. Don’t feed a real account, a remote database, tokens or a paid
@@ -27,8 +27,8 @@ xcrun simctl list devices available
 go version
 node --version
 
-mkdir -p /tmp/exhibit-review
-QA="$(mktemp -d /tmp/exhibit-review/ios.XXXXXX)"
+mkdir -p /tmp/jigsmith-review
+QA="$(mktemp -d /tmp/jigsmith-review/ios.XXXXXX)"
 export QA
 python3 -m venv "$QA/tools"
 "$QA/tools/bin/python" -m pip install 'fonttools[woff]' 'moto[server]==5.1.19'
@@ -60,7 +60,7 @@ xcrun xcresulttool get test-results summary --path "$QA/phone/Tests.xcresult"
 ```
 
 Copy the **Dedicated UDID** printed by the verifier into `UDID`. It creates
-a device named `Exhibit QA …` and prefers iPhone SE (3rd generation). To
+a device named `Jigsmith QA …` and prefers iPhone SE (3rd generation). To
 select an installed version supply `--runtime 26.0`, for example. Use
 `--create iPad` for a second device. It prefers iPad mini (5th then 6th
 generation) where supported. Check the printed device type and runtime.
@@ -69,7 +69,7 @@ evidence directory for subsequent builds. Never pass an unrelated device
 or the ambiguous value `booted`. `--temporary` removes only a device
 created in the same invocation. Reserve that flag for unattended runs.
 
-The verifier builds scheme **Exhibit**, runs the shared test plan, inspects
+The verifier builds scheme **Jigsmith**, runs the shared test plan, inspects
 both products and installs the app. It checks Simulator entitlements,
 App Intents metadata and authentication policy, the extension point, privacy
 manifests, deployment target, device families, Spanish resources and the
@@ -93,7 +93,7 @@ source plist and checks that the widget has no website setting.
 For an installed check, use the [manual iOS build](README.md#default-sign-in-website)
 with a disposable website. Check the following on iPhone and iPad.
 
-1. The standard screen offers **Sign in to Exhibit** with no URL or
+1. The standard screen offers **Sign in to Jigsmith** with no URL or
    address field, including in VoiceOver. Cancel browser sign-in and
    try again. iOS may show the domain. Verify the account, device and
    permissions on the confirmation page. The verified address appears
@@ -126,7 +126,7 @@ Two empty libraries use `sam` and `lee` and the same disposable password
 pattern. The five [samples](../dev/samples/README.md) belong to iris.
 
 1. Launch the local build and tap **Advanced**. Enter
-   `https://localhost:19443` and tap **Sign in to Exhibit**. Cancel,
+   `https://localhost:19443` and tap **Sign in to Jigsmith**. Cancel,
    confirm the address remains and try again. Check the account, device
    and permissions. Expand **Connection details** to verify the server.
    Connect.
@@ -134,10 +134,10 @@ pattern. The five [samples](../dev/samples/README.md) belong to iris.
    the app page and the sandboxed tool both render and the tool reads its
    saved books. The render host is `https://127.0.0.1:19444`. Never turn off
    ATS or install this root on the Mac. Use `-port N` and set
-   `EXHIBIT_IOS_PORT=N` in the second shell to move the pair to N and N+1.
+   `JIGSMITH_IOS_PORT=N` in the second shell to move the pair to N and N+1.
 3. Use [the pairing and installation guide](README.md#put-a-tool-on-the-home-screen)
    for the human steps. Verify that Add Widget shows a synthetic example
-   and Edit Widget lists only active approvals. Terminate Exhibit after
+   and Edit Widget lists only active approvals. Terminate Jigsmith after
    setup. A preview or a direct intent invocation cannot verify the tap.
 
 For interactive capture with a device panel, use the `agent-device` path
@@ -161,7 +161,7 @@ function run_mobile_journey() {
 
 Use Bash or zsh. The harness verifies the leaf against this run’s CA,
 pins its public key for an isolated Chromium process, and signs in as iris.
-Use the same local day and time zone in Chromium and Exhibit during
+Use the same local day and time zone in Chromium and Jigsmith during
 Water. Use one tool of each name per run. Start with clean test data
 and perform these journeys in order. Each waiting assertion allows three
 or four minutes for action on the real Home Screen.
@@ -188,7 +188,7 @@ or four minutes for action on the real Home Screen.
    the initial preview. Do either before the first advance. Approve Reading
    List after checking the current book filter and the page limit in
    **Review access**. Edit one placement to use it and verify Water stays selected on
-   the other. Run `run_mobile_journey reading-watch`, close Exhibit and
+   the other. Run `run_mobile_journey reading-watch`, close Jigsmith and
    advance one page. The live browser must change 142/190 to 143/190 with
    only `b1.read` changed. Check Run Log using the independent expanded-date
    fixture in `TestRunLog` and the malformed, empty, future and DST cases.
@@ -220,7 +220,7 @@ or four minutes for action on the real Home Screen.
 ## VoiceOver
 
 Use a fresh checklist with two different rows and a tracker with one
-button. Install both, note the saved values and close Exhibit.
+button. Install both, note the saved values and close Jigsmith.
 
 1. Turn on VoiceOver in **Settings** → **Accessibility**. Optionally
    enable **Caption Panel**. Check the title, values, rows and chart in
@@ -236,15 +236,15 @@ button. Install both, note the saved values and close Exhibit.
    current row, then confirm it. Expect one receipt and exactly that
    change in the open browser and the installed widget.
 4. Repeat with the tracker and **+1 glass**. Try hiding details and
-   pausing access. Neither should leave an active choice. Close Exhibit
-   and turn off VoiceOver. A cached arrow can open Exhibit once while the
-   system redraws. Close Exhibit again and verify that a fresh direct tap
+   pausing access. Neither should leave an active choice. Close Jigsmith
+   and turn off VoiceOver. A cached arrow can open Jigsmith once while the
+   system redraws. Close Jigsmith again and verify that a fresh direct tap
    saves once with no app launch. Restore any other accessibility settings.
 
 To watch the tracker in one open browser, start a fresh plain login
 server with `-mock-model=false`. Sign in as iris. Choose the **Water**
 template, keep eight glasses and select the bar. Approve, install and
-close Exhibit before the first save. Run `run_mobile_journey water-confirm`.
+close Jigsmith before the first save. Run `run_mobile_journey water-confirm`.
 Check zero, tap **+1 glass** for one and enable VoiceOver. Cancel once
 and verify that the count is still one, then confirm for two. Turn
 VoiceOver off and follow step 4 for three. Keep the same local day.
@@ -254,8 +254,8 @@ and allows 15 minutes between increments. It never reloads or saves.
 ## App snapshots
 
 With the account sheet open, return to the Home Screen. On iPad, touch
-and hold Exhibit in the Dock and choose **Show All Windows**. On iPhone,
-use the app switcher. The preview should show only the Exhibit mark.
+and hold Jigsmith in the Dock and choose **Show All Windows**. On iPhone,
+use the app switcher. The preview should show only the Jigsmith mark.
 Return to the app and verify that the sheet is still open. Repeat with
 a draft, then close the app after backgrounding. Record a cold start
 from a widget link. Inspect the transition for previous account data.
@@ -272,7 +272,7 @@ no scheduled provider and no MCP service. Anyone with access to those local
 ports has owner access in a browser. Use this test on a trusted Mac only.
 
 Open **Advanced** in the local build, enter the printed server address
-and tap **Sign in to Exhibit**. Expect a code field with no
+and tap **Sign in to Jigsmith**. Expect a code field with no
 browser approval or automatic pairing. In another shell at the repository
 root, set `RUN_DIR` to the new directory and `APP_ORIGIN` to the exact
 printed HTTPS app origin, including its port. Use a private terminal.
@@ -331,9 +331,9 @@ binary unchanged. The one-shot markers are consumed by the local TLS proxy.
 
 | Arrange | What to check |
 | --- | --- |
-| `touch "$RUN_DIR/drop-action"` then use one control | The server commits and the proxy loses that 200 response. The widget must keep the last confirmed value and show uncertainty. Close and reopen Exhibit. Refresh the tool and check the receipt. One operation, one write, one increment. |
+| `touch "$RUN_DIR/drop-action"` then use one control | The server commits and the proxy loses that 200 response. The widget must keep the last confirmed value and show uncertainty. Close and reopen Jigsmith. Refresh the tool and check the receipt. One operation, one write, one increment. |
 | `touch "$RUN_DIR/delay-projection"` then **Refresh widget** | The next projection response waits six seconds. A timeout retains prior confirmed data and shows failure. No new action. Retry, then check a later refresh. |
-| `kill -USR1 "$LAUNCHER_PID"` | Only the child Exhibit server restarts. Confirm access and history persist. A partially completed sign-in should be restarted. |
+| `kill -USR1 "$LAUNCHER_PID"` | Only the child Jigsmith server restarts. Confirm access and history persist. A partially completed sign-in should be restarted. |
 | `run_mobile_journey review-change` while Water’s approval sheet is open | Pause access first if already approved. The browser changes the upper limit from 100 to 99 or back. Attempt the original approval. Expect 409, no grant and **Review no longer valid**. Go back to the preview. Review the new limit and explicitly approve it. |
 | Web **Settings** → revoke | Older controls and picker entries fail closed after contact. Also check an expired or rotated credential with `TestDeviceAuth` and a disabled account with `TestHomeAuthorizationDuringWrite`. |
 | While one editor has an unsaved change, save a different one elsewhere | Reloading the browser data or comparing a definition requires a decision. Check partial navigation, stale events and the original dirty input. |
@@ -358,13 +358,13 @@ Use a fresh keyless run. For a Release installation, leave the Simulator
 and browser on the Mac’s local time zone and wait for local midnight.
 Alternatively, use Debug and set the app’s `TZ` to a zone approaching
 midnight. Create Water from the daily template, keep 8 as the goal, approve,
-install, close Exhibit and tap once. Confirm 1 of 8. During the last ten
+install, close Jigsmith and tap once. Confirm 1 of 8. During the last ten
 minutes of the same date, use that zone in the second terminal, for example
 `TZ=America/Chicago run_mobile_journey water-midnight`. Leave the original
 tab open. This check only reads saved state and observes the page.
 
 The browser should roll over to 0 of 8 with yesterday still at 1. The
-installed widget may show the new date and ask to open Exhibit until a fresh
+installed widget may show the new date and ask to open Jigsmith until a fresh
 projection arrives. To exercise this fallback, arm `delay-projection` just
 before midnight. If the system still shows the old control, try it and verify
 there’s no new receipt. Wait for a fresh 0 of 8 or open Water, refresh it and
@@ -384,15 +384,15 @@ print complete fixtures on failure.
 
 ```sh
 (
-  export EXHIBIT_TEST_S3_REGION=us-east-1
-  export EXHIBIT_TEST_S3_ACCESS_KEY_ID=exhibit-temporary-test
-  export EXHIBIT_TEST_S3_SECRET_ACCESS_KEY="$(openssl rand -hex 24)"
+  export JIGSMITH_TEST_S3_REGION=us-east-1
+  export JIGSMITH_TEST_S3_ACCESS_KEY_ID=jigsmith-temporary-test
+  export JIGSMITH_TEST_S3_SECRET_ACCESS_KEY="$(openssl rand -hex 24)"
   port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
-  export EXHIBIT_TEST_S3_ENDPOINT="http://127.0.0.1:$port"
+  export JIGSMITH_TEST_S3_ENDPOINT="http://127.0.0.1:$port"
   moto_server -H 127.0.0.1 -p "$port" >"$QA/moto.log" 2>&1 &
   emulator=$!
   trap 'kill "$emulator" 2>/dev/null || true' EXIT
-  curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$EXHIBIT_TEST_S3_ENDPOINT/" -o /dev/null
+  curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$JIGSMITH_TEST_S3_ENDPOINT/" -o /dev/null
   go test -json -count=1 -p 3 ./... > "$QA/go.ndjson"
   go test -race -count=1 -p 2 -run 'Test(Home|Scheduled|Mobile|DeviceAuth|LegacyEnrollment|MCPHome|PiHome|StableRows|Contract|CivilTime|SkippedMidnight|DailyExpiry|DailyHistory|DailyReference|StatePrincipal|StateChange|StateEvents|CompareState|RunLog|ReadingList|.*AgentScope|.*OwnerScope|.*LoginAdapters|DeviceLogs)' \
     ./internal/store ./internal/api ./internal/homewidget ./internal/agent ./internal/logging
@@ -426,8 +426,8 @@ writes screenshots and measurements outside the checkout.
 
 ```sh
 (cd e2e && npx --no-install playwright install webkit)
-EXHIBIT_E2E_APP_PORT=18380 EXHIBIT_E2E_RENDER_PORT=18381 \
-  EXHIBIT_ATTRIBUTION_EVIDENCE="$QA/attribution" \
+JIGSMITH_E2E_APP_PORT=18380 JIGSMITH_E2E_RENDER_PORT=18381 \
+  JIGSMITH_ATTRIBUTION_EVIDENCE="$QA/attribution" \
   npm test --prefix e2e -- --config attribution.config.ts
 ```
 
@@ -437,7 +437,7 @@ A separate case tests native clipboard behavior on both engines.
 Check that skipped packages have no tests. Investigate any other skipped case,
 especially missing Chromium, Pi or S3. Repeat `make build` after changing
 embedded assets. For timing, use the render measurements and attachments
-in the test bundle. In Console, filter subsystem `com.momja.Exhibit`,
+in the test bundle. In Console, filter subsystem `com.momja.Jigsmith`,
 category `HomeScreen`. Compare `event`, `elapsed_ms` and `cache_s` with
 server method, redacted route, status and duration. A value of -1 means
 unavailable. Use Instruments for extension footprint and terminations.

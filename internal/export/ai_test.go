@@ -6,14 +6,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/momja/Exhibit/internal/inference/standin"
+	"github.com/momja/Jigsmith/internal/inference/standin"
 )
 
 // The stand-in only helps if it runs before the artifact's first script, and
 // only stays harmless if it adds nothing else: the rest of the document, AI
 // call sites included, must come back byte for byte (Exh-i902).
 func TestDisableAIPutsTheStandInFirstInTheHead(t *testing.T) {
-	const call = `<script>window.exhibit.ai.complete({prompt:'hi'})</script>`
+	const call = `<script>window.jigsmith.ai.complete({prompt:'hi'})</script>`
 	cases := map[string]struct{ doc, before string }{
 		"plain head":           {`<!doctype html><html><head>` + call + `</head><body></body></html>`, `<!doctype html><html><head>`},
 		"head with attributes": {`<!DOCTYPE html><html lang="en"><head data-x=">">` + call + `</head></html>`, `<!DOCTYPE html><html lang="en"><head data-x=">">`},

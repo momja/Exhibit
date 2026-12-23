@@ -138,7 +138,7 @@ func (s *Session) RequestDiagnostics(ctx context.Context) (*PreviewDiagnostics, 
 	}()
 
 	event, _ := json.Marshal(map[string]any{
-		"type": "exhibit_diagnostics_requested", "request_id": req.id, "privacy_revision": revision,
+		"type": "jigsmith_diagnostics_requested", "request_id": req.id, "privacy_revision": revision,
 	})
 	s.broadcast(event)
 	select {

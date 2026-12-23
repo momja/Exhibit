@@ -108,7 +108,7 @@ type Artifact struct {
 	// the CSP, and approving it approves no capture device.
 	GeolocationApproved bool `json:"geolocation_approved"`
 	// InferenceApproved is the owner's first-use approval for AI (Exh-zbwk):
-	// window.exhibit.ai calls in the frame, which the host performs through
+	// window.jigsmith.ai calls in the frame, which the host performs through
 	// POST /api/artifacts/:id/inference. It is the owner's decision that the
 	// tool may send text, possibly including saved data, to an AI service, and
 	// it is also the owner's consent to spend their own allowance. A named
@@ -121,14 +121,14 @@ type Artifact struct {
 	// request (any http, https, ws or wss URL) under each directive the
 	// allowlist would otherwise build, and the runtime prompt never asks. The
 	// allow and block rows are kept as they were, so turning it back off
-	// restores the previous allowlist. Only the owner sets it, from Exhibit's
+	// restores the previous allowlist. Only the owner sets it, from Jigsmith's
 	// own page and after an explicit confirmation; an agent never can.
 	NetworkUnrestricted bool `json:"network_unrestricted"`
 	// AgentStatePrivate keeps the artifact's saved data from agents
 	// (Exh-uf6a): while true, an agent credential with no conversation choice
 	// of its own is refused the state and hosted-action routes. A Modify
 	// conversation starts from it and its owner may override it for that
-	// conversation. Only the owner sets it, from Exhibit's own page; an agent
+	// conversation. Only the owner sets it, from Jigsmith's own page; an agent
 	// never can. The artifact's own page still reads and writes its data.
 	AgentStatePrivate bool `json:"agent_state_private"`
 	// WidgetBlobID is the blob holding this artifact's widget — the small,

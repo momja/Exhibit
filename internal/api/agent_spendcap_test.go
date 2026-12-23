@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,7 +19,7 @@ import (
 // with no cap at all must not start — superseding av-siqf's warning, which was
 // the right answer only while no cap existed to require.
 func TestPlatformModeWithoutACapDoesNotBoot(t *testing.T) {
-	pk := &PlatformKey{Provider: "exhibit-mock", APIKey: "k"}
+	pk := &PlatformKey{Provider: "jigsmith-mock", APIKey: "k"}
 
 	err := RequireSpendCaps(pk, agent.SpendCaps{})
 	require.Error(t, err)

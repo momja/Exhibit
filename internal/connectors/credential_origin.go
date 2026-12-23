@@ -17,7 +17,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 	"golang.org/x/net/publicsuffix"
 )
 

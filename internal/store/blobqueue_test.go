@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Jigsmith/internal/blob"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

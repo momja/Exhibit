@@ -8,7 +8,7 @@ import { chromium, expect } from '@playwright/test';
 
 const [directory, evidence, journey] = process.argv.slice(2);
 if (!directory || !evidence) throw new Error('Pass the test server directory, external evidence directory and journey.');
-const port = Number(process.env.EXHIBIT_IOS_PORT || 19443);
+const port = Number(process.env.JIGSMITH_IOS_PORT || 19443);
 const origin = 'https://localhost:' + port;
 const ca = await readFile(join(directory, 'test-root.pem'));
 const pin = await new Promise((resolve, reject) => {
@@ -116,7 +116,7 @@ try {
       expect(saved.body).toBe(body);
       expect(saved.compatible).toBe(true);
     }
-    const state = async () => JSON.parse((await api(path + '/state'))['exhibit.reading-list.v1']);
+    const state = async () => JSON.parse((await api(path + '/state'))['jigsmith.reading-list.v1']);
     const before = await state();
     expect(before.books[0]).toMatchObject({ id: 'b1', read: 142, pages: 190, status: 'reading' });
     await page.goto('/artifacts/' + reading.id);

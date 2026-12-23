@@ -108,8 +108,8 @@ struct ApprovedInstallation: View {
 private struct InstallationGuide: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Touch and hold an empty area on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Exhibit and choose a size.")
-            Text("Touch and hold the widget and choose Edit Widget. Tap Artifact and choose the code shown in Exhibit under Allowed on this device. Each copy can show a different artifact.")
+            Text("Touch and hold an empty area on the Home Screen. Tap Edit, then Add Widget, or tap +. Search for Jigsmith and choose a size.")
+            Text("Touch and hold the widget and choose Edit Widget. Tap Artifact and choose the code shown in Jigsmith under Allowed on this device. Each copy can show a different artifact.")
             Text("To remove one copy, touch and hold it, then choose Remove Widget. Other copies and scheduled refreshes keep working.")
         }
         .font(.callout).padding(.vertical, 6)
@@ -178,7 +178,7 @@ private struct PrivacyDetails: View {
                     Text(verbatim: server).foregroundStyle(.secondary)
                     Text("Your server stores your library, saved data, chat history and device access. Ask its operator about data retention, backups and any services it uses.")
                 } else {
-                    Text("Exhibit stores your library, saved data, chat history and device access.")
+                    Text("Jigsmith stores your library, saved data, chat history and device access.")
                 }
                 Link("Manage account on the web", destination: account.origin.url.appending(path: "settings"))
             } header: { Text("Connected account") } footer: {
@@ -196,9 +196,9 @@ private struct PrivacyDetails: View {
                 if server != nil {
                     Text("When you allow a chat, your server may send messages, chat history, artifact contents and saved data to its AI provider. Ask the operator which provider it uses before sharing sensitive information.")
                 } else {
-                    Text("When you allow a chat, Exhibit may send messages, chat history, artifact contents and saved data to its AI provider. Check which provider is used before sharing sensitive information.")
+                    Text("When you allow a chat, Jigsmith may send messages, chat history, artifact contents and saved data to its AI provider. Check which provider is used before sharing sensitive information.")
                 }
-                Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Exhibit. Schedules can refresh connected data even without a placement.")
+                Text("Templates and widget actions don’t call an AI model. The widget reads approved values and sends actions to Jigsmith. Schedules can refresh connected data even without a placement.")
             }
         }
         .navigationTitle("Privacy and account")

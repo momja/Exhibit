@@ -10,12 +10,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 const (
-	mobileClient      = "com.momja.Exhibit"
-	mobileCallback    = "com.momja.exhibit:/authorize"
+	mobileClient      = "com.momja.Jigsmith"
+	mobileCallback    = "com.momja.jigsmith:/authorize"
 	mobileConsentPath = "/mobile/authorize"
 )
 

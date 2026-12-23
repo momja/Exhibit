@@ -9,9 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/logging"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/logging"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 type contextKey string
@@ -33,7 +33,7 @@ const defaultOwnerID int64 = 1
 //  3. An agent's scoped token (agentscope, av-e0yj): authority over exactly
 //     one artifact for a Pi session, or the owner’s library for a persisted
 //     external-agent grant (Exh-l2xj), until revoked.
-//     Agent sessions are steered by text Exhibit does not author, so their
+//     Agent sessions are steered by text Jigsmith does not author, so their
 //     credential is deny-by-default and checked here rather than trusted to
 //     the tools the model calls.
 //
@@ -320,7 +320,7 @@ func savedDataRoute(escapedPath string) (artifactID string, ok bool) {
 // `shares` (av-6xjd — who may open the artifact is the owner's decision, and
 // reading the list would hand a prompt-injected session the names of accounts
 // on this instance), and `origins` (av-kmwj) — a session steered by text
-// Exhibit did not author must not be able to approve its own network egress,
+// Jigsmith did not author must not be able to approve its own network egress,
 // which is the one decision the whole scan-approve-allowlist model reserves
 // for a person.
 //

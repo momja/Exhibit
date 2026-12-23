@@ -5,11 +5,11 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/color"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-// DataURI draws an Exhibit-style Mondrian grid using up to three tag colors
+// DataURI draws a Jigsmith-style Mondrian grid using up to three tag colors
 // in gallery order. The fixed panels have similar areas (49, 48, 42 units),
 // with a smaller cream panel and offset dividers retaining the logo's asymmetry.
 // Untagged artifacts use the logo pigments on an ink ground (Exh-d5ku); unused tag panels stay cream.

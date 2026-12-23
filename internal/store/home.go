@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/homewidget"
 )
 
 var ErrHomeReview = errors.New("review this widget again before using it")

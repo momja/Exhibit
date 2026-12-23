@@ -248,9 +248,9 @@
   </div>
 </main>
 
-<script type="application/json" id="exhibit-actions">
+<script type="application/json" id="jigsmith-actions">
 {
-  "key": "exhibit.run-tracker.v1",
+  "key": "jigsmith.run-tracker.v1",
   "collections": {
     "runs": {
       "type": "object", "required": ["id", "km", "date", "note"],
@@ -287,8 +287,8 @@
   }
 }
 </script>
-<script id="exhibit-handlers">
-globalThis.exhibitActions = {
+<script id="jigsmith-handlers">
+globalThis.jigsmithActions = {
   log_run({ km, miles, date, note = '' }, ctx) {
     if ((km === undefined) === (miles === undefined)) throw new Error('Enter a distance in km or miles.');
     if (miles !== undefined) km = miles * 1.609344;
@@ -314,12 +314,12 @@ globalThis.exhibitActions = {
 
   /* ============================================================================
    * Persistence
-   * The whole app lives under one localStorage key. Exhibit mirrors this key to
+   * The whole app lives under one localStorage key. Jigsmith mirrors this key to
    * the server, and the widget reads the exact same key/shape — so the shape
    * below is a contract, not an implementation detail:
    *   { "runs": [ { id, date:"YYYY-MM-DD", km:Number, note:String }, ... ] }
    * ========================================================================== */
-  var KEY = 'exhibit.run-tracker.v1';
+  var KEY = 'jigsmith.run-tracker.v1';
   var DAY = 86400000;
 
   var runs = load();          // always kept sorted newest-first
@@ -743,9 +743,9 @@ globalThis.exhibitActions = {
   // The host applies the effect and delivers the committed log via storage.
   // An exported file can apply the same handlers to its own local copy.
   async function applyAction(name, args) {
-    if (window.exhibit?.actions) return window.exhibit.actions.call(name, args);
+    if (window.jigsmith?.actions) return window.jigsmith.actions.call(name, args);
     const log = savedLog(localStorage.getItem(KEY));
-    const change = window.exhibitActions[name](args, {
+    const change = window.jigsmithActions[name](args, {
       id: args.id || uid(), record: log.runs.find(r => r.id === args.id)
     });
     if (change.append) log.runs.push(change.append.record);
@@ -813,7 +813,7 @@ globalThis.exhibitActions = {
   }
 
   // Saved runs can change while the log is open — an agent logging a run, the
-  // same log on a phone, a friend on a shared log. Exhibit delivers that as
+  // same log on a phone, a friend on a shared log. Jigsmith delivers that as
   // the standard storage event (as a browser does between two tabs of the
   // exported file), so redraw from what is saved. The form is left alone: a
   // half-typed run keeps its text and focus.

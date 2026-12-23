@@ -3,7 +3,7 @@
   "title": "Reading",
   "bindings": {
     "title": {
-      "key": "exhibit.reading-list.v1",
+      "key": "jigsmith.reading-list.v1",
       "type": "string",
       "path": [
         "books"
@@ -16,7 +16,7 @@
       "field": "title"
     },
     "read": {
-      "key": "exhibit.reading-list.v1",
+      "key": "jigsmith.reading-list.v1",
       "type": "integer",
       "path": [
         "books"
@@ -29,7 +29,7 @@
       "field": "read"
     },
     "pages": {
-      "key": "exhibit.reading-list.v1",
+      "key": "jigsmith.reading-list.v1",
       "type": "integer",
       "path": [
         "books"
@@ -110,5 +110,5 @@
       "advance"
     ]
   },
-  "empty": "Choose a current book in Exhibit"
+  "empty": "Choose a current book in Jigsmith"
 }

@@ -11,21 +11,21 @@
     "message": "{agent} suggested these features. You can skip any step and use the rest of the artifact.",
     "description": "Introduction to artifact access review. {agent} is the name of the connected agent."
   },
-  "templates.accessReview.exhibit": {
-    "message": "The Exhibit agent suggested these connections. You can skip any step and use the rest of the artifact.",
+  "templates.accessReview.jigsmith": {
+    "message": "The Jigsmith agent suggested these connections. You can skip any step and use the rest of the artifact.",
     "description": "Introduction to an owner review of connection suggestions from the built-in agent."
   },
   "templates.accessReview.combined": {
-    "message": "The Exhibit agent and {agent} suggested access for this artifact. You can skip any step.",
+    "message": "The Jigsmith agent and {agent} suggested access for this artifact. You can skip any step.",
     "description": "Introduction when the built-in agent and an external agent both have requests. {agent} is the external agent's name."
   },
   "templates.accessReview.siteScan": {
-    "message": "Exhibit found sites in the artifact saved by {agent}. Choose which sites it may contact.",
+    "message": "Jigsmith found sites in the artifact saved by {agent}. Choose which sites it may contact.",
     "description": "Explanation for a review containing only detected sites. {agent} is the connected agent name."
   },
   "templates.accessReview.agentNote": {
     "message": "Agent suggestion",
-    "description": "Identifies plain text supplied by a connected agent, separate from Exhibit’s permission description."
+    "description": "Identifies plain text supplied by a connected agent, separate from Jigsmith’s permission description."
   },
   "templates.accessReview.optional": {
     "message": "Optional",
@@ -45,10 +45,10 @@
   },
   "templates.accessReview.server": {
     "message": "Server requests",
-    "description": "Permission to send requests through Exhibit."
+    "description": "Permission to send requests through Jigsmith."
   },
   "templates.accessReview.serverNote": {
-    "message": "Exhibit can send requests to any approved site for this artifact. Requests can change or delete data.",
+    "message": "Jigsmith can send requests to any approved site for this artifact. Requests can change or delete data.",
     "description": "Warning covering all HTTP methods, not only requests to a linked service."
   },
   "templates.accessReview.ai": {
@@ -60,7 +60,7 @@
     "description": "Warning about data leaving the device and the owner paying with a personal key."
   },
   "templates.accessReview.aiAllowance": {
-    "message": "Prompts, files and saved data may go to the AI provider. Calls use your Exhibit allowance.",
+    "message": "Prompts, files and saved data may go to the AI provider. Calls use your Jigsmith allowance.",
     "description": "Warning about data leaving the device and the owner paying with their allowance."
   },
   "templates.accessReview.aiShared": {
@@ -81,7 +81,7 @@
   },
   "templates.accessReview.unavailable": {
     "message": "Unavailable here. Check Settings or try again later.",
-    "description": "Help for a request the current Exhibit instance cannot fulfill."
+    "description": "Help for a request the current Jigsmith instance cannot fulfill."
   },
   "templates.accessReview.declined": {
     "message": "Declined",
@@ -200,7 +200,7 @@
     "description": "Help under the storage limit field on the admin page. Keep the number as is."
   },
   "templates.admin.clerkIntro": {
-    "message": "People sign up and manage their sign-in details through Clerk. Manage their Exhibit roles, access and entitlements here.",
+    "message": "People sign up and manage their sign-in details through Clerk. Manage their Jigsmith roles, access and entitlements here.",
     "description": "Introduction on the admin page of a hosted instance. 'Clerk' is the sign-in service; keep it as is."
   },
   "templates.admin.create": {
@@ -208,7 +208,7 @@
     "description": "Button that creates the account on the admin page."
   },
   "templates.admin.createHelp": {
-    "message": "Give the person their username and password privately. Exhibit won’t email them.",
+    "message": "Give the person their username and password privately. Jigsmith won’t email them.",
     "description": "Help under the create-account form: the new password is not emailed; tell the person yourself."
   },
   "templates.admin.custom": {
@@ -284,7 +284,7 @@
     "description": "Shown in the Storage column for an account using the instance's default limit. Lowercase on purpose."
   },
   "templates.admin.localIntro": {
-    "message": "Create accounts, reset passwords and disable access here. People can’t register themselves. Exhibit doesn’t send email.",
+    "message": "Create accounts, reset passwords and disable access here. People can’t register themselves. Jigsmith doesn’t send email.",
     "description": "Introduction on the admin page when this instance manages its own accounts and passwords."
   },
   "templates.admin.loginName": {
@@ -332,8 +332,8 @@
     "description": "Hint in the empty plan field of the limits dialog."
   },
   "templates.admin.refHelp": {
-    "message": "Exhibit stores this ID for your records.",
-    "description": "Help under the external reference field: Exhibit only stores it."
+    "message": "Jigsmith stores this ID for your records.",
+    "description": "Help under the external reference field: Jigsmith only stores it."
   },
   "templates.admin.refPlaceholder": {
     "message": "Account ID in your system",
@@ -376,8 +376,8 @@
     "description": "Hint in the empty storage limit field."
   },
   "templates.admin.title": {
-    "message": "Accounts — Exhibit",
-    "description": "Browser tab title of the admin accounts page. 'Exhibit' is the product name."
+    "message": "Accounts — Jigsmith",
+    "description": "Browser tab title of the admin accounts page. 'Jigsmith' is the product name."
   },
   "templates.admin.unavailable": {
     "message": "Unavailable in hosted mode",
@@ -444,7 +444,7 @@
     "description": "Owner warning before allowing external links in Modify. Edit and Permissions are control names."
   },
   "templates.agentPermission.device": {
-    "message": "In a new tab, this artifact can ask your browser for access. Exhibit remembers your approval. Change access in Edit → Permissions.",
+    "message": "In a new tab, this artifact can ask your browser for access. Jigsmith remembers your approval. Change access in Edit → Permissions.",
     "description": "The heading names the camera, microphone or location. Only the browser can grant access on a device."
   },
   "templates.agentPermission.reload": {
@@ -476,7 +476,7 @@
     "description": "Any site already covers direct access. The owner has allowed server requests, so approval enables them for this site."
   },
   "templates.agentPermission.relayScope": {
-    "message": "Send requests to approved sites through Exhibit? They can change or delete data.",
+    "message": "Send requests to approved sites through Jigsmith? They can change or delete data.",
     "description": "Warning before the owner lets this artifact send server requests on their behalf."
   },
   "templates.agentPermission.shared": {
@@ -509,7 +509,7 @@
   },
   "templates.agentPermission.withdrawn": {
     "message": "Permission was withdrawn.",
-    "description": "The owner revoked a saved permission before Exhibit could deliver the approval to the agent."
+    "description": "The owner revoked a saved permission before Jigsmith could deliver the approval to the agent."
   },
   "templates.agentPermission.continued": {
     "message": "Continued",
@@ -525,7 +525,7 @@
   },
   "templates.agentPermission.suggestion": {
     "message": "From the agent · Version {version}",
-    "description": "Labels the agent’s explanation, separate from Exhibit’s permission terms. {version} is the checked artifact version."
+    "description": "Labels the agent’s explanation, separate from Jigsmith’s permission terms. {version} is the checked artifact version."
   },
   "templates.agentPermission.change": {
     "message": "Approval applies across devices. Change it in Edit → Permissions.",
@@ -580,7 +580,7 @@
     "description": "Accessible info button label and heading for help with server requests on approved sites."
   },
   "templates.agentPermission.relayHelp": {
-    "message": "Exhibit can contact only sites you explicitly approve, even when Any site is on.",
+    "message": "Jigsmith can contact only sites you explicitly approve, even when Any site is on.",
     "description": "Explanation beside a diagram of server requests on approved sites."
   },
   "templates.agentPermission.aboutAI": {
@@ -603,9 +603,9 @@
     "message": "Browser",
     "description": "Short diagram label for the browser controlling access."
   },
-  "templates.agentPermission.exhibit": {
-    "message": "Exhibit",
-    "description": "Short diagram label for the Exhibit server."
+  "templates.agentPermission.jigsmith": {
+    "message": "Jigsmith",
+    "description": "Short diagram label for the Jigsmith server."
   },
   "templates.agentPermission.files": {
     "message": "Files",
@@ -640,7 +640,7 @@
     "description": "Approving an exact site enables direct access and the owner’s existing server permission for this destination."
   },
   "templates.agentPermission.siteRelayHelp": {
-    "message": "The artifact can contact this site directly. You’ve allowed server requests, so Exhibit can contact it too.",
+    "message": "The artifact can contact this site directly. You’ve allowed server requests, so Jigsmith can contact it too.",
     "description": "The owner has separately approved server requests. Adding a site makes them possible at that destination."
   },
   "templates.agentPermission.share": {
@@ -649,7 +649,7 @@
   },
   "templates.agentPermission.sharedSite": {
     "message": "Site access is shared. Each person controls their own server requests.",
-    "description": "Approving a site adds it for the entire artifact. Each viewer’s own consent still governs requests through Exhibit."
+    "description": "Approving a site adds it for the entire artifact. Each viewer’s own consent still governs requests through Jigsmith."
   },
   "templates.agentPermission.sharedResults": {
     "message": "Others can see saved results.",
@@ -885,7 +885,7 @@
     "description": "Heading of the agent's card that offers the themes from Settings."
   },
   "templates.agentTheme.help": {
-    "message": "Pick a theme for Exhibit. It applies to the gallery and artifacts that support themes.",
+    "message": "Pick a theme for Jigsmith. It applies to the gallery and artifacts that support themes.",
     "description": "Help under the heading of the theme card in the agent conversation."
   },
   "templates.agentTheme.historyLabel": {
@@ -953,7 +953,7 @@
     "description": "Option in the agent's thinking level menu."
   },
   "templates.agentSettings.intro": {
-    "message": "The agent uses your AI key to build and edit artifacts. Your provider bills your account. Exhibit encrypts the key on the server and won’t show it again.",
+    "message": "The agent uses your AI key to build and edit artifacts. Your provider bills your account. Jigsmith encrypts the key on the server and won’t show it again.",
     "description": "Introduction of the agent section on Settings."
   },
   "templates.agentSettings.low": {
@@ -973,8 +973,8 @@
     "description": "Option in the agent's thinking level menu."
   },
   "templates.agentSettings.mock": {
-    "message": "Exhibit Mock (testing)",
-    "description": "Provider option used only in testing. 'Exhibit Mock' is a name."
+    "message": "Jigsmith Mock (testing)",
+    "description": "Provider option used only in testing. 'Jigsmith Mock' is a name."
   },
   "templates.agentSettings.model": {
     "message": "Model",
@@ -1025,7 +1025,7 @@
     "description": "Status while the hosted account panel loads."
   },
   "templates.clerk.noscript": {
-    "message": "Enable JavaScript to sign in to Exhibit.",
+    "message": "Enable JavaScript to sign in to Jigsmith.",
     "description": "Shown when JavaScript is off on the hosted sign-in page."
   },
   "templates.clerk.signOutSwitch": {
@@ -1037,8 +1037,8 @@
     "description": "Button that retries loading the hosted sign-in panel."
   },
   "templates.clerk.pageTitle": {
-    "message": "{page} — Exhibit",
-    "description": "Browser tab title of a hosted sign-in or account page. {page} is that page's name, such as 'Sign in'; 'Exhibit' is the product name."
+    "message": "{page} — Jigsmith",
+    "description": "Browser tab title of a hosted sign-in or account page. {page} is that page's name, such as 'Sign in'; 'Jigsmith' is the product name."
   },
   "templates.common.aboutArtifact": {
     "message": "About this artifact",
@@ -1073,8 +1073,8 @@
     "description": "Accessible label of a dialog's close (×) button."
   },
   "templates.common.connectedDataUnavailable": {
-    "message": "Use the Exhibit preview to access connected data.",
-    "description": "Tooltip on a disabled 'open in new tab' button: tools using connected data only work in Exhibit's preview."
+    "message": "Use the Jigsmith preview to access connected data.",
+    "description": "Tooltip on a disabled 'open in new tab' button: tools using connected data only work in Jigsmith's preview."
   },
   "templates.common.connectedPreviewOnly": {
     "message": "Connected preview only",
@@ -1205,8 +1205,8 @@
     "description": "On the Connections page (connected accounts and API access for tools). Help under the account name field. Translate the two example names."
   },
   "templates.connections.accountNameLabel": {
-    "message": "Account name in Exhibit",
-    "description": "On the Connections page (connected accounts and API access for tools). Form label for the name Exhibit shows for the account."
+    "message": "Account name in Jigsmith",
+    "description": "On the Connections page (connected accounts and API access for tools). Form label for the name Jigsmith shows for the account."
   },
   "templates.connections.activityNote": {
     "message": "This log does not store request bodies, responses, paths, or query strings.",
@@ -1250,7 +1250,7 @@
   },
   "templates.connections.allowServer": {
     "message": "Allow server requests",
-    "description": "On the Connections page (connected accounts and API access for tools). Checkbox that lets the tool send API requests through the Exhibit server (the relay)."
+    "description": "On the Connections page (connected accounts and API access for tools). Checkbox that lets the tool send API requests through the Jigsmith server (the relay)."
   },
   "templates.connections.allowSites": {
     "one": "Allow {artifact} to send requests to this site",
@@ -1480,11 +1480,11 @@
     "description": "On the Connections page (connected accounts and API access for tools). Badge: this setting applies to your account only."
   },
   "templates.connections.forwardComposio": {
-    "message": "Composio handles requests and replies. It may keep this data for up to a year unless Zero Data Retention applies. Exhibit can’t check where the service redirects requests or remove sign-in details it sends back.",
+    "message": "Composio handles requests and replies. It may keep this data for up to a year unless Zero Data Retention applies. Jigsmith can’t check where the service redirects requests or remove sign-in details it sends back.",
     "description": "On the Connections page (connected accounts and API access for tools). Note for an account whose requests pass through Composio, a third-party service. “Zero Data Retention” is Composio’s name for a plan."
   },
   "templates.connections.forwardNango": {
-    "message": "Nango handles requests and replies. Exhibit can’t check where the service redirects requests or remove sign-in details it sends back.",
+    "message": "Nango handles requests and replies. Jigsmith can’t check where the service redirects requests or remove sign-in details it sends back.",
     "description": "On the Connections page (connected accounts and API access for tools). Note for an account whose requests pass through Nango, a third-party service."
   },
   "templates.connections.forwarded": {
@@ -1512,8 +1512,8 @@
     "description": "On the Connections page (connected accounts and API access for tools). Option in the refresh interval menu."
   },
   "templates.connections.injected": {
-    "message": "Added by Exhibit",
-    "description": "Badge in the operator-only usage table: Exhibit adds the credential itself."
+    "message": "Added by Jigsmith",
+    "description": "Badge in the operator-only usage table: Jigsmith adds the credential itself."
   },
   "templates.connections.intro": {
     "message": "Connect an app and choose which artifacts can use it.",
@@ -1589,7 +1589,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Example name in the empty account label field."
   },
   "templates.connections.nangoManages": {
-    "message": "Nango manages sign-in. Exhibit sends requests directly to the service.",
+    "message": "Nango manages sign-in. Jigsmith sends requests directly to the service.",
     "description": "On the Connections page (connected accounts and API access for tools). Note for an account whose sign-in Nango, a third-party service, manages."
   },
   "templates.connections.needsPermission": {
@@ -1629,7 +1629,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Status of an account the tool may not use."
   },
   "templates.connections.offCopy": {
-    "message": "Ask the administrator to turn on connections. Your saved data stays in Exhibit.",
+    "message": "Ask the administrator to turn on connections. Your saved data stays in Jigsmith.",
     "description": "On the Connections page (connected accounts and API access for tools). Explanation when the feature is turned off."
   },
   "templates.connections.offTitle": {
@@ -1670,7 +1670,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Button that leaves an expired suggestion for the main Connections page."
   },
   "templates.connections.operatorChoosesApps": {
-    "message": "The person running Exhibit chooses which apps are available.",
+    "message": "The person running Jigsmith chooses which apps are available.",
     "description": "On the Connections page (connected accounts and API access for tools). Shown after “No apps are available yet” when custom connections are off."
   },
   "templates.connections.operatorOnly": {
@@ -1755,7 +1755,7 @@
     "description": "On the Connections page (connected accounts and API access for tools). Introduction to the reconnect step."
   },
   "templates.connections.reconnectReview": {
-    "message": "Choose the account you want to use. You’ll review the change in Exhibit after signing in.",
+    "message": "Choose the account you want to use. You’ll review the change in Jigsmith after signing in.",
     "description": "Before a person signs in to replace the credentials for an existing connection."
   },
   "templates.connections.reconnectUse": {
@@ -1764,10 +1764,10 @@
   },
   "templates.connections.recoveryAction": {
     "message": "Get help",
-    "description": "Button to open recovery instructions for a saved connection whose settings Exhibit cannot verify."
+    "description": "Button to open recovery instructions for a saved connection whose settings Jigsmith cannot verify."
   },
   "templates.connections.recoveryHelp": {
-    "message": "Exhibit can’t verify this account’s saved settings. Give your administrator the connection ID below and ask them to check the server key and the connection upgrade.",
+    "message": "Jigsmith can’t verify this account’s saved settings. Give your administrator the connection ID below and ask them to check the server key and the connection upgrade.",
     "description": "Shown when signing in again is unsafe because the saved connection settings could not be verified. The server key is the encryption key managed by the administrator."
   },
   "templates.connections.recoveryHelpAria": {
@@ -1779,7 +1779,7 @@
     "description": "Explains how an unavailable connection affects other requests for the current artifact, and how to resume those requests."
   },
   "templates.connections.recoverySummary": {
-    "message": "Exhibit can’t verify this account’s saved settings. Choose Get help for recovery instructions.",
+    "message": "Jigsmith can’t verify this account’s saved settings. Choose Get help for recovery instructions.",
     "description": "Short explanation in the details of an unavailable account. Get help is the adjacent button."
   },
   "templates.connections.recoveryStatus": {
@@ -1795,11 +1795,11 @@
     "description": "In the Connections page's recent API request log. Result of a refused request."
   },
   "templates.connections.relayIntro": {
-    "message": "Let this artifact call approved APIs through the Exhibit server.",
-    "description": "On the Connections page (connected accounts and API access for tools). Introduction of the relay setting (API requests through the Exhibit server)."
+    "message": "Let this artifact call approved APIs through the Jigsmith server.",
+    "description": "On the Connections page (connected accounts and API access for tools). Introduction of the relay setting (API requests through the Jigsmith server)."
   },
   "templates.connections.relayNote": {
-    "message": "Glances can show saved data. They can’t use your connection. Public links and tabs opened outside Exhibit can’t use it either.",
+    "message": "Glances can show saved data. They can’t use your connection. Public links and tabs opened outside Jigsmith can’t use it either.",
     "description": "On the Connections page (connected accounts and API access for tools). Where the relay cannot be used. A glance is the read-only preview on a gallery card."
   },
   "templates.connections.relayScope": {
@@ -1812,23 +1812,23 @@
   },
   "templates.connections.removeConnection": {
     "message": "Remove connection",
-    "description": "On Connections, the action and confirmation button for permanently removing an unavailable connection from Exhibit only."
+    "description": "On Connections, the action and confirmation button for permanently removing an unavailable connection from Jigsmith only."
   },
   "templates.connections.removeConnectionAria": {
     "message": "Remove connection for {name}",
     "description": "Accessible label on Connections for the button that opens the removal dialog. {name} is the unavailable account’s saved label."
   },
   "templates.connections.removeImpact": {
-    "message": "This permanently removes the connection and unlinks it from all artifacts. Saved data stays in Exhibit.",
+    "message": "This permanently removes the connection and unlinks it from all artifacts. Saved data stays in Jigsmith.",
     "description": "In the confirmation dialog for removing an unavailable connection, explains what happens to artifact links and saved results."
   },
   "templates.connections.removeTitle": {
-    "message": "Remove “{name}” from Exhibit?",
+    "message": "Remove “{name}” from Jigsmith?",
     "description": "Title of the confirmation dialog on Connections. {name} is the saved label of the unavailable account."
   },
   "templates.connections.removeWarning": {
     "message": "The provider may still allow access. To revoke it, go to the provider’s settings.",
-    "description": "Warning before local removal. Exhibit cannot revoke the unavailable account’s authorization at the external service."
+    "description": "Warning before local removal. Jigsmith cannot revoke the unavailable account’s authorization at the external service."
   },
   "templates.connections.replaceSignIn": {
     "message": "Replace the sign-in for {name}?",
@@ -1843,7 +1843,7 @@
     "description": "Explains where access will transfer if the owner accepts the replacement sign-in."
   },
   "templates.connections.replacementIdentity": {
-    "message": "Exhibit can’t tell whether you chose the same {provider} account. If you’re unsure which account you signed in to, cancel and try again.",
+    "message": "Jigsmith can’t tell whether you chose the same {provider} account. If you’re unsure which account you signed in to, cancel and try again.",
     "description": "Before accepting a replacement sign-in. {provider} is a service name such as GitHub."
   },
   "templates.connections.request": {
@@ -1950,7 +1950,7 @@
   },
   "templates.connections.serverRequests": {
     "message": "Server requests",
-    "description": "On the Connections page. Heading of the relay section (API requests sent through the Exhibit server)."
+    "description": "On the Connections page. Heading of the relay section (API requests sent through the Jigsmith server)."
   },
   "templates.connections.settingsFor": {
     "message": "Settings for {artifact}",
@@ -1989,8 +1989,8 @@
     "description": "Column heading in the recent API request log."
   },
   "templates.connections.title": {
-    "message": "Connections — Exhibit",
-    "description": "Browser tab title of the Connections page. 'Exhibit' is the product name."
+    "message": "Connections — Jigsmith",
+    "description": "Browser tab title of the Connections page. 'Jigsmith' is the product name."
   },
   "templates.connections.trustWarning": {
     "message": "Link only artifacts you trust. They can read or change anything your account allows.",
@@ -2073,23 +2073,23 @@
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Title of the location dialog."
   },
   "templates.detail.clipboardCopy": {
-    "message": "This artifact will be able to read and write your clipboard. Exhibit remembers your approval across devices. Change access in Edit → Permissions.",
+    "message": "This artifact will be able to read and write your clipboard. Jigsmith remembers your approval across devices. Change access in Edit → Permissions.",
     "description": "First request to read and write your clipboard. Approval persists across devices. Keep “Edit → Permissions” consistent with the editor."
   },
   "templates.detail.deviceCopy": {
-    "message": "This artifact will open in a new tab. Your browser will ask for device access. Exhibit remembers your approval. Change access in Edit → Permissions.",
+    "message": "This artifact will open in a new tab. Your browser will ask for device access. Jigsmith remembers your approval. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the camera/microphone dialog."
   },
   "templates.detail.downloadsCopy": {
-    "message": "This artifact will be able to save files to your device. Exhibit remembers your approval across devices. Change access in Edit → Permissions.",
+    "message": "This artifact will be able to save files to your device. Jigsmith remembers your approval across devices. Change access in Edit → Permissions.",
     "description": "First request to save files to your device. Approval persists across devices. Keep “Edit → Permissions” consistent with the editor."
   },
   "templates.detail.locationCopy": {
-    "message": "The preview doesn’t share your location. This artifact will open in a new tab. Your browser will ask for location access. Exhibit remembers your approval. Change access in Edit → Permissions.",
+    "message": "The preview doesn’t share your location. This artifact will open in a new tab. Your browser will ask for location access. Jigsmith remembers your approval. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the location dialog."
   },
   "templates.detail.openingLink": {
-    "message": "This link opens {host}. Approval lets this artifact open links to any site without asking again. Exhibit can’t verify site safety. Change access in Edit → Permissions.",
+    "message": "This link opens {host}. Approval lets this artifact open links to any site without asking again. Jigsmith can’t verify site safety. Change access in Edit → Permissions.",
     "description": "Permission dialog on a tool's page, shown the first time the tool asks. Explanation in the external links dialog. {host} is the link's host, shown in bold."
   },
   "templates.detail.ownerOnly": {
@@ -2105,8 +2105,8 @@
     "description": "Banner when the tool's saved data was changed on another device or by another person."
   },
   "templates.detail.title": {
-    "message": "{title} — Exhibit",
-    "description": "Browser tab title of a tool's page. {title} is the tool's title; 'Exhibit' is the product name."
+    "message": "{title} — Jigsmith",
+    "description": "Browser tab title of a tool's page. {title} is the tool's title; 'Jigsmith' is the product name."
   },
   "templates.detail.unavailable": {
     "message": "Open this artifact in a new tab to use this feature.",
@@ -2254,7 +2254,7 @@
   },
   "templates.edit.appearance": {
     "message": "Appearance",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Panel heading; the current theme’s name may follow it."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Panel heading; the current theme’s name may follow it."
   },
   "templates.edit.artifactSource": {
     "message": "Artifact source",
@@ -2366,7 +2366,7 @@
   },
   "templates.edit.library": {
     "message": "Library",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Label on the choice that follows the library’s theme; the library theme’s name is shown under it."
   },
   "templates.edit.location": {
     "message": "Location",
@@ -2390,7 +2390,7 @@
   },
   "templates.edit.noThemeSupport": {
     "message": "This artifact doesn’t support themes yet.",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Shown when the tool’s code has no theme support; the button below asks the AI agent to add it."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Shown when the tool’s code has no theme support; the button below asks the AI agent to add it."
   },
   "templates.edit.onlyAllowed": {
     "message": "Only allowed sites",
@@ -2417,7 +2417,7 @@
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the first point."
   },
   "templates.edit.permissionsSitesCopy": {
-    "message": "With “Only allowed sites”, Exhibit blocks every other site. It asks you when the artifact tries a new one.",
+    "message": "With “Only allowed sites”, Jigsmith blocks every other site. It asks you when the artifact tries a new one.",
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. First point. “Only allowed sites” is a choice in the Network access menu."
   },
   "templates.edit.permissionsAskTitle": {
@@ -2425,7 +2425,7 @@
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the second point. “Ask first” is a choice in each feature’s menu."
   },
   "templates.edit.permissionsAskCopy": {
-    "message": "Exhibit asks when the artifact tries to use the feature. If you allow it, the setting changes to “Always allow”.",
+    "message": "Jigsmith asks when the artifact tries to use the feature. If you allow it, the setting changes to “Always allow”.",
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Second point. “Always allow” is a choice in each feature’s menu."
   },
   "templates.edit.permissionsPeopleTitle": {
@@ -2470,7 +2470,7 @@
   },
   "templates.edit.runsAgent": {
     "message": "Runs the agent",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Note next to the Update Artifact button: pressing it runs the AI agent, which can use the person’s agent allowance."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Note next to the Update Artifact button: pressing it runs the AI agent, which can use the person’s agent allowance."
   },
   "templates.edit.saveData": {
     "message": "Save data",
@@ -2514,14 +2514,14 @@
   },
   "templates.edit.themeHelp": {
     "message": "This theme applies to shared and downloaded copies too.",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Help under the theme choices."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Help under the theme choices."
   },
   "templates.edit.themeLabel": {
     "message": "Theme for this artifact",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Accessible name of the group of theme choices."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Accessible name of the group of theme choices."
   },
   "templates.edit.title": {
-    "message": "Edit: {title} — Exhibit",
+    "message": "Edit: {title} — Jigsmith",
     "description": "Browser tab title of a tool's edit page. {title} is the tool's title."
   },
   "templates.edit.typeList": {
@@ -2546,11 +2546,11 @@
   },
   "templates.edit.updateArtifact": {
     "message": "Update artifact",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Button that asks the AI agent to add theme support to the tool’s code."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Button that asks the AI agent to add theme support to the tool’s code."
   },
   "templates.edit.useLibraryTheme": {
     "message": "Use library theme",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings."
+    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Jigsmith’s pages and tools that support themes. Accessible name of the choice that follows the theme picked for the whole library on Settings."
   },
   "templates.edit.versions": {
     "message": "Versions",
@@ -2666,8 +2666,8 @@
     "description": "Error in the library when switching tabs failed."
   },
   "templates.gallery.spaceTitle": {
-    "message": "{space} · Exhibit",
-    "description": "Browser tab title of a gallery page. {space} is the page's name, such as 'Starred' or 'Shared'; 'Exhibit' is the product name."
+    "message": "{space} · Jigsmith",
+    "description": "Browser tab title of a gallery page. {space} is the page's name, such as 'Starred' or 'Shared'; 'Jigsmith' is the product name."
   },
   "templates.galleryGrid.activeFilters": {
     "message": "Active filters",
@@ -2801,7 +2801,7 @@
     "description": "AI permissions and usage. Same dialog, for a person the tool was shared with. {title} is the tool's title, shown in bold."
   },
   "templates.inference.images": {
-    "message": "Images you give it leave your device. Exhibit removes location and camera details first.",
+    "message": "Images you give it leave your device. Jigsmith removes location and camera details first.",
     "description": "AI permissions and usage. Point in the AI permission dialog about images."
   },
   "templates.inference.kind": {
@@ -2829,7 +2829,7 @@
     "description": "AI permissions and usage. Button that closes the AI permission dialog without allowing."
   },
   "templates.inference.payer": {
-    "message": "Requests use your Exhibit AI allowance.",
+    "message": "Requests use your Jigsmith AI allowance.",
     "description": "AI permissions and usage. Point in the AI permission dialog about who pays."
   },
   "templates.inference.payerOwnShared": {
@@ -2837,7 +2837,7 @@
     "description": "AI permissions and usage. Settings text when each person pays with their own AI key."
   },
   "templates.inference.payerPlatformShared": {
-    "message": "Artifacts you approve and the agent use the same Exhibit AI allowance. Shared artifacts use your allowance, never the owner’s.",
+    "message": "Artifacts you approve and the agent use the same Jigsmith AI allowance. Shared artifacts use your allowance, never the owner’s.",
     "description": "AI permissions and usage. Settings text when the instance provides an AI allowance."
   },
   "templates.inference.pending": {
@@ -2921,15 +2921,15 @@
     "description": "AI permissions and usage. Badge beside a tool you own in the allowed list."
   },
   "templates.login.failureTitle": {
-    "message": "Sign-in failed — Exhibit",
+    "message": "Sign-in failed — Jigsmith",
     "description": "Browser tab title of the sign-in error page."
   },
   "templates.login.shareSignInTitle": {
-    "message": "Open shared artifact — Exhibit",
+    "message": "Open shared artifact — Jigsmith",
     "description": "Browser tab title of the page shown when someone whose sign-in lapsed opens a public link."
   },
   "templates.login.shareSignedOut": {
-    "message": "You’re signed out of Exhibit",
+    "message": "You’re signed out of Jigsmith",
     "description": "Heading of the page shown when someone whose sign-in lapsed opens a public link."
   },
   "templates.login.shareSignInHint": {
@@ -2961,7 +2961,7 @@
     "description": "Button that signs in through the organization's identity provider. 'SSO' is single sign-on."
   },
   "templates.login.title": {
-    "message": "Sign in — Exhibit",
+    "message": "Sign in — Jigsmith",
     "description": "Browser tab title of the sign-in page."
   },
   "templates.login.username": {
@@ -2982,11 +2982,11 @@
   },
   "templates.modify.connectionAttached": {
     "message": "{app} is attached to this message.",
-    "description": "In the Modify panel, where the person chats with Exhibit’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub."
+    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub."
   },
   "templates.modify.connectionAttachedAccount": {
     "message": "{app} ({account}) is attached to this message.",
-    "description": "In the Modify panel, where the person chats with Exhibit’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub; {account} is the account’s name."
+    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Read by screen readers for the chip. {app} is the service name, e.g. GitHub; {account} is the account’s name."
   },
   "templates.modify.conversation": {
     "message": "Conversation",
@@ -3141,7 +3141,7 @@
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Third point."
   },
   "templates.modify.privateHelpScope": {
-    "message": "Your choice here applies only to this conversation in Modify. Where you haven’t chosen, and in the Exhibit mobile app and other agents, the artifact’s own setting applies: open Edit, then Permissions, then Agents.",
+    "message": "Your choice here applies only to this conversation in Modify. Where you haven’t chosen, and in the Jigsmith mobile app and other agents, the artifact’s own setting applies: open Edit, then Permissions, then Agents.",
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Last sentence. Edit, Permissions and Agents are the names of a page and its sections."
   },
   "templates.modify.queued": {
@@ -3154,23 +3154,23 @@
   },
   "templates.modify.removeConnection": {
     "message": "Remove {app} from this message",
-    "description": "In the Modify panel, where the person chats with Exhibit’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Accessible label and tooltip of the chip. {app} is the service name, e.g. GitHub."
+    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Accessible label and tooltip of the chip. {app} is the service name, e.g. GitHub."
   },
   "templates.modify.removeConnectionAccount": {
     "message": "Remove {app} ({account}) from this message",
-    "description": "In the Modify panel, where the person chats with Exhibit’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Tooltip of the chip. {app} is the service name, e.g. GitHub; {account} is the account’s name."
+    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Tooltip of the chip. {app} is the service name, e.g. GitHub; {account} is the account’s name."
   },
   "templates.modify.removeConnectionShown": {
     "message": "Remove {app} · {account} from this message",
-    "description": "In the Modify panel, where the person chats with Exhibit’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Accessible label of the chip when it shows the account. {app} is the service name, e.g. GitHub; {account} is the account’s name."
+    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. A connected account can be attached to a message as a removable chip. Accessible label of the chip when it shows the account. {app} is the service name, e.g. GitHub; {account} is the account’s name."
   },
   "templates.modify.removeMark": {
     "message": "Remove this mark",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button that deletes a drawn mark."
   },
   "templates.modify.replyLabel": {
-    "message": "Reply to Exhibit",
-    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Label of the field for replying to the agent. 'Exhibit' is the product name, here the agent."
+    "message": "Reply to Jigsmith",
+    "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Label of the field for replying to the agent. 'Jigsmith' is the product name, here the agent."
   },
   "templates.modify.restore": {
     "message": "Restore",
@@ -3186,7 +3186,7 @@
   },
   "templates.modify.restoreReply": {
     "message": "Restore earlier reply",
-    "description": "In the Modify panel, where the person chats with Exhibit’s AI agent to change a tool. Button that puts back a reply the person had written before leaving to connect an account."
+    "description": "In the Modify panel, where the person chats with Jigsmith’s AI agent to change a tool. Button that puts back a reply the person had written before leaving to connect an account."
   },
   "templates.modify.restoreTitle": {
     "message": "Restore this version?",
@@ -3373,7 +3373,7 @@
     "description": "On the page for adding a tool. Button that starts building with the agent."
   },
   "templates.new.title": {
-    "message": "Add artifact — Exhibit",
+    "message": "Add artifact — Jigsmith",
     "description": "Browser tab title of the page for adding a tool."
   },
   "templates.new.titleLabel": {
@@ -3421,7 +3421,7 @@
     "description": "Label of the search field on the 404 page."
   },
   "templates.notFound.title": {
-    "message": "Not found — Exhibit",
+    "message": "Not found — Jigsmith",
     "description": "Browser tab title of the 404 page."
   },
   "templates.oauthConsent.application": {
@@ -3433,7 +3433,7 @@
     "description": "Button on the agent approval page."
   },
   "templates.oauthConsent.approving": {
-    "message": "It can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data, see which services have saved accounts and check linked sites and approval status. It can suggest access. You choose accounts and approve access in Exhibit. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
+    "message": "It can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. It can read saved data, see which services have saved accounts and check linked sites and approval status. It can suggest access. You choose accounts and approve access in Jigsmith. It can’t share or delete artifacts. You must approve actions separately for each artifact before it can change saved data.",
     "description": "What the connected agent can do. Glances appear on gallery cards. Home Screen widgets run on iPhone and iPad."
   },
   "templates.oauthConsent.deny": {
@@ -3449,7 +3449,7 @@
     "description": "Where agent connections are revoked, inserted as {place}. 'Settings' and 'Connected agents' are names of a page and its section."
   },
   "templates.oauthConsent.title": {
-    "message": "Connect an agent — Exhibit",
+    "message": "Connect an agent — Jigsmith",
     "description": "Browser tab title of the agent approval page."
   },
   "templates.partials.accountDisabled": {
@@ -3461,7 +3461,7 @@
     "description": "In the tag dialog. Label of the menu of existing tags."
   },
   "templates.partials.addHelp": {
-    "message": "Enter Exhibit usernames or email addresses. Separate them with commas.",
+    "message": "Enter Jigsmith usernames or email addresses. Separate them with commas.",
     "description": "In the share panel. Help under the field for adding people."
   },
   "templates.partials.addPeople": {
@@ -3514,8 +3514,8 @@
     "description": "On the edit page, the stored files summary. {count} is the number of files; {bytes} is their total size in bytes, already formatted, followed by the byte unit symbol B."
   },
   "templates.partials.attribution": {
-    "message": "Exhibit attribution",
-    "description": "In the share panel. Label of the menu for the 'made with Exhibit' badge on the public link."
+    "message": "Jigsmith attribution",
+    "description": "In the share panel. Label of the menu for the 'made with Jigsmith' badge on the public link."
   },
   "templates.partials.attributionHelp": {
     "message": "Only affects the public view. Embedded shares show plain attribution text instead of a link. Your choice overrides the instance default.",
@@ -3971,7 +3971,7 @@
   },
   "templates.profile.appearance": {
     "message": "Appearance",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Section heading. A theme restyles Exhibit’s pages and tools that support themes."
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Section heading. A theme restyles Jigsmith’s pages and tools that support themes."
   },
   "templates.profile.appearanceHelp": {
     "message": "Applies to the gallery and artifacts that support themes. Each theme shows its light and dark modes. Your device decides which one you see.",
@@ -4007,7 +4007,7 @@
   },
   "templates.profile.connectedDevices": {
     "message": "Connected devices",
-    "description": "On Settings. Heading of the list of iPhones and iPads connected to the account through the Exhibit app."
+    "description": "On Settings. Heading of the list of iPhones and iPads connected to the account through the Jigsmith app."
   },
   "templates.profile.connectionLabel": {
     "message": "Connection label",
@@ -4038,7 +4038,7 @@
     "description": "On Settings. Button that deletes the hosted account."
   },
   "templates.profile.deleteClerkConfirm": {
-    "message": "Your Exhibit library and sign-in account will be permanently deleted. You’ll be signed out everywhere. Your Google, Apple and other provider accounts won’t be deleted.",
+    "message": "Your Jigsmith library and sign-in account will be permanently deleted. You’ll be signed out everywhere. Your Google, Apple and other provider accounts won’t be deleted.",
     "description": "On Settings. Final confirmation before deleting a hosted account. 'Gallery' is the person's library."
   },
   "templates.profile.deleteClerkCopy": {
@@ -4046,11 +4046,11 @@
     "description": "On Settings. Explanation of what deleting a hosted account removes. 'Clerk' is the sign-in service."
   },
   "templates.profile.deleteConnectedCopy": {
-    "message": "Exhibit disconnects services first. If one is unavailable, deletion pauses. Try again later. Some services may already be disconnected.",
+    "message": "Jigsmith disconnects services first. If one is unavailable, deletion pauses. Try again later. Some services may already be disconnected.",
     "description": "On Settings. Note on what happens to connected accounts during deletion."
   },
   "templates.profile.deleteCopy": {
-    "message": "Permanently delete your Exhibit account, library, saved data and share links.",
+    "message": "Permanently delete your Jigsmith account, library, saved data and share links.",
     "description": "On Settings. Introduction of the account deletion section."
   },
   "templates.profile.deleteGalleryPermanently": {
@@ -4217,15 +4217,15 @@
     "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Accessible name of the group of theme choices."
   },
   "templates.profile.title": {
-    "message": "Settings — Exhibit",
+    "message": "Settings — Jigsmith",
     "description": "Browser tab title of the Settings page."
   },
   "templates.profile.tokenCopy": {
-    "message": "Copy this token now. Keep it private. Exhibit won’t show it again.",
+    "message": "Copy this token now. Keep it private. Jigsmith won’t show it again.",
     "description": "On Settings. Warning shown with a newly issued agent token."
   },
   "templates.profile.tokenScope": {
-    "message": "Anyone with this token can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data, see which services have saved accounts and check linked sites and approval status. They can suggest access. You choose accounts and approve access in Exhibit. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
+    "message": "Anyone with this token can search your library and read, create and edit artifacts, glances and Home Screen widget layouts. They can read saved data, see which services have saved accounts and check linked sites and approval status. They can suggest access. You choose accounts and approve access in Jigsmith. They can’t share or delete artifacts. You must approve actions separately for each artifact before they can change saved data. Access lasts until you revoke it.",
     "description": "Scope of an agent token. A glance is a gallery card preview. Home Screen widgets run on iPhone and iPad."
   },
   "templates.profile.typeToConfirm": {
@@ -4245,8 +4245,8 @@
     "description": "Button below the Sign out heading. Ends only this device’s session."
   },
   "templates.relayConsent.allowBody": {
-    "message": "This lets the artifact use Exhibit to reach all its approved sites. It can read or change data within the permissions of your linked accounts.",
-    "description": "Explanation in the dialog asking whether a tool may send API requests through Exhibit (the relay)."
+    "message": "This lets the artifact use Jigsmith to reach all its approved sites. It can read or change data within the permissions of your linked accounts.",
+    "description": "Explanation in the dialog asking whether a tool may send API requests through Jigsmith (the relay)."
   },
   "templates.relayConsent.experimental": {
     "message": "Experimental connections",
@@ -4257,11 +4257,11 @@
     "description": "Note in the relay dialog. ‘Connections → Advanced connections → Server requests’ names a page and its sections; keep them consistent with those pages."
   },
   "templates.relayConsent.title": {
-    "message": "Let Exhibit contact approved sites?",
-    "description": "Title of the dialog asking whether a tool may send API requests through Exhibit (the relay)."
+    "message": "Let Jigsmith contact approved sites?",
+    "description": "Title of the dialog asking whether a tool may send API requests through Jigsmith (the relay)."
   },
   "templates.relayConsent.wantsContact": {
-    "message": "{title} is asking Exhibit to contact {destination}.",
+    "message": "{title} is asking Jigsmith to contact {destination}.",
     "description": "In the relay dialog. {title} is the tool’s title, in bold; {destination} is a web address, shown as code."
   },
   "templates.connectionArtifacts.create": {
@@ -4354,7 +4354,7 @@
   },
   "templates.actionSettings.modify": {
     "message": "Modify",
-    "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Checkbox for Modify, Exhibit’s built-in AI agent. Keep the feature name as it appears elsewhere in the product."
+    "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Checkbox for Modify, Jigsmith’s built-in AI agent. Keep the feature name as it appears elsewhere in the product."
   },
   "templates.actionSettings.pause": {
     "message": "Pause actions",
@@ -4438,11 +4438,11 @@
   },
   "templates.mobile.appScope": {
     "message": "The app can browse your library, create and edit artifacts and widgets, stop schedules and run the agent on request. Agent use may cost money.",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. What the app may do. The agent is the AI assistant."
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. What the app may do. The agent is the AI assistant."
   },
   "templates.mobile.cancel": {
     "message": "Cancel",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. Button that refuses the connection."
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Button that refuses the connection."
   },
   "templates.mobile.checkAccount": {
     "message": "Check account in Settings",
@@ -4450,11 +4450,11 @@
   },
   "templates.mobile.connect": {
     "message": "Connect {device}",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. Button that connects the app. {device} is the kind of device, e.g. iPhone."
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Button that connects the app. {device} is the kind of device, e.g. iPhone."
   },
   "templates.mobile.consentQuestion": {
-    "message": "Connect Exhibit for {device} to {account}?",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. Main question. {device} is the kind of device, e.g. iPhone; {account} is the account’s name, in bold."
+    "message": "Connect Jigsmith for {device} to {account}?",
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. Main question. {device} is the kind of device, e.g. iPhone; {account} is the account’s name, in bold."
   },
   "templates.mobile.lastUsed": {
     "message": "Last used {time}",
@@ -4465,8 +4465,8 @@
     "description": "In Settings, in the list of iPhones and iPads connected to the account. Shown when the list is empty."
   },
   "templates.mobile.pageTitle": {
-    "message": "{page} — Exhibit",
-    "description": "Browser tab title of a page for the Exhibit iPhone and iPad app. {page} is the page’s heading; ‘Exhibit’ is the product name."
+    "message": "{page} — Jigsmith",
+    "description": "Browser tab title of a page for the Jigsmith iPhone and iPad app. {page} is the page’s heading; ‘Jigsmith’ is the product name."
   },
   "templates.mobile.revoke": {
     "message": "Revoke",
@@ -4489,12 +4489,12 @@
     "description": "Shown when a Home Screen widget opens a tool in the browser but the browser is signed in to a different account."
   },
   "templates.mobile.unavailableHelp": {
-    "message": "Check that your browser and the Exhibit app use the same account. If they do, open the artifact in the app and review widget access.",
+    "message": "Check that your browser and the Jigsmith app use the same account. If they do, open the artifact in the app and review widget access.",
     "description": "Follows “This widget isn’t available for the current account.”"
   },
   "templates.mobile.widgetScope": {
     "message": "Home Screen widgets need separate approval to read or edit data. Revoke device access in Settings.",
-    "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. What the app’s Home Screen widgets may do."
+    "description": "On the page where the Jigsmith iPhone or iPad app asks to connect to the person’s account. What the app’s Home Screen widgets may do."
   },
   "templates.helpTip.done": {
     "message": "Got it",
@@ -4553,7 +4553,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the text area holding the widget’s JSON."
   },
   "templates.home.definitionHelp": {
-    "message": "Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Exhibit data can run. Location, model calls and outside writes need the full artifact.",
+    "message": "Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Jigsmith data can run. Location, model calls and outside writes need the full artifact.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help under the text area. small, medium, large and extraLarge are JSON names; keep them as they are."
   },
   "templates.home.delete": {
@@ -4601,11 +4601,11 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the Generate button. The allowance is the person’s spending limit for the AI agent."
   },
   "templates.home.guideApp": {
-    "message": "In Exhibit on your iPhone or iPad, open this artifact, check the preview and choose Review access. Allow it on that device.",
-    "description": "Instructions for adding a tool’s Home Screen widget on iPhone or iPad. “Review access” is a button in the Exhibit app; use the app’s wording."
+    "message": "In Jigsmith on your iPhone or iPad, open this artifact, check the preview and choose Review access. Allow it on that device.",
+    "description": "Instructions for adding a tool’s Home Screen widget on iPhone or iPad. “Review access” is a button in the Jigsmith app; use the app’s wording."
   },
   "templates.home.guideHomeScreen": {
-    "message": "Touch and hold the Home Screen, then choose Edit → Add Widget or tap +. Find Exhibit, add a size, then hold the widget and choose Edit Widget to select this artifact.",
+    "message": "Touch and hold the Home Screen, then choose Edit → Add Widget or tap +. Find Jigsmith, add a size, then hold the widget and choose Edit Widget to select this artifact.",
     "description": "Instructions for adding a tool’s Home Screen widget on iPhone or iPad. Edit, Add Widget and Edit Widget are iOS menu items; use the words iOS uses in the language."
   },
   "templates.home.installRemove": {

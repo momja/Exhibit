@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // av-41se: the capability popover is the "receipt" for what an artifact was
@@ -422,7 +422,7 @@ func TestDetailPageWiresCapabilityClusterSwapToHtmx(t *testing.T) {
 	assert.NotContains(t, page, "unpkg.com")
 	assert.Contains(t, page, `id="capability-cluster"`)
 	assert.Contains(t, page, `hx-get="/partials/capability-cluster?artifact=`+id+`"`)
-	assert.Contains(t, page, `hx-trigger="exhibit:capabilities-changed from:body"`)
+	assert.Contains(t, page, `hx-trigger="jigsmith:capabilities-changed from:body"`)
 	assert.Contains(t, page, `hx-swap="innerHTML"`)
 	assert.Contains(t, page, `hx-select=".capability-popover, .frag-error"`)
 	assert.Contains(t, page, `id="pip-posture"`)

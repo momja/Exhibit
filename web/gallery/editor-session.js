@@ -14,7 +14,7 @@ export function editorChanged() {
   // Approval or discard can resolve an issue outside the Save button. Do not
   // carry that old message into the next, unrelated working copy.
   if (!hasEditorChanges()) saveIssue = '';
-  document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
 }
 
 export function registerEditorSection(name, section) {

@@ -71,7 +71,7 @@ func TestLoginDescentPlaysOncePerSignOut(t *testing.T) {
 // The Secure attribute follows APP_ORIGIN like the session cookie's.
 func TestLoginDescentCookieSecureFollowsOrigin(t *testing.T) {
 	ro, _ := newLocalLoginRouter(t)
-	ro.cfg.AppOrigin = "https://exhibit.example"
+	ro.cfg.AppOrigin = "https://jigsmith.example"
 	c := cookiesFrom(getLogin(ro))[descentCookieName]
 	require.NotNil(t, c)
 	assert.True(t, c.Secure)

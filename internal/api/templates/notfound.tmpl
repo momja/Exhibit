@@ -1,6 +1,6 @@
 {{/* Not-found page (av-at2v). Data: notFoundPageData (gallery.go).
 
-     The Exhibit mark is a picture frame on a nail, so a 404 is that frame
+     The Jigsmith mark is a picture frame on a nail, so a 404 is that frame
      knocked askew and left rocking (the swing lives in notfound.css; the
      click/hover replay in notfound.js). The wall label under it and the copy
      beside it carry the museum conceit; the two buttons and the search box
@@ -22,19 +22,19 @@
 </head>
 <body>
 {{template "appHeader" .Header}}
-<main class="exhibit-404">
+<main class="jigsmith-404">
   {{/* The hero is the hanging variant of the mark, drawn from the base64 data URI
        as an image: the header already inlines the flat mark, and the
        hero is a distinct artwork (nail, wire, shadow) that stays out of the page
        markup. alt="" because the frame is decorative; the adjacent heading explains the error. */}}
-  <figure class="exhibit-404__stage">
-    <img class="exhibit-404__frame" src="{{.LogoImage}}" width="293" height="363" alt="">
+  <figure class="jigsmith-404__stage">
+    <img class="jigsmith-404__frame" src="{{.LogoImage}}" width="293" height="363" alt="">
   </figure>
-  <div class="exhibit-404__copy">
-    <h2 class="exhibit-404__headline font-headline">{{msg "templates.notFound.headline"}}</h2>
+  <div class="jigsmith-404__copy">
+    <h2 class="jigsmith-404__headline font-headline">{{msg "templates.notFound.headline"}}</h2>
     {{if .ArtifactPath}}<p>{{msg "templates.notFound.artifactAccount"}} <a href="/settings">{{msg "templates.notFound.checkAccount"}}</a></p>{{end}}
-    <details class="exhibit-404__path"><summary>{{msg "templates.notFound.details"}}</summary><code>{{.RequestedPath}}</code></details>
-    <div class="exhibit-404__actions">
+    <details class="jigsmith-404__path"><summary>{{msg "templates.notFound.details"}}</summary><code>{{.RequestedPath}}</code></details>
+    <div class="jigsmith-404__actions">
       <a class="btn" href="/"><i class="ph ph-arrow-left"></i> {{msg "templates.notFound.back"}}</a>
       {{/* Ingest is its own page now (av-qo0j) — this used to point at a
            /#upload fragment on the gallery index that no longer exists. */}}
@@ -42,9 +42,9 @@
     {{/* A plain GET form to the gallery index, which already reads ?q= and
          runs it through the FTS5 search — no JS, and the same query the
          gallery's own search box would have produced. */}}
-    <form class="exhibit-404__find" action="/" method="get">
-      <label class="exhibit-404__find-label" for="q">{{msg "templates.notFound.search"}}</label>
-      <div class="exhibit-404__search">
+    <form class="jigsmith-404__find" action="/" method="get">
+      <label class="jigsmith-404__find-label" for="q">{{msg "templates.notFound.search"}}</label>
+      <div class="jigsmith-404__search">
         <i class="ph ph-magnifying-glass" aria-hidden="true"></i>
         {{/* type=text, not type=search: the gallery's own search box is a
              text input, and Safari's search-field appearance ignores the

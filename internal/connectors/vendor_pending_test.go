@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -226,14 +226,14 @@ func TestAbandonedNangoFlowRetainsOwnershipUntilRemoteSessionExpires(t *testing.
 				Tags map[string]string `json:"tags"`
 			}
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-			flowID.Store(body.Tags["exhibit_flow"])
+			flowID.Store(body.Tags["jigsmith_flow"])
 			fmt.Fprintf(w, `{"data":{"token":"link-token","expires_at":%q}}`, expires.Format(time.RFC3339))
 		case "/connections":
 			if !exists.Load() {
 				fmt.Fprint(w, `{"connections":[]}`)
 				return
 			}
-			fmt.Fprintf(w, `{"connections":[{"connection_id":"late-account","provider_config_key":"notes","tags":{"exhibit_flow":%q,"exhibit_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"}}]}`, flowID.Load().(string))
+			fmt.Fprintf(w, `{"connections":[{"connection_id":"late-account","provider_config_key":"notes","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"}}]}`, flowID.Load().(string))
 		case "/connections/late-account":
 			if r.Method == http.MethodDelete {
 				deletes.Add(1)
@@ -241,7 +241,7 @@ func TestAbandonedNangoFlowRetainsOwnershipUntilRemoteSessionExpires(t *testing.
 				fmt.Fprint(w, `{}`)
 				return
 			}
-			fmt.Fprintf(w, `{"connection_id":"late-account","provider_config_key":"notes","tags":{"exhibit_flow":%q,"exhibit_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"}}`, flowID.Load().(string))
+			fmt.Fprintf(w, `{"connection_id":"late-account","provider_config_key":"notes","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"}}`, flowID.Load().(string))
 		default:
 			t.Errorf("unexpected endpoint %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)

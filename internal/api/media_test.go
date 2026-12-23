@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -115,7 +115,7 @@ func TestDetailPageRendersMediaGate(t *testing.T) {
 	assert.Contains(t, js, "d.__avMedia !== true")
 	assert.Contains(t, js, `setCapabilityApproved('camera_approved', true, msg('detail.permission.cameraFailed'),`)
 	assert.Contains(t, js, `setCapabilityApproved('microphone_approved', true, msg('detail.permission.microphoneFailed'),`)
-	assert.Contains(t, js, "exhibit:open-directly")
+	assert.Contains(t, js, "jigsmith:open-directly")
 	// Every path settles the artifact's promise — a getUserMedia left pending is
 	// a hang, which is the failure this gate exists to remove. The three that
 	// are easy to forget: an already-approved request (no prompt to show), a

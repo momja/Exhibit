@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load the dev/samples artifacts (and their widgets) into a running Exhibit.
+"""Load the dev/samples artifacts (and their widgets) into a running Jigsmith.
 
     make run                       # in one terminal
     python3 scripts/seed-samples.py
@@ -60,7 +60,7 @@ def title_of(html, fallback):
     return m.group(1).strip() if m else fallback
 
 
-class Exhibit:
+class Jigsmith:
     def __init__(self, base, token):
         self.base, self.token = base.rstrip("/"), token
 
@@ -140,7 +140,7 @@ def main():
         if os.path.exists(os.path.join(SAMPLES, d, "artifact.html"))
     )
 
-    ex = Exhibit(args.api, args.token)
+    ex = Jigsmith(args.api, args.token)
     print("Seeding %d sample(s) into %s" % (len(names), args.api))
     for name in names:
         path = os.path.join(SAMPLES, name)

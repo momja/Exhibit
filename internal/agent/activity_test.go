@@ -3,7 +3,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agentscope"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

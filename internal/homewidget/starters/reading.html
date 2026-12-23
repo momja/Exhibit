@@ -12,7 +12,7 @@
 {{end}}
 {{define "behavior"}}
 const current = d => d.books.find(b => b.current && b.status === 'reading');
-const shelf = start('exhibit.reading-list.v1', () => ({books:[]}), d =>
+const shelf = start('jigsmith.reading-list.v1', () => ({books:[]}), d =>
   Array.isArray(d.books) && new Set(d.books.map(b => b.id)).size === d.books.length &&
   d.books.filter(b => b.current).length <= 1 && d.books.every(b => typeof b.id === 'string' &&
     typeof b.title === 'string' && Number.isInteger(b.pages) && b.pages > 0 &&

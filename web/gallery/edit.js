@@ -183,7 +183,7 @@ themeControls.addEventListener('htmx:after:swap', () => {
   const result = document.getElementById('artifact-theme-result').dataset;
   if (result.effectiveLook !== document.documentElement.dataset.galleryTheme) {
     applyPageTheme(result.effectiveLook, result);
-    document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
   }
   editorChanged();
 });
@@ -305,7 +305,7 @@ function applySavedAllowlist(previous, confirmed) {
 
 function renderSecurityPanel() {
   ({blocked, unapproved} = originGroups(allowlist, savedArtifact.blocked, forgotten));
-  document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:origin-draft-changed'));
 
   const allowedFeatures = approvalControls.filter(control => control.value).length;
   const sites = networkUnrestricted ? msg("edit.anySite")
@@ -470,18 +470,18 @@ async function save() {
     const savedLook = submitted.artifactLook || libraryLook;
     const savedOption = themeChoices.querySelector(`input[value="${savedLook}"]`);
     if (savedOption) applyPageTheme(savedLook, savedOption.dataset);
-    document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
   }
   if (sourceChanged || ('look' in payload && pendingThemeRefresh)) {
     // Replace the in-flight panel so a change in source compatibility is
     // still reflected, using the newly saved theme.
     pendingThemeRefresh = null;
-    document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:source-changed'));
   }
-  document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   pendingSourceWarnings = data.network_warnings || [];
-  document.body.dispatchEvent(new CustomEvent('exhibit:network-warnings-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:network-warnings-changed'));
   // Blocks the user chose to forget, applied after the PATCH so a failed save
   // leaves every decision exactly as it was. A forget that fails is reported
   // rather than swallowed: the row is already gone from the panel, so silence
@@ -542,7 +542,7 @@ function showApproval() {
   const scanDiv = document.getElementById('scan-result');
   document.getElementById('source-network-warnings').hidden = true;
   scanDiv.style.display = 'block';
-  document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:network-approval-changed'));
 }
 
 async function approveOrigins() {
@@ -589,7 +589,7 @@ async function deleteArtifact() {
       status.textContent = msg("edit.deleteResponseFailed", { reason: txt.trim() || resp.statusText });
       return;
     }
-    document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
     window.location.href = '/';
   } catch (e) {
     status.textContent = msg("edit.deleteRequestFailed", { reason: e.message });
@@ -599,7 +599,7 @@ async function deleteArtifact() {
 // --- gallery widget panel (av-fafu) ----------------------------------------
 // The widget is a separate document with its own endpoint. The page's Save
 // waits for this panel's save before reporting success. On success the panel
-// fires exhibit:widget-saved and htmx re-fetches the cardWidget fragment into
+// fires jigsmith:widget-saved and htmx re-fetches the cardWidget fragment into
 // the preview slot — no page reload (which would drop the editor buffer) and
 // no markup rebuilt here that the template already owns.
 const widgetPanel = (function() {
@@ -613,7 +613,7 @@ const widgetPanel = (function() {
   let savedWidget = src.value;
 
   function refreshPreview() {
-    document.body.dispatchEvent(new CustomEvent('exhibit:widget-saved'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:widget-saved'));
   }
 
   // The summary line is the only thing outside this panel that reports whether
@@ -695,7 +695,7 @@ const widgetPanel = (function() {
   // --- Generate with the agent ---------------------------------------------
   // The button carries no prompt: POST returns a session id, and the whole
   // instruction lives server-side. Progress comes from the session's ordinary
-  // SSE stream — the same route and the same exhibit_widget_saved event the
+  // SSE stream — the same route and the same jigsmith_widget_saved event the
   // chat surface uses — so this adds no streaming machinery of its own and the
   // request never hangs waiting on a model.
   if (generateBtn && !generateBtn.disabled) {
@@ -743,7 +743,7 @@ const widgetPanel = (function() {
           let ev;
           try { ev = JSON.parse(e.data); } catch (err) { return; }
 
-          if (ev.type === 'exhibit_widget_saved') {
+          if (ev.type === 'jigsmith_widget_saved') {
             // Pull the saved source back into the editor so the user can see
             // and edit what the agent wrote, not just its rendered tile.
             try {
@@ -769,13 +769,13 @@ const widgetPanel = (function() {
             return;
           }
           // The usage-policy guardrail (av-gust) refused the request.
-          if (ev.type === 'exhibit_guard_blocked') {
+          if (ev.type === 'jigsmith_guard_blocked') {
             finish('✗ ' + ev.message);
             return;
           }
           // The turn ended without a widget: the model declined, errored, or
           // ran out of room. Say so rather than leaving the button spinning.
-          if (ev.type === 'exhibit_session_closed') {
+          if (ev.type === 'jigsmith_session_closed') {
             finish(msg("edit.theAgentFinishedWithoutSavingA"));
           }
         };
@@ -811,5 +811,5 @@ document.getElementById('title').addEventListener('input', () => {
 // Existing approval controls are rendered by the legacy footprint panel.
 Object.assign(window, {approveOrigins, finishEdit});
 
-// A version preview's window.exhibit.ai calls (Exh-zue3): owner-only, metered.
+// A version preview's window.jigsmith.ai calls (Exh-zue3): owner-only, metered.
 connectInferenceHost({ artifactId: () => ID, title: () => null });

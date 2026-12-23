@@ -16,9 +16,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "04906FA625598B41562A3531"
-               BuildableName = "Exhibit.app"
-               BlueprintName = "Exhibit"
-               ReferencedContainer = "container:Exhibit.xcodeproj">
+               BuildableName = "Jigsmith.app"
+               BlueprintName = "Jigsmith"
+               ReferencedContainer = "container:Jigsmith.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -30,9 +30,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "70862CCF75D79B10C9C001E1"
-               BuildableName = "ExhibitWidgets.appex"
-               BlueprintName = "ExhibitWidgets"
-               ReferencedContainer = "container:Exhibit.xcodeproj">
+               BuildableName = "JigsmithWidgets.appex"
+               BlueprintName = "JigsmithWidgets"
+               ReferencedContainer = "container:Jigsmith.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -43,47 +43,17 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       onlyGenerateCoverageForSpecifiedTargets = "NO">
-      <TestPlans>
-         <TestPlanReference
-            default = "YES"
-            reference = "container:Exhibit.xctestplan">
-         </TestPlanReference>
-      </TestPlans>
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "04906FA625598B41562A3531"
-            BuildableName = "Exhibit.app"
-            BlueprintName = "Exhibit"
-            ReferencedContainer = "container:Exhibit.xcodeproj">
+            BuildableName = "Jigsmith.app"
+            BlueprintName = "Jigsmith"
+            ReferencedContainer = "container:Jigsmith.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
       <Testables>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "6DAC3051A11149672D0A0668"
-               BuildableName = "ExhibitTests.xctest"
-               BlueprintName = "ExhibitTests"
-               ReferencedContainer = "container:Exhibit.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
-         <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
-            <BuildableReference
-               BuildableIdentifier = "primary"
-               BlueprintIdentifier = "355FD7125149B6528A09A66B"
-               BuildableName = "ExhibitUITests.xctest"
-               BlueprintName = "ExhibitUITests"
-               ReferencedContainer = "container:Exhibit.xcodeproj">
-            </BuildableReference>
-         </TestableReference>
       </Testables>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -100,11 +70,25 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "04906FA625598B41562A3531"
-            BuildableName = "Exhibit.app"
-            BlueprintName = "Exhibit"
-            ReferencedContainer = "container:Exhibit.xcodeproj">
+            BuildableName = "Jigsmith.app"
+            BlueprintName = "Jigsmith"
+            ReferencedContainer = "container:Jigsmith.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
+      <CommandLineArguments>
+      </CommandLineArguments>
+      <EnvironmentVariables>
+         <EnvironmentVariable
+            key = "_XCWidgetDefaultView"
+            value = "timeline"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "_XCWidgetKind"
+            value = "com.momja.Jigsmith.home"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+      </EnvironmentVariables>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
@@ -117,9 +101,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "04906FA625598B41562A3531"
-            BuildableName = "Exhibit.app"
-            BlueprintName = "Exhibit"
-            ReferencedContainer = "container:Exhibit.xcodeproj">
+            BuildableName = "Jigsmith.app"
+            BlueprintName = "Jigsmith"
+            ReferencedContainer = "container:Jigsmith.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/ogsnap"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/ogsnap"
 )
 
 // Unset is every instance that runs no browser: none, and no error, so link

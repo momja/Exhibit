@@ -10,8 +10,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // clerkClientUATCookie is Clerk's record that this browser has a signed-in
@@ -62,7 +62,7 @@ func (ro *Router) serveShare(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, ro.shareURL(shareID), http.StatusFound)
 }
 
-// hasLapsedSignIn reports whether this browser was signed in to Exhibit and
+// hasLapsedSignIn reports whether this browser was signed in to Jigsmith and
 // is not any more: the session cookie outlived its row, or Clerk's client
 // cookie still says signed in. A visitor who never signed in, or who signed
 // out, has neither, and gets the public view with no question asked.
@@ -104,7 +104,7 @@ func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shar
 	loc := requestLocale(r)
 	page, err := renderPage(loc, "shareSignIn", shareSignInData{
 		Header:    authPageHeader(messages.Text(loc, "server.api.sharelink.openSharedArtifact")),
-		Favicon:   template.URL(exhibitLogoDataURI),
+		Favicon:   template.URL(jigsmithLogoDataURI),
 		SignInURL: "/auth/login?next=" + url.QueryEscape(next),
 		PublicURL: ro.shareURL(shareID),
 	})

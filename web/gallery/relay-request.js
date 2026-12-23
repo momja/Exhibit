@@ -1,4 +1,4 @@
-// Only Exhibit throttle refusals of GET/HEAD are retried here. Other methods,
+// Only Jigsmith throttle refusals of GET/HEAD are retried here. Other methods,
 // provider responses, quota failures and permission changes retain their
 // normal observable result.
 export async function requestRelay(send, method, signal) {

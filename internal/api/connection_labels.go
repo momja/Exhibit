@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Jigsmith/internal/connectors"
 )
 
 func connectionCards(accounts []connectors.Connection) []connectionCard {

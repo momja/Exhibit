@@ -117,7 +117,7 @@ async function mount({
   // settles, and the preview requests it answers for the test.
   const root = { dataset: { intent, surface, ...(versionSeq === undefined ? {} : { versionSeq: String(versionSeq) }) } };
   const requests = [];
-  page.document.addEventListener("exhibit:modify-preview-request", event => {
+  page.document.addEventListener("jigsmith:modify-preview-request", event => {
     requests.push({ kind: event.detail.kind, artifactId: event.detail.artifactId });
     event.detail.response = Promise.resolve(adapter ? adapter(event.detail.kind) : "ignored");
   });
@@ -320,7 +320,7 @@ test("a theme change uses the refresh policy and skips an unchanged theme", asyn
     adapter: () => "unchanged"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
 
   assert.deepEqual(requests.map(request => request.kind), ["theme"]);
   assert.equal(byId("modify-load-update").hidden, true);
@@ -334,7 +334,7 @@ test("a forced question conversation in Use mode does not authorize replacement"
   });
   root.dataset.forced = "true";
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
 
   assert.deepEqual(requests, []);
   assert.equal(byId("modify-load-update").hidden, false);
@@ -350,7 +350,7 @@ test("an observer theme update survives the working notice settling", async () =
   outcome.setRun({ phase: "working" });
   assert.equal(byId("modify-notice").hidden, false);
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   outcome.setRun({ phase: "idle" });
 
   assert.equal(byId("modify-notice").hidden, false);
@@ -367,7 +367,7 @@ test("a successful theme reload keeps the rendered version for settlement checks
     adapter: () => "requested"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.deepEqual(requests.map(request => request.kind), ["theme"]);
   await outcome.showResult(done({ themeSaved: true }));
   assert.equal(byId("modify-load-update").hidden, true);
@@ -380,7 +380,7 @@ test("a pending theme update survives Continue working and idle transitions", as
     adapter: () => "unchanged"
   });
   outcome.setRun({ phase: "working" });
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   outcome.setRun({ phase: "working" });
   outcome.setRun({ phase: "idle" });
   assert.equal(byId("modify-notice").hidden, false);
@@ -404,7 +404,7 @@ test("a confirmed source reload keeps its rendered version for later settlement 
   });
   await mounted.outcome.showResult(done({ artifactSaved: true }));
   assert.deepEqual(mounted.requests.map(request => request.kind), ["source"]);
-  await mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await mounted.outcome.refreshExternalChange();
   assert.deepEqual(mounted.requests.map(request => request.kind), ["source", "theme"],
     "settlement must not start another source reload for the version already rendered");
@@ -422,7 +422,7 @@ test("a theme refresh that confirms the save version prevents a duplicate source
     }
   });
 
-  await mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await mounted.outcome.showResult(done({ artifactSaved: true }));
 
   assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"],
@@ -450,7 +450,7 @@ test("a settlement during a theme refresh waits for it instead of reloading sour
     }
   });
 
-  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await started;
   const settling = mounted.outcome.showResult(done({ artifactSaved: true }));
   await Promise.resolve();
@@ -479,10 +479,10 @@ test("a second theme change during a refresh queues its own check", async () => 
     }
   });
 
-  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await Promise.resolve();
   await Promise.resolve();
-  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await Promise.resolve();
   assert.equal(themeCalls, 1);
   assert.equal(typeof releaseFirst, "function");
@@ -499,13 +499,13 @@ test("theme choices keep offering and loading after a manual Use reload", async 
     adapter: () => "requested"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.equal(byId("modify-load-update").hidden, false);
   await byId("modify-load-update").click();
   assert.deepEqual(requests.map(request => request.kind), ["theme"]);
   assert.equal(byId("modify-load-update").hidden, true);
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.deepEqual(requests.map(request => request.kind), ["theme"],
     "a later save in Use waits for another deliberate load");
   assert.equal(byId("modify-load-update").hidden, false);
@@ -535,13 +535,13 @@ test("a theme notification during a delayed settlement head check still runs", a
     }
   });
 
-  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   for (let i = 0; i < 8 && mounted.requests.length < 1; i++) await Promise.resolve();
   assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"]);
 
   const settling = mounted.outcome.showResult(done({ artifactSaved: true }));
   await started;
-  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  mounted.document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await Promise.resolve();
   assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"],
     "the queued theme check waits for the settlement head read");
@@ -557,7 +557,7 @@ test("a failed theme refresh offers Retry update and retries the theme check", a
     adapter: kind => requests.length === 1 ? "failed" : "requested"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.equal(byId("modify-load-update").hidden, false);
   assert.equal(byId("modify-load-update").textContent, "Retry update");
   await byId("modify-load-update").click();
@@ -571,7 +571,7 @@ test("a deferred source update after a theme update keeps source precedence", as
     adapter: kind => kind === "source" ? "requested" : "unchanged"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.deepEqual(requests, []);
   await outcome.showResult(done({ artifactSaved: true }));
   await byId("modify-load-update").click();
@@ -585,7 +585,7 @@ test("an observer theme update reveals the notice and keeps its action", async (
     adapter: () => "unchanged"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.equal(byId("modify-notice").hidden, false);
   assert.equal(byId("modify-status").textContent, "Theme saved");
   assert.equal(byId("modify-load-update").hidden, false);
@@ -598,7 +598,7 @@ test("a failed theme update keeps its notice and does not time out", async () =>
     adapter: () => "failed"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   await outcome.showResult(done({ themeSaved: true }));
   assert.equal(byId("modify-notice").hidden, false);
   assert.equal(byId("modify-load-update").hidden, false);
@@ -612,7 +612,7 @@ test("a theme change in Use mode waits for a deliberate Load update", async () =
     adapter: () => "requested"
   });
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.deepEqual(requests, []);
   assert.equal(byId("modify-load-update").hidden, false);
   assert.equal(byId("modify-load-update").textContent, "Load update");
@@ -629,7 +629,7 @@ test("a manual source load consumes the queued theme notification it carries", a
   assert.equal(byId("modify-load-update").hidden, false);
   assert.equal(byId("modify-load-update").textContent, "Load update");
 
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.deepEqual(requests, [], "the pending source update covers the theme save");
   await byId("modify-load-update").click();
   assert.deepEqual(requests.map(request => request.kind), ["source"]);
@@ -643,10 +643,10 @@ test("a disposed controller cannot replace the frame on a manual load", async ()
     adapter: () => new Promise(resolve => { release = () => resolve("requested"); })
   });
   let allowed = null;
-  document.addEventListener("exhibit:modify-preview-request", event => {
+  document.addEventListener("jigsmith:modify-preview-request", event => {
     if (event.detail.kind === "theme") allowed = event.detail.canReplace;
   });
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID } });
   assert.equal(byId("modify-load-update").hidden, false);
   const loading = byId("modify-load-update").click();
   await Promise.resolve();
@@ -664,12 +664,12 @@ test("a delayed SSE notice for an already handled theme choice is ignored", asyn
     intent: "use",
     adapter: () => "requested"
   });
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID, requestId: "t1" } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID, requestId: "t1" } });
   assert.equal(byId("modify-load-update").hidden, false);
   await byId("modify-load-update").click();
   assert.deepEqual(requests.map(request => request.kind), ["theme"]);
   assert.equal(byId("modify-load-update").hidden, true);
-  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID, requestId: "t1" } });
+  await document.body.dispatchEvent({ type: "jigsmith:library-look-changed", detail: { artifactId: ID, requestId: "t1" } });
   assert.equal(byId("modify-load-update").hidden, true, "the same interaction does not offer a second update");
 });
 
@@ -761,7 +761,7 @@ test("Load update reloads the frame this page is looking at", async () => {
 
 test("a changed private boundary opens only the artifact and only on an explicit tap", async () => {
   const { outcome, byId, window, requests } = await mount({ intent: "modify", adapter: () => "new-tab-required" });
-  window.location.href = "https://exhibit.test/artifacts/art-1?modify=1&saved_session=busy";
+  window.location.href = "https://jigsmith.test/artifacts/art-1?modify=1&saved_session=busy";
   const opened = [];
   window.open = (url, target, features) => { opened.push({ url, target, features }); return null; };
 
@@ -865,7 +865,7 @@ test("a question is announced in the notice while the agent waits", async () => 
   const { outcome, byId } = await mount({});
   outcome.setRun({ phase: "working" });
   outcome.setRun({ phase: "asking", pending: ["q1"] });
-  assert.equal(byId("modify-status").textContent, "Exhibit needs your answer");
+  assert.equal(byId("modify-status").textContent, "Jigsmith needs your answer");
   outcome.setRun({ phase: "working" });
   assert.match(byId("modify-status").textContent, /^Working/);
 });
@@ -1274,7 +1274,7 @@ async function loadDetail({ connectionProtected = false } = {}) {
 }
 
 function previewRequest(page, detail) {
-  page.document.dispatchEvent({ type: "exhibit:modify-preview-request", detail });
+  page.document.dispatchEvent({ type: "jigsmith:modify-preview-request", detail });
   return detail.response;
 }
 
@@ -1285,7 +1285,7 @@ test("a protected source update waits for the new window to confirm its version"
   page.frame.dataset.relaySrc = page.frame.src;
   const answer = previewRequest(page, { kind: "source", artifactId: ID });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls[0].headers["X-Exhibit-State-Channel"], "authorized");
+  assert.equal(calls[0].headers["X-Jigsmith-State-Channel"], "authorized");
   assert.equal(page.frame.src, preview.url);
   assert.equal(page.frame.dataset.relaySrc, preview.url);
   assert.equal(page.document.body.dataset.relayHostPolicyValue, preview.policy);

@@ -15,7 +15,7 @@ document.getElementById('assets-panel')?.addEventListener('click', async event =
     const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/assets/' + encodeURIComponent(button.dataset.deleteAsset), { method: 'DELETE' });
     if (!response.ok) throw new Error(msg('common.httpStatus', { status: response.status }));
     status.textContent = msg('assets.deleted');
-    document.body.dispatchEvent(new Event('exhibit:assets-changed'));
+    document.body.dispatchEvent(new Event('jigsmith:assets-changed'));
   } catch (error) {
     button.disabled = false;
     status.textContent = msg('assets.deleteFailed', { error: error.message });

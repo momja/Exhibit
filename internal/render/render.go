@@ -21,14 +21,14 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/artifacticon"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/inference/standin"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/tile"
+	"github.com/momja/Jigsmith/internal/artifacticon"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/inference/standin"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/tile"
 )
 
 // Config holds the dependencies for the render surface.
@@ -46,7 +46,7 @@ type Config struct {
 	// A top-level page has no parent policy constraining self-navigation.
 	ConnectionProtected func(context.Context, int64, string, bool) (bool, error)
 	DocumentPolicy      func(context.Context, int64, string) (string, bool, error)
-	// FaviconSVG is the Exhibit brand mark served at /favicon.ico (nw-6184).
+	// FaviconSVG is the Jigsmith brand mark served at /favicon.ico (nw-6184).
 	// Artifact documents get their own tag-color mosaic icon link. This static
 	// fallback covers automatic browser probes and other render pages. The
 	// api package supplies its compiled-in logo
@@ -92,7 +92,7 @@ type Config struct {
 	// narrowed by a populated one.
 	EmbedOrigins            []string
 	ShareAttributionEnabled bool
-	// PreviewImagePNG is the generic link-preview card (av-rclm): Exhibit's
+	// PreviewImagePNG is the generic link-preview card (av-rclm): Jigsmith's
 	// logo at the size of a widget snapshot. It is what a share's og:image
 	// shows when there is no snapshot to show, and what /og.png serves. The
 	// api package supplies the PNG its asset build rasterized from the same
@@ -232,7 +232,7 @@ func (rd *Renderer) authorizeScope(w http.ResponseWriter, r *http.Request, id, s
 			return nil, rendertoken.Claims{}, false
 		}
 		if (protected || policyPath != "") && !hmac.Equal([]byte(current), []byte(policyPath)) {
-			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactAccessChangedReopenItThroughExhibit"), http.StatusForbidden)
+			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactAccessChangedReopenItThroughJigsmith"), http.StatusForbidden)
 			return nil, rendertoken.Claims{}, false
 		}
 	}
@@ -256,7 +256,7 @@ func (rd *Renderer) authorizeScope(w http.ResponseWriter, r *http.Request, id, s
 // id arrives here as nothing, and answers what a nonexistent one answers.
 //
 // Its 404 is the one share-route miss that is a page rather than a line of
-// text: a link preview of a dead link names Exhibit and nothing else
+// text: a link preview of a dead link names Jigsmith and nothing else
 // (av-rclm), and is the same page whichever kind of dead it is.
 func (rd *Renderer) ServeShare(w http.ResponseWriter, r *http.Request) {
 	shareID := chi.URLParam(r, "shareID")
@@ -746,7 +746,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	}
 	withIcon := body
 	// The portable design system (mct-4egj): one opt-in stylesheet for
-	// documents carrying the exhibit-ui-v1 class, resolved from the
+	// documents carrying the jigsmith-ui-v1 class, resolved from the
 	// artifact's override and its owner's library default. Unmarked
 	// documents pass through byte-identical. It goes in ahead of the
 	// preamble so the shim keeps its first-script guarantee, and author
@@ -769,7 +769,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	ownerView := !viewer.Anonymous && viewer.ViewerID == viewer.OwnerID
 	var actionBridge string
 	if !widget && !versionView && artifactChannel != "" && !doc.publicShare &&
-		strings.Contains(body, "exhibit-actions") && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID) {
+		strings.Contains(body, "jigsmith-actions") && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID) {
 		actionBridge = strings.Replace(actionBridgeScript, "%SHARED_STATE%", strconv.FormatBool(a.ShareStateMode == store.ShareStateShared), 1)
 	}
 	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
@@ -1052,7 +1052,7 @@ func devicePolicyOf(a *store.Artifact) devicePolicy {
 // permission is already granted.
 //
 // Note this governs the *top-level* render (a direct open, a share) — the one
-// context where Exhibit lets an artifact reach a device or a location. In the
+// context where Jigsmith lets an artifact reach a device or a location. In the
 // embedded frame a capture device is refused to the opaque origin whatever any
 // policy says, and location is refused because the frame carries no allow=
 // delegation (security.md §4, Location, records why there is none). The media
@@ -1617,7 +1617,7 @@ const previewReadyScript = `
   }
 `
 
-// aiBridgeScript is window.exhibit.ai's real bridge (Exh-zue3). It is spliced
+// aiBridgeScript is window.jigsmith.ai's real bridge (Exh-zue3). It is spliced
 // after the capability bridges only for a framed render with a viewer behind
 // it — the artifact page, the agent preview, an owner's version preview —
 // and never for a widget, a public link or an anonymous visitor, which keep
@@ -1625,7 +1625,7 @@ const previewReadyScript = `
 // document that cannot spend anybody's allowance does not carry the code.
 const aiBridgeSource = `
   // ---- AI bridge (Exh-zue3) ----
-  // window.exhibit.ai.complete() and decide() post the call to the host frame
+  // window.jigsmith.ai.complete() and decide() post the call to the host frame
   // pinned to the app origin, like a state write; the host makes the
   // authenticated request, raises any first-use prompt in its own chrome, and
   // posts the answer back. This frame gets no endpoint, no credential and no
@@ -1655,7 +1655,7 @@ const aiBridgeSource = `
     });
     var aiError = function(code, message) {
       var err = new Error(message);
-      err.name = 'ExhibitAIError';
+      err.name = 'JigsmithAIError';
       err.code = code;
       return err;
     };
@@ -1665,7 +1665,7 @@ const aiBridgeSource = `
         if (payload !== undefined) {
           try { msg.payload = JSON.parse(JSON.stringify(payload)); }
           catch (err) {
-            reject(aiError('invalid_request', __EXHIBIT_MESSAGE__("runtime.ai.invalidRequest")));
+            reject(aiError('invalid_request', __JIGSMITH_MESSAGE__("runtime.ai.invalidRequest")));
             return;
           }
         }
@@ -1678,7 +1678,7 @@ const aiBridgeSource = `
             var d = e.data;
             if (d.ok) { resolve(d.value); return; }
             var error = d.error || {};
-            reject(aiError(error.code || 'provider_error', error.message || __EXHIBIT_MESSAGE__("runtime.ai.requestFailed")));
+            reject(aiError(error.code || 'provider_error', error.message || __JIGSMITH_MESSAGE__("runtime.ai.requestFailed")));
           };
           window.parent.postMessage(msg, API_ORIGIN, [response.port2]);
         };
@@ -1688,13 +1688,13 @@ const aiBridgeSource = `
           var at = aiQueue.indexOf(send);
           if (at < 0) return;
           aiQueue.splice(at, 1);
-          reject(aiError('unavailable', __EXHIBIT_MESSAGE__("runtime.ai.unavailable")));
+          reject(aiError('unavailable', __JIGSMITH_MESSAGE__("runtime.ai.unavailable")));
         }, AI_HOST_WAIT_MS);
       });
     };
-    window.exhibit.ai.available = function() { return callAI('available'); };
-    window.exhibit.ai.complete = function(request) { return callAI('complete', request); };
-    window.exhibit.ai.decide = function(request) { return callAI('decide', request); };
+    window.jigsmith.ai.available = function() { return callAI('available'); };
+    window.jigsmith.ai.complete = function(request) { return callAI('complete', request); };
+    window.jigsmith.ai.decide = function(request) { return callAI('decide', request); };
   }
 `
 
@@ -1712,7 +1712,7 @@ const aiBridgeSource = `
 //	{__avBar: 'use'}
 //	{__avBar: 'mode', mode: 'overlay'|'band'}
 //
-// Host → frame: {__avBarHeight: n[, trackScroll: true][, ask: true]}, which sets --exhibit-bar on
+// Host → frame: {__avBarHeight: n[, trackScroll: true][, ask: true]}, which sets --jigsmith-bar on
 // the root element for an artifact that opted into overlay mode. ask is set
 // once, when the host's controls connect, and the frame answers it with its
 // mode: the frame's own announcement may have gone out before the host was
@@ -1727,7 +1727,7 @@ const aiBridgeSource = `
 //
 // Spliced in for framed, host-present, non-widget renders: not for widgets
 // (a tile has no bar), not for /s/:id share documents (whatever frames them
-// is not Exhibit's detail page) and not for the attributed no-host share.
+// is not Jigsmith's detail page) and not for the attributed no-host share.
 // Version views and the agent preview do receive it; their hosts do not
 // listen, so it is inert there.
 const barScript = `
@@ -1765,7 +1765,7 @@ const barScript = `
 
       // The bar's band is this frame's viewport, so every state change resizes
       // this window, and the browser moves the page to match: it re-clamps the
-      // position, and WebKit re-anchors it as well. That movement is Exhibit's,
+      // position, and WebKit re-anchors it as well. That movement is Jigsmith's,
       // not the person's, and reporting it drove the bar that caused it — at the
       // end of a long artifact the two kept setting each other off several times
       // a second (Exh-zhq4). A resize is that movement's own signal in here: a
@@ -1864,25 +1864,25 @@ const barScript = `
       }, { capture: true, passive: true });
       window.addEventListener('keydown', barUsed, { capture: true, passive: true });
 
-      // Mode. <meta name="exhibit-bar" content="overlay"> lets the bar float
+      // Mode. <meta name="jigsmith-bar" content="overlay"> lets the bar float
       // over the page; anything else, including no meta at all, keeps the
       // default band, where the page ends above the bar. Only an exact match
       // opts in: a misspelling must leave the artifact uncovered.
       var announceMode = function() {
-        var meta = document.querySelector('meta[name="exhibit-bar"]');
+        var meta = document.querySelector('meta[name="jigsmith-bar"]');
         var content = meta ? String(meta.getAttribute('content') || '').trim() : '';
         var mode = content === 'overlay' ? 'overlay' : 'band';
         if (mode === 'overlay') {
           // A control focused by keyboard is scrolled clear of the bar
           // (WCAG 2.4.11), with no cooperation from the artifact.
-          document.documentElement.style.setProperty('scroll-padding-bottom', 'var(--exhibit-bar, 0px)');
+          document.documentElement.style.setProperty('scroll-padding-bottom', 'var(--jigsmith-bar, 0px)');
         }
         barPost({ __avBar: 'mode', mode: mode });
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', announceMode);
       else announceMode();
 
-      // The bar's height, from the host. Only the embedding Exhibit page may
+      // The bar's height, from the host. Only the embedding Jigsmith page may
       // set it, and only to a plain number in a sane range: a string, NaN or
       // an absurd height is ignored rather than coerced.
       window.addEventListener('message', function(e) {
@@ -1901,7 +1901,7 @@ const barScript = `
           scrolling = false;
           clearTimeout(settleTimer);
         }
-        document.documentElement.style.setProperty('--exhibit-bar', n + 'px');
+        document.documentElement.style.setProperty('--jigsmith-bar', n + 'px');
         // The host asks once, when its controls connect, in case this
         // document announced its mode before anyone was listening. Answered
         // only once parsed; a document still loading announces on its own.
@@ -1975,7 +1975,7 @@ const frameLocalScript = `
                 return Promise.reject(
                   signal.reason !== undefined
                     ? signal.reason
-                    : new DOMException(__EXHIBIT_MESSAGE__("runtime.fetch.aborted"), 'AbortError'));
+                    : new DOMException(__JIGSMITH_MESSAGE__("runtime.fetch.aborted"), 'AbortError'));
               }
               var mime = meta.replace(/;base64$/i, '') || 'text/plain';
               return Promise.resolve(new Response(bytes, {
@@ -2256,7 +2256,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       if (!p) return;
       delete clipPending[d.id];
       if (d.ok) p.resolve(d.text != null ? d.text : undefined);
-      else p.reject(new DOMException(d.error || __EXHIBIT_MESSAGE__("runtime.clipboard.denied"), 'NotAllowedError'));
+      else p.reject(new DOMException(d.error || __JIGSMITH_MESSAGE__("runtime.clipboard.denied"), 'NotAllowedError'));
     });
 
     var requestClip = function(op, text) {
@@ -2341,7 +2341,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       if (d.banner && typeof warnCapability === 'function') {
         warnCapability(mediaCapability(p), null);
       }
-      p.reject(new DOMException(d.error || __EXHIBIT_MESSAGE__("runtime.media.denied"), d.name || 'NotAllowedError'));
+      p.reject(new DOMException(d.error || __JIGSMITH_MESSAGE__("runtime.media.denied"), d.name || 'NotAllowedError'));
     });
 
     var requestMedia = function(constraints) {
@@ -2361,7 +2361,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       if (!wantsAudio && !wantsVideo) {
         // What the native call throws for getUserMedia({}) — the artifact's
         // own bug, not a denial, so it must not read as one.
-        return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.media.noTracksRequested")));
+        return Promise.reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.media.noTracksRequested")));
       }
       return new Promise(function(resolve, reject) {
         var id = 'm' + (++mediaSeq);
@@ -2410,7 +2410,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
     // anyone edits it: here the gate is a choice, not a measured necessity.
     //
     // Measured (Chromium 149, WebKit 26.5, playwright, pre-granted location):
-    // with no allow= on the iframe, which is how every Exhibit frame ships,
+    // with no allow= on the iframe, which is how every Jigsmith frame ships,
     // this frame's getCurrentPosition fails on permissions policy in Chromium
     // and on the opaque origin in WebKit. WebKit refuses the opaque origin
     // even with allow="geolocation". Chromium does not: with that delegation
@@ -2461,7 +2461,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       // top-level render is where the approval can be spent.
       if (d.banner && typeof warnCapability === 'function') warnCapability('geolocation', null);
       if (typeof p.error === 'function') {
-        try { p.error(geoError(d.error || __EXHIBIT_MESSAGE__("runtime.geolocation.denied"))); } catch (err) {}
+        try { p.error(geoError(d.error || __JIGSMITH_MESSAGE__("runtime.geolocation.denied"))); } catch (err) {}
       }
     });
 
@@ -2471,7 +2471,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       if (typeof success !== 'function') {
         // What the native call throws, so an artifact's own bug does not read
         // as a denial.
-        throw new TypeError(__EXHIBIT_MESSAGE__("runtime.geolocation.invalidCallback").replace("{method}", () => method));
+        throw new TypeError(__JIGSMITH_MESSAGE__("runtime.geolocation.invalidCallback").replace("{method}", () => method));
       }
       var id = ++geoSeq;
       geoPending[id] = { error: error };
@@ -2484,7 +2484,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
           if (!p) return;
           delete geoPending[id];
           if (typeof p.error === 'function') {
-            try { p.error(geoError(__EXHIBIT_MESSAGE__("runtime.geolocation.versionUnavailable"))); } catch (err) {}
+            try { p.error(geoError(__JIGSMITH_MESSAGE__("runtime.geolocation.versionUnavailable"))); } catch (err) {}
           }
         }, 0);
         return id;
@@ -2576,7 +2576,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
       var closed = false;
       return {
         write: function(data) {
-          if (closed) return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.streamClosed"), 'InvalidStateError'));
+          if (closed) return Promise.reject(new DOMException(__JIGSMITH_MESSAGE__("runtime.filesystem.streamClosed"), 'InvalidStateError'));
           // Unwrap the WriteParams form { type: 'write'|'seek'|'truncate', data }.
           // Only those three exact type values are treated as WriteParams — a
           // Blob also has a .type property (its MIME), so a broad typeof check
@@ -2628,7 +2628,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
         entries: function() { return dirIterator(node, 'entries'); },
         // Read-only polyfill: the sandbox can't persist writes to disk handles.
         removeEntry: function() {
-          return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.directoryReadonly"), 'NotSupportedError'));
+          return Promise.reject(new DOMException(__JIGSMITH_MESSAGE__("runtime.filesystem.directoryReadonly"), 'NotSupportedError'));
         },
         [Symbol.asyncIterator]: function() { return dirIterator(node, 'entries'); }
       };
@@ -2682,7 +2682,7 @@ const capabilityBridgeScript = `    // ---- Unsupported-capability diagnostic (a
           var files = input.files;
           if (input.parentNode) input.parentNode.removeChild(input);
           if (!files || !files.length) {
-            reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.filesystem.aborted"), 'AbortError'));
+            reject(new DOMException(__JIGSMITH_MESSAGE__("runtime.filesystem.aborted"), 'AbortError'));
             return;
           }
           resolve(files);
@@ -2952,7 +2952,7 @@ const widgetHealthScript = `<script>
 // capture branch.
 //
 // publicShare marks a share document or widget. It inlines the owner's saved
-// state but has no authenticated viewer or Exhibit page to persist through, so
+// state but has no authenticated viewer or Jigsmith page to persist through, so
 // it leaves out the AI, action, artifact bar and Modify capture scripts.
 //
 // noHost marks an attributed share, which has no host to answer capability
@@ -2969,7 +2969,7 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 			bridges += actionBridge
 		}
 	}
-	// The artifact bar's half of the protocol (Exh-i8q4): only where Exhibit's
+	// The artifact bar's half of the protocol (Exh-i8q4): only where Jigsmith's
 	// own page frames the render. A share document is framed, if at all, by
 	// whoever embeds the link, and has no bar to report to.
 	if !noHost && !publicShare && !widget {
@@ -3013,7 +3013,7 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	}
 	version := preview.version
 	capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
-	// The unavailable window.exhibit.ai stand-in goes in every render, before
+	// The unavailable window.jigsmith.ai stand-in goes in every render, before
 	// the bridges, which replace it where a host can serve calls (Exh-zue3).
 	shim := fmt.Sprintf(shimTemplate, artifactID, version, appOrigin, widget, anonymous, versionView, allowedJSON, blockedJSON, stateJSON, standin.Script, bridges)
 	if widget {

@@ -44,7 +44,7 @@
 </html>{{end}}
 
 {{/* The same account entry point on the gallery and Settings. Clerk owns its
-     menu and modal; Exhibit only adds its Settings link through the SDK. */}}
+     menu and modal; Jigsmith only adds its Settings link through the SDK. */}}
 {{define "accountControl"}}{{if .}}<div class="account-control" data-controller="clerk" data-clerk-mode-value="user" data-clerk-state="loading" aria-busy="true">
   <span class="account-control-placeholder" aria-hidden="true"></span>
   <div class="account-control-mount" data-clerk-target="mount" inert aria-hidden="true"></div>

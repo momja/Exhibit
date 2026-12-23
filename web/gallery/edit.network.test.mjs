@@ -204,7 +204,7 @@ test("a save whose answer cannot be read leaves a touched Agents row to be saved
   await select.dispatchEvent({ type: "change", target: select });
   assert.equal(await page.context.saveEditorChanges(), false, "nothing confirmed the change");
   assert.equal(page.byId("status").textContent,
-    "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.");
+    "Saved, but Jigsmith couldn’t confirm the Agents setting. Save again to make sure it applies.");
   assert.equal(page.context.artifactDirty(), true);
   assert.equal(page.byId("body").dataset.revision, "rev-1", "an answer naming no revision keeps the last one known");
   assert.equal(await page.context.saveEditorChanges(), true);

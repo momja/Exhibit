@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/agentguidance"
-	"github.com/momja/Exhibit/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/mcpapi"
 )
 
 func TestArtifactLinkRequiresTrustedAppRoute(t *testing.T) {
@@ -38,7 +38,7 @@ func TestSourceSchemasAdvertiseOnlyConfiguredMethods(t *testing.T) {
 		assert.Equal(t, "object", inference.Type)
 		assert.Equal(t, []string{"reason"}, inference.Required)
 		for method, offered := range map[string]bool{
-			"window.exhibit.ai.available()": ai.Any(), "complete()": ai.Complete, "decide()": ai.Decide, "available().images": ai.Images,
+			"window.jigsmith.ai.available()": ai.Any(), "complete()": ai.Complete, "decide()": ai.Decide, "available().images": ai.Images,
 		} {
 			if offered {
 				assert.Contains(t, inference.Description, method)
@@ -131,7 +131,7 @@ func TestReceiptDistinguishesAbsentStatusFromApproval(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			note := server.receipt(retentionID(1), tc.saved, "Current source.", tc.requested, false).Note
 			assert.Contains(t, note, tc.want)
-			assert.Contains(t, note, "Open in Exhibit")
+			assert.Contains(t, note, "Open in Jigsmith")
 			assert.NotContains(t, note, "still needs review")
 		})
 	}

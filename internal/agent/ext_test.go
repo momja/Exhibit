@@ -13,8 +13,8 @@ import (
 // (internal/api/gallery_script_test.go) exists for exactly this reason.
 //
 // edit.test.ts exercises the pure matching/validation engine (ext/edit.ts,
-// zero dependencies); exhibit.test.ts drives the edit_artifact tool wiring
-// (ext/exhibit.ts) against stubbed pi + API fetch, with bare `typebox`
+// zero dependencies); jigsmith.test.ts drives the edit_artifact tool wiring
+// (ext/jigsmith.ts) against stubbed pi + API fetch, with bare `typebox`
 // resolved to a test double by --import of testdata/register-hooks.mjs.
 //
 // Node is already a build-time dependency (`make assets` needs it), so this
@@ -32,7 +32,7 @@ func TestExtensionSuite(t *testing.T) {
 	// with a typo'd name is a missing test rather than a silent no-op.
 	suites := []string{
 		"edit.test.ts",
-		"exhibit.test.ts",
+		"jigsmith.test.ts",
 		"source-context.test.ts",
 		"guard.test.ts",
 		"questions.test.ts",

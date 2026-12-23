@@ -217,8 +217,8 @@ function buildPage({ width = 390, height = 700, search = '', finePointer = false
   page.active = () => activeElement;
   page.barLocks = () => (page.locks || []);
   page.locks = [];
-  documentListeners['exhibit:modify-bar-lock'] ||= [];
-  documentListeners['exhibit:modify-bar-lock'].push((event) => page.locks.push(event.detail.locked));
+  documentListeners['jigsmith:modify-bar-lock'] ||= [];
+  documentListeners['jigsmith:modify-bar-lock'].push((event) => page.locks.push(event.detail.locked));
   page.press = (key, init = {}) => {
     for (const fn of documentListeners.keydown || []) fn({ key, preventDefault() {}, defaultPrevented: false, ...init });
   };
