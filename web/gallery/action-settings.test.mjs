@@ -200,7 +200,7 @@ test('a failed Actions refresh keeps the pending choices, releases the lock and 
   finallyRequest({ detail: { ctx: { status: 'issuing', response: { status: 503 } } } });
   assert.equal(released, true, 'the freeze is released on failure');
   assert.equal(controller.pendingChoices.grants.join(','), 'g1,g2', 'the pending choice is still here');
-  assert.equal(status.textContent, "Actions approved. Couldn't refresh this section. Try again.");
+  assert.equal(status.textContent, "Actions approved. Select Retry to update this section.");
   assert.equal(retry.hidden, false, 'Retry is offered');
   // An aborted refresh (transport error) takes the same path.
   controller.refreshContext = null;
@@ -209,4 +209,55 @@ test('a failed Actions refresh keeps the pending choices, releases the lock and 
   finallyRequest({ detail: { ctx: { status: 'error: TypeError' } } });
   assert.equal(status.textContent, "Couldn't refresh Actions. Your access choices are still here.");
   assert.equal(controller.pendingChoices.grants.join(','), 'g1,g2');
+});
+
+test('after an accepted approval a lost revocation survives the failed refresh and Retry', async () => {
+  const bodies = [];
+  let env;
+  const apiFetch = async (url, opts) => {
+    bodies.push(JSON.parse(opts.body));
+    return { ok: true, json: async () => ({}) };
+  };
+  env = await setup(apiFetch);
+  const { controller, modify, grants, summary, status, pending, retry } = env;
+  // Tick Modify and approve: the PUT lands, the refresh after it fails.
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  assert.equal(controller.confirmed.modify, true, 'the submitted choices are confirmed at once');
+  controller.onRefreshFailed();
+  assert.equal(retry.hidden, false, 'Retry is offered');
+  assert.equal(status.textContent, 'Actions approved. Select Retry to update this section.');
+  // Untick while the refresh is still outstanding: unsaved work now.
+  modify.checked = false;
+  controller.syncPending();
+  assert.equal(pending.hidden, false, 'the untick is pending, not silently nothing');
+  assert.equal(controller.pendingChoices.modify, false);
+  assert.equal(env.session.hasEditorChanges(), true, 'the header sees unsaved work');
+  // Retry re-reads: fresh controls arrive ticked (the server state), and
+  // the pending untick is re-applied over them.
+  controller.retryRefresh();
+  modify.checked = true;
+  grants[0].checked = true;
+  controller.summaryTargetConnected(summary);
+  assert.equal(modify.checked, false, 'the untick survives Retry');
+  assert.equal(pending.hidden, false, 'and is still pending after it');
+  // Applying now submits Modify off, exactly once.
+  bodies.length = 0;
+  await controller.update(false);
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].modify, false, 'the server receives Modify off');
+});
+
+test('a lost approval response offers the re-read Retry, never a re-PUT', async () => {
+  let calls = 0;
+  const apiFetch = async () => { calls++; throw new TypeError('Failed to fetch'); };
+  const env = await setup(apiFetch);
+  const { controller, modify, retry } = env;
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  assert.equal(calls, 1);
+  assert.equal(retry.hidden, false, 'Retry is offered for the lost response');
+  assert.match(env.status.textContent, /Change unconfirmed\. Select Retry to check permissions\./);
 });

@@ -197,3 +197,64 @@ test('a standalone failure reason is reported whole, with no section wrapper', a
   assert.equal(await session.saveEditorChanges(), false);
   assert.equal(session.editorSaveStatus().issue, "Couldn't reset the block on https://x.example. Try again.");
 });
+
+test('the most recent of issue and notice is shown; withdrawing it returns the older', async () => {
+  const { session, page } = await setup();
+  section(session, 'state', {
+    label: 'Saved data',
+    save: () => ({ message: 'key "note" was refused. Try again.', focus: () => null }),
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.match(session.editorSaveStatus().shown, /key "note" was refused/);
+  session.announceEditorNotice('Restore failed.');
+  assert.equal(session.editorSaveStatus().shown, 'Restore failed.', 'a newer notice outranks the older issue');
+  session.clearEditorNotice('Restore failed.');
+  assert.match(session.editorSaveStatus().shown, /key "note" was refused/, 'the older issue returns when the notice is withdrawn');
+  void page;
+});
+
+test('a notice is withdrawn by the next edit anywhere or navigation', async () => {
+  const { session, page } = await setup();
+  session.announceEditorNotice('Choices were dropped.');
+  assert.equal(session.editorSaveStatus().shown, 'Choices were dropped.');
+  page.document.body.dispatchEvent({ type: 'input' });
+  assert.equal(session.editorSaveStatus().shown, '', 'typing anywhere withdraws the notice');
+  session.announceEditorNotice('Choices were dropped.');
+  page.document.body.dispatchEvent({ type: 'exhibit:section-shown' });
+  assert.equal(session.editorSaveStatus().shown, '', 'navigation withdraws the notice');
+});
+
+test('a named clear withdraws only that section\'s issue', async () => {
+  const { session } = await setup();
+  section(session, 'home-screen', {
+    label: 'Home Screen',
+    save: () => ({ message: 'Fix the error in Definition JSON, then save.', focus: () => null }),
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.notEqual(session.editorSaveStatus().issue, '');
+  session.clearSaveIssue('state');
+  assert.notEqual(session.editorSaveStatus().issue, '', 'another section\'s clear leaves the issue');
+  session.clearSaveIssue('home-screen');
+  assert.equal(session.editorSaveStatus().issue, '', 'its own clear (a passed check, a kept draft) withdraws it');
+});
+
+test('a failure completing while the owner works elsewhere keeps focus and section, behind Show', async () => {
+  const { session, page, shown } = await setup();
+  const starter = page.byId('save-button');
+  starter.focus();
+  section(session, 'home-screen', {
+    label: 'Home Screen',
+    save: () => {
+      page.byId('title').focus();
+      return { message: 'Refused.', focus: () => page.byId('home-definition') };
+    },
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.deepEqual(shown, [], 'the failing section was not opened over the typing');
+  assert.equal(page.byId('title').focused, true, 'focus stayed where the owner moved it');
+  assert.equal(session.editorSaveStatus().showIssue, true, 'the header report waits behind Show');
+  session.showEditorIssue();
+  assert.deepEqual(shown, ['home-screen'], 'Show opens the section as its own press');
+  assert.equal(page.byId('home-definition').focused, true, 'and lands on the failing control');
+  assert.equal(session.editorSaveStatus().showIssue, false);
+});

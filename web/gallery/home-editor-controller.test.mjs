@@ -258,3 +258,20 @@ test('the generation group stays beside its trigger in layout mode while a run i
   assert.equal(layoutButton.disabled, true, 'Start from a layout is disabled while generating');
   assert.equal(jsonButton.disabled, true, 'Write JSON is disabled while generating');
 });
+
+test('adopt never overwrites the unavailable-agent explanation; it only swaps allowance notes when generation runs', async () => {
+  const { controller, targets } = await setup();
+  const note = { textContent: 'The agent is unavailable. Write the JSON yourself.', hidden: false };
+  controller.generationNoteTarget = note;
+  controller.hasGenerationNoteTarget = true;
+  controller.generateValue = false;
+  controller.adopt({ body: '', compatible: true, source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3 });
+  assert.equal(note.textContent, 'The agent is unavailable. Write the JSON yourself.', 'empty widget: the server explanation stands');
+  controller.adopt({ body: '{"title":"T"}', compatible: true, source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4 });
+  assert.equal(note.textContent, 'The agent is unavailable. Write the JSON yourself.', 'existing widget: still the server explanation');
+  controller.generateValue = true;
+  controller.adopt({ body: '{"title":"T"}', compatible: true, source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4 });
+  assert.equal(note.textContent, 'The agent changes only the saved widget and may use your allowance.', 'with an agent, the saved-widget allowance note swaps in');
+  controller.adopt({ body: '', compatible: true, source_revision: 'r1', home_widget_revision: 'w3', head_seq: 5 });
+  assert.equal(note.textContent, 'May use your agent allowance.', 'and the empty-widget note swaps back');
+});

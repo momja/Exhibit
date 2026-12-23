@@ -118,8 +118,8 @@ func TestActionsRefreshFailureKeepsLastKnownPolicyBrowser(t *testing.T) {
 				// Abort / 503: the freeze is released, the last known
 				// controls survive, and Retry is offered.
 				want := map[string]string{
-					"approve": "Actions approved. Couldn't refresh this section. Try again.",
-					"pause":   "Actions paused. Couldn't refresh this section. Try again.",
+					"approve": "Actions approved. Select Retry to update this section.",
+					"pause":   "Actions paused. Select Retry to update this section.",
 					"title":   "Couldn't refresh Actions. Your access choices are still here.",
 				}[mode]
 				page.wait(`window.__refreshSeen >= 1 && !document.querySelector('main').inert &&
@@ -664,7 +664,7 @@ func TestFailedImportReturnsFocusBrowser(t *testing.T) {
 		input.files = dt.files;
 		input.dispatchEvent(new Event('change', { bubbles: true }));
 	`)
-	page.wait(`document.getElementById('state-import-status').textContent.includes("Couldn't import saved data:")`)
+	page.wait(`document.getElementById('state-import-status').textContent === "Couldn't reach Exhibit to import saved data. Try again."`)
 	focused, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.id || ''`))
 	require.NoError(t, err)
 	require.Equal(t, "state-import", focused, "the failed import returns focus to its button")

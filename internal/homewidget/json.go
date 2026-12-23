@@ -18,6 +18,18 @@ const (
 	maxNodes      = 32000
 )
 
+// duplicateKeyError names a repeated object key. At the root the whole
+// message is the sentence beside Definition JSON; nested, the path is
+// kept so the person can find it.
+type duplicateKeyError struct{ key, path string }
+
+func (e duplicateKeyError) Error() string {
+	if e.path == "$" {
+		return fmt.Sprintf("Remove the duplicate key %.64q.", e.key)
+	}
+	return fmt.Sprintf("%s: fix JSON: remove duplicate key %.64q", e.path, e.key)
+}
+
 // decode reads one bounded JSON tree. encoding/json normally keeps the last
 // value of a repeated key. That is unsafe when we are editing one leaf of
 // somebody else's document. Keep numbers as their original decimal tokens in
@@ -31,8 +43,8 @@ func decode(data []byte, exact bool) (any, error) {
 		dec.UseNumber()
 	}
 	nodes := 0
-	var read func(int) (any, error)
-	read = func(depth int) (any, error) {
+	var read func(int, string) (any, error)
+	read = func(depth int, path string) (any, error) {
 		nodes++
 		if nodes > maxNodes || depth > 24 {
 			return nil, errors.New("reduce JSON depth or item count")
@@ -54,9 +66,9 @@ func decode(data []byte, exact bool) (any, error) {
 					return nil, errors.New("expected object key")
 				}
 				if _, dup := m[k]; dup {
-					return nil, fmt.Errorf("remove duplicate key %.64q", k)
+					return nil, duplicateKeyError{key: k, path: path}
 				}
-				v, err := read(depth + 1)
+				v, err := read(depth+1, path+"."+k)
 				if err != nil {
 					return nil, err
 				}
@@ -66,8 +78,8 @@ func decode(data []byte, exact bool) (any, error) {
 			return m, err
 		case json.Delim('['):
 			a := []any{}
-			for dec.More() {
-				v, err := read(depth + 1)
+			for i := 0; dec.More(); i++ {
+				v, err := read(depth+1, fmt.Sprintf("%s[%d]", path, i))
 				if err != nil {
 					return nil, err
 				}
@@ -78,7 +90,7 @@ func decode(data []byte, exact bool) (any, error) {
 		}
 		return t, nil
 	}
-	v, err := read(0)
+	v, err := read(0, "$")
 	if err != nil {
 		return nil, err
 	}

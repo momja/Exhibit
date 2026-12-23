@@ -320,8 +320,8 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 	// Discard stays available, with a clear message, and the server
 	// value was never replaced by the draft.
 	page.wait(`(() => { const c = document.getElementById('state-cancel'); return c && !c.hidden && c.getClientRects().length > 0; })()`)
-	require.Contains(t, page.text("#state-status"), "Saved data is now protected, so these edits can't be saved. Copy what you need, then discard them.")
-	require.Contains(t, page.text("[data-unsaved-changes-target=\"saveMessageText\"]"), "Saved data is now protected, so these edits can't be saved.")
+	require.Contains(t, page.text("#state-status"), "Saved data is now protected. Copy your edits, then discard them.")
+	require.Contains(t, page.text("[data-unsaved-changes-target=\"saveMessageText\"]"), "Saved data is now protected. Copy your edits, then discard them.")
 	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id2)
 	require.NoError(t, err)
 	require.Equal(t, `"server value"`, state["demo"])

@@ -171,7 +171,7 @@ func NormalizeOrigins(origins []string) ([]string, error) {
 	for _, raw := range origins {
 		normalized, err := NormalizeOrigin(raw)
 		if err != nil {
-			return nil, fmt.Errorf("invalid allowlist entry %q: %w", raw, err)
+			return nil, fmt.Errorf("%q isn't a valid site address.", raw)
 		}
 		if _, dup := seen[normalized]; dup {
 			continue

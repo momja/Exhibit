@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -86,6 +87,10 @@ func Parse(data []byte) (*Definition, error) {
 	}
 	raw, err := decode(data, false)
 	if err != nil {
+		var dup duplicateKeyError
+		if errors.As(err, &dup) {
+			return nil, dup
+		}
 		return nil, fmt.Errorf("$: fix JSON: %w", err)
 	}
 	if err := compiled().Validate(raw); err != nil {
