@@ -1,6 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { announceEditorNotice, clearEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
-import { recoverFocus } from './focus-reveal.js';
+import { announceEditorIssue, announceEditorNotice, clearEditorNotice, clearSaveIssue, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { focusAndReveal, recoverFocus } from './focus-reveal.js';
+import { differsFromAny, reconcileUnknown } from './unknown-outcome.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
 
@@ -11,7 +12,9 @@ export default class extends Controller {
     this.element.addEventListener('change', () => this.syncPending());
     // The dropped-choices notice belongs to the refresh that dropped
     // them: the next navigation or edit withdraws it.
-    this.onSectionShown = () => this.clearDroppedNotice();
+    this.onSectionShown = () => { this.clearDroppedNotice(); this.clearUnsavedEditsNotice(); };
+    this.onEditorChanged = () => this.clearUnsavedEditsNotice();
+    document.body.addEventListener('exhibit:editor-changed', this.onEditorChanged);
     document.body.addEventListener('exhibit:section-shown', this.onSectionShown);
     // Unapplied choices are unsaved work for the leave check and header,
     // but header Save must not apply them silently: it opens this section
@@ -45,6 +48,7 @@ export default class extends Controller {
       // A refresh that removes the summary entirely (the manifest is
       // gone) lands no summary to release the approval lock either.
       if (!this.hasSummaryTarget) this.releasePendingLock();
+      this.unknown = null;
       if (this.hasSummaryTarget || !this.pendingChoices) return;
       this.pendingChoices = null;
       this.confirmed = this.choices();
@@ -68,7 +72,12 @@ export default class extends Controller {
       }
     });
     this.element.addEventListener('htmx:error', () => { this.refreshFailed = true; });
+    this.element.addEventListener('htmx:before:request', event => {
+      this.refreshXhr = event.detail?.ctx?.xhr || null;
+      this.armRefreshTimer();
+    });
     this.element.addEventListener('htmx:finally:request', event => {
+      this.disarmRefreshTimer();
       const ctx = event.detail?.ctx;
       const failed = this.refreshFailed || String(ctx?.status || '').startsWith('error:') || (ctx?.response?.status ?? 0) >= 400;
       this.refreshFailed = false;
@@ -78,7 +87,34 @@ export default class extends Controller {
 
   disconnect() {
     if (this.onSectionShown) document.body.removeEventListener('exhibit:section-shown', this.onSectionShown);
+    if (this.onEditorChanged) document.body.removeEventListener('exhibit:editor-changed', this.onEditorChanged);
+    this.disarmRefreshTimer();
     this.unregister?.();
+  }
+
+  // A policy refresh that has not answered in 10s counts as failed:
+  // abort it, release the freeze and offer Retry, instead of holding
+  // the page until the request eventually gives up.
+  armRefreshTimer() {
+    this.disarmRefreshTimer();
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      try { this.refreshXhr?.abort?.(); } catch { /* the timeout path below still applies */ }
+      this.onRefreshFailed();
+    }, 10000);
+  }
+
+  disarmRefreshTimer() {
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+    this.refreshTimer = null;
+    this.refreshXhr = null;
+  }
+
+  clearUnsavedEditsNotice() {
+    if (this.hasStatusTarget && this.statusTarget.textContent === msg('actionSettings.unsavedEdits') &&
+        !hasEditorChanges('actions-panel')) {
+      this.statusTarget.textContent = '';
+    }
   }
 
   onRefreshFailed() {
@@ -91,6 +127,20 @@ export default class extends Controller {
       : this.refreshContext === 'saved' ? msg('actionSettings.refreshFailedSaved')
       : msg('actionSettings.refreshFailed');
     if (this.hasStatusTarget) this.statusTarget.textContent = message;
+    // While Actions is hidden (the phone index, or another section),
+    // that line is invisible: the same failure rides the header
+    // message behind its Show button until a re-read lands.
+    const section = this.element.closest?.('section');
+    const visible = !!section && typeof section.getClientRects === 'function' && section.getClientRects().length > 0;
+    if (!visible) {
+      announceEditorIssue({
+        name: 'actions-refresh',
+        message,
+        area: 'actions-panel',
+        focus: () => (this.hasRetryTarget && !this.retryTarget.hidden ? this.retryTarget
+          : this.element.closest?.('section')?.querySelector('h2') || null),
+      });
+    }
     // The generation behind these controls is unknown until a re-read
     // lands: no second submission may be made from the stale one, but
     // the checkboxes stay editable as pending choices.
@@ -101,9 +151,17 @@ export default class extends Controller {
     }
   }
 
-  retryRefresh() {
-    this.operationStarter = document.activeElement;
-    if (this.hasRetryTarget) this.retryTarget.hidden = true;
+  retryRefresh(event) {
+    // Capture the starter before anything hides: a pressed button is
+    // the starter even where the tap never focused it (Safari), and
+    // what was focused at the press tells the landing whether the
+    // person has moved since. Retry stays visible until the refresh
+    // has landed; hiding it here is what stranded focus on <body>.
+    const pressed = event?.currentTarget || null;
+    this.operationStarter = pressed ?? document.activeElement;
+    this.retryStarterInfo = { el: this.operationStarter, action: 'action-settings#retryRefresh', activeAtPress: document.activeElement, pressed: !!pressed };
+    clearSaveIssue('actions-refresh');
+    this.armRefreshTimer();
     document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
   }
 
@@ -171,7 +229,13 @@ export default class extends Controller {
   syncPending() {
     this.clearDroppedNotice();
     const current = this.choices();
-    this.pendingChoices = this.confirmed && !this.sameChoices(current, this.confirmed) ? current : null;
+    // While a submission's outcome is unknown, current is unsaved work
+    // whenever it differs from EITHER the last confirmed choices or
+    // the submitted ones: unticking after a lost approval must not
+    // read as "back to confirmed" when the server may hold the tick.
+    this.pendingChoices = this.unknown && this.confirmed
+      ? (differsFromAny(current, [this.confirmed, this.unknown.submitted], (a, b) => this.sameChoices(a, b)) ? current : null)
+      : (this.confirmed && !this.sameChoices(current, this.confirmed) ? current : null);
     // A fresh tick makes the previous confirmation stale: it must not
     // sit over choices that have not been applied yet.
     if (this.pendingChoices && this.lastConfirmation && this.hasStatusTarget &&
@@ -227,10 +291,22 @@ export default class extends Controller {
     // supersedes an older dropped notice.
     this.refreshContext = null;
     this.generationUnknown = false;
+    this.disarmRefreshTimer();
+    clearSaveIssue('actions-refresh');
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
-    // What the server just rendered is the confirmed state.
-    this.confirmed = this.choices();
+    // What the server just rendered is the confirmed state. If a
+    // submission's answer was lost, this read answers for it: landed
+    // (submitted becomes the base), not landed (base stands), or a
+    // real conflict (neither). Either way the on-screen choices stay
+    // pending against the new confirmed state below — never silently
+    // treated as applied or as nothing.
+    const serverChoices = this.choices();
+    if (this.unknown) {
+      reconcileUnknown({ base: this.unknown.base, submitted: this.unknown.submitted, server: serverChoices }, (a, b) => this.sameChoices(a, b));
+      this.unknown = null;
+    }
+    this.confirmed = serverChoices;
     let dropped = false;
     let droppedGrants = 0;
     let modifyDropped = false;
@@ -279,20 +355,31 @@ export default class extends Controller {
         recoverFocus(applyButton || heading, heading, this.operationStarter, this.hasStatusTarget ? this.statusTarget : null);
       }
       this.confirmation = '';
-    } else if (focusBeforeSwap && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body)) {
-      // The swap removed the focused control (Retry itself, or a choice
-      // mid-refresh): land on its replacement, or the section heading,
-      // never on <body>. A person typing elsewhere keeps their focus.
+    } else if ((focusBeforeSwap || this.retryStarterInfo) && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body ||
+        (this.retryStarterInfo?.pressed && document.activeElement === this.retryStarterInfo.activeAtPress))) {
+      // The swap removed the focused control (a choice mid-refresh),
+      // or Retry's own press started this refresh and its control is
+      // gone: land on the replacement, or the Actions heading, never
+      // on <body>. A tap that never focused its button leaves the
+      // previously focused field exactly as it was at the press; that
+      // press is this operation's own starter, so its landing may
+      // take focus. A person who moved since the press keeps theirs.
+      const starterInfo = focusBeforeSwap || this.retryStarterInfo;
       const heading = this.element.closest('section')?.querySelector('h2');
       let replacement = null;
-      if (focusBeforeSwap.action && focusBeforeSwap.action !== 'action-settings#retryRefresh') {
-        replacement = this.element.querySelector(`[data-action="${focusBeforeSwap.action}"]`);
-      } else if (focusBeforeSwap.name) {
+      if (starterInfo.action && starterInfo.action !== 'action-settings#retryRefresh') {
+        replacement = this.element.querySelector(`[data-action="${starterInfo.action}"]`);
+      } else if (starterInfo.name) {
         replacement = [...this.element.querySelectorAll('input')].find(input =>
-          input.name === focusBeforeSwap.name && String(input.value) === String(focusBeforeSwap.value));
+          input.name === starterInfo.name && String(input.value) === String(starterInfo.value));
       }
-      recoverFocus(replacement || heading, heading, focusBeforeSwap.el);
+      if (this.retryStarterInfo?.pressed && document.activeElement === this.retryStarterInfo.activeAtPress && heading) {
+        focusAndReveal(heading);
+      } else {
+        recoverFocus(replacement || heading, heading, starterInfo.el);
+      }
     }
+    this.retryStarterInfo = null;
   }
 
   save(event) {
@@ -383,12 +470,19 @@ export default class extends Controller {
       // refresh: the server has applied it whatever the re-read does.
       if (!suspend) document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
       this.refreshContext = suspend ? 'paused' : wasStatus === 'approved' ? 'saved' : 'approved';
+      this.armRefreshTimer();
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
       failed = true;
       accepted = 'lost';
       this.generationUnknown = true;
+      // The answer never arrived: base is still the last confirmed
+      // choices, submitted is what the lost request carried. Until a
+      // re-read reconciles them, choices differing from either are
+      // unsaved work (syncPending), never "Saved".
+      this.unknown = { base: this.confirmed, submitted };
+      this.pendingChoices = submitted;
       this.statusTarget.textContent = msg('actionSettings.unconfirmed');
     } finally {
       // A refusal changes nothing on the server: controls come back.

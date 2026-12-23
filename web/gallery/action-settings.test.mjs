@@ -259,5 +259,45 @@ test('a lost approval response offers the re-read Retry, never a re-PUT', async 
   await controller.update(false);
   assert.equal(calls, 1);
   assert.equal(retry.hidden, false, 'Retry is offered for the lost response');
-  assert.match(env.status.textContent, /Change unconfirmed\. Select Retry to check permissions\./);
+  assert.match(env.status.textContent, /Couldn't confirm your access changes\. Select Retry to check what was saved\./);
+});
+
+test('after a lost approval response an untick stays unsaved until the re-read says where the server is', async () => {
+  const apiFetch = async () => { throw new TypeError('Failed to fetch'); };
+  const env = await setup(apiFetch);
+  const { controller, modify, pending, summary, session } = env;
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  // The answer never arrived. Untick Modify: the pre-submission snapshot
+  // says "nothing to apply", but the server may hold Modify on.
+  modify.checked = false;
+  controller.syncPending();
+  assert.equal(pending.hidden, false, 'the untick is unsaved work while the outcome is unknown');
+  assert.equal(session.hasEditorChanges(), true, 'the header must not say Saved');
+  // Retry lands: the server holds Modify on (the PUT had committed).
+  // The untick is reapplied over it and still pending.
+  modify.checked = true;
+  controller.summaryTargetConnected(summary);
+  assert.equal(modify.checked, false, 'the untick survives the re-read');
+  assert.equal(pending.hidden, false, 'and is still pending against the landed state');
+  assert.equal(session.hasEditorChanges(), true);
+});
+
+test('after a lost approval response that never landed, re-reading restores the base and clears the untick', async () => {
+  const apiFetch = async () => { throw new TypeError('Failed to fetch'); };
+  const env = await setup(apiFetch);
+  const { controller, modify, pending, summary } = env;
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  modify.checked = false;
+  controller.syncPending();
+  assert.equal(pending.hidden, false);
+  // Retry lands: the server never took the PUT, Modify is off there too,
+  // so the untick matches the confirmed state and nothing is pending.
+  modify.checked = false;
+  controller.summaryTargetConnected(summary);
+  assert.equal(modify.checked, false);
+  assert.equal(pending.hidden, true, 'no phantom pending choice remains');
 });

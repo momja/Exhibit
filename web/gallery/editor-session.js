@@ -174,8 +174,18 @@ export function clearSaveIssue(name) {
   }
 }
 
+// A failure no section is dirty for (a failed Actions refresh while
+// Actions is hidden): the header carries it behind Show until its
+// owner withdraws it by name (clearSaveIssue) when the re-read lands.
+// `sticky` keeps a clean section from auto-withdrawing it.
+export function announceEditorIssue({ name, message, area, focus }) {
+  issue = { name, pending: false, message, focus: focus || null, area,
+    sectionId: sectionOf(area, name), seq: ++messageSeq, deferredSection: true, sticky: true };
+  document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+}
+
 export function editorChanged() {
-  if (issue && !sections.get(issue.name)?.isDirty()) issue = null;
+  if (issue && !issue.sticky && !sections.get(issue.name)?.isDirty()) issue = null;
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
 }
 
@@ -295,7 +305,7 @@ export function saveEditorChanges(pressedButton) {
     const rank = ([name, section]) => section.saveLast ? 2 : ORDER.indexOf(name) >= 0 ? 0 : 1;
     const ordered = [...sections.entries()].sort((a, b) => rank(a) - rank(b) || ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
     const savedLabels = [];
-    const savedSections = [];
+    const savedAreas = [];
     let failure = null;
     let pending = null;
     for (const [name, section] of ordered) {
@@ -317,9 +327,10 @@ export function saveEditorChanges(pressedButton) {
         if (!after.includes(area)) {
           const label = labelOf(area, section);
           if (!savedLabels.includes(label)) savedLabels.push(label);
+          if (!savedAreas.includes(area)) savedAreas.push(area);
         }
       }
-      if (outcome === true) { savedSections.push(section); continue; }
+      if (outcome === true) continue;
       const failed = normalize(name, section, outcome);
       if (failed.pending) {
         // Genuine failures outrank pendings, and a pending network
@@ -336,8 +347,11 @@ export function saveEditorChanges(pressedButton) {
     // same save (Home Screen re-reads its widget after the source it
     // validated against changed): the save does not report until that
     // settles, so its outcome is one report, not a Saved followed by a
-    // second message.
-    for (const section of savedSections) {
+    // second message. The read-back belongs to the artifact save that
+    // caused it even when Home Screen itself was clean or never
+    // opened, so every section's in-flight work settles here — before
+    // the header speaks and before Save and leave departs.
+    for (const section of sections.values()) {
       try { await section.idle?.(); } catch { /* the read-back reports beside its section */ }
     }
     const report = failure || pending;
@@ -347,7 +361,7 @@ export function saveEditorChanges(pressedButton) {
       // the report waits in the header behind its Show button instead of
       // opening the failing section under the person typing.
       const moved = !mayRecoverFocus(starter);
-      issue = { ...report, message: compose(report, savedLabels), seq: ++messageSeq, deferredSection: moved };
+      issue = { ...report, message: compose(report, savedLabels, savedAreas), seq: ++messageSeq, deferredSection: moved };
       if (!moved) {
         const sectionId = sectionOf(report.area, report.name);
         if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
@@ -389,13 +403,19 @@ function normalize(name, section, outcome) {
   };
 }
 
-function compose(report, savedLabels) {
+function compose(report, savedLabels, savedAreas = []) {
+  const saved = savedLabels.length ? formatList(savedLabels) : '';
   // A section whose plain reason is already the whole sentence (a
   // failed block reset names its origin) stands alone: no
-  // "Couldn't save <section>:" wrapper around it.
-  if (report.standalone) return report.message;
-  const saved = savedLabels.length ? formatList(savedLabels) : '';
+  // "Couldn't save <section>:" wrapper around it. Sections that saved
+  // first are still named before it.
+  if (report.standalone) {
+    return saved ? msg('editorSession.savedThenReason', { saved, reason: report.message }) : report.message;
+  }
   if (report.pending && report.kind === 'actions') {
+    if (savedAreas.length === 1 && savedAreas[0] === 'state-panel') {
+      return msg('editorSession.dataSavedThenApplyActions');
+    }
     return saved
       ? msg('editorSession.savedThenApplyActions', { saved })
       : msg('editorSession.applyActions');

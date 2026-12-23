@@ -1260,6 +1260,26 @@
     "message": "Couldn't reach Exhibit. Try again.",
     "description": "Error shown when the browser could not reach the Exhibit server at all, in place of the browser's own network error wording."
   },
+  "editorSession.unreachableData": {
+    "message": "Couldn't reach Exhibit to save your data. Try again.",
+    "description": "Header message when the browser could not reach the Exhibit server while saving saved data."
+  },
+  "editorSession.unreachableSource": {
+    "message": "Couldn't reach Exhibit to save the source. Try again.",
+    "description": "Header message when the browser could not reach the Exhibit server while saving the artifact source."
+  },
+  "editorSession.signedOut": {
+    "message": "You're signed out. Sign in in another tab, then save.",
+    "description": "Header message when a save was refused because the session has expired."
+  },
+  "editorSession.savedThenReason": {
+    "message": "{saved} saved. {reason}",
+    "description": "Header message when some sections saved and a later section failed with a reason that is already a whole sentence. {saved} is a formatted list of the index labels that saved; {reason} is the failure sentence."
+  },
+  "editorSession.dataSavedThenApplyActions": {
+    "message": "Data saved. Apply access changes in Actions.",
+    "description": "Header message when saved data saved but access choices in the Actions section are ticked and not yet applied."
+  },
   "sessionPreparation.timeout": {
     "message": "The agent took too long to start. Send your message again.",
     "description": "Error in Modify when the agent took too long to start."
@@ -2478,7 +2498,7 @@
     "description": "In the Home Screen panel of a tool’s settings page. Header message when a save landed but re-reading the widget to check it against the new source failed."
   },
   "home.editor.sourceSavedConfirm": {
-    "message": "Source saved. Confirm the Home Screen widget still matches it.",
+    "message": "Source saved. Check that the Home Screen widget still works.",
     "description": "On the artifact settings page after a save that saved both the source and the Home Screen widget, when the widget no longer matches the new source."
   },
   "home.editor.savedWithEdits": {
@@ -2502,7 +2522,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while saving."
   },
   "home.editor.sourceChanged": {
-    "message": "The source changed. Save to compare your draft with it.",
+    "message": "The source changed. Check that your draft still works, then save.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after the tool’s code was saved elsewhere on the page."
   },
   "home.editor.unreadable": {
@@ -2702,7 +2722,7 @@
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the server refused the change without giving a reason."
   },
   "actionSettings.unconfirmed": {
-    "message": "Change unconfirmed. Select Retry to check permissions.",
+    "message": "Couldn't confirm your access changes. Select Retry to check what was saved.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the connection failed, so the change may or may not have been saved."
   },
   "actionSettings.unsavedEdits": {
@@ -2981,7 +3001,7 @@
     "description": "In the Home Screen panel of artifact settings. Error beside the Save button when saving the widget definition fails. {reason} is the server's refusal sentence."
   },
   "home.editor.changedSinceStarted": {
-    "message": "The saved version changed. Compare your draft with it.",
+    "message": "The saved widget changed. Compare it with your draft.",
     "description": "In the Home Screen panel of a tool’s settings page. Shown when saving the widget definition found a newer version on the server."
   },
   "versions.restoringVersion": {
