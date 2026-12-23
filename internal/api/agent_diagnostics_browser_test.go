@@ -35,7 +35,11 @@ if (saved) {
   Promise.reject(new RangeError(saved));
   throw new TypeError(saved);
 }
-</script></body></html>`
+</script>
+<link rel="icon"
+      type="image/png"
+      href="data:,">
+</body></html>`
 	id := createArtifact(t, ro, map[string]any{"title": "Weekly budget", "body": body})
 	savePrivateSecret(t, ro, id)
 	app := serveInferenceBrowser(t, ro, 0)
@@ -81,6 +85,8 @@ if (saved) {
 	session, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`new URLSearchParams(location.search).get('saved_session')`))
 	require.NoError(t, err)
 	defer closeAndWait(t, ro, session)
+	// Removing the multiline icon link below the script must not move
+	// the first failure in the model's source.
 	prefix, _, _ := strings.Cut(body, "throw new TypeError")
 	line := strconv.Itoa(1 + strings.Count(prefix, "\n"))
 	answered("TypeError near line " + line)

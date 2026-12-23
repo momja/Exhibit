@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -33,11 +34,29 @@ func TestDiagnosticsRequireTheExactLiveModifyGrant(t *testing.T) {
 	}
 }
 
+// Run the next action after the default commits but before the handler
+// has notified the session. Nesting two saves fixes their ordering without
+// relying on the scheduler.
+type privacyCommitStore struct {
+	Store
+	afterCommit func(private bool)
+}
+
+func (s *privacyCommitStore) UpdateArtifact(ctx context.Context, ownerID int64, id string, updates map[string]any) error {
+	err := s.Store.UpdateArtifact(ctx, ownerID, id, updates)
+	if private, ok := updates["agent_state_private"].(bool); ok && err == nil && s.afterCommit != nil {
+		s.afterCommit(private)
+	}
+	return err
+}
+
 // Call the actual extension through Pi. Answer its request as the browser
 // would, then turn Private on between the next request and the reply.
 func TestDiagnosticsBoundToTurnAndPrivacy(t *testing.T) {
 	h := newPiHarness(t)
 	r := h.router
+	commits := &privacyCommitStore{Store: r.cfg.Store}
+	r.cfg.Store = commits
 	id := createArtifact(t, r, map[string]any{"title": "Counter", "body": counterBody})
 	session := startSessionFor(t, r, id)
 	defer closeAndWait(t, r, session)
@@ -89,6 +108,27 @@ func TestDiagnosticsBoundToTurnAndPrivacy(t *testing.T) {
 	require.NotContains(t, strings.Join(h.llm.messagesInRole("user"), ""), "731")
 	require.NotContains(t, strings.Join(tools, ""), privateSecret)
 
+	// Neither notice has run when the reply arrives. The saved default
+	// already looks shared again and the page still has its original cutoff.
+	crossed := ask()
+	save := func(private bool) {
+		t.Helper()
+		w := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]bool{"agent_state_private": private})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+	commits.afterCommit = func(private bool) {
+		if private {
+			save(false)
+			return
+		}
+		require.Equal(t, http.StatusNoContent, send(s.StreamID, channel, crossed, strings.Replace(snapshot, "731", "9427", 1)))
+		settles(t, events, 1)
+	}
+	save(true)
+	tools = h.llm.messagesInRole("tool")
+	require.NotContains(t, strings.Join(tools, ""), `"line":9427`)
+	require.Contains(t, tools[len(tools)-1], "No diagnostics were read")
+
 	next := ask()
 	require.NotEqual(t, request, next)
 	setConversationPrivate(t, r, session, true)
@@ -97,6 +137,7 @@ func TestDiagnosticsBoundToTurnAndPrivacy(t *testing.T) {
 	tools = h.llm.messagesInRole("tool")
 	require.Contains(t, tools[len(tools)-1], "Private mode blocks preview diagnostics")
 	require.NotContains(t, tools[len(tools)-1], "731")
-	kept := keptConversation(t, r, id, session, 2)
+	kept := keptConversation(t, r, id, session, 3)
 	require.NotContains(t, kept.SessionFile, privateSecret)
+	require.NotContains(t, strings.ReplaceAll(kept.SessionFile, `\`, ""), `"line":9427`)
 }

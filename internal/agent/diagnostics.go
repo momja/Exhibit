@@ -8,6 +8,34 @@ import (
 	"github.com/google/uuid"
 )
 
+// PauseDiagnostics covers the gap between saving an artifact's privacy
+// default and notifying its sessions. Two overlapping saves can restore the
+// original setting before either notice, leaving the old revision and the
+// new default indistinguishable from uninterrupted sharing. Don't wait on
+// storage or hold a lock across a save. The caller resumes even on failure.
+func (m *Manager) PauseDiagnostics(artifactID string) func() {
+	m.mu.Lock()
+	if m.privacyWrites == nil {
+		m.privacyWrites = make(map[string]int)
+	}
+	m.privacyWrites[artifactID]++
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.privacyWrites[artifactID]--
+		if m.privacyWrites[artifactID] == 0 {
+			delete(m.privacyWrites, artifactID)
+		}
+	}
+}
+
+func (m *Manager) diagnosticsPaused(artifactID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.privacyWrites[artifactID] != 0
+}
+
 // PreviewPeriod lets an owner page recognize an uninterrupted privacy
 // setting before a conversation exists. A change in another tab invalidates
 // the marker even when the default changes back. Losing a marker on restart
@@ -15,6 +43,9 @@ import (
 func (m *Manager) PreviewPeriod(artifactID string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.privacyWrites[artifactID] != 0 {
+		return ""
+	}
 	if period := m.previewPeriods[artifactID]; period != "" {
 		return period
 	}
@@ -85,6 +116,10 @@ type diagnosticsRequest struct {
 // A disconnected tab, a simultaneous read or an earlier client can leave us
 // without an answer. Never substitute a previous document's diagnostics.
 func (s *Session) RequestDiagnostics(ctx context.Context) (*PreviewDiagnostics, uint64) {
+	id := s.ArtifactID()
+	if s.mgr.diagnosticsPaused(id) {
+		return nil, 0
+	}
 	s.mu.Lock()
 	revision := s.privacyRevision
 	if ctx.Err() != nil || !s.streaming || s.stopping || s.closed || s.aborting || s.interactionsStopped || s.diagnostics != nil {
@@ -108,7 +143,11 @@ func (s *Session) RequestDiagnostics(ctx context.Context) (*PreviewDiagnostics, 
 	s.broadcast(event)
 	select {
 	case snapshot := <-req.result:
-		return snapshot, revision
+		// A completed save has already advanced the session revision,
+		// which the API checks again before releasing a snapshot.
+		if !s.mgr.diagnosticsPaused(id) {
+			return snapshot, revision
+		}
 	case <-ctx.Done():
 	case <-s.Done():
 	case <-time.After(4 * time.Second):

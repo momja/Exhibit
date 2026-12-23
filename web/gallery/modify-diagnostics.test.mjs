@@ -82,6 +82,15 @@ test('the frame cannot send more than the last 20 failures', async () => {
   assert.equal(report.events[0].line, 80);
 });
 
+test('array properties from the frame cannot interrupt a diagnostics read', { timeout: 1500 }, async () => {
+  for (const key of ['slice', 'constructor']) {
+    const events = [{ at: diagnosticsTime(), kind: 'error', detail: 'TypeError' }];
+    events[key] = 0;
+    const result = await readPreviewDiagnostics(preview({ events }), 'art', 0);
+    assert.equal(result.preview.events[0].detail, 'TypeError');
+  }
+});
+
 test('a replaced document, invalid report or different viewer is never reported as a clean preview', async () => {
   for (const frame of [
     null, preview({ events: [] }, f => { f.isConnected = false; }),

@@ -839,7 +839,9 @@ Modify grant for this artifact. During a turn it emits
 `exhibit_diagnostics_requested` with `request_id` and `privacy_revision`
 on the conversation stream. One request can wait at a time, for up to four
 seconds. A missing reply, competing read or absent preview yields
-`{"available":false}`. A reply yields `available: true`, `current` (whether
+`{"available":false}`. This also applies while a save of the artifact’s
+privacy default is pending, even if overlapping saves already restored the
+original value. A valid report yields `available: true`, `current` (whether
 the preview version matches the head), and `preview` as below. Private mode
 returns the saved-data refusal before a request or after a privacy change.
 
@@ -852,7 +854,8 @@ Each event has a fixed `kind` and `detail`, `count`, `age_ms` and optional
 `line` and `column` (zero means unknown). A valid answer returns 204. A late
 or duplicate answer returns 404. The opaque `preview_period` on a browser
 Modify session start lets the page check whether the artifact privacy
-default has changed since that page was drawn.
+default has changed since that page was drawn. An empty or missing period
+excludes events from before the conversation.
 
 ## Artifact AI (experimental, Exh-zue3)
 

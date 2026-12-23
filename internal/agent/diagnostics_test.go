@@ -22,6 +22,25 @@ func TestPreviewPeriodExpiresOnDefaultChange(t *testing.T) {
 	require.NotEqual(t, m.PreviewPeriod("a"), restarted.PreviewPeriod("a"))
 }
 
+func TestOverlappingPrivacyWritesPauseOnlyTheirArtifact(t *testing.T) {
+	s := newDetachedSession(t, "a")
+	s.mgr = &Manager{}
+	s.streaming = true
+	period := s.mgr.PreviewPeriod("a")
+	first := s.mgr.PauseDiagnostics("a")
+	second := s.mgr.PauseDiagnostics("a")
+	require.Empty(t, s.mgr.PreviewPeriod("a"))
+	require.NotEmpty(t, s.mgr.PreviewPeriod("b"))
+	second()
+	require.Empty(t, s.mgr.PreviewPeriod("a"))
+	result, _ := s.RequestDiagnostics(t.Context())
+	require.Nil(t, result)
+	require.Empty(t, s.backlog, "no request went to the browser")
+	first()
+	require.Equal(t, period, s.mgr.PreviewPeriod("a"), "failed saves preserve continuity")
+	require.Empty(t, s.mgr.privacyWrites)
+}
+
 // The gallery tests use the same fixture to check the browser's projection.
 func TestPreviewDiagnosticsCategories(t *testing.T) {
 	data, err := os.ReadFile("testdata/preview-diagnostics.json")
@@ -40,6 +59,7 @@ func TestDiagnosticsReadLifetime(t *testing.T) {
 	for _, how := range []string{"cancel", "stop", "default changed", "process exit"} {
 		t.Run(how, func(t *testing.T) {
 			s := newDetachedSession(t, "art")
+			s.mgr = &Manager{}
 			got, _ := s.RequestDiagnostics(t.Context())
 			require.Nil(t, got, "no query before the turn")
 			s.streaming = true

@@ -143,6 +143,7 @@ type Manager struct {
 	starting       map[string]bool   // conversation identities reserved before loading history
 	startingThemes map[string]bool   // artifacts whose theme update is starting
 	previewPeriods map[string]string // continuity of the artifact's privacy default
+	privacyWrites  map[string]int    // saves awaiting commit or notification, by artifact
 }
 
 // New materializes the extension and its relative imports

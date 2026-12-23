@@ -29,7 +29,10 @@ function snapshot(frame, data, since) {
   if (!Number.isSafeInteger(data?.version) || data.version <= 0 || !Array.isArray(data.events)) return null;
   const now = diagnosticsTime();
   const events = [];
-  for (const event of data.events.slice(-20)) {
+  // Read by index. Even an array can carry its own slice or constructor
+  // across a MessageChannel, so don't invoke methods on a frame's data.
+  for (let i = Math.max(0, data.events.length - 20); i < data.events.length; i++) {
+    const event = data.events[i];
     if (!Number.isSafeInteger(event?.at) || event.at <= 0) return null;
     if (event.at <= since) continue;
     if (event.at > now) return null;
