@@ -124,8 +124,9 @@ export default class extends Controller {
   watch(job, ticket) {
     this.accepted = true;
     if (this.hasActionTarget) this.showProgress();
-    const opened = Date.now();
+    let opened = Infinity;
     this.events = apiEventSource(job.events, ticket);
+    this.events.onopen = () => { opened = Date.now(); };
     this.events.onmessage = ({ data }) => {
       const event = JSON.parse(data);
       if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
