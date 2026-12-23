@@ -6,6 +6,7 @@ package chromiumtest
 import (
 	"bufio"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,13 +48,13 @@ func Start(t *testing.T, flags ...string) string {
 		t.Skip("no Chromium: set CHROMIUM_TEST_BINARY to run the browser tests")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	profile := t.TempDir()
 	args := append([]string{"--headless", "--no-sandbox", "--disable-gpu",
 		"--disable-features=LocalNetworkAccessChecks",
 		"--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND",
-		"--remote-debugging-port=0", "--user-data-dir=" + t.TempDir()}, flags...)
+		"--remote-debugging-port=0", "--user-data-dir=" + profile}, flags...)
 	cmd := exec.CommandContext(ctx, bin, args...)
-	// Give Chrome time to stop its profile writers before t.TempDir removes
-	// the profile. Killing only the main process can leave children writing.
+	// Ask Chrome to shut down its children before resorting to a kill.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 2 * time.Second
 	stderr, err := cmd.StderrPipe()
@@ -63,7 +64,13 @@ func Start(t *testing.T, flags ...string) string {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
+	t.Cleanup(func() {
+		cancel()
+		_ = cmd.Wait()
+		if err := removeProfile(profile); err != nil {
+			t.Errorf("remove Chromium profile: %v", err)
+		}
+	})
 
 	found := make(chan string, 1)
 	go func() {
@@ -80,5 +87,18 @@ func Start(t *testing.T, flags ...string) string {
 	case <-time.After(15 * time.Second):
 		t.Fatal("Chromium did not report a DevTools endpoint")
 		return ""
+	}
+}
+
+// Chrome's network process can finish a write after the parent exits, while
+// RemoveAll is walking the profile. Retry only that race before TempDir cleanup.
+func removeProfile(dir string) error {
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := os.RemoveAll(dir)
+		if !errors.Is(err, syscall.ENOTEMPTY) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
