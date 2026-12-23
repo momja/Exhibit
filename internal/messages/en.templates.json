@@ -4148,6 +4148,10 @@
     "message": "Home Screen widgets need separate approval to read or edit data. Revoke device access in Settings.",
     "description": "On the page where the Exhibit iPhone or iPad app asks to connect to the person’s account. What the app’s Home Screen widgets may do."
   },
+  "templates.helpTip.done": {
+    "message": "Got it",
+    "description": "Button that closes any dialog explaining how a feature works. It changes nothing."
+  },
   "templates.home.accessHelp": {
     "message": "Review the exact selections and amounts. Each person approves access on their own device.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help in that summary."
