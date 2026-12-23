@@ -11,6 +11,8 @@ import { webcrypto } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
+import { connectModifyPrivacy } from './modify-privacy.js';
+import { diagnosticsTime } from './modify-diagnostics.js';
 
 const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
 
@@ -267,6 +269,35 @@ const imageData = bytes => 'A'.repeat(Math.ceil(bytes / 3) * 4);
 const MIB = 1024 * 1024;
 
 // --- one startup, one prompt in flight -------------------------------------
+
+for (const period of ['', undefined, 'later', 'initial']) {
+  const label = period === undefined ? 'missing' : period || 'empty';
+  test('after an unused session expires, preview continuity needs proof from its replacement (' + label + ')', async t => {
+    const root = { dataset: { previewPeriod: 'initial' }, querySelector: () => ({}) };
+    const privacy = connectModifyPrivacy({ root });
+    t.after(() => privacy.dispose());
+    const time = t.mock.method(performance, 'now', () => 100);
+    let starts = 0;
+    const h = await harness({ privacy, responses: {
+      create: () => json(201, {
+        id: 'session-' + ++starts, artifact_id: 'art-1', sse_ticket: 'ticket-' + starts,
+        private_state: false, privacy_revision: 0, preview_period: starts === 1 ? 'initial' : period
+      })
+    } });
+    t.after(() => h.dispose());
+    assert.equal(await h.session.prepare(), true);
+    assert.equal(privacy.diagnosticsSince(0), 0);
+    await h.ticks.advance(90_001);
+    time.mock.mockImplementation(() => 100_000);
+    await h.session.submit(draft('debug'));
+    assert.equal(starts, 2);
+    const cutoff = period === 'initial' ? 0 : diagnosticsTime();
+    assert.equal(privacy.diagnosticsSince(0), cutoff);
+    time.mock.mockImplementation(() => 101_000);
+    h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 0 });
+    assert.equal(privacy.diagnosticsSince(0), cutoff, 'an ordinary stream report keeps the cutoff');
+  });
+}
 
 test('Modify prepares one session and Send claims it instead of starting another', async () => {
   const h = await harness();

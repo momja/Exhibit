@@ -124,9 +124,10 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   }
 
   function show(value, at, period) {
-    // A page can be open in Use long before it starts Modify. A session
-    // revision alone cannot reveal changes in another tab during that time.
-    if (period && period !== previewPeriod) {
+    // A page can outlive a prepared session. Every start needs proof that
+    // sharing was uninterrupted, even if both sessions have revision zero.
+    // Stream updates omit the period and keep the current cutoff.
+    if (period !== undefined && (!period || period !== previewPeriod)) {
       diagnosticsStart = null;
       previewPeriod = period;
     }

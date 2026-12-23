@@ -390,6 +390,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         error.status = response.status;
         throw error;
       }
+      // A replacement preparation can start at revision zero again.
+      // Reserve undefined for updates to an existing conversation.
+      started.preview_period ??= '';
       return started;
     },
     // An unclaimed session is closed in preparation; a claimed one is this
