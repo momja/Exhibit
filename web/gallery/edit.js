@@ -730,6 +730,9 @@ async function approveOrigins(event) {
   const status = document.getElementById('network-approval-status');
   const say = text => { if (status) status.textContent = text; };
   say(msg("edit.applying"));
+  // Rebase against the last confirmed allowlist, so pending
+  // Permissions removals and additions survive the approval.
+  const previousAllowlist = [...savedArtifact.allowlist];
   let current;
   try {
     const read = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
@@ -741,7 +744,6 @@ async function approveOrigins(event) {
     return;
   }
   const merged = Array.from(new Set([...current, ...selected]));
-  const previousAllowlist = [...allowlist];
   let r;
   try {
     r = await apiFetch('/api/artifacts/' + ID, {

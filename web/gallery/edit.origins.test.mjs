@@ -397,6 +397,35 @@ test("the location select ships only when it was touched", async () => {
   assert.equal(JSON.parse(second.body).geolocation_approved, true);
 });
 
+test('approving source sites keeps pending Permissions removals and additions', async () => {
+  const A = 'https://a.example.com', B = 'https://b.example.com', C = 'https://c.example.com', D = 'https://d.example.com';
+  let finishPatch;
+  const patchAnswer = new Promise(resolve => { finishPatch = resolve; });
+  const page = await loadEdit({allowlist: [A], footprint: [A, B], responses: [
+    {ok: true, json: async () => ({network_allowlist: [A]})},
+    patchAnswer
+  ]});
+  page.document.querySelectorAll = selector => selector === '.al-origin:checked' ? [{value: B}] : [];
+  // Pending Permissions work: A removed, C added, neither saved.
+  await page.clickRow('remove', A);
+  page.byId('al-add-input').value = C;
+  await page.byId('al-add-btn').click();
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [C]);
+  const approving = page.context.approveOrigins();
+  while (page.api.calls.filter(c => c.method === 'PATCH').length === 0)
+    await new Promise(resolve => setImmediate(resolve));
+  // A further addition made while the approval PATCH is in flight.
+  page.byId('al-add-input').value = D;
+  await page.byId('al-add-btn').click();
+  finishPatch({ok: true, json: async () => ({artifact: {network_allowlist: [A, B]}})});
+  await approving;
+  const patch = JSON.parse(page.api.calls.find(c => c.method === 'PATCH').body);
+  assert.deepEqual(patch.network_allowlist, [A, B], 'the approval itself submits the server list plus the new site');
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [B, C, D],
+    'the confirmed result is rebased under the pending removal and both additions');
+  assert.equal(page.context.artifactDirty(), true, 'the pending Permissions edits are still unsaved');
+});
+
 test('approving sites unions with the allowlist the server holds now, not the page copy', async () => {
   const fresh = 'https://new.example.com';
   const current = 'https://current.example.com';
