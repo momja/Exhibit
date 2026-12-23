@@ -57,7 +57,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
         });
         expect(permissionRoles.heading, `${width}px ${colorScheme} permission heading`).toEqual(permissionRoles.sharedHeading);
         expect(permissionRoles.labels.map(label => label.name)).toEqual([
-          'Network access', 'Downloads', 'Clipboard', 'External links', 'Camera', 'Microphone', 'Location',
+          'Network access', 'Downloads', 'Clipboard', 'External links', 'Camera', 'Microphone', 'Location', 'Saved data',
         ]);
         for (const label of permissionRoles.labels) expect(label.style).toEqual(permissionRoles.sharedLabel);
         expect(permissionRoles.add).toEqual(permissionRoles.sharedAdd);
