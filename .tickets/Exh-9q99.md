@@ -1,6 +1,6 @@
 ---
 id: Exh-9q99
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-22T23:21:47Z
@@ -37,3 +37,15 @@ Out of scope, each worth its own ticket: indexing the gallery listing, narrowing
 - Store tests pass with the race detector, and the full Go suite passes.
 - Architecture docs describe the two pools and which one a new query belongs on.
 
+
+## Notes
+
+**2026-12-23T01:32:10Z**
+
+Implemented with a separate query_only pool of four connections (SQLiteStore.reads). The existing pool is still the only writer.
+
+Reading saved data also opened a write transaction on every call, through RetainSharedConnectionDataPolicies. It now asks the read pool whether the artifact shares its data and has a policy to retain, and takes the writer only then. Shared artifacts with connected data still wait for the writer on each read.
+
+Benchmark, main against this branch, 2,000 artifacts, three searches looping, 200 samples, one run each on the 4-core dev VM: saved-data read median 108 ms to 0.23 ms (p95 235 ms to 0.61 ms); save median 38 ms to 2.6 ms (p95 112 ms to 5.1 ms). Idle saves unchanged at 1.6 ms.
+
+Tests: all 318 store tests pass, with and without the race detector. The race run left the third-party SQLite engine uninstrumented, because migrations otherwise take about 10 s per test; the three new tests also pass fully instrumented. In the full suite two tests fail the same way on main (TestPlatformModeStreamAndTranscriptNameNoModel, TestRealPiThinkingLevelFromEnvironment). TestAgentQuestionsBrowser fails now and then on a busy machine from the race tracked in Exh-x50z.
