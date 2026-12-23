@@ -703,8 +703,9 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// looking at it and 'own' inlines each viewer's own. It is the same
 	// function the write path resolves through, which is what keeps a shared
 	// artifact from being read off one set of rows and written to another. The
-	// store applies it as it reads the rows, because the owner may have switched
-	// modes since this handler resolved the artifact.
+	// store refuses if the owner has switched modes since this handler resolved
+	// the artifact: the rows could be ones the viewer may not see, or ones the
+	// protections chosen above do not cover.
 	//
 	// A version view is the exception to all of the above and the simplest case:
 	// its data is not anybody's live rows but the snapshot that version left
@@ -716,7 +717,11 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	case versionView:
 		state = doc.state
 	case !viewer.Anonymous:
-		s, err := rd.cfg.Store.GetRenderState(r.Context(), store.OwnerID(a.OwnerID), a.ID, store.ViewerID(viewer.ViewerID))
+		s, err := rd.cfg.Store.GetRenderState(r.Context(), a, store.ViewerID(viewer.ViewerID))
+		if errors.Is(err, store.ErrStateModeChanged) {
+			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactAccessChangedReopenItThroughExhibit"), http.StatusForbidden)
+			return
+		}
 		if err != nil {
 			slog.WarnContext(r.Context(), "render state read failed",
 				slog.String("artifact_id", a.ID), slog.String("err", err.Error()))

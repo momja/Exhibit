@@ -1343,24 +1343,23 @@ func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID 
 	return readState(ctx, s.reads, ownerID, artifactID, userID)
 }
 
-// GetRenderState is GetState with the row owner chosen by the sharing mode in
-// force when the rows are read.
-func (s *SQLiteStore) GetRenderState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error) {
+// GetRenderState reads the rows only while the sharing mode is still a's.
+func (s *SQLiteStore) GetRenderState(ctx context.Context, a *Artifact, viewerID ViewerID) (map[string]string, error) {
 	tx, err := s.reads.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback() //nolint:errcheck // a read has nothing to commit
-	a := Artifact{OwnerID: int64(ownerID)}
-	err = tx.QueryRowContext(ctx, "SELECT share_state_mode FROM artifacts WHERE id=? AND owner_id=?",
-		artifactID, int64(ownerID)).Scan(&a.ShareStateMode)
-	if errors.Is(err, sql.ErrNoRows) {
-		return map[string]string{}, nil
-	}
+	var unchanged bool
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=? AND share_state_mode=?)",
+		a.ID, a.OwnerID, a.ShareStateMode).Scan(&unchanged)
 	if err != nil {
 		return nil, err
 	}
-	return readState(ctx, tx, ownerID, artifactID, a.StatePrincipal(viewerID))
+	if !unchanged {
+		return nil, ErrStateModeChanged
+	}
+	return readState(ctx, tx, OwnerID(a.OwnerID), a.ID, a.StatePrincipal(viewerID))
 }
 
 type rowsQueryer interface {

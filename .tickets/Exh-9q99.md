@@ -61,3 +61,9 @@ OpenSQLite now refuses paths that are not plain files. In-memory and file: URI d
 Review round 2 (GPT-6.3-Astra, 8013ccdf) found a privacy regression. GetStateAsViewer chose whose rows to read, could wait for the writer, and read the rows afterwards. An owner who switched to private state and saved in between had that private value returned to a recipient. Access, sharing mode and rows now come from one transaction: on the read pool normally, or on the writer together with retaining data policies. That also closes the gap where a first connection grant landed between the policy check and the read. The renderer chose rows from an artifact it had read earlier, so it had the same gap; GetRenderState now applies the current mode as it reads. Both have a regression test that interleaves the private save.
 
 The HTTP refresh test moved to internal/api, because importing that package from internal/store made the migration-versions job need built frontend assets.
+
+**2026-12-23T02:26:45Z**
+
+CodeRabbit found that GetRenderState opened the opposite gap: an owner switching from private to shared mid-render could put connected rows into a page whose protections were chosen without them. GetRenderState now refuses when the sharing mode differs from the artifact row the renderer started from, and the page answers 403 with the existing "access changed" message. Both directions are tested. This replaces the renderer behaviour described in the round 2 note.
+
+Review round 3 has not happened: OpenAI's safety filter blocked the GPT-6.3-Astra request twice.

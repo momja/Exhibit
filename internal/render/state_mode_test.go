@@ -202,28 +202,44 @@ func TestTheResyncReceiverIsShippedInTheRenderedDocument(t *testing.T) {
 	}
 }
 
-// staleArtifactStore makes the owner go private and save just after the
-// renderer has read the artifact as shared.
-type staleArtifactStore struct {
+// modeSwitchStore makes the owner switch modes and save just after the
+// renderer has read the artifact.
+type modeSwitchStore struct {
 	*store.SQLiteStore
-	t *testing.T
+	t    *testing.T
+	mode string
 }
 
-func (s staleArtifactStore) GetArtifact(ctx context.Context, ownerID int64, id string) (*store.Artifact, error) {
+func (s modeSwitchStore) GetArtifact(ctx context.Context, ownerID int64, id string) (*store.Artifact, error) {
 	a, err := s.SQLiteStore.GetArtifact(ctx, ownerID, id)
-	if err := s.UpdateArtifact(ctx, ownerID, id, map[string]any{"share_state_mode": store.ShareStateOwn}); err != nil {
+	if err := s.UpdateArtifact(ctx, ownerID, id, map[string]any{"share_state_mode": s.mode}); err != nil {
 		s.t.Fatal(err)
 	}
-	if err := s.SetState(ctx, store.OwnerID(ownerID), id, store.ViewerID(ownerID), "note", "PRIVATE"); err != nil {
+	if err := s.SetState(ctx, store.OwnerID(ownerID), id, store.ViewerID(ownerID), "note", "OWNER-SAVED"); err != nil {
 		s.t.Fatal(err)
 	}
 	return a, err
 }
 
-func TestRenderDoesNotInlineStateSavedAfterTheOwnerWentPrivate(t *testing.T) {
-	rd, st := newModedRenderer(t, "abc", "<html><head></head><body>hi</body></html>", store.ShareStateShared)
-	rd.cfg.Store = staleArtifactStore{SQLiteStore: st, t: t}
-	if doc := renderFor(t, rd, "abc", otherViewer); strings.Contains(doc, "PRIVATE") {
-		t.Fatalf("the owner's private state reached another viewer: %s", doc)
+// Going private must not hand the viewer the owner's rows. Going shared must
+// not put them in a document whose protections were chosen without them.
+func TestRenderIsRefusedWhenTheModeChangesUnderIt(t *testing.T) {
+	for _, tc := range []struct{ from, to string }{
+		{store.ShareStateShared, store.ShareStateOwn},
+		{store.ShareStateOwn, store.ShareStateShared},
+	} {
+		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
+			rd, st := newModedRenderer(t, "abc", "<html><head></head><body>hi</body></html>", tc.from)
+			rd.cfg.Store = modeSwitchStore{SQLiteStore: st, t: t, mode: tc.to}
+			tok, err := testTokens.MintClaims("abc", rendertoken.Claims{OwnerID: 1, ViewerID: otherViewer})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			rd.ServeArtifact(w, rawRequest("/a/abc?"+rendertoken.Param+"="+tok, "abc"))
+			if w.Code != 403 || strings.Contains(w.Body.String(), "OWNER-SAVED") {
+				t.Fatalf("expected a refusal without state, got %d: %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }
