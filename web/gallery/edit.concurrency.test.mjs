@@ -297,7 +297,58 @@ test('a lost source answer that landed is adopted from the next read, not a fals
   assert.match(first.message, /Couldn't reach Exhibit to save the source/);
   const second = await p.context.save();
   assert.equal(second, true, 'the landed write is confirmed by the read');
-  assert.deepEqual(p.api.calls.map(call => call.method), ['PATCH', 'GET'], 'no second PATCH is sent');
+  assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1, 'no second PATCH is sent');
   assert.equal(p.byId('body').dataset.revision, 'source-v2');
   assert.equal(p.byId('body').value, '<p>edited</p>');
+});
+
+test('after a lost answer, putting the old source back is still unsaved work', async () => {
+  const p = await load([lostAnswer()]);
+  p.byId('body').value = '<p>edited</p>';
+  const first = await p.context.save();
+  assert.notEqual(first, true);
+  // Revert to the confirmed (pre-submit) source: the server may still
+  // hold the submitted edit, so the page must not claim Saved.
+  p.byId('body').value = '<p>my source</p>';
+  assert.equal(p.context.artifactDirty(), true, 'reverted-to-base still differs from the submitted value');
+});
+
+test('a failed reconcile read stops with unreachable and keeps the unknown state', async () => {
+  const unavailable = { ok: false, status: 503, json: async () => ({ error: 'down' }) };
+  const p = await load([lostAnswer(), unavailable, artifactGet('<p>edited</p>')]);
+  p.byId('body').value = '<p>edited</p>';
+  assert.notEqual(await p.context.save(), true);
+  const stopped = await p.context.save();
+  assert.notEqual(stopped, true, 'a failed read must not fall through to a blind PATCH');
+  assert.match(stopped.message, /Couldn't reach Exhibit to save the source/);
+  assert.deepEqual(p.api.calls.map(call => call.method), ['PATCH', 'GET'], 'no second PATCH was sent');
+  // The unknown state survived: the next read can still settle it.
+  assert.equal(await p.context.save(), true);
+  assert.equal(p.byId('body').dataset.revision, 'source-v2');
+});
+
+test('an unchanged field moved by someone else does not block a landed save', async () => {
+  const otherTitle = artifactGet('<p>edited</p>');
+  const origJson = otherTitle.json;
+  otherTitle.json = async () => ({ ...(await origJson()), title: 'Someone else' });
+  const p = await load([lostAnswer(), otherTitle, artifactGet('<p>edited</p>')]);
+  p.byId('body').value = '<p>edited</p>';
+  assert.notEqual(await p.context.save(), true);
+  const second = await p.context.save();
+  assert.equal(second, true, 'the title was never ours to conflict over');
+  assert.equal(p.byId('title').value, 'Someone else', "the untouched title adopts the other writer's value as base");
+  assert.equal(p.context.artifactDirty(), false);
+});
+
+test('a landed source with a new site goes through the shared success path into review', async () => {
+  const partial = { ok: true, status: 200, text: async () => '<h3 data-network-review-heading>Review</h3><label class="origin-row"><input class="al-origin" value="https://new.example.com"></label>' };
+  const p = await load([lostAnswer(), artifactGet('<p>edited</p>'), partial]);
+  p.byId('body').value = '<p>edited</p>';
+  assert.notEqual(await p.context.save(), true);
+  let savedEvents = 0;
+  p.document.body.addEventListener('exhibit:artifact-saved', () => savedEvents++);
+  const second = await p.context.save();
+  assert.equal(second.pending, true, 'the landed new site is offered for review, not silently saved');
+  assert.equal(second.kind, 'review');
+  assert.equal(savedEvents, 1, 'the artifact-saved event fires so Home read-back and refreshes run');
 });

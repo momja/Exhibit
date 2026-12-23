@@ -211,6 +211,18 @@
     "message": "Source changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
   },
+  "edit.titleChangedElsewhere": {
+    "message": "Title changed elsewhere. Copy your edits, then reload.",
+    "description": "On a tool's edit page. Conflict error when the saved title changed elsewhere while the owner was editing."
+  },
+  "edit.permissionsChangedElsewhere": {
+    "message": "Permissions changed elsewhere. Copy your edits, then reload.",
+    "description": "On a tool's edit page. Conflict error when the saved permissions changed elsewhere while the owner was editing."
+  },
+  "edit.lookChangedElsewhere": {
+    "message": "Appearance changed elsewhere. Copy your edits, then reload.",
+    "description": "On a tool's edit page. Conflict error when the saved appearance changed elsewhere while the owner was editing."
+  },
   "edit.theAgentFinishedWithoutSavingA": {
     "message": "The agent didn’t save a glance.",
     "description": "On an artifact’s edit page, status text beside the buttons. Glance generation ended without a glance. The ✗ is decorative."
