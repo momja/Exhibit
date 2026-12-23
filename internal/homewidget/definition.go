@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -90,6 +91,9 @@ func Parse(data []byte) (*Definition, error) {
 		var dup duplicateKeyError
 		if errors.As(err, &dup) {
 			return nil, dup
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, errors.New("The JSON ends unexpectedly. Check for a missing bracket or brace.")
 		}
 		return nil, fmt.Errorf("$: fix JSON: %w", err)
 	}

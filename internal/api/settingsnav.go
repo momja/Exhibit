@@ -51,11 +51,15 @@ func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, 
 	// review left to do, so counting one would be a false value.
 	switch {
 	case networkUnrestricted:
-		return agentPrivateSuffix(loc, messages.Text(loc, "server.api.settingsNav.anySite"), agentStatePrivate), true
+		return agentPrivatePrefix(loc, messages.Text(loc, "server.api.settingsNav.anySite"), agentStatePrivate), true
 	case unapproved > 0:
-		return agentPrivateSuffix(loc, messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), agentStatePrivate), true
+		return agentPrivatePrefix(loc, messages.Text(loc, "server.api.settingsNav.sitesToReview", "count", unapproved), agentStatePrivate), true
 	}
 	parts := []string{}
+	// Privacy first, so it survives the row's truncation at phone width.
+	if agentStatePrivate {
+		parts = append(parts, messages.Text(loc, "server.api.settingsNav.agentDataPrivate"))
+	}
 	if allowlist > 0 {
 		parts = append(parts, messages.Text(loc, "server.api.settingsNav.site", "count", allowlist))
 	}
@@ -65,23 +69,20 @@ func permissionsValue(loc messages.Locale, networkUnrestricted bool, allowlist, 
 	if otherFeatures > 0 {
 		parts = append(parts, messages.Text(loc, "server.api.settingsNav.featureCount", "count", otherFeatures))
 	}
-	if agentStatePrivate {
-		parts = append(parts, messages.Text(loc, "server.api.settingsNav.agentDataPrivate"))
-	}
 	if len(parts) == 0 {
 		return messages.Text(loc, "server.api.settingsNav.asksFirst"), false
 	}
 	return strings.Join(parts, " · "), false
 }
 
-// agentPrivateSuffix keeps the Permissions value truthful when saved data
+// agentPrivatePrefix keeps the Permissions value truthful when saved data
 // is private from agents even while an attention value (open access, sites
-// awaiting review) leads it.
-func agentPrivateSuffix(loc messages.Locale, value string, agentStatePrivate bool) string {
+// awaiting review) leads it — privacy first, so it survives truncation.
+func agentPrivatePrefix(loc messages.Locale, value string, agentStatePrivate bool) string {
 	if !agentStatePrivate {
 		return value
 	}
-	return value + " · " + messages.Text(loc, "server.api.settingsNav.agentDataPrivate")
+	return messages.Text(loc, "server.api.settingsNav.agentDataPrivate") + " · " + value
 }
 
 func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved, agentStatePrivate bool, controls themeControls, tagNames []string, hasWidget, hasHome, homeCompatible bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {

@@ -94,6 +94,7 @@ body{font-family:var(--font-sans)}
 .app-header .btn{min-height:var(--header-control-size)}
 .app-header .btn.icon-btn{width:var(--header-control-size);height:var(--header-control-size)}
 @media (max-width:767px){
+  .editor-save-message .editor-save-show{padding-left:12px;padding-right:12px}
   .app-header,.app-header-actions{gap:8px}
   /* Fixed, not sticky: a sticky bar rides down with iOS rubber-band overscroll (Exh-b6r6). */
   .app-header-slot{display:block;min-height:var(--app-header-height,calc(var(--header-height) + env(safe-area-inset-top,0px)))}

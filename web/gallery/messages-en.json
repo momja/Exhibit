@@ -2838,7 +2838,7 @@
     "description": "Value in the artifact settings index when saved data is protected by approved actions and cannot be edited here."
   },
   "settingsNav.agentDataPrivate": {
-    "message": "Data private",
+    "message": "Private",
     "description": "Part of the artifact settings index permissions value when the artifact's saved data is kept private from agents."
   },
   "settingsNav.addingThemes": {

@@ -1929,7 +1929,7 @@
     "description": "Option of the Agents › Saved data setting: no agent may read or change this artifact's saved data."
   },
   "templates.edit.agentSavedDataHint": {
-    "message": "Private keeps this artifact’s saved data from agents. Modify, connected agents and widget generation can still change its code, but cannot read or change its data. In Modify you can turn this off for one conversation.",
+    "message": "Private stops agents from reading or changing this data. They can still change the code. In Modify, you can allow access for one conversation.",
     "description": "Help under the Agents › Saved data setting on the edit page, explaining what Private does. Modify is the feature name of the built-in agent chat."
   },
   "templates.edit.allowAny": {

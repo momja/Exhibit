@@ -163,7 +163,7 @@
              Modify conversation starts from it and its owner can change it
              there; a connected agent or a background job has no such choice,
              so for them this is the rule. */}}
-        <h3>{{msg "templates.edit.agents"}}</h3>
+        <h3 class="agents-heading">{{msg "templates.edit.agents"}}</h3>
         <label class="row">
           <span class="spacer field-label">{{msg "templates.edit.agentSavedData"}}</span>
           <span class="feature-select">
@@ -463,7 +463,7 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
       <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if or .Job (not .CanRunAgent)}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.edit.updateArtifact"}}</button>
       <div class="form-help" id="theme-agent-hint" role="status">
         <span data-theme-update-target="hint"{{if .Job}} hidden{{end}}>{{if .CanRunAgent}}{{msg "templates.edit.runsAgent"}}{{else}}{{.GenerateHint}}{{end}}</span>
-        <div class="theme-update-progress" data-theme-update-target="progress"{{if not .Job}} hidden{{end}}>
+        <div class="theme-update-progress" data-theme-update-target="progress" tabindex="-1"{{if not .Job}} hidden{{end}}>
           {{inlineSVG "phosphor/paint-brush-household-boil.svg"}}
           <div>
             <strong data-theme-update-target="working">{{msg "templates.edit.addingThemes"}}</strong>

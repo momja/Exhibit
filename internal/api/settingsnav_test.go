@@ -32,9 +32,10 @@ func TestPermissionsValueComposesAllowedEverything(t *testing.T) {
 		{"awaiting wins over everything", false, 1, 2, 1, true, false, "2 sites to review", true},
 		{"any site wins over allowed", true, 1, 0, 1, true, false, "Any site", true},
 		{"any site wins over awaiting sites", true, 1, 2, 1, true, false, "Any site", true},
-		{"private data names itself alone", false, 0, 0, 0, false, true, "Data private", false},
-		{"private data joins allowed things", false, 1, 0, 0, true, true, "1 site · AI · Data private", false},
-		{"private data stays truthful under attention", true, 1, 2, 1, true, true, "Any site · Data private", true},
+		{"private data names itself alone", false, 0, 0, 0, false, true, "Private", false},
+		{"private data joins allowed things", false, 1, 0, 0, true, true, "Private · 1 site · AI", false},
+		{"private data stays truthful under attention", true, 1, 2, 1, true, true, "Private · Any site", true},
+		{"private data leads sites to review", false, 1, 1, 0, false, true, "Private · 1 site to review", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

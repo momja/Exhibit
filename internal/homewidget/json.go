@@ -27,7 +27,7 @@ func (e duplicateKeyError) Error() string {
 	if e.path == "$" {
 		return fmt.Sprintf("Remove the duplicate key %.64q.", e.key)
 	}
-	return fmt.Sprintf("%s: fix JSON: remove duplicate key %.64q", e.path, e.key)
+	return fmt.Sprintf("Remove the duplicate key %.64q in %s.", e.key, e.path)
 }
 
 // decode reads one bounded JSON tree. encoding/json normally keeps the last

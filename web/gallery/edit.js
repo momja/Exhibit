@@ -124,10 +124,20 @@ function themeName(look) {
   return themeChoices?.querySelector(`input[value="${look}"]`)?.getAttribute('aria-label') || look;
 }
 
+// A running theme job outranks every other Appearance value — at
+// start, on reconnect and on return — including "Not supported".
+function themeJobRunning() {
+  const controls = document.getElementById('theme-update-controls');
+  const progress = controls?.querySelector('[data-theme-update-target="progress"]');
+  if (progress && !progress.hidden) return true;
+  return !!controls?.querySelector('[data-theme-update-target="action"]')?.dataset.sessionId;
+}
+
 function renderPresentationPanel() {
   const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  summary.textContent = !themeChoices ? msg('settingsNav.notSupported')
+  summary.textContent = themeJobRunning() ? msg('settingsNav.addingThemes')
+    : !themeChoices ? msg('settingsNav.notSupported')
     : !artifactLook ? msg('settingsNav.libraryLook', { theme: themeName(libraryLook) })
     : themeName(look);
   const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
@@ -373,19 +383,22 @@ function renderSecurityPanel() {
   let attention = false;
   // Unrestricted beats awaiting sites: with Any site on there is no review
   // left to do, so counting one would be a false value.
+  // Privacy first, mirrored from permissionsValue in settingsnav.go,
+  // so it survives the row's truncation at phone width.
+  const privatePrefix = agentStatePrivate ? msg('settingsNav.agentDataPrivate') + ' · ' : '';
   if (networkUnrestricted) {
-    summaryEl.textContent = msg('settingsNav.anySite') + (agentStatePrivate ? ' · ' + msg('settingsNav.agentDataPrivate') : '');
+    summaryEl.textContent = privatePrefix + msg('settingsNav.anySite');
     attention = true;
   } else if (unapproved.length > 0) {
-    summaryEl.textContent = msg('settingsNav.sitesToReview', { count: unapproved.length }) + (agentStatePrivate ? ' · ' + msg('settingsNav.agentDataPrivate') : '');
+    summaryEl.textContent = privatePrefix + msg('settingsNav.sitesToReview', { count: unapproved.length });
     attention = true;
   } else {
     const parts = [];
+    if (agentStatePrivate) parts.push(msg('settingsNav.agentDataPrivate'));
     if (allowlist.length > 0) parts.push(msg('settingsNav.site', { count: allowlist.length }));
     if (inferenceApproved) parts.push(msg('settingsNav.aiToken'));
     const others = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved].filter(Boolean).length;
     if (others > 0) parts.push(msg('settingsNav.featureCount', { count: others }));
-    if (agentStatePrivate) parts.push(msg('settingsNav.agentDataPrivate'));
     summaryEl.textContent = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
   }
   navRow?.classList.toggle('is-attention', attention);

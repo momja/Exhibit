@@ -250,6 +250,8 @@ input.state-input{max-width:340px}
 /* --- versions panel ------------------------------------------------------ */
 #version-viewer-slot:not(:empty) { margin-bottom: var(--space-6); }
 .version-row{display:grid;grid-template-columns:2.5rem minmax(0,1fr) max-content max-content;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--color-hairline)}
+.versions-restore-failure{color:var(--color-warn-ink-soft);padding:8px 0}
+.agents-heading{margin-top:var(--space-5);padding-top:var(--space-4);border-top:1px solid var(--color-hairline)}
 .version-row:last-child{border-bottom:0}
 .version-seq{font-variant-numeric:tabular-nums;color:var(--color-muted)}
 .version-what{min-width:0;overflow-wrap:anywhere}

@@ -83,6 +83,7 @@ import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js
     const btn = e.target.closest('[data-action="restore"]');
     if (!btn) return;
     const seq = btn.dataset.seq;
+    document.querySelectorAll('.versions-restore-failure').forEach(el => el.remove());
 
     if (!window.confirm(msg('versions.restore.confirm', { seq }))) return;
 
@@ -114,6 +115,15 @@ import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js
         ? msg('versions.restoreUnreachable')
         : msg('versions.restore.failed', { error: err.message });
       setStatus(message, true);
+      // Beside the row (or viewer) whose Restore was pressed, where
+      // the button is: the end-of-list status can sit far below it.
+      const note = document.createElement('div');
+      note.className = 'versions-restore-failure text-sm';
+      note.textContent = message;
+      const row = btn.closest('.version-row');
+      const bar = btn.closest('.version-viewer-bar');
+      if (row) row.after(note);
+      else if (bar) bar.after(note);
       // On the index the Versions status is hidden away: report the
       // failure in the header message too (the session shows the most
       // recent report), where the owner is, without taking focus.
