@@ -158,7 +158,10 @@ func project(msgs []piMessage) []TranscriptMessage {
 							continue
 						}
 					}
-					out = append(out, TranscriptMessage{Role: "tool", Text: toolLabel(b.Name, b.Arguments)})
+					out = append(out, TranscriptMessage{
+						Role: "tool", Text: toolLabel(b.Name, b.Arguments),
+						Unavailable: b.Name == "get_diagnostics", // until a report arrives
+					})
 				}
 			}
 		}
@@ -169,21 +172,26 @@ func project(msgs []piMessage) []TranscriptMessage {
 // Only statuses and validated answers can change the row. The result text
 // and arbitrary details stay in Pi's session file.
 func (row *TranscriptMessage) projectResult(name string, m piMessage) {
-	if m.IsError {
-		row.Failed = row.Role == "tool"
-		return
-	}
+	row.Failed = m.IsError && row.Role == "tool"
 	if name == "get_diagnostics" {
 		var status struct {
 			Exhibit string `json:"exhibit"`
 		}
-		if json.Unmarshal(m.Details, &status) == nil && status.Exhibit == "diagnostics_unavailable" {
-			row.Unavailable = true
+		_ = json.Unmarshal(m.Details, &status)
+		row.Unavailable = !m.IsError && status.Exhibit != "diagnostics_read"
+		switch {
+		case m.IsError && status.Exhibit == "state_private":
+			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsPrivate")
+		case m.IsError:
+			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsFailed")
+		case row.Unavailable:
 			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsUnavailable")
+		default:
+			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsChecked")
 		}
 		return
 	}
-	if row.Role != "questions" {
+	if m.IsError || row.Role != "questions" {
 		return
 	}
 	var result struct {

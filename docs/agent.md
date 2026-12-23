@@ -682,12 +682,13 @@ stale after an edit.
 ### Live preview diagnostics (Exh-nyjz)
 
 When someone reports a problem in Modify, `get_diagnostics()` asks the page
-that sent the current message for a snapshot. Only an owner’s live preview
-keeps a window of up to 20 recent script errors, unhandled promise rejections
-and failed resource loads. Network policy violation reports stay local.
-Capture starts before the
-artifact’s scripts, so a failure on first load can still be diagnosed.
-Closing or reloading the frame discards that window. A page includes
+that sent the current message for a snapshot. It is model-only, so the check
+appears as its own tool call and cannot run inside a `codemode` script.
+Only an owner’s live preview keeps a window of up to 20 recent script errors,
+unhandled promise rejections and failed resource loads. Network policy
+violation reports stay local. Capture starts before the artifact’s scripts,
+so a failure on first load can still be diagnosed. Closing or reloading
+the frame discards that window. A page includes
 pre-conversation failures only when it can confirm that the privacy default
 was unchanged since it opened. There is no polling.
 

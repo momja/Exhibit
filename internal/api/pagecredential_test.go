@@ -149,6 +149,7 @@ var appOriginGETRoutePaths = []pageRoute{
 	{route: "/api/artifacts/", path: "/api/artifacts"},
 	{route: "/api/artifacts/{artifactID}/", path: "/api/artifacts/{id}"},
 	{route: "/api/artifacts/{artifactID}/actions", path: "/api/artifacts/{id}/actions"},
+	{route: "/api/artifacts/{artifactID}/agent-diagnostics", path: "/api/artifacts/{id}/agent-diagnostics"},
 	{route: "/api/artifacts/{artifactID}/state", path: "/api/artifacts/{id}/state"},
 	{route: "/api/artifacts/{artifactID}/state/events", path: "/api/artifacts/{id}/state/events"},
 	{route: "/api/agent/connections", path: "/api/agent/connections"},

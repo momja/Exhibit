@@ -952,6 +952,7 @@ export default function (pi: ExtensionAPI) {
 		register({
 			name: "get_diagnostics",
 			label: "Read preview diagnostics",
+			exposure: "model-only",
 			description:
 				"Check the live browser preview for recent script errors, unhandled rejections and failed resources " +
 				"when debugging. Reports categories and approximate inline source locations, not messages or logs. " +

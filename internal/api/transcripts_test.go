@@ -176,6 +176,8 @@ func TestTranscriptFragmentDistinguishesUnavailableDiagnostics(t *testing.T) {
 	keepConversation(t, r, id, "checks", "Check preview errors", file)
 	frag := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=checks")
 	assert.Contains(t, frag, `<div class="tool-chip"><i class="ph ph-info" aria-hidden="true"></i> Couldn’t reach the live preview</div>`)
+	assert.Contains(t, frag, "Checked for preview errors")
+	assert.Contains(t, frag, "Private mode blocked the preview check")
 	assert.Equal(t, 1, strings.Count(frag, `class="tool-chip done"`))
 	assert.Equal(t, 1, strings.Count(frag, `class="tool-chip fail"`))
 	assert.NotContains(t, frag, "SECRET")

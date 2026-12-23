@@ -189,6 +189,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/"},
 	{route: "/api/artifacts/{artifactID}/"},
 	{route: "/api/artifacts/{artifactID}/actions"},
+	{route: "/api/artifacts/{artifactID}/agent-diagnostics"},
 	{route: "/api/artifacts/{artifactID}/state"},
 	// The change notice an open page listens on (Exh-1axc): a read-only stream.
 	{route: "/api/artifacts/{artifactID}/state/events"},

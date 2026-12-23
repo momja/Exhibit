@@ -5,9 +5,9 @@
  *
  * exhibit.ts imports bare `typebox`, which pi provides at runtime. Under
  * plain node that resolves to ext/testdata/modpath/typebox (a minimal test
- * double — schemas are opaque descriptors, enough for registration), wired
- * via NODE_PATH by ext_test.go. Run directly with e.g.
- *   NODE_PATH=./testdata/modpath node --test exhibit.test.ts
+ * double — schemas are opaque descriptors, enough for registration). Run
+ * with the same resolve hook that ext_test.go uses.
+ *   node --test --import ./testdata/register-hooks.mjs exhibit.test.ts
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -46,6 +46,7 @@ describe("live preview diagnostics", () => {
 			delete process.env.EXHIBIT_MODIFY;
 		}
 		const tool = modify.tools.get("get_diagnostics");
+		assert.equal(tool.exposure, "model-only");
 		const read = async (body, status = 200) => {
 			let result;
 			await withFetch(async (url, opts) => {

@@ -58,7 +58,10 @@ import (
 // All five moved when the storage shim began naming its document on every
 // write, on its resync reply and to the host when asked, and telling the host
 // when a document starts (Exh-3qkq), and nothing else.
-var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "[^"]*";`)
+//
+// Only the owner's live artifact gained preview diagnostics (Exh-nyjz).
+// Its new listener uses the same viewer channel as the existing bridge.
+var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
 	rd, _, link, _ := newShareWidgetFixture(t)
@@ -73,14 +76,17 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "a9b6969190417cad9b8cfaf909d5e8f10ee1b7687b86a54a7b0cb76835a24409",
+		"artifact-and-direct-open": "1c213c69608a571fc9b7cc9e0c31be3dacd8f165154883cc9a0e8d278c4d05ad",
 		"widget":                   "173f81d4e9d926bbe5146ffe1b0b1b24afce51794817f7424a097e0e7c89d9fc",
 		"share-widget":             "c7d0f348cbe0b2a71d4cf0186fdfe82118808b649cc6c6ac4776a53c6e517c34",
 		"share":                    "0bee6fa6c589ec2873baaad62e38a5f2ea014f189340218b54e7b625123ea2cc",
 		"version":                  "856a095102bcc8c08f4f6d5cb754ce5981ea746637255d5e472b84ccb4576d86",
 	}
 	for name, response := range cases {
-		body := artifactChannelPattern.ReplaceAllString(response.Body.String(), `var ARTIFACT_CHANNEL = "CHANNEL";`)
+		body := response.Body.String()
+		if match := artifactChannelPattern.FindStringSubmatch(body); match != nil {
+			body = strings.ReplaceAll(body, match[1], "CHANNEL")
+		}
 		bytes := strings.ReplaceAll(body, link, "PUBLIC-LINK") + "\n" + fmt.Sprint(response.Header())
 		got := fmt.Sprintf("%x", sha256.Sum256([]byte(bytes)))
 		assert.Equal(t, want[name], got, name)
