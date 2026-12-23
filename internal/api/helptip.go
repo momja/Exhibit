@@ -19,8 +19,9 @@ type helpTipPoint struct {
 	Copy  string
 }
 
-// helpTipLinkView is a link that opens a help tip rendered elsewhere on the page.
-type helpTipLinkView struct {
+// helpTipButtonView is an info button that opens a help tip rendered elsewhere on
+// the page. The label names it for screen readers and on hover.
+type helpTipButtonView struct {
 	TipID string
 	Label string
 }
@@ -36,6 +37,6 @@ func newHelpTipPoint(icon, title, text string) helpTipPoint {
 	return helpTipPoint{Icon: icon, Title: title, Copy: text}
 }
 
-func newHelpTipLinkView(tipID, label string) helpTipLinkView {
-	return helpTipLinkView{TipID: tipID, Label: label}
+func newHelpTipButtonView(tipID, label string) helpTipButtonView {
+	return helpTipButtonView{TipID: tipID, Label: label}
 }

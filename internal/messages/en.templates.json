@@ -2102,7 +2102,7 @@
   },
   "templates.edit.permissionsAbout": {
     "message": "How permissions work",
-    "description": "Link at the top of the Permissions section of the Edit page. Opens the dialog that explains permissions."
+    "description": "Name of the info icon button in the header of the Permissions section of the Edit page, read by screen readers and shown on hover. Opens the dialog that explains permissions."
   },
   "templates.edit.permissionsHelpTitle": {
     "message": "How permissions work",
@@ -2754,7 +2754,7 @@
   },
   "templates.modify.penAbout": {
     "message": "How the pen works",
-    "description": "Link shown above Modify's bar while the pen is on and nothing is marked yet. Opens the dialog that explains the pen."
+    "description": "Name of the info icon button in Modify's empty message field while the pen is on, read by screen readers and shown on hover. Opens the dialog that explains the pen."
   },
   "templates.modify.penHelpTitle": {
     "message": "How the pen works",
@@ -2805,8 +2805,8 @@
     "description": "Note above the reply field in Modify's conversation while the Private toggle is on."
   },
   "templates.modify.privateAbout": {
-    "message": "How it works",
-    "description": "Button after the note that private mode is on, in Modify's conversation. Opens the dialog that explains private mode."
+    "message": "How private mode works",
+    "description": "Name of the info icon button beside the note that private mode is on, in Modify's conversation, read by screen readers and shown on hover. Opens the dialog that explains private mode."
   },
   "templates.modify.privateHelpTitle": {
     "message": "How private mode works",
@@ -4094,7 +4094,7 @@
   },
   "templates.actionSettings.about": {
     "message": "How actions work",
-    "description": "Link in the Actions section of the Edit page. Opens the dialog that explains actions."
+    "description": "Name of the info icon button in the header of the Actions section of the Edit page, read by screen readers and shown on hover. Opens the dialog that explains actions."
   },
   "templates.actionSettings.helpTitle": {
     "message": "How actions work",

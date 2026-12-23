@@ -206,7 +206,10 @@
 #modify-mode .help-tip h2:focus-visible {
   outline: none;
 }
-.modify-private-note .help-tip-link {
+/* The target reaches into the note's padding, so the note stays a line tall. */
+.modify-private-note .help-tip-btn {
+  align-self: center;
+  margin: -12px -12px -12px auto;
   color: inherit;
 }
 #modify-private-help {
@@ -214,21 +217,6 @@
   --help-tip-emblem-ink: var(--color-on-private);
   --help-tip-points: var(--color-private-tint);
   --help-tip-points-ink: var(--color-private-tint-ink);
-}
-/* The way back to the pen's help, until a first mark shows it is not needed. */
-#modify-pill .modify-pen-help-line {
-  display: none;
-  align-self: center;
-  margin: 0;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  background: var(--color-panel);
-  box-shadow: var(--shadow-card);
-  font-size: var(--text-helper);
-  line-height: var(--line-helper);
-}
-#modify-mode[data-pen="on"] #modify-pill:has(#modify-notes[hidden]) .modify-pen-help-line {
-  display: block;
 }
 /* The conversation has a word on a wide window and nothing to say on a phone:
    the grabber below is the thumb's way in, and the pill has to fit 320px. */
@@ -1074,9 +1062,11 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
 #modify-mode .modify-field-btn:focus-visible {
   outline-offset: -2px;
 }
-#modify-mode .modify-private-note .help-tip-link:focus-visible {
-  outline: 2px solid var(--color-on-private);
-  outline-offset: 3px;
+#modify-mode .help-tip-btn:focus-visible {
+  outline-offset: -4px;
+}
+#modify-mode .modify-private-note .help-tip-btn:focus-visible {
+  outline-color: var(--color-on-private);
 }
 /* Send and an open microphone are filled light there, so their inset ring is
    the violet. */

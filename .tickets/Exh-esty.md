@@ -22,3 +22,7 @@ One partial, script and stylesheet own a help tip's markup, first-use memory and
 **2026-12-22T20:09:42Z**
 
 Added the helpTip and helpTipLink partials, help-tip.js and its controller. Private mode now uses them. New tips: the Modify pen (first use, plus a link above the bar until something is marked), Edit > Permissions and Edit > Actions (link only). The conventions are in docs/ui-components.md. Checked in Chromium at 320, 390 and 1280 pixels.
+
+**2026-12-23T06:01:07Z**
+
+After review, tips reopen from an info icon instead of a text link: at the end of an open panel's header, inside Modify's empty message field while the pen is on, and at the end of the private note. The icon carries the tip's name for screen readers and on hover.

@@ -21,6 +21,6 @@
   </div>
 </dialog>{{end}}
 
-{{/* Data: helpTipLinkView, built with the helpTipLink function. It may sit
+{{/* Data: helpTipButtonView, built with the helpTipButton function. It may sit
      inside a swapped region: it finds its tip by id when pressed. */}}
-{{define "helpTipLink"}}<button type="button" class="help-tip-link" aria-haspopup="dialog" data-controller="help-tip" data-action="help-tip#show" data-help-tip-dialog-value="{{.TipID}}">{{.Label}}</button>{{end}}
+{{define "helpTipButton"}}<button type="button" class="help-tip-btn" aria-haspopup="dialog" aria-label="{{.Label}}" title="{{.Label}}" data-controller="help-tip" data-action="help-tip#show" data-help-tip-dialog-value="{{.TipID}}"><i class="ph ph-info" aria-hidden="true"></i></button>{{end}}

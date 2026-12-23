@@ -59,7 +59,7 @@
 
   <details class="details-panel" id="security-panel">
     <summary id="security-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.permissions"}} <span class="security-summary-note" id="security-summary-text"></span></span></summary>
-    <p class="help-tip-line">{{template "helpTipLink" (helpTipLink "permissions-help" (msg "templates.edit.permissionsAbout"))}}</p>
+    {{template "helpTipButton" (helpTipButton "permissions-help" (msg "templates.edit.permissionsAbout"))}}
     <div class="panel-body security-body">
       <div class="security-col">
         {{/* Network access (Exh-rxbp): "Any site" switches the allowlist off

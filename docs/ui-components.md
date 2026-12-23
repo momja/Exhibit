@@ -106,12 +106,13 @@ Then pick the smallest thing that works:
   nothing, so never put a warning only in a tip.
 - **Several facts about how something works:** a help tip.
 
-Every tip has a visible link, named for its subject (“How the pen works”), near
-the control it explains. A tip opens unasked only when a person first uses a
+Every tip has an info icon button near the control it explains. Its label names
+the subject (“How the pen works”) for screen readers and on hover. Don't spell
+the label out on the page or give the button a row of its own. A tip opens unasked only when a person first uses a
 control whose effect they can't see or could mistake, such as Private or the
 pen. It opens on the press itself and never delays or depends on what the press
 does. Settings a person reads before acting, such as Permissions, only get the
-link.
+button.
 
 1. Render the [helpTip partial](../internal/api/templates/helptip.tmpl) outside
    every htmx region. Write a heading, an opening sentence, two to four points
@@ -124,8 +125,10 @@ link.
    ```
 
    Pass `""` for no note.
-2. Render `{{template "helpTipLink" (helpTipLink "pen-help" (msg "…About"))}}`
-   by the control. It works inside swapped regions.
+2. Render
+   `{{template "helpTipButton" (helpTipButton "pen-help" (msg "…About"))}}` by the
+   control. It works inside swapped regions. For a `.details-panel`, put it right
+   after the `<summary>`; it then ends the header row while the panel is open.
 3. To open it on first use, call `showHelpTipOnce(dialog, trigger)` from
    [help-tip.js](../web/gallery/help-tip.js). The browser remembers a tip by its
    ID, so keep the ID when editing copy. Change it only if everyone should see

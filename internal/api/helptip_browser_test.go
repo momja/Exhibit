@@ -25,14 +25,14 @@ func TestModifyHelpTipsBrowser(t *testing.T) {
 			id := createTestArtifact(t, ro, "Reading list")
 			app := serveInferenceBrowser(t, ro, 0)
 			b := newModalBrowser(t, width)
-			penLink := `document.querySelector('[data-help-tip-dialog-value=modify-pen-help]')`
+			penInfo := `document.querySelector('[data-help-tip-dialog-value=modify-pen-help]')`
 			load := func() {
 				b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "?modify=1"))
 				b.wait(`document.getElementById('modify-mode')?.dataset.intent === 'modify'`)
 			}
 
 			load()
-			b.check(`!document.querySelector('.help-tip[open]') && ` + penLink + `.getClientRects().length === 0`)
+			b.check(`!document.querySelector('.help-tip[open]') && ` + penInfo + `.getClientRects().length === 0`)
 			b.eval(`document.getElementById('modify-pen-toggle').click()`)
 			b.check(`document.getElementById('modify-pen-help').open && document.getElementById('modify-mode').dataset.pen === 'on'`)
 			b.check(`document.activeElement.id === 'modify-pen-help-title'`)
@@ -41,15 +41,19 @@ func TestModifyHelpTipsBrowser(t *testing.T) {
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.check(`!document.querySelector('.help-tip[open]') && document.activeElement.id === 'modify-pen-toggle'`)
 
-			// The link stands above the bar while there is nothing marked.
-			b.check(penLink + `.getClientRects().length > 0`)
-			captureHelpTip(b, "pen-link", width)
-			b.eval(penLink + `.focus();` + penLink + `.click()`)
+			// The icon waits in the message field until there is a draft.
+			b.check(penInfo + `.getClientRects().length > 0`)
+			captureHelpTip(b, "pen-info", width)
+			b.eval(penInfo + `.focus();` + penInfo + `.click()`)
 			b.check(`document.getElementById('modify-pen-help').open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
-			b.check(`document.activeElement === ` + penLink)
+			b.check(`document.activeElement === ` + penInfo)
+			b.eval(`window.request = document.getElementById('modify-request'); request.value = 'Bigger'`)
+			b.check(penInfo + `.getClientRects().length === 0`)
+			b.eval(`request.value = ''`)
+			b.check(penInfo + `.getClientRects().length > 0`)
 			b.eval(`document.getElementById('modify-pen-toggle').click()`)
-			b.check(penLink + `.getClientRects().length === 0`)
+			b.check(penInfo + `.getClientRects().length === 0`)
 
 			// This browser has seen the pen's tip, and not yet private mode's.
 			load()
@@ -61,16 +65,16 @@ func TestModifyHelpTipsBrowser(t *testing.T) {
 			captureHelpTip(b, "private", width)
 
 			// An artifact private by default says so in the conversation, with
-			// the same tip behind its link.
+			// the same tip behind its icon.
 			patchArtifact(t, ro, id, map[string]any{"agent_state_private": true})
 			load()
-			noteLink := `document.querySelector('#modify-private-note .help-tip-link')`
+			noteInfo := `document.querySelector('#modify-private-note .help-tip-btn')`
 			b.eval(`[...document.querySelectorAll('#modify-conversation-open, #modify-grabber')].find(e => e.getClientRects().length).click()`)
-			b.wait(`document.getElementById('modify-mode').dataset.surface === 'conversation' && ` + noteLink + `.getClientRects().length > 0`)
-			captureHelpTip(b, "private-link", width)
-			b.wait(`(() => { ` + noteLink + `.focus(); ` + noteLink + `.click(); return document.getElementById('modify-private-help').open; })()`)
+			b.wait(`document.getElementById('modify-mode').dataset.surface === 'conversation' && ` + noteInfo + `.getClientRects().length > 0`)
+			captureHelpTip(b, "private-info", width)
+			b.wait(`(() => { ` + noteInfo + `.focus(); ` + noteInfo + `.click(); return document.getElementById('modify-private-help').open; })()`)
 			b.run(chromedp.KeyEvent(kb.Escape))
-			b.check(`document.activeElement === ` + noteLink)
+			b.check(`document.activeElement === ` + noteInfo)
 		})
 	}
 }
@@ -86,38 +90,41 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 			b.wait(`window.Stimulus || document.querySelector('#permissions-help')`)
 
 			open := func(panel, tip string) {
-				link := `document.querySelector('#` + panel + ` .help-tip-link')`
-				b.eval(`document.getElementById('` + panel + `').open = true; ` + link + `.scrollIntoView({block:'center'})`)
+				info := `document.querySelector('#` + panel + ` .help-tip-btn')`
+				b.eval(`document.getElementById('` + panel + `').open = true; ` + info + `.scrollIntoView({block:'center'})`)
 				b.check(`!document.querySelector('.help-tip[open]')`)
-				captureHelpTip(b, tip+"-link", width)
+				captureHelpTip(b, tip+"-info", width)
 				// The controller may still be connecting on the first press.
-				b.wait(`(() => { ` + link + `.focus(); ` + link + `.click(); return document.getElementById('` + tip + `').open; })()`)
+				b.wait(`(() => { ` + info + `.focus(); ` + info + `.click(); return document.getElementById('` + tip + `').open; })()`)
 				checkHelpTipFits(b, tip)
 				captureHelpTip(b, tip, width)
 				b.eval(`document.querySelector('#` + tip + ` [data-modal-dismiss]').click()`)
-				b.check(`!document.querySelector('.help-tip[open]') && document.activeElement === ` + link)
+				b.check(`!document.querySelector('.help-tip[open]') && document.activeElement === ` + info)
 			}
 			open("security-panel", "permissions-help")
+			// The icon ends the header row without taking any of the title's.
 			b.check(`(() => {
-				const summary = document.getElementById('security-summary'), box = summary.getBoundingClientRect();
-				const link = document.querySelector('#security-panel .help-tip-link').getBoundingClientRect();
-				return summary.contains(document.elementFromPoint(link.left + 10, box.bottom - 1));
+				const panel = document.getElementById('security-panel');
+				const text = panel.querySelector('summary > span').getBoundingClientRect();
+				const icon = panel.querySelector('.help-tip-btn').getBoundingClientRect();
+				return icon.width >= 44 && icon.height >= 44 && text.right <= icon.left + 1 &&
+					document.documentElement.scrollWidth <= innerWidth;
 			})()`)
 			open("actions-panel", "actions-help")
 
-			// A refreshed panel brings a new link to the same tip.
-			b.eval(`window.oldLink = document.querySelector('#actions-panel .help-tip-link');
+			// A refreshed panel brings a new button to the same tip.
+			b.eval(`window.oldInfo = document.querySelector('#actions-panel .help-tip-btn');
 				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
-			b.wait(`!oldLink.isConnected && !!document.querySelector('#actions-panel .help-tip-link')`)
+			b.wait(`!oldInfo.isConnected && !!document.querySelector('#actions-panel .help-tip-btn')`)
 			open("actions-panel", "actions-help")
 
 			// Refreshed behind an open tip, the panel still gets focus back.
-			b.eval(`window.oldLink = document.querySelector('#actions-panel .help-tip-link'); oldLink.focus(); oldLink.click();
+			b.eval(`window.oldInfo = document.querySelector('#actions-panel .help-tip-btn'); oldInfo.focus(); oldInfo.click();
 				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
-			b.wait(`!oldLink.isConnected && !!document.querySelector('#actions-panel .help-tip-link')`)
+			b.wait(`!oldInfo.isConnected && !!document.querySelector('#actions-panel .help-tip-btn')`)
 			b.check(`document.getElementById('actions-help').open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
-			b.check(`document.activeElement === document.querySelector('#actions-panel .help-tip-link')`)
+			b.check(`document.activeElement === document.querySelector('#actions-panel .help-tip-btn')`)
 		})
 	}
 }

@@ -164,6 +164,13 @@
 	outline: none;
 }
 
+/* The way back to the pen's help, until the draft holds anything: by then the
+ * person knows what to do, and the room is theirs. */
+.modify-field-row .help-tip-btn { display: none; }
+#modify-mode[data-pen="on"] #modify-pill:has(#modify-notes[hidden]):has(#modify-request:placeholder-shown):not(:has(#modify-connection:not([hidden]))) .help-tip-btn {
+	display: inline-grid;
+}
+
 .modify-field-btn {
 	display: inline-flex;
 	align-items: center;
@@ -288,6 +295,12 @@
 	.modify-field-row .modify-prompt:has(#modify-connection:not([hidden]) + textarea:focus-visible) {
 		border-color: var(--brand-blue);
 		box-shadow: 0 0 0 1px var(--brand-blue);
+	}
+
+	/* The row of controls is full, so it takes the empty end of the field. */
+	.modify-field-row .help-tip-btn {
+		grid-area: text;
+		place-self: center end;
 	}
 
 	#modify-done { grid-area: done; }

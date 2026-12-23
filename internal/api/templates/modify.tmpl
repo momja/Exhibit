@@ -60,6 +60,8 @@
       <div class="modify-prompt">
         <textarea id="modify-request" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
       </div>
+      {{/* Offered while the pen is on and the draft is empty; the stylesheet decides. */}}
+      {{template "helpTipButton" (helpTipButton "modify-pen-help" (msg "templates.modify.penAbout"))}}
       <div class="modify-field-actions">
         <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="{{msg "templates.modify.sayChange"}}" title="{{msg "templates.modify.sayChange"}}" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
         <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="{{msg "templates.modify.send"}}" title="{{msg "templates.modify.send"}}" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
@@ -79,8 +81,6 @@
        height the bar is measured by. The queued request has its own row over the
        bar, because the conversation shows it too. */}}
   <div id="modify-draft" class="modify-pill-above">
-    {{/* Offered while the pen is on and nothing is marked yet; the stylesheet decides. */}}
-    <p class="modify-pen-help-line">{{template "helpTipLink" (helpTipLink "modify-pen-help" (msg "templates.modify.penAbout"))}}</p>
     <p id="modify-draft-status" class="modify-draft-status" role="status"></p>
     <p id="modify-voice-disclosure" class="modify-voice-disclosure" hidden>{{msg "templates.modify.voiceDisclosure"}}</p>
     <div id="modify-listening" class="modify-listening" role="status" aria-live="polite" hidden>
@@ -214,7 +214,7 @@
     <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">{{msg "templates.modify.reviewMarks"}}</button></p>
     {{/* Said where the person writes, so a private conversation reads as
          one before anything is sent. modify-privacy.js shows it. */}}
-    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}} {{template "helpTipLink" (helpTipLink "modify-private-help" (msg "templates.modify.privateAbout"))}}</span></p>
+    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}}</span>{{template "helpTipButton" (helpTipButton "modify-private-help" (msg "templates.modify.privateAbout"))}}</p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
