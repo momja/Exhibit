@@ -147,8 +147,8 @@
 }
 
 /* Kiln light: sun-baked clay surfaces, fired-terracotta accent, editorial
- * transitional-serif display. Shares the artifact Kiln accent (#b0512c),
- * inks and surfaces. */
+ * transitional-serif display. Shares the artifact Kiln inks; its accent and
+ * surfaces are a shade deeper. */
 :root[data-gallery-theme="kiln"]{
 	--brand-blue:#a74e29;
 	--brand-blue-hover:#743415;

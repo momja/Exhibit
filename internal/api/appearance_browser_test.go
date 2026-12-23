@@ -14,6 +14,18 @@ import (
 	"github.com/momja/Exhibit/internal/messages"
 )
 
+// Both halves of every thumbnail must be on show, one above the other.
+const previewsShowBothModes = `(() => {
+	const previews = [...document.querySelectorAll('.theme-preview[data-gallery-theme]')];
+	return previews.length > 0 && previews.every(preview => {
+		const tile = preview.getBoundingClientRect();
+		const [light, dark] = ['light', 'dark'].map(mode => preview.querySelector('.theme-sample-' + mode).getBoundingClientRect());
+		return [light, dark].every(half => half.width > 0 && half.height > 0
+				&& half.top >= tile.top && half.bottom <= tile.bottom && half.left >= tile.left && half.right <= tile.right)
+			&& light.bottom <= dark.top;
+	});
+})()`
+
 func TestSharedAppearanceSettingsBrowser(t *testing.T) {
 	ro := newTestRouter(t)
 	// Hold each partial response so clicks can exercise the in-flight state.
@@ -126,10 +138,12 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	b.run(chromedp.Navigate(app.URL + "/settings"))
 	b.wait(visible)
 	b.check(`document.querySelector('#appearance input:checked').value === 'nightshade'`)
+	b.check(previewsShowBothModes)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit"))
 	b.run(chromedp.Click(chromedp.CSS("#presentation-summary")))
 	b.wait(visible)
 	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
+	b.check(previewsShowBothModes)
 	b.check(fmt.Sprintf(`document.querySelectorAll('#artifact-themes .theme-preview[data-gallery-theme]').length === %d`, len(themeChoices(messages.EnglishUS))))
 	b.check(`document.querySelector('#library-theme-name').textContent === 'Nightshade'`)
 	b.eval(`document.querySelector('#artifact-themes input:checked').focus()`)
