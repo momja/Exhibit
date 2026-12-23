@@ -174,6 +174,7 @@ func TestAgentSessionRoutesRefuseAnotherOwner(t *testing.T) {
 		{"abort", http.MethodPost, "/abort", nil},
 		{"privacy change", http.MethodPut, "/privacy?stream_id=any", map[string]any{"private_state": false}},
 		{"privacy report", http.MethodGet, "/privacy?stream_id=any", nil},
+		{"preview diagnostics", http.MethodPost, "/diagnostics?stream_id=any", map[string]any{"request_id": "any"}},
 		{"close", http.MethodDelete, "", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

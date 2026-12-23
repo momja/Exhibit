@@ -192,6 +192,7 @@ async function harness(options = {}) {
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
     privacy: options.privacy,
+    readDiagnostics: options.readDiagnostics,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
@@ -798,6 +799,66 @@ test('closing the page releases the session and stops reconnecting', async () =>
 // What modify-privacy.js gives the session: what the person means a message
 // to run under, and the two ways it hears what the server holds the
 // conversation to.
+test('only the page with a matching active turn answers a preview query, with privacy checked again after reading', async () => {
+  const pending = deferred();
+  const privacy = privacyStub(false);
+  privacy.diagnosticsSince = at => !privacy.enabled && at === 0 ? 123 : null;
+  const reads = [];
+  const response = { channel: 'viewer', preview: { version: 7, events: [] } };
+  const h = await harness({ privacy, readDiagnostics(since) {
+    reads.push(since);
+    return reads.length === 1 ? response : pending.promise;
+  }, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1',
+      stream_id: 'stream-1', private_state: false, privacy_revision: 0 })
+  } });
+  const request = id => h.emit({ type: 'exhibit_diagnostics_requested', request_id: id, privacy_revision: 0 });
+  await h.session.submit(draft('debug'));
+  request('early');
+  assert.deepEqual(reads, []);
+  h.echo('debug');
+  request('active');
+  await h.settle();
+  assert.deepEqual(h.api.bodies('/diagnostics'), [{ request_id: 'active', preview: response.preview }]);
+  assert.equal(h.api.posts('/diagnostics')[0].query, 'stream_id=stream-1');
+  assert.equal(h.api.promptBodies()[0].preview, undefined);
+  request('pending');
+  await h.settle();
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  pending.resolve(response);
+  request('private');
+  await h.settle();
+  h.emit({ type: 'agent_settled', ok: true });
+  privacy.enabled = false;
+  request('late');
+  await h.settle();
+  assert.deepEqual(reads, [123, 123]);
+  assert.equal(h.api.posts('/diagnostics').length, 1);
+  h.dispose();
+});
+
+test('a tab whose identical prompt was refused does not send its own preview', async () => {
+  const privacy = privacyStub(false);
+  privacy.diagnosticsSince = () => 0;
+  const admission = deferred();
+  let reads = 0;
+  const h = await harness({ privacy, readDiagnostics() { reads++; }, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1',
+      stream_id: 'stream-1', private_state: false, privacy_revision: 0 }),
+    prompt: () => admission.promise
+  } });
+  const send = h.session.submit(draft('same prompt'));
+  await h.settle();
+  h.echo('same prompt');
+  h.emit({ type: 'exhibit_diagnostics_requested', request_id: 'other-tab', privacy_revision: 0 });
+  await h.settle();
+  admission.resolve(json(409));
+  await send;
+  await h.settle();
+  assert.equal(reads, 0);
+  h.dispose();
+});
+
 function privacyStub(intended) {
   const calls = [];
   const stub = {

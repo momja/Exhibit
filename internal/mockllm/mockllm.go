@@ -32,6 +32,7 @@
 package mockllm
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -128,6 +129,7 @@ type turnPlan struct {
 	// usage, when set, rides the final chunk as OpenAI's usage block, so the
 	// caller sees a real token count (the guard screen reports it, av-gust).
 	usage    map[string]any
+	callID   string
 	toolName string
 	toolArgs map[string]any
 }
@@ -199,6 +201,15 @@ func decide(messages []chatMessage) turnPlan {
 		}
 	}
 	last := messages[len(messages)-1]
+	// The same scripted read works with or without preloaded source.
+	if strings.Contains(systemText, "get_diagnostics()") && strings.EqualFold(strings.TrimSpace(lastUserText), "Check preview diagnostics") {
+		if last.Role == "tool" && toolNameFor(messages, last.ToolCallID) == "get_diagnostics" {
+			result, _ := textOf(last.Content)
+			return turnPlan{kind: "text", text: describeDiagnostics(result)}
+		}
+		// Repeated reads in the same conversation each need their own status row.
+		return turnPlan{kind: "tool", toolName: "get_diagnostics", callID: fmt.Sprintf("call_diagnostics_%d", len(messages))}
+	}
 	// Exercise the background theme action with the same targeted edit tool as a real model.
 	if strings.Contains(systemText, "This background session adds portable theme support") {
 		if last.Role != "tool" {
@@ -305,6 +316,32 @@ func decide(messages []chatMessage) turnPlan {
 		toolName: "create_artifact",
 		toolArgs: map[string]any{"title": titleFrom(lastUserText), "body": cannedTool},
 	}
+}
+
+// Give the browser demo a visible answer derived from the actual tool result.
+func describeDiagnostics(result string) string {
+	if strings.Contains(result, "Private mode blocks") {
+		return "Private mode is on. I can still review the code."
+	}
+	var report struct {
+		Events []struct {
+			Detail string `json:"detail"`
+			Line   int    `json:"line"`
+		} `json:"events"`
+	}
+	_, data, ok := strings.Cut(result, "\n\n")
+	if !ok || json.Unmarshal([]byte(data), &report) != nil {
+		return "The live preview didn’t respond."
+	}
+	for _, event := range report.Events {
+		if event.Line > 0 {
+			return fmt.Sprintf("The preview reported a **%s** near line **%d**.", event.Detail, event.Line)
+		}
+	}
+	if len(report.Events) > 0 {
+		return "The preview reported an error without a source location."
+	}
+	return "The preview reported no recent errors."
 }
 
 // Explicit triggers keep question demos and integration tests deterministic,
@@ -576,7 +613,7 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 		send(map[string]any{
 			"tool_calls": []map[string]any{{
 				"index": 0,
-				"id":    "call_mock_1",
+				"id":    cmp.Or(plan.callID, "call_mock_1"),
 				"type":  "function",
 				"function": map[string]any{
 					"name":      plan.toolName,

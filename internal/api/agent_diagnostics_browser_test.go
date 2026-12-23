@@ -1,0 +1,111 @@
+package api
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/stretchr/testify/require"
+)
+
+// Drive the actual owner frame, Modify, Pi and its extension. Only the model
+// is scripted. The exception message comes from saved data, never the source.
+func TestModifyDiagnosticsBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	const body = `<!doctype html><html><head><title>Weekly budget</title>
+<style>body{background:#f4f7f1;color:#1f4834;font:18px system-ui;padding:8vw}
+main{background:white;border:1px solid #d4dfd3;border-radius:18px;padding:2em;max-width:24em;margin:auto}
+h1{font-size:1.5em;margin:0 0 1em}strong{font-size:2em}</style></head>
+<body><main><h1>Weekly budget</h1>Remaining balance<p><strong>—</strong></p></main>
+<script>
+const saved = localStorage.getItem('secret');
+addEventListener('message', event => {
+  if (event.data === 'recalculate') {
+    parent.postMessage('recalculated', '*');
+    throw new URIError(saved);
+  }
+});
+if (saved) {
+  Promise.reject(new RangeError(saved));
+  throw new TypeError(saved);
+}
+</script></body></html>`
+	id := createArtifact(t, ro, map[string]any{"title": "Weekly budget", "body": body})
+	savePrivateSecret(t, ro, id)
+	app := serveInferenceBrowser(t, ro, 0)
+	b := newModalBrowser(t, 1200)
+	review := connectionBrowser{t, b.ctx}
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "?modify=1"))
+	b.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	b.eval(`window.diagnosticPosts = [];
+	const fetchOriginal = window.fetch;
+	window.fetch = function(url, options) {
+	  if (String(url).includes('/diagnostics?')) diagnosticPosts.push(options.body);
+	  return fetchOriginal.apply(this, arguments);
+	}`)
+	ask := func() {
+		t.Helper()
+		b.run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Check preview diagnostics"),
+			chromedp.Click(chromedp.CSS("#modify-send")))
+		b.wait(`new URLSearchParams(location.search).has('saved_session')`)
+		b.eval(`document.querySelector('#modify-conversation-open').click()`)
+		b.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
+	}
+	answered := func(text string) {
+		t.Helper()
+		condition := `document.querySelector('#messages').textContent.includes('` + text + `') &&
+			document.querySelector('#modify-mode').dataset.run === 'idle'`
+		if err := chromedp.Do(b.ctx, chromedp.Poll[chromedp.Void](condition, chromedp.WithPollingTimeout(20*time.Second))); err != nil {
+			visible, _ := chromedp.Run(b.ctx, chromedp.Evaluate[string](`document.querySelector('#messages').textContent`))
+			t.Fatalf("waiting for %q: %v, saw %q", text, err, visible)
+		}
+	}
+	toggle := func() {
+		t.Helper()
+		b.eval(`document.querySelector('#modify-float').click()`)
+		b.wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+		b.run(chromedp.Click(chromedp.CSS("#modify-private-toggle")))
+	}
+	ask()
+	session, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](`new URLSearchParams(location.search).get('saved_session')`))
+	require.NoError(t, err)
+	defer closeAndWait(t, ro, session)
+	prefix, _, _ := strings.Cut(body, "throw new TypeError")
+	line := strconv.Itoa(1 + strings.Count(prefix, "\n"))
+	answered("TypeError near line " + line)
+	review.capture("diagnostics-allowed", 1200)
+	b.check(`diagnosticPosts.length === 1 && !diagnosticPosts[0].includes('` + privateSecret + `')`)
+	tools := h.llm.messagesInRole("tool")
+	require.Contains(t, tools[len(tools)-1], `"detail":"RangeError"`)
+	require.NotContains(t, strings.Join(tools, ""), privateSecret)
+
+	toggle()
+	b.wait(`!!document.querySelector('#modify-private-dialog[open]')`)
+	review.capture("diagnostics-explained", 1200)
+	b.run(chromedp.Click(chromedp.CSS("#modify-private-dialog [data-modal-dismiss]")))
+	b.wait(`!!document.querySelector('#modify-private-toggle[aria-pressed="true"][aria-busy="false"]')`)
+	b.eval(`window.recalculated = false;
+		window.addEventListener('message', e => { if (e.data === 'recalculated') window.recalculated = true; });
+		document.querySelector('#live-artifact-frame').contentWindow.postMessage('recalculate', '*')`)
+	b.wait(`window.recalculated`)
+	ask()
+	answered("Private mode is on. I can still review the code.")
+	b.check(`diagnosticPosts.length === 1`)
+	b.check(`document.querySelector('#messages').textContent.includes('Private mode kept the agent from reading preview errors')`)
+	review.capture("diagnostics-private", 1200)
+	review.viewport(390)
+	b.check(`document.documentElement.scrollWidth <= innerWidth`)
+	review.capture("diagnostics-private", 390)
+
+	// Returning to shared mode must not make errors from the private
+	// interval available, even when the same frame is still running.
+	toggle()
+	b.wait(`!!document.querySelector('#modify-private-toggle[aria-pressed="false"][aria-busy="false"]')`)
+	ask()
+	answered("The preview reported no recent errors.")
+	b.check(`diagnosticPosts.length === 2 && JSON.parse(diagnosticPosts[1]).preview.events.length === 0`)
+	require.NotContains(t, strings.Join(h.llm.messagesInRole("tool"), ""), privateSecret)
+}
