@@ -513,3 +513,13 @@ test('a refresh landing the wanted choices makes the shared Save clean, not pend
   assert.equal(await saving, true);
   assert.equal(session.editorSaveStatus().issue, '', 'no pending-access reminder for a clean section');
 });
+
+test('the applying status uses a single ellipsis character', async () => {
+  let applying = null;
+  const apiFetch = async () => { applying = env.status.textContent; return { ok: true, json: async () => ({}) }; };
+  const env = await setup(apiFetch);
+  env.modify.checked = true;
+  env.controller.syncPending();
+  await env.controller.update(false);
+  assert.equal(applying, 'Applying access changes…');
+});

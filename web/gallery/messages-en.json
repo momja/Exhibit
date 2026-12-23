@@ -2742,7 +2742,7 @@
     "description": "In the App actions panel of artifact settings. Confirmation after Save access applied already-approved access choices."
   },
   "actionSettings.applying": {
-    "message": "Applying access changes...",
+    "message": "Applying access changes…",
     "description": "On the artifact settings page in the Actions section, the busy message shown in the header while an approval or pause is being applied."
   },
   "actionSettings.accessChangedElsewhere": {

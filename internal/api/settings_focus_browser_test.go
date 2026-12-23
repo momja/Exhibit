@@ -771,3 +771,25 @@ func TestDesktopBackToDefaultFocusesHeadingBrowser(t *testing.T) {
 	page.wait(`document.body.dataset.currentSettingsSection === 'source-panel'`)
 	require.Equal(t, "title", page.evalString(`document.activeElement?.id || ''`), "focus stays with the typist")
 }
+
+// At 320px the version preview title wraps whole rather than
+// truncating, and the Restore button stays on one line.
+func TestVersionViewerAt320Browser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := createArtifact(t, r, map[string]any{"title": "Viewer 320", "body": "<html><body><p>v1</p></body></html>"})
+	bumped := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html><body><p>v2</p></body></html>"})
+	require.Equal(t, 200, bumped.Code, bumped.Body.String())
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+	openEdit(t, tab, appURL, id, "#versions-panel", 320)
+	page.wait(`!!document.querySelector('#versions-rows [data-action="view"]')`)
+	page.eval(`document.querySelector('#versions-rows [data-action="view"]').click()`)
+	page.wait(`!!document.querySelector('.version-viewer-what')`)
+	page.eval(`document.querySelector('.version-viewer-what').textContent = 'Viewing v1 · A long version label with a long message about many changes · Jan 1, 2026'`)
+	require.True(t, page.evalBool(`(() => { const h = document.querySelector('.version-viewer-what'); return h.scrollWidth <= h.clientWidth + 2; })()`),
+		"the title wraps instead of truncating")
+	require.True(t, page.evalBool(`(() => { const b = document.querySelector('.version-viewer-actions [data-action="restore"]');
+		return b && b.getBoundingClientRect().height < 48 && getComputedStyle(b).whiteSpace === 'nowrap'; })()`),
+		"Restore stays on one line")
+	require.LessOrEqual(t, page.evalString(`String(document.documentElement.scrollWidth)`), "320", "no horizontal overflow at 320")
+}
