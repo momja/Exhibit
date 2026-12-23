@@ -198,10 +198,10 @@ func TestConnectorProposalMigrationPreservesExistingDuplicateAccounts(t *testing
 		require.NoError(t, upgraded.UpdateConnectionSecret(ctx, alice, c.ID, "sealed-"+c.ID))
 	}
 	p := connectorProposalFixture(t, upgraded, "app")
-	assert.Equal(t, "approved", p.State)
+	assert.Equal(t, "pending", p.State)
 	assert.Equal(t, "old-first", p.ConnectionID)
 	require.NoError(t, upgraded.UpdateConnectionSecret(ctx, alice, "old-first", "unreadable"))
 	p = connectorProposalFixture(t, upgraded, "second")
-	assert.Equal(t, "approved", p.State)
+	assert.Equal(t, "pending", p.State)
 	assert.Equal(t, "old-second", p.ConnectionID)
 }

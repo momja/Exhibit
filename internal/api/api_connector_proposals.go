@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/momja/Jigsmith/internal/agent"
 
 	"github.com/momja/Jigsmith/internal/connectors"
 	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +62,10 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 				if err != nil {
 					return agent.InteractionCompletion{}, err
 				}
+				// An approval unlinked since then gives the agent nothing to use.
+				if result.State == "approved" && !result.Linked {
+					return agent.APIConnectorCompletion("disconnected")
+				}
 				return agent.APIConnectorCompletion(result.State)
 			})
 	} else {
@@ -74,6 +80,9 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 				if err != nil {
 					return agent.InteractionCompletion{}, err
 				}
+				if req.Action == "approve" && result.Linked {
+					logOriginDecision(r, s.ArtifactID(), result.Spec.Origin, store.DecisionAllow, "connection-consent")
+				}
 				return agent.APIConnectorCompletion(result.State)
 			})
 	}
@@ -87,4 +96,36 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 		return
 	}
 	connectionError(w, err)
+}
+
+// proposalCard adds what the person must see before connecting: the artifact,
+// a saved account that needs no key, and anything that stands in the way.
+func (ro *Router) proposalCard(ctx context.Context, ownerID int64, data *agentInteractionData) error {
+	artifact, err := ro.cfg.Store.GetArtifact(ctx, ownerID, data.Proposal.ArtifactID)
+	if err != nil {
+		return err
+	}
+	if artifact == nil {
+		return store.ErrNotFound
+	}
+	data.Artifact = artifact
+	accounts, err := ro.cfg.Connections.List(ctx, ownerID)
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		if account.ID == data.Proposal.ConnectionID {
+			data.SavedAccount = account.Name
+		}
+	}
+	grants, err := ro.cfg.Connections.Grants(ctx, ownerID, artifact.ID)
+	if err != nil {
+		return err
+	}
+	for _, grant := range grants {
+		if grant.Connection.ID != data.Proposal.ConnectionID && slices.Contains(grant.Connection.Origins, data.Proposal.Spec.Origin) {
+			data.Conflict = grant.Connection.Name
+		}
+	}
+	return nil
 }

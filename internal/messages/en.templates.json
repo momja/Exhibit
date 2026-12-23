@@ -396,20 +396,20 @@
     "description": "How the key is sent, on the agent's proposed connection card. {header} is an HTTP header name, e.g. X-Api-Key."
   },
   "templates.agentAPIConnector.approve": {
-    "message": "Approve connection",
-    "description": "Button on the agent's proposed connection card."
-  },
-  "templates.agentAPIConnector.approvedLink": {
-    "message": "Review artifact access in Connections",
-    "description": "Link text inserted as {link} after an approved connection. 'Connections' is the page name."
+    "message": "Approve and connect",
+    "description": "Button on the agent's proposed connection card. It saves the key if needed and lets the artifact use it."
   },
   "templates.agentAPIConnector.bearer": {
     "message": "Bearer token in Authorization",
     "description": "How the key is sent, on the agent's proposed connection card. Keep 'Authorization' as is; it is a header name."
   },
-  "templates.agentAPIConnector.creates": {
-    "message": "This creates the connection in your account. The artifact cannot use it until you allow it in {connections}. Requests can read or change data within your key’s permissions.",
-    "description": "Explanation on the agent's proposed connection card. {connections} is a link to the Connections page whose text is 'Connections'."
+  "templates.agentAPIConnector.connected": {
+    "message": "Connected. {artifact} can use this connection. {link}.",
+    "description": "Outcome on the connection card after approval. {artifact} is the tool's title, in bold; {link} is a link, e.g. 'Manage in Connections'."
+  },
+  "templates.agentAPIConnector.grants": {
+    "message": "{artifact} will be able to send requests to this site with your key. They can read or change data within your key’s permissions.",
+    "description": "Explanation above the approve button on the agent's proposed connection card. {artifact} is the tool's title, in bold."
   },
   "templates.agentAPIConnector.decisionExistsContinue": {
     "message": "A decision was already made. Send its result to the agent to continue.",
@@ -424,7 +424,7 @@
     "description": "Button on the agent's proposed connection card that refuses it."
   },
   "templates.agentAPIConnector.denied": {
-    "message": "Connection declined. No key was shared.",
+    "message": "Connection declined. This artifact was not connected.",
     "description": "Outcome on the connection card after it was declined."
   },
   "templates.agentAPIConnector.disconnectedLink": {
@@ -664,8 +664,8 @@
     "description": "With Any site on, individual sites are hidden. Edit, Permissions and Only allowed sites are control names."
   },
   "templates.agentAPIConnector.heading": {
-    "message": "Review API connection",
-    "description": "Heading of the card where the person reviews an API connection the agent proposed."
+    "message": "Connect {name} to {artifact}?",
+    "description": "Heading of the card for an API connection the agent proposed. {name} is the connection's name, {artifact} the tool's title."
   },
   "templates.agentAPIConnector.intro": {
     "message": "The agent suggested this API connection. Check the destination before sharing your key.",
@@ -683,13 +683,25 @@
     "message": "Your key will be sent to",
     "description": "Label before the destination web address on the connection card; the address follows on its own line."
   },
-  "templates.agentAPIConnector.readyReview": {
-    "message": "Connection ready. {link}.",
-    "description": "Outcome on the connection card after approval. {link} is a link, e.g. 'Review artifact access in Connections'."
+  "templates.agentAPIConnector.linkLink": {
+    "message": "Link it in Connections",
+    "description": "Link text inserted as {link} when the artifact can't use an approved connection. 'Connections' is the page name."
+  },
+  "templates.agentAPIConnector.manageLink": {
+    "message": "Manage in Connections",
+    "description": "Link text inserted as {link} after the artifact was connected. 'Connections' is the page name."
+  },
+  "templates.agentAPIConnector.notLinked": {
+    "message": "{artifact} can’t use this connection yet. {link}.",
+    "description": "Outcome on the connection card when the account exists but the tool isn't linked to it. {artifact} is its title, in bold; {link} is a link."
   },
   "templates.agentAPIConnector.removedReview": {
     "message": "This connection was removed. {link}.",
     "description": "Outcome on the connection card when the connection was later removed. {link} is a link, e.g. 'Review Connections to reconnect'."
+  },
+  "templates.agentAPIConnector.savedAccount": {
+    "message": "Uses your saved connection {account}. You don’t need to enter the key again.",
+    "description": "Shown instead of the key field on the proposed connection card. {account} is the saved connection’s name, in bold."
   },
   "templates.agentAPIConnector.trust": {
     "message": "I trust {origin} with my key.",

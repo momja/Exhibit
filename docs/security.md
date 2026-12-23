@@ -1750,10 +1750,12 @@ A transaction creates the connection and decision together, preventing duplicate
 inserts, changed destinations and competing approve/decline outcomes. Failed
 RPC replies offer explicit redelivery that re-reads the saved result without
 accepting a key or repeating creation. A removed connection is reported as
-disconnected. Stop and decision admission are serialized: Stop first prevents
+disconnected. Approval also links the account to the proposing artifact and
+allows its origin, in the same transaction; the card names both first. Only this
+owner action does so: proposing never grants access. Stop and decision admission are serialized: Stop first prevents
 the domain action; a decision admitted first may commit before Stop. Stop
-expires its waiter and cannot be reversed by a late completion. Denial never creates an account or grants access. Artifact attachment
-and origin approval remain separate human actions enforced by the relay.
+expires its waiter and cannot be reversed by a late completion. Denial never
+creates an account or grants access. The relay enforces the grant and origin.
 
 Discovery directories such as integrations.sh are untrusted hints for locating
 provider documentation and schemas. They never authorize credential destinations.

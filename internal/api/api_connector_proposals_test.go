@@ -119,7 +119,16 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 			}
 			grants, err := h.router.cfg.Store.(*store.SQLiteStore).ListConnectionGrants(context.Background(), defaultOwnerID, artifact)
 			require.NoError(t, err)
-			assert.Empty(t, grants)
+			saved, err := h.router.cfg.Store.GetArtifact(context.Background(), defaultOwnerID, artifact)
+			require.NoError(t, err)
+			if approve {
+				require.Len(t, grants, 1)
+				assert.Equal(t, connections[0].ID, grants[0].ConnectionID)
+				assert.Equal(t, []string{"https://api.weather.example.com"}, saved.NetworkAllowlist)
+			} else {
+				assert.Empty(t, grants)
+				assert.Empty(t, saved.NetworkAllowlist)
+			}
 			w = doJSON(t, h.router, http.MethodGet, path, nil)
 			assert.NotContains(t, w.Body.String(), secret)
 			assert.NotContains(t, w.Body.String(), `type="password"`)
@@ -178,12 +187,88 @@ func TestAPIConnectorReconcileReadsExistingDecision(t *testing.T) {
 			if removed {
 				assert.Contains(t, w.Body.String(), "connection was removed")
 			} else {
-				assert.Contains(t, w.Body.String(), "Connection ready")
+				assert.Contains(t, w.Body.String(), "can use this connection")
 			}
 			assert.NotContains(t, w.Body.String(), "Continue")
 			connections, err := h.router.cfg.Connections.List(ctx, defaultOwnerID)
 			require.NoError(t, err)
 			assert.Len(t, connections, map[bool]int{false: 1, true: 0}[removed])
+		})
+	}
+}
+
+// An approval unlinked before the agent hears of it must not be reported as
+// usable, and the card must offer the link rather than claim success.
+func TestAPIConnectorReconcileAfterUnlink(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, events, unsubscribe := askMockAPIConnector(t, h)
+	defer unsubscribe()
+	ctx := context.Background()
+	interaction, ok := h.router.cfg.Agent.Get(defaultOwnerID, session).Interaction(requestID)
+	require.True(t, ok)
+	proposal, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID, true, "https://api.weather.example.com", "private-key", connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	require.NoError(t, h.router.cfg.Connections.Ungrant(ctx, defaultOwnerID, artifact, proposal.ConnectionID))
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+	w := doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "reconcile"})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	settles(t, events, 1)
+	w = doJSON(t, h.router, http.MethodGet, path, nil)
+	assert.Contains(t, w.Body.String(), "use this connection yet")
+	assert.Contains(t, w.Body.String(), "connection="+proposal.ConnectionID+"#connection-access")
+	assert.NotContains(t, w.Body.String(), "data-connected")
+}
+
+func TestAPIConnectorCardForSavedAccountAndConflict(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		t.Run(map[bool]string{false: "saved", true: "conflict"}[conflict], func(t *testing.T) {
+			h := newPiHarness(t)
+			enableAPIProposals(h.router)
+			ctx := context.Background()
+			header := "X-API-Key"
+			if conflict {
+				header = "X-Other-Key"
+			}
+			account, err := h.router.cfg.Connections.Create(ctx, defaultOwnerID, connectors.CreateRequest{Name: "My weather", Recipe: "api-key", Origin: "https://api.weather.example.com", Header: header, Secret: "saved-key"}, connectors.UnlimitedLimits())
+			require.NoError(t, err)
+			artifact := createArtifact(t, h.router, map[string]any{"title": "Weather", "body": counterBody})
+			if conflict {
+				_, err = h.router.cfg.Connections.Grant(ctx, defaultOwnerID, artifact, connectors.GrantRequest{ConnectionID: account.ID})
+				require.NoError(t, err)
+			}
+			session := startSessionFor(t, h.router, artifact)
+			events, unsubscribe, _ := h.router.cfg.Agent.Get(defaultOwnerID, session).Subscribe()
+			defer unsubscribe()
+			w := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "mock-propose-api-connector"})
+			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+			seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"exhibit_interaction"`) }, "API proposal")
+			var event struct {
+				RequestID string `json:"requestId"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(seen[len(seen)-1]), &event))
+			path := "/api/agent/sessions/" + session + "/interactions/" + event.RequestID
+			card := doJSON(t, h.router, http.MethodGet, path, nil).Body.String()
+			body := map[string]any{"revision": 1, "action": "approve", "trusted_origin": "https://api.weather.example.com"}
+			if conflict {
+				assert.Contains(t, card, "My weather")
+				assert.NotContains(t, card, `type="submit"`)
+				body["secret"] = "new-key"
+				w = doJSON(t, h.router, http.MethodPost, path, body)
+				assert.GreaterOrEqual(t, w.Code, 400, w.Body.String())
+			} else {
+				assert.Contains(t, card, "Uses your saved connection")
+				assert.NotContains(t, card, `type="password"`)
+				w = doJSON(t, h.router, http.MethodPost, path, body)
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				settles(t, events, 1)
+			}
+			connections, err := h.router.cfg.Connections.List(ctx, defaultOwnerID)
+			require.NoError(t, err)
+			require.Len(t, connections, 1, "a refused approval leaves no new account")
+			grants, err := h.router.cfg.Connections.Grants(ctx, defaultOwnerID, artifact)
+			require.NoError(t, err)
+			require.Len(t, grants, 1)
+			assert.Equal(t, account.ID, grants[0].Connection.ID)
 		})
 	}
 }

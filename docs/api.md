@@ -1271,8 +1271,9 @@ Strict validation returns an immutable proposal, deduplicated per destination.
 Only the owner may POST `approve` with the reviewed revision, exact
 `trusted_origin` and private `secret`, or `deny` without credential fields, to
 `/api/agent/sessions/:sessionID/interactions/:requestID`. Approval and encrypted
-connection creation commit together. Only a safe decision returns to the agent;
-artifact access remains separate. See [agent-api-connectors.md](agent-api-connectors.md).
+connection creation, the artifact grant and the origin approval commit together.
+`secret` is omitted when a saved account is reused. Only a safe decision returns
+to the agent. See [agent-api-connectors.md](agent-api-connectors.md).
 
 
 `GET /api/artifacts/:id/agent-connections` returns owner-scoped `connections`,

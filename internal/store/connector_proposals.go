@@ -12,6 +12,9 @@ import (
 )
 
 var ErrConnectionDuplicate = errors.New("a connection already exists for this credential destination")
+
+// ErrProposalNeedsKey reports an approval with no key and no saved account.
+var ErrProposalNeedsKey = errors.New("this connection needs a key")
 var ErrConnectorProposalLimit = errors.New("this artifact already has 8 pending connector proposals")
 
 // ConnectorProposalRecord contains public metadata and a durable decision,
@@ -53,6 +56,9 @@ func lockProposalArtifact(ctx context.Context, tx *sql.Tx, ownerID int64, artifa
 // transaction. Only the credential service can verify it, without database I/O.
 type ProposalCredentialVerifier func(*ConnectionRecord) error
 
+// CreateConnectorProposal returns the artifact's one proposal for a
+// destination. It is approved only while the artifact can use a saved account;
+// otherwise the owner is asked again, unless they already declined.
 func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -63,43 +69,78 @@ func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorP
 		return nil, err
 	}
 	existing, err := scanConnectorProposal(tx.QueryRowContext(ctx, `SELECT `+connectorProposalColumns+` FROM connector_proposals WHERE owner_id=? AND artifact_id=? AND origin=? AND auth=? AND header=?`, p.OwnerID, p.ArtifactID, p.Origin, p.Auth, p.Header))
-	if err == nil {
-		return existing, tx.Commit()
-	}
-	if !errors.Is(err, ErrNotFound) {
+	found := err == nil
+	if found {
+		p = existing
+	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	p.State = "pending"
-	p.ConnectionID, err = verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	account, err := verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	if err != nil {
+		// A denial stands whatever has since happened to the account.
+		if found && p.State == "denied" {
+			return p, tx.Commit()
+		}
+		return nil, err
+	}
+	linked, err := connectorProposalLinked(ctx, tx, p.OwnerID, p.ArtifactID, account, p.Origin)
 	if err != nil {
 		return nil, err
 	}
-	if p.ConnectionID != "" {
-		// Reusing an existing account adds no grant or other authority.
-		p.State = "approved"
-	} else {
-		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM connector_proposals WHERE owner_id=? AND artifact_id=? AND state='pending'`, p.OwnerID, p.ArtifactID).Scan(&count); err != nil {
-			return nil, err
+	// A removed account is reported as disconnected, never set up again.
+	removed := found && p.State == "approved" && p.ConnectionID == "" && account == ""
+	switch {
+	case linked:
+		p.State, p.ConnectionID = "approved", account
+	case found && (p.State == "denied" || removed):
+		return p, tx.Commit()
+	default:
+		if !found || p.State != "pending" {
+			var count int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM connector_proposals WHERE owner_id=? AND artifact_id=? AND state='pending'`, p.OwnerID, p.ArtifactID).Scan(&count); err != nil {
+				return nil, err
+			}
+			if count >= 8 {
+				return nil, ErrConnectorProposalLimit
+			}
 		}
-		if count >= 8 {
-			return nil, ErrConnectorProposalLimit
-		}
+		p.State, p.ConnectionID = "pending", account
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO connector_proposals(id,owner_id,artifact_id,name,origin,header,auth,reason,state,connection_id) VALUES(?,?,?,?,?,?,?,?,?,?)`, p.ID, p.OwnerID, p.ArtifactID, p.Name, p.Origin, p.Header, p.Auth, p.Reason, p.State, nullString(p.ConnectionID))
+	if found {
+		_, err = tx.ExecContext(ctx, `UPDATE connector_proposals SET state=?,connection_id=? WHERE id=?`, p.State, nullString(p.ConnectionID), p.ID)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO connector_proposals(id,owner_id,artifact_id,name,origin,header,auth,reason,state,connection_id) VALUES(?,?,?,?,?,?,?,?,?,?)`, p.ID, p.OwnerID, p.ArtifactID, p.Name, p.Origin, p.Header, p.Auth, p.Reason, p.State, nullString(p.ConnectionID))
+	}
 	if err != nil {
 		return nil, err
 	}
 	return p, tx.Commit()
 }
 
+// ConnectorProposalLinked reports whether the artifact can use the account at
+// the proposed site.
+func (s *SQLiteStore) ConnectorProposalLinked(ctx context.Context, ownerID int64, artifactID, connectionID, site string) (bool, error) {
+	return connectorProposalLinked(ctx, s.db, ownerID, artifactID, connectionID, site)
+}
+
+func connectorProposalLinked(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, ownerID int64, artifactID, connectionID, site string) (bool, error) {
+	var linked bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
+ WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=? AND (a.network_unrestricted OR EXISTS(
+   SELECT 1 FROM artifact_network_origins o WHERE o.artifact_id=a.id AND o.origin=? AND o.decision=?)))`, artifactID, connectionID, ownerID, site, DecisionAllow).Scan(&linked)
+	return linked, err
+}
+
 func (s *SQLiteStore) GetConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string) (*ConnectorProposalRecord, error) {
 	return scanConnectorProposal(s.db.QueryRowContext(ctx, `SELECT `+connectorProposalColumns+` FROM connector_proposals WHERE id=? AND owner_id=? AND artifact_id=? AND EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)`, id, ownerID, artifactID, artifactID, ownerID))
 }
 
-// ResolveConnectorProposal commits the new account and approval together.
-// Repeated decisions return the original terminal result, including denial.
-// The service must validate and seal c before calling this persistence method.
+// ResolveConnectorProposal commits the decision, and on approval the account,
+// its link to the artifact and the site permission, together. Repeated
+// decisions return the original terminal result, including denial. c is the
+// validated, sealed account to create, or nil when the owner entered no key.
 func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, c *ConnectionRecord, limit int, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -118,22 +159,18 @@ func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int6
 	}
 	p.State = "denied"
 	if approve {
-		if c == nil || c.OwnerID != ownerID || c.Kind != "native" || c.Provider != p.Auth || c.EncryptedSecret == "" {
-			return nil, errors.New("invalid connector proposal approval")
-		}
-		origins, header, err := nativeCredentialDestination(c)
-		if err != nil || len(origins) != 1 || origins[0] != p.Origin || !strings.EqualFold(header, p.Header) {
-			return nil, errors.New("connector proposal approval changed its destination")
-		}
-		p.ConnectionID, err = verify.reusableAccount(ctx, tx, ownerID, origins, header)
+		p.ConnectionID, err = verify.reusableAccount(ctx, tx, ownerID, []string{p.Origin}, p.Header)
 		if err != nil {
 			return nil, err
 		}
 		if p.ConnectionID == "" {
-			if err := createConnectionTx(ctx, tx, c, limit); err != nil {
+			if err := createProposedConnectionTx(ctx, tx, p, c, limit); err != nil {
 				return nil, err
 			}
 			p.ConnectionID = c.ID
+		}
+		if err := linkProposedConnectionTx(ctx, tx, p); err != nil {
+			return nil, err
 		}
 		p.State = "approved"
 	}
@@ -141,6 +178,35 @@ func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int6
 		return nil, err
 	}
 	return p, tx.Commit()
+}
+
+func createProposedConnectionTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecord, c *ConnectionRecord, limit int) error {
+	if c == nil {
+		return ErrProposalNeedsKey
+	}
+	if c.OwnerID != p.OwnerID || c.Kind != "native" || c.Provider != p.Auth || c.EncryptedSecret == "" {
+		return errors.New("invalid connector proposal approval")
+	}
+	origins, header, err := nativeCredentialDestination(c)
+	if err != nil || len(origins) != 1 || origins[0] != p.Origin || !strings.EqualFold(header, p.Header) {
+		return errors.New("connector proposal approval changed its destination")
+	}
+	return createConnectionTx(ctx, tx, c, limit)
+}
+
+// An existing grant is left as it is; only the proposed site is allowed.
+func linkProposedConnectionTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecord) error {
+	g := ConnectionGrantRecord{ArtifactID: p.ArtifactID, ConnectionID: p.ConnectionID, ViewerID: p.OwnerID}
+	var granted bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants WHERE artifact_id=? AND connection_id=? AND viewer_id=?)`, g.ArtifactID, g.ConnectionID, g.ViewerID).Scan(&granted); err != nil {
+		return err
+	}
+	if !granted {
+		if err := putConnectionGrantTx(ctx, tx, g, ConnectionConsent{}); err != nil {
+			return err
+		}
+	}
+	return approveConnectionOriginsTx(ctx, tx, g, []string{p.Origin})
 }
 
 // The credential destination is its origin and header. Changing a display name

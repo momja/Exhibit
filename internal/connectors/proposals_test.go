@@ -104,10 +104,11 @@ func TestAPIProposalPrivateApprovalAndDurableRetry(t *testing.T) {
 	assert.NotContains(t, rec.EncryptedSecret, key)
 	grants, err := s.cfg.Store.ListConnectionGrants(ctx, 1, "app")
 	require.NoError(t, err)
-	assert.Empty(t, grants)
+	require.Len(t, grants, 1)
+	assert.Equal(t, p.ConnectionID, grants[0].ConnectionID)
 	a, err := s.cfg.Store.GetArtifact(ctx, 1, "app")
 	require.NoError(t, err)
-	assert.Empty(t, a.NetworkAllowlist)
+	assert.Equal(t, []string{p.Spec.Origin}, a.NetworkAllowlist)
 	// A restarted service can deliver the recorded result without the key,
 	// even when the pending agent interaction has not recorded its answer yet.
 	s = New(s.cfg)
@@ -182,8 +183,21 @@ func TestAPIProposalReusesConnectionWithoutReplacingKey(t *testing.T) {
 	require.NoError(t, s.cfg.Store.PutArtifact(ctx, &store.Artifact{ID: "second", OwnerID: 1, Title: "Second", SourceBlobID: "body", Tier: store.Tier1}))
 	other, err := s.ProposeAPI(ctx, 1, "second", spec)
 	require.NoError(t, err)
-	assert.Equal(t, "approved", other.State)
+	assert.Equal(t, "pending", other.State, "another artifact asks before using the account")
 	assert.Equal(t, existing.ID, other.ConnectionID)
+	other, err = s.ResolveAPIProposal(ctx, 1, "second", other.ID, true, other.Spec.Origin, "", Limits{})
+	require.NoError(t, err, "a saved account needs no key")
+	assert.True(t, other.Linked)
+
+	// Proposing again stays approved until the person unlinks, then asks.
+	again, err := s.ProposeAPI(ctx, 1, "second", spec)
+	require.NoError(t, err)
+	assert.Equal(t, "approved", again.State)
+	require.NoError(t, s.Ungrant(ctx, 1, "second", existing.ID))
+	again, err = s.ProposeAPI(ctx, 1, "second", spec)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", again.State)
+	assert.Equal(t, other.ID, again.ID)
 	_, err = s.Create(ctx, 1, CreateRequest{Name: "Duplicate", Recipe: "bearer", Origin: p.Spec.Origin, Secret: "another-key"}, UnlimitedLimits())
 	assert.ErrorIs(t, err, store.ErrConnectionDuplicate)
 }
@@ -201,6 +215,8 @@ func TestAPIProposalRequiresVerifiedAccountForReuse(t *testing.T) {
 		require.NoError(t, s.cfg.Store.PutArtifact(ctx, &store.Artifact{ID: id, OwnerID: 1, Title: id, SourceBlobID: "body", Tier: store.Tier1}))
 	}
 	approved, err := s.ProposeAPI(ctx, 1, "approved", spec)
+	require.NoError(t, err)
+	approved, err = s.ResolveAPIProposal(ctx, 1, "approved", approved.ID, true, spec.Origin, "", Limits{})
 	require.NoError(t, err)
 	require.Equal(t, account.ID, approved.ConnectionID)
 	row, err := s.cfg.Store.GetConnection(ctx, 1, account.ID)
@@ -244,7 +260,7 @@ func TestAPIProposalAndCreateIgnoreUnrelatedMalformedPolicy(t *testing.T) {
 	require.NoError(t, err)
 	p, err := s.ProposeAPI(ctx, 1, "app", spec)
 	require.NoError(t, err)
-	require.Equal(t, "approved", p.State)
+	require.Equal(t, "pending", p.State)
 	require.Equal(t, good.ID, p.ConnectionID)
 	spec.Origin = "https://another.weather.com"
 	p, err = s.ProposeAPI(ctx, 1, "app", spec)

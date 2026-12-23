@@ -2,6 +2,7 @@ package connectors
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -31,6 +32,9 @@ type APIProposal struct {
 	Spec         APIProposalSpec `json:"spec"`
 	State        string          `json:"state"`
 	ConnectionID string          `json:"connection_id,omitempty"`
+	// Linked is whether the artifact can use the account now. It is for the
+	// owner's card; the agent reads only State.
+	Linked bool `json:"-"`
 }
 
 // ValidateAPIProposal checks a secret-free destination without contacting it.
@@ -135,7 +139,11 @@ func (s *Service) apiProposal(ctx context.Context, p *store.ConnectorProposalRec
 			return nil, ErrNeedsReconnect
 		}
 	}
-	return &APIProposal{ID: p.ID, ArtifactID: p.ArtifactID, State: state, ConnectionID: p.ConnectionID,
+	linked, err := s.cfg.Store.ConnectorProposalLinked(ctx, p.OwnerID, p.ArtifactID, p.ConnectionID, p.Origin)
+	if err != nil {
+		return nil, err
+	}
+	return &APIProposal{ID: p.ID, ArtifactID: p.ArtifactID, State: state, ConnectionID: p.ConnectionID, Linked: linked,
 		Spec: APIProposalSpec{Name: p.Name, Origin: p.Origin, Header: p.Header, Auth: p.Auth, Reason: p.Reason}}, nil
 }
 
@@ -173,9 +181,10 @@ func (s *Service) GetAPIProposal(ctx context.Context, ownerID int64, artifactID,
 }
 
 // ResolveAPIProposal accepts credentials only from the trusted app approval
-// handler. An exact origin echo records the person's explicit trust decision;
-// approval never accepts changes to the stored proposal or grants an artifact
-// access to the resulting account.
+// handler. An exact origin echo records the person's explicit trust decision.
+// Approval links the account to the proposing artifact and allows its site; it
+// never accepts changes to the stored proposal. The secret is empty when the
+// person approves a saved account.
 func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, trustedOrigin, secret string, limits Limits) (*APIProposal, error) {
 	p, err := s.GetAPIProposal(ctx, ownerID, artifactID, id)
 	if err != nil {
@@ -193,27 +202,37 @@ func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifac
 		if trustedOrigin != spec.Origin {
 			return nil, fmt.Errorf("%w: explicitly trust the exact destination origin before saving the key", ErrInvalid)
 		}
-		if strings.TrimSpace(secret) == "" || len(secret) > 16384 || !utf8.ValidString(secret) || strings.ContainsFunc(secret, unicode.IsControl) {
-			return nil, fmt.Errorf("%w: enter a credential with a valid format", ErrInvalid)
-		}
-		// Agent proposals cannot override a recognized key's destination. A
-		// mismatched key can still be set up through the normal advanced form,
-		// which has its own explicit mismatch warning and confirmation.
-		if err := credentialDestinationCheck(secret, []string{spec.Origin}, false); err != nil {
-			return nil, err
-		}
-		r := recipe{Origins: []string{spec.Origin}, Header: spec.Header, Sensitivity: "personal"}
-		if spec.Auth == "bearer" {
-			r.Scheme = "Bearer "
-		}
-		c, err = s.newConnection(ownerID, spec.Name, spec.Auth, "native", r, credential{Value: secret})
-		if err != nil {
-			return nil, err
+		if secret != "" {
+			c, err = s.proposedAccount(ownerID, spec, secret)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	resolved, err := s.cfg.Store.ResolveConnectorProposal(ctx, ownerID, artifactID, id, approve, c, limits.Native, s.verifyProposalCredential)
+	if errors.Is(err, store.ErrProposalNeedsKey) {
+		return nil, fmt.Errorf("%w: enter a credential with a valid format", ErrInvalid)
+	}
 	if err != nil {
 		return nil, err
 	}
 	return s.apiProposal(ctx, resolved)
+}
+
+// proposedAccount validates and seals the key the person entered.
+func (s *Service) proposedAccount(ownerID int64, spec APIProposalSpec, secret string) (*store.ConnectionRecord, error) {
+	if strings.TrimSpace(secret) == "" || len(secret) > 16384 || !utf8.ValidString(secret) || strings.ContainsFunc(secret, unicode.IsControl) {
+		return nil, fmt.Errorf("%w: enter a credential with a valid format", ErrInvalid)
+	}
+	// Agent proposals cannot override a recognized key's destination. A
+	// mismatched key can still be set up through the normal advanced form,
+	// which has its own explicit mismatch warning and confirmation.
+	if err := credentialDestinationCheck(secret, []string{spec.Origin}, false); err != nil {
+		return nil, err
+	}
+	r := recipe{Origins: []string{spec.Origin}, Header: spec.Header, Sensitivity: "personal"}
+	if spec.Auth == "bearer" {
+		r.Scheme = "Bearer "
+	}
+	return s.newConnection(ownerID, spec.Name, spec.Auth, "native", r, credential{Value: secret})
 }
