@@ -223,6 +223,53 @@ test('origin button changes immediately update the saved status', async () => {
   assert.equal(page.api.calls.length, 0, 'button changes are still local until Save');
 });
 
+for (const failure of ['timeout', 'disconnect']) {
+  test(`a site removed during a save survives a ${failure} and retry`, async () => {
+    const site = 'https://draft.example';
+    let fail;
+    const pending = new Promise((resolve, reject) => {
+      fail = () => failure === 'timeout'
+        ? resolve({ok: false, status: 504, json: async () => ({})})
+        : reject(new Error('Lost response'));
+    });
+    const saved = {ok: true, json: async () => ({artifact: {network_allowlist: []}})};
+    const page = await loadEdit({blocked: [], responses: [pending, saved, saved]});
+    page.byId('al-add-input').value = site;
+    await page.byId('al-add-btn').click();
+    const saving = page.context.saveEditorChanges();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(JSON.parse(page.api.calls[0].body).network_allowlist, [site]);
+
+    await page.clickRow('remove', site);
+    fail();
+    assert.equal(await saving, false);
+    assert.equal(page.context.artifactDirty(), true, 'the lost save may have granted this site');
+    page.byId('title').value = 'New title';
+    assert.equal(await page.context.saveEditorChanges(), true);
+    assert.deepEqual(JSON.parse(page.api.calls[1].body).network_allowlist, []);
+    assert.equal(page.context.artifactDirty(), false);
+    page.byId('title').value = 'Another title';
+    assert.equal(await page.context.saveEditorChanges(), true);
+    assert.equal('network_allowlist' in JSON.parse(page.api.calls[2].body), false);
+  });
+}
+
+test('a rejected site edit does not overwrite newer approvals on a later title save', async () => {
+  const page = await loadEdit({blocked: [], responses: [
+    {ok: false, status: 400, json: async () => ({error: 'Invalid origin'})},
+    {ok: true, json: async () => ({artifact: {network_allowlist: ['https://approved.example']}})},
+  ]});
+  page.byId('al-add-input').value = 'bad site';
+  await page.byId('al-add-btn').click();
+  assert.equal(await page.context.saveEditorChanges(), false);
+  await page.clickRow('remove', 'bad site');
+  assert.equal(page.context.artifactDirty(), false);
+  page.byId('title').value = 'New title';
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal('network_allowlist' in JSON.parse(page.api.calls[1].body), false);
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://approved.example']);
+});
+
 test('a permission edit made while source saves remains unsaved', async () => {
   let finish;
   const response = new Promise(resolve => {finish = resolve;});

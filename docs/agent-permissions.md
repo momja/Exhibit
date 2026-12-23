@@ -108,15 +108,20 @@ Stopping after a save leaves the owner's decision in place and the card
 records the save. A permission alone never reloads the preview. Server
 requests check consent live. After allowing a site, save any unfinished
 edits and use **Reload artifact** to apply the updated document policy.
+If Modify edits the source and asks for permission in the same turn, the
+old preview keeps its existing access. The new preview starts with the
+owner’s current browser permissions.
 
 ## Compatibility
 
 Owner create and PATCH, including an explicit empty allowlist or false
 approval to revoke access, keep their existing semantics. Edit sends only
-the capability controls the owner touched and sends the allowlist only
-when it changed. Saving a title in an older tab preserves a newer Modify
-approval. When the save returns, the editor refreshes untouched controls
-and keeps edits made while the save was pending.
+the capability controls the owner touched. Saving a title in an older
+tab preserves a newer Modify approval. When the save returns, the editor
+refreshes untouched controls and keeps edits made while the save was
+pending. Edit sends the allowlist when it changed or an earlier site
+save remains unconfirmed. If a reply is lost, removing the last site
+still leaves an explicit empty list to save.
 
 Library and OAuth grants retain the [MCP source and setup contract](api.md#agent-grants-and-mcp),
 including URL ingest and setup proposals. A Pi session can save source and

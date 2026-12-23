@@ -220,6 +220,9 @@ func decide(messages []chatMessage) turnPlan {
 	if last.Role == "tool" {
 		name := toolNameFor(messages, last.ToolCallID)
 		result, _ := textOf(last.Content)
+		if plan, ok := permissionEditDemo(lastUserText, name); ok {
+			return plan
+		}
 		switch name {
 		case "get_permissions":
 			if request := permissionDemo(lastUserText); request != nil {

@@ -691,7 +691,7 @@ function refreshArtifact(offer) {
     (offer ? offer === stateReloadOffer && !pendingStateDocumentCheck : !stateWriteBlocked);
   if (stateRefusalUnplaced) checkStateDocument();
   else if (!canReplace()) return Promise.resolve('failed');
-  return refreshPreview(liveArtifactFrame(), ID, canReplace);
+  return refreshPreview(liveArtifactFrame(), ID, canReplace, applyBrowserApprovals);
 }
 
 // The state banner, network approvals and URL imports use the same refresh
@@ -999,16 +999,22 @@ document.addEventListener('exhibit:permission-saved', async event => {
     return;
   }
   const frame = liveArtifactFrame();
+  const generation = previewGeneration;
   const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID), { cache: 'no-store' }).catch(() => null);
   const current = response?.ok && await response.json().catch(() => null);
-  if (!current || !frame?.isConnected || frame.dataset.sourceRevision !== current.source_revision) return;
+  if (!current || !frame?.isConnected || !currentPreviewRequest({ frame, generation })) return;
+  if (frame.dataset.sourceRevision !== current.source_revision) return;
+  applyBrowserApprovals(current);
+});
+
+function applyBrowserApprovals(current) {
   downloadsApproved = current.downloads_approved === true;
   clipboardApproved = current.clipboard_approved === true;
   linksApproved = current.links_approved === true;
   cameraApproved = current.camera_approved === true;
   microphoneApproved = current.microphone_approved === true;
   geolocationApproved = current.geolocation_approved === true;
-});
+}
 
 // Shared capability-bridge approval: persists a first-use grant server-side
 // via PATCH (the single write path). Downloads and clipboard both ride this.

@@ -253,6 +253,9 @@ originLists.addEventListener('htmx:config:request', function(e) {
 // block rows alone — so Save deletes these through the per-origin route.
 // Collected here and applied there, like every other edit on this page.
 let forgotten = [];
+// A site PATCH can commit even if its reply never arrives. In that case
+// a removal back to the original list is still a decision to send.
+let allowlistUnconfirmed = false;
 originLists.addEventListener('click', function(e) {
   const btn = e.target.closest('button[data-action]');
   if (!btn) return;
@@ -332,7 +335,8 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return approvalControls.some(control => control.edits > 0) || networkUnrestrictedDirty || agentStatePrivateDirty ||
+  return allowlistUnconfirmed || approvalControls.some(control => control.edits > 0) ||
+    networkUnrestrictedDirty || agentStatePrivateDirty ||
     pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 ||
     title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
@@ -349,13 +353,30 @@ function discardArtifact() {
   artifactLook = draft.artifactLook || '';
   renderNetworkMode();
   renderPresentationPanel();
-  networkUnrestrictedDirty = agentStatePrivateDirty = false;
+  allowlistUnconfirmed = networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
   document.getElementById('scan-result').style.display = 'none';
   widgetPanel?.discard();
   renderSecurityPanel();
+}
+
+async function patchArtifactDraft(payload) {
+  const writesSites = 'network_allowlist' in payload;
+  const pending = allowlistUnconfirmed;
+  if (writesSites) allowlistUnconfirmed = true;
+  const response = await apiFetch('/api/artifacts/' + ID, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+  if (writesSites) {
+    // Validation and revision failures did not save this attempt. They
+    // cannot resolve an earlier request whose outcome is still unknown.
+    if (response.ok) allowlistUnconfirmed = false;
+    else if (response.status === 400 || response.status === 409) allowlistUnconfirmed = pending;
+  }
+  return response;
 }
 
 async function save() {
@@ -373,7 +394,7 @@ async function save() {
     body,
     expected_source_revision: document.getElementById('body').dataset.revision,
   };
-  if (!sameAllowlist(submitted.allowlist, savedArtifact.allowlist)) {
+  if (allowlistUnconfirmed || !sameAllowlist(submitted.allowlist, savedArtifact.allowlist)) {
     payload.network_allowlist = submitted.allowlist;
   }
   const submittedEdits = new Map();
@@ -393,10 +414,7 @@ async function save() {
       delete payload.expected_source_revision;
     }
   }
-  const resp = await apiFetch('/api/artifacts/' + ID, {
-    method: 'PATCH',
-    body: JSON.stringify(payload)
-  });
+  const resp = await patchArtifactDraft(payload);
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     status.textContent = resp.status === 409
@@ -536,10 +554,7 @@ async function approveOrigins() {
   // body's footprint doesn't happen to reference.
   const merged = Array.from(new Set([...allowlist, ...selected]));
   const previousAllowlist = [...allowlist];
-  const r = await apiFetch('/api/artifacts/' + ID, {
-    method: 'PATCH',
-    body: JSON.stringify({network_allowlist: merged})
-  });
+  const r = await patchArtifactDraft({network_allowlist: merged});
   if (!r.ok) { status.textContent = msg("edit.couldnTUpdateAllowedSites"); return; }
   applySavedAllowlist(previousAllowlist, merged);
   savedArtifact.allowlist = [...merged];

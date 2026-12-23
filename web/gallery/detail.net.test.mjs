@@ -41,6 +41,7 @@ async function loadDetail({ readOnly = false, responses = [], headline = "", pro
     linksApproved: false,
     cameraApproved: false,
     microphoneApproved: false,
+    geolocationApproved: false,
     apiFetch: api.apiFetch,
     apiStateFetch: api.apiStateFetch,
     // The runtime prompt fires exhibit:capabilities-changed on Allow so htmx
@@ -464,6 +465,41 @@ test("a runtime decision belongs to the document that raised the prompt", async 
   assert.deepEqual(capabilitiesChanged, []);
   await byId("net-once").click();
   assert.equal(byId("net-modal").open, false);
+});
+
+test("the owner’s browser permissions change only when the matching preview replaces the old one", async () => {
+  const approvals = {
+    downloads_approved: true, clipboard_approved: true, links_approved: true,
+    camera_approved: true, microphone_approved: true, geolocation_approved: true
+  };
+  const page = await loadDetail({ responses: [{
+    ok: true, json: async () => ({ ...approvals, source_revision: "new-source" })
+  }] });
+  const { preview } = mockPreview(page);
+  const { document, context } = page;
+  const check = expected => {
+    for (const field of Object.keys(approvals)) {
+      assert.equal(context[field.replace("_approved", "Approved")], expected, field);
+    }
+  };
+  const refresh = async () => {
+    const request = { kind: "source" };
+    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: request });
+    return request.response;
+  };
+  await document.dispatchEvent(new CustomEvent("exhibit:permission-saved", { detail: { permission: "clipboard" } }));
+  check(false);
+  preview.approvals = approvals;
+  const url = preview.url;
+  preview.url = "https://another.test/preview";
+  assert.equal(await refresh(), "new-tab-required");
+  check(false);
+  preview.url = url;
+  assert.equal(await refresh(), "requested");
+  check(true);
+  preview.approvals = Object.fromEntries(Object.keys(approvals).map(field => [field, false]));
+  assert.equal(await refresh(), "requested");
+  check(false);
 });
 
 test("Modify leaves the live preview intact after consent, reconciliation and withdrawal", async () => {

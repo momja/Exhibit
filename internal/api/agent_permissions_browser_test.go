@@ -218,6 +218,74 @@ func submitPermissionPrompt(page connectionBrowser, prompt, kind string) {
 			document.querySelector('form[data-permission="%s"]')?.closest('[data-interaction-id]') === document.activeElement`, kind), chromedp.WithPollingTimeout(35*time.Second)))
 }
 
+// The owner can approve the saved version before the preview switches to it.
+// The old frame must not receive that grant. The new one must see it on first use.
+func TestModifyPermissionAfterEditBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	id := createArtifact(t, ro, map[string]any{
+		"title": "Shopping list",
+		"body": `<!doctype html><title>Shopping list</title>
+			<style>body{padding:7rem 8%;background:#fff7e8;color:#34452b;font:18px system-ui}h1{font:600 2em Georgia}
+			button{font:inherit;border:0;padding:.6em 1em;border-radius:.5em;background:#34452b;color:white}</style>
+			<h1>Shopping list</h1><ul><li>Two lemons</li></ul><!-- copy -->`,
+	})
+	app := serveInferenceBrowser(t, ro, 0)
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx := browserTab(t, browser)
+	page := connectionBrowser{t, ctx}
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	page.run(chromedp.Evaluate[chromedp.Void](`(() => {
+		window.copies = [];
+		Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => copies.push(text)}});
+		window.originalRevision = document.querySelector('#live-artifact-frame').dataset.sourceRevision;
+		document.addEventListener('exhibit:preview-reloaded', () => {
+			window.loadedRevision = document.querySelector('#live-artifact-frame').dataset.sourceRevision;
+		});
+	})()`))
+	submitPermissionPrompt(page, "Add a button to copy the shopping list.", "clipboard")
+	// Hold preview renewal until the permission read has completed. This
+	// fixes the response order without replacing either server response.
+	page.run(chromedp.Evaluate[chromedp.Void](`(() => {
+		const fetch = window.apiFetch;
+		const artifact = '/api/artifacts/' + ID;
+		const gate = new Promise(resolve => { window.releasePreview = resolve; });
+		window.apiFetch = async (path, options) => {
+			if (path === artifact + '/preview') await gate;
+			const response = await fetch(path, options);
+			if (path === artifact && response.ok) {
+				const json = response.json.bind(response);
+				response.json = async () => {
+					const data = await json();
+					window.approvalRead = data.clipboard_approved && data.source_revision !== originalRevision;
+					return data;
+				};
+			}
+			return response;
+		};
+	})()`))
+	page.run(chromedp.Focus(chromedp.CSS(`form[data-permission="clipboard"] button[value="allow"]`)), chromedp.KeyEvent(kb.Enter))
+	page.wait(`window.approvalRead === true`)
+	page.wait(`clipboardApproved === false`)
+	page.run(chromedp.Evaluate[chromedp.Void](`releasePreview()`))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' &&
+		window.loadedRevision && loadedRevision !== originalRevision && !document.activeViewTransition &&
+		document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+	frames, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSS("#live-artifact-frame"), chromedp.AtLeast(1)))
+	require.NoError(t, err)
+	inFrame := chromedp.WithPollingInFrame(frames[0])
+	page.run(chromedp.Poll[chromedp.Void](`document.querySelector('#copy') && (document.querySelector('#copy').click(), true)`, inFrame))
+	page.wait(`copies.length || document.querySelector('#clip-modal').open`)
+	got, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`copies`))
+	require.NoError(t, err)
+	require.Equal(t, []string{"Two lemons"}, got, "new preview must use the approval without another prompt")
+	page.run(chromedp.Poll[chromedp.Void](`document.querySelector('#copy').textContent === 'Copied'`, inFrame))
+	page.wait(`!document.querySelector('#clip-modal').open && !document.activeViewTransition`)
+	page.capture("permission-after-edit", 390)
+}
+
 // A permission changes policy, not the user's draft. Exercise an actual
 // request through the still-running frame and a local TLS fixture.
 func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {

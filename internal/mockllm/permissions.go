@@ -2,6 +2,28 @@ package mockllm
 
 import "strings"
 
+// A single turn can save new source and then ask for the access it needs.
+func permissionEditDemo(userText, lastTool string) (turnPlan, bool) {
+	if strings.TrimSpace(userText) != "Add a button to copy the shopping list." {
+		return turnPlan{}, false
+	}
+	switch lastTool {
+	case "get_artifact":
+		const button = `<button id="copy">Copy list</button><script>
+			const button = document.getElementById('copy');
+			button.onclick = async () => {
+				await navigator.clipboard.writeText(document.querySelector('li').textContent);
+				button.textContent = 'Copied';
+			};
+		</script>`
+		edits := []map[string]string{{"oldText": "<!-- copy -->", "newText": button}}
+		return turnPlan{kind: "tool", toolName: "edit_artifact", toolArgs: map[string]any{"edits": edits}}, true
+	case "edit_artifact":
+		return turnPlan{kind: "tool", toolName: "request_permission", toolArgs: permissionDemo("Let me copy the shopping list.")}, true
+	}
+	return turnPlan{}, false
+}
+
 // Exercise the real inspection and owner interaction tools in a predictable
 // order, even when a prepared source read precedes the first model request.
 func permissionDemo(userText string) map[string]any {
