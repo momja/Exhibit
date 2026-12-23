@@ -41,6 +41,6 @@ func Open(t testing.TB) (*store.SQLiteStore, string) {
 	require.NoError(t, os.WriteFile(path, schema, 0o600))
 	st, err := store.OpenSQLite(path)
 	require.NoError(t, err)
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	return st, path
 }
