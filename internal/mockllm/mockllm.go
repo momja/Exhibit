@@ -73,6 +73,7 @@ type toolCall struct {
 type chatRequest struct {
 	Model    string        `json:"model"`
 	Messages []chatMessage `json:"messages"`
+	Stream   bool          `json:"stream"`
 }
 
 // textOf flattens a message content (string or part array) to plain text and

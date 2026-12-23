@@ -2939,10 +2939,14 @@ const widgetHealthScript = `<script>
 // authenticated but is not, so their render carries the picker without the
 // capture branch.
 //
-// It explicitly distinguishes an attributed public share from an app-hosted
-// frame. Public shares inline the owner's saved state but have no authenticated
-// viewer/host to persist through or answer capabilities.
-// Native unsupported APIs reject under browser policy; no host reply is awaited.
+// publicShare marks a share document or widget. It inlines the owner's saved
+// state but has no authenticated viewer or Exhibit page to persist through, so
+// it leaves out the AI, action, artifact bar and Modify capture scripts.
+//
+// noHost marks an attributed share, which has no host to answer capability
+// requests at all. It also leaves out the bridges and the element picker, and
+// native unsupported APIs reject under browser policy instead of awaiting a
+// reply.
 func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, actionBridge, artifactChannel string, versionSeq ...int) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {

@@ -1595,6 +1595,7 @@ func (s *Session) handleLine(line []byte) {
 	var probe struct {
 		Type       string `json:"type"`
 		ID         string `json:"id"`
+		ToolName   string `json:"toolName"`
 		ToolCallID string `json:"toolCallId"`
 		IsError    bool   `json:"isError"`
 		// Usage, Message and Result are raw, and that is load-bearing. This
