@@ -204,6 +204,7 @@ import { msg } from './messages.js';
   // value first would 409 against the old expected value and invent
   // a conflict with ourselves. No GET, no second mechanism.
   async function settleUnknownWrites() {
+    let settled = 0;
     for (const entry of entries) {
       const unknown = entry.unknownWrite;
       if (!unknown) continue;
@@ -214,9 +215,11 @@ import { msg } from './messages.js';
       if (resp.status === 409) throw new Error(msg('state.conflictSave'));
       if (!resp.ok) throw unknown.kind === 'delete' ? new Error(msg('state.deleteError', { key: entry.key })) : saveKeyError(entry.key);
       entry.unknownWrite = null;
+      settled++;
       if (unknown.kind === 'delete') { entry.raw = null; entry.saved = null; }
       else { entry.raw = unknown.value; entry.saved = unknown.value; }
     }
+    return settled;
   }
 
   function isChanged(entry) {
@@ -1014,10 +1017,13 @@ import { msg } from './messages.js';
       // Settle unanswered writes from earlier attempts first (see
       // settleUnknownWrites), then judge what is still to send
       // against the bases that settle establishes.
-      await settleUnknownWrites();
+      const settled = await settleUnknownWrites();
       const doomed = entries.filter(e => e.deleted && e.saved !== null);
       const changed = entries.filter(e => !e.deleted && isChanged(e));
-      if (!doomed.length && !changed.length) { setStatus(msg('state.saved')); return true; }
+      if (!doomed.length && !changed.length) {
+        setStatus(settled ? msg('state.saved') : msg('state.nothingToSave'));
+        return true;
+      }
       // Deletes first: a key removed and re-added in one session must end up
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
