@@ -22,7 +22,9 @@ export async function readMutationResponse(response, validate) {
   }
   const serverError = typeof data?.error === 'string' && data.error ? data.error : null;
   const marked = typeof response.headers?.get === 'function' && response.headers.get('x-exhibit-error');
-  const reason = response.status >= 500 && !marked ? null : serverError || response.statusText || null;
+  const reason = response.status >= 500
+    ? (marked && serverError ? serverError : null)
+    : serverError || response.statusText || null;
   if (response.status === 401) return { kind: 'signed-out', data, reason };
   if (response.status === 409 || response.status >= 500) return { kind: 'unsettled', data, reason };
   return { kind: 'refused', data, reason };
