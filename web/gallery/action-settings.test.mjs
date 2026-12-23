@@ -354,6 +354,51 @@ test('one submission at a time: a second press during the refresh wait does not 
   assert.equal(calls, 1, 'exactly one PUT');
 });
 
+test('a failed refresh with no Actions section reports nothing at all', async () => {
+  const { controller, session } = await setup();
+  controller.hasSummaryTarget = false;
+  controller.hasRetryTarget = false;
+  controller.hasStatusTarget = false;
+  controller.onRefreshFailed(null);
+  assert.equal(controller.refreshIssue, null, 'no report is kept for a section that is not there');
+  assert.equal(session.editorSaveStatus().issue, '', 'no header issue promises a Retry that does not exist');
+});
+
+test('a successful empty refresh clears an earlier refresh report', async () => {
+  const { controller, session, element } = await setup();
+  controller.onRefreshFailed(null);
+  assert.match(session.editorSaveStatus().issue, /Couldn't refresh Actions/);
+  controller.hasSummaryTarget = false;
+  element._listeners['htmx:after:swap'][0]({});
+  assert.equal(controller.refreshIssue, null);
+  assert.equal(session.editorSaveStatus().issue, '', 'the empty successful refresh spends the report');
+});
+
+test('a refresh bringing changed code drops ticked choices but keeps removals', async () => {
+  const { controller, modify, grants, pending, dropped, status, summary } = await setup();
+  // Pending: Modify ticked on, g2 ticked on, g1 ticked off (a removal).
+  modify.checked = true;
+  grants[1].checked = true;
+  grants[0].checked = false;
+  controller.syncPending();
+  assert.equal(JSON.stringify([...controller.pending.entries()].sort()), JSON.stringify([['grant:g1', false], ['grant:g2', true], ['modify', true]]));
+  controller.setStatus('Agent access changed elsewhere. Review the latest choices before saving.', 'stale');
+  // The refresh brings the same confirmed choices but a new source revision.
+  summary.dataset.source = 'rev2';
+  modify.checked = false;
+  grants[0].checked = true;
+  grants[1].checked = false;
+  controller.summaryTargetConnected(summary);
+  assert.equal(modify.checked, false, 'the ticked Modify choice is dropped, not reapplied over new code');
+  assert.equal(grants[1].checked, false, 'the ticked grant is dropped');
+  assert.equal(grants[0].checked, false, 'the pending removal is kept and reapplied');
+  assert.equal(JSON.stringify([...controller.pending.entries()]), JSON.stringify([['grant:g1', false]]));
+  assert.equal(pending.hidden, false, 'the kept removal is still pending');
+  assert.match(dropped.textContent, /because the artifact's code changed/, 'the drop is said as a code change');
+  assert.equal(dropped.hidden, false);
+  assert.equal(status.textContent, '', 'the access-changed-elsewhere stale line is spent');
+});
+
 test('a refresh landing the wanted choices makes the shared Save clean, not pending', async () => {
   const { controller, modify, summary, session } = await setup();
   modify.checked = true;

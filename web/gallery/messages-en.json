@@ -2753,6 +2753,10 @@
     "message": "Your unapplied access choices were removed because the actions changed.",
     "description": "In the App actions panel of artifact settings. Shown once when ticked access choices belonged to actions or grants that a refresh no longer offers, including when the Actions section itself has vanished."
   },
+  "actionSettings.codeChangedChoicesDropped": {
+    "message": "Your unapplied access choices were removed because the artifact's code changed.",
+    "description": "In the App actions panel of artifact settings. Shown once when a refresh brings a changed artifact source and ticked (granting) access choices made against the old code are dropped; choices that remove access are kept."
+  },
   "actionSettings.grantGone": {
     "message": "An agent is no longer available. Its access choice was removed.",
     "description": "On the artifact settings page in the Actions section, beside its heading, when one agent the owner had ticked is no longer offered after a refresh."

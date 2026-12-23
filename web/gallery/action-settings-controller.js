@@ -46,7 +46,10 @@ export default class extends Controller {
       if (active && this.element.contains(active)) this.starter = this.snapshotStarter(active);
     });
     listen('htmx:after:swap', () => {
-      if (!this.hasSummaryTarget) this.releasePendingLock();
+      if (!this.hasSummaryTarget) {
+        this.releasePendingLock();
+        this.clearRefreshReport();
+      }
       this.unresolved = null;
       if (this.hasSummaryTarget || !this.pending?.size) return;
       this.pending.clear();
@@ -165,9 +168,25 @@ export default class extends Controller {
     if (this.status?.kind === 'unsaved' && !hasEditorChanges('actions-panel')) this.setStatus('');
   }
 
+  // A refresh report is spent by any successful refresh, empty or not.
+  clearRefreshReport() {
+    this.refreshIssue = null;
+    this.refreshInHeader = false;
+    this.refreshDismiss?.();
+    this.refreshDismiss = null;
+    clearSaveIssue('actions-refresh');
+    if (this.status?.kind === 'refresh-failed') this.setStatus('');
+  }
+
   onRefreshFailed(context = this.refreshContext) {
     this.refreshContext = context;
     this.releasePendingLock();
+    // With no Actions section there is no Retry to offer, so a failed
+    // refresh of the empty panel is not reported at all.
+    if (!this.hasSummaryTarget) {
+      this.clearRefreshReport();
+      return;
+    }
     const message = context === 'approved' ? msg('actionSettings.refreshFailedApproved')
       : context === 'paused' ? msg('actionSettings.refreshFailedPaused')
       : context === 'saved' ? msg('actionSettings.refreshFailedSaved')
@@ -324,6 +343,9 @@ export default class extends Controller {
   summaryTargetConnected(summary) {
     const starter = this.starter;
     this.starter = null;
+    const previousSource = this.summarySource;
+    this.summarySource = summary.dataset?.source;
+    const codeChanged = previousSource !== undefined && previousSource !== this.summarySource;
     const refreshIssueMessage = this.refreshIssue;
     this.refreshContext = null;
     this.refreshIssue = null;
@@ -346,6 +368,7 @@ export default class extends Controller {
 // reapplied to its own control, settled or dropped with notice.
     this.serverChoices = this.domChoices();
     const dropped = [];
+    const codeDropped = [];
     for (const [key, wanted] of [...this.pending]) {
       const control = this.controlFor(key);
       if (!control) {
@@ -354,17 +377,28 @@ export default class extends Controller {
         continue;
       }
       if (this.serverChoices.get(key) === wanted) this.pending.delete(key);
+      // Changed code was never reviewed for these ticks: granting
+      // choices drop, while a removal (narrowing) is safe to keep.
+      else if (codeChanged && wanted === true) {
+        this.pending.delete(key);
+        dropped.push(key);
+        codeDropped.push(key);
+      }
       else control.checked = wanted;
     }
     this.applyPending();
-    if (this.status?.kind === 'stale') this.setStatus(this.status.message, 'stale');
+    if (this.status?.kind === 'stale') {
+      if (codeChanged) this.setStatus('');
+      else this.setStatus(this.status.message, 'stale');
+    }
     else if (this.status?.kind !== 'confirmation') this.status = null;
     if (summary.dataset.approval) {
       document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
     }
     if (dropped.length) {
-      this.announceDropped(dropped.every(key => key !== 'modify')
-        ? msg('actionSettings.grantGone') : msg('actionSettings.choicesDropped'));
+      this.announceDropped(codeDropped.length ? msg('actionSettings.codeChangedChoicesDropped')
+        : dropped.every(key => key !== 'modify')
+          ? msg('actionSettings.grantGone') : msg('actionSettings.choicesDropped'));
       // Focus may have vanished with the choice: land on the heading.
       if (!confirmation && (!document.activeElement || document.activeElement === document.body)) {
         const heading = this.element.closest('section')?.querySelector('h2');
