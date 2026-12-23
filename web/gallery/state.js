@@ -28,7 +28,7 @@ import { waitForStateOperation, withStateOperation } from './state-operations.js
 import { announceEditorNotice, clearEditorNotice, clearSaveIssue, registerEditorSection, editorChanged, waitForPolicyRefresh } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
-import { reconcileUnknown } from './unknown-outcome.js';
+import { createWriteRecovery } from './unknown-outcome.js';
 
 (function () {
   const panel = document.getElementById('state-panel');
@@ -174,6 +174,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
   function signedOutError() {
     const error = new Error(msg('editorSession.signedOut'));
     error.standalone = true;
+    error.status = 401;
     return error;
   }
 
@@ -185,16 +186,33 @@ import { reconcileUnknown } from './unknown-outcome.js';
     return error;
   }
 
-  // A write whose answer never arrived, remembered on its entry:
-  // {kind, value, expectedRaw, writeId} — value is what the lost PUT
-  // carried, expectedRaw the confirmed base it was sent against.
-  // Until one read decides it, the entry is unsaved work whenever
-  // the screen differs from EITHER: putting the old text back (or
-  // undoing a lost delete) is not Saved while the server may hold it.
+  // Unsettled writes are owned by the recovery module: it decides each
+  // entry's lost PUT/DELETE against one bounded read and installs what
+  // the read confirms into raw/saved before the next write. Settling
+  // also renews the entry's write identity, so no old receipt proves
+  // a later value.
+  const writes = createWriteRecovery({
+    read: () => readState(10000),
+    decode: (data, keys) => {
+      const values = {};
+      for (const key of keys) values[key] = Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
+      return { values };
+    },
+    adopt: (key, serverValue, { outcome }) => {
+      const entry = entries.find(e => e.key === key);
+      if (!entry) return;
+      delete entry.writeFor;
+      delete entry.writeId;
+      if (outcome === 'landed') entry.raw = entry.saved = serverValue;
+    },
+  });
+
+  // Until one read decides an unsettled write, the entry is unsaved
+  // work whenever the screen differs from EITHER its base or its
+  // submitted value: putting the old text back (or undoing a lost
+  // delete) is not Saved while the server may hold the write.
   function unknownUnsaved(entry) {
-    if (!entry.unknownWrite) return false;
-    if (entry.unknownWrite.kind === 'delete') return !entry.deleted;
-    return serialize(entry) !== entry.unknownWrite.value;
+    return writes.isDirty(entry.key, entry.deleted ? null : serialize(entry));
   }
 
   function conflictError() {
@@ -210,13 +228,9 @@ import { reconcileUnknown } from './unknown-outcome.js';
     return error;
   }
 
-  // Decide each unanswered write against ONE read (rules 2+3):
-  // server == submitted landed (it becomes the base), == base never
-  // arrived (base stands), else conflict — the record stays so every
-  // later Save refuses again, and nothing is written. No lost write
-  // is ever resent: its receipt cannot say what the server holds now.
-  // One read of the whole state map; failure is the unreachable
-  // report (a transport TypeError propagates and maps the same way).
+  // One whole-map read with the bound the caller asks for; the
+  // recovery module asks for 10s. A 401 is the signed-out report, any
+  // other failure the unreachable one.
   async function readState(timeoutMs = 0) {
     let timer = null;
     let signal;
@@ -237,29 +251,18 @@ import { reconcileUnknown } from './unknown-outcome.js';
     }
   }
 
+  // Decide each unsettled write against ONE bounded read through the
+  // recovery module, then let the ordinary save loop judge what is
+  // still to send against the bases that read establishes. No lost
+  // write is ever resent: its receipt cannot say what the server
+  // holds now.
   async function reconcileUnknownWrites() {
-    const uncertain = entries.filter(entry => entry.unknownWrite);
-    if (!uncertain.length) return 0;
-    const data = await readState();
-    let settled = 0;
-    for (const entry of uncertain) {
-      const unknown = entry.unknownWrite;
-      const submitted = unknown.kind === 'delete' ? null : unknown.value;
-      const server = Object.prototype.hasOwnProperty.call(data, entry.key) ? data[entry.key] : null;
-      const outcome = reconcileUnknown({ base: unknown.expectedRaw, submitted, server });
-      if (outcome === 'conflict') throw conflictError();
-      entry.unknownWrite = null;
-      // The next write is a new write, never a resend of this one:
-      // its old write id would be honoured as a receipt for a value
-      // the server no longer holds (A->B lost, B->A elsewhere).
-      delete entry.writeFor;
-      delete entry.writeId;
-      settled++;
-      if (outcome === 'landed') entry.raw = entry.saved = unknown.kind === 'delete' ? null : unknown.value;
-      // Not landed: the confirmed base stands and the ordinary save
-      // loop below sends what is on screen now against it.
-    }
-    return settled;
+    if (!writes.hasOutstanding()) return 0;
+    const result = await writes.prepareSave();
+    if (result.ok) return result.settled;
+    if (result.signedOut) throw signedOutError();
+    if (result.reason === 'conflict') throw conflictError();
+    throw unreachableData();
   }
 
   function isChanged(entry) {
@@ -343,7 +346,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
   function stateDirty() {
     // A staged deletion is dirty while it names a confirmed value —
     // or carries an unanswered write a later Save must still check.
-    return entries.some(entry => entry.deleted ? (entry.saved !== null || !!entry.unknownWrite) : (isChanged(entry) || unknownUnsaved(entry)));
+    return entries.some(entry => entry.deleted ? (entry.saved !== null || writes.has(entry.key)) : (isChanged(entry) || unknownUnsaved(entry)));
   }
 
   // The local Save/Discard pair exists only while the working copy differs
@@ -844,7 +847,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
       // save answer was lost may well be on the server, though: removing its
       // row stages a deletion instead, and the next Save checks and deletes
       // the key if it landed.
-      if (entry.saved === null && !entry.unknownWrite) entries = entries.filter(e => e !== entry);
+      if (entry.saved === null && !writes.has(entry.key)) entries = entries.filter(e => e !== entry);
       else entry.deleted = true;
       render();
       markDirty();
@@ -1024,7 +1027,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
     try {
       let data;
       try {
-        data = await readState();
+        data = await readState(10000);
       } catch (err) {
         if (sequence !== loadSequence) return;
         setStatus(msg('state.loadFailed'));
@@ -1074,53 +1077,38 @@ import { reconcileUnknown } from './unknown-outcome.js';
       // Deletes first: a key removed and re-added in one session must end up
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
-      for (const entry of doomed) {
+      // One unsettled classification for both writes: a lost answer, a
+      // 409 and a 5xx record base and submitted with the recovery
+      // module (null for a deletion); a real refusal records nothing.
+      async function writeEntry(entry, submitted, send) {
+        const record = () => writes.record(entry.key, entry.raw ?? null, submitted);
         let resp;
         try {
-          resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '\u0000delete') });
+          resp = await send();
         } catch (e) {
-          entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
+          record();
           throw e;
         }
-        if (resp.status === 409) {
-          entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
-          throw conflictError();
-        }
+        if (resp.status === 409) { record(); throw conflictError(); }
         if (resp.status === 401) throw signedOutError();
-        if (!resp.ok) {
-          if (resp.status >= 500) entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
-          throw new Error(msg('state.deleteError', { key: entry.key }));
-        }
-        entry.unknownWrite = null;
+        if (resp.status >= 500) record();
+        return resp;
+      }
+      for (const entry of doomed) {
+        const resp = await writeEntry(entry, null,
+          () => api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '\u0000delete') }));
+        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
         entry.saved = null; // A later conflict must not repeat this deletion.
       }
       for (const entry of changed) {
         const value = serialize(entry);
-        let resp;
-        try {
-          resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null }, write: writeNameFor(entry, value) });
-        } catch (e) {
-          entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
-          throw e;
-        }
-        if (resp.status === 409) {
-          entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
-          throw conflictError();
-        }
-        if (resp.status === 401) throw signedOutError();
+        const resp = await writeEntry(entry, value,
+          () => api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null }, write: writeNameFor(entry, value) }));
         if (!resp.ok) {
-          // A server failure names no refusal: retrying is the remedy.
-          // A real refusal keeps the server's own reason. A 5xx may
-          // have committed, so it leaves the same unsettled record
-          // a lost answer does.
-          if (resp.status >= 500) {
-            entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
-            throw saveKeyError(entry.key);
-          }
+          if (resp.status >= 500) throw saveKeyError(entry.key);
           const refused = await resp.json().catch(() => ({}));
           throw new Error(refused.error || msg('state.saveError', { key: entry.key }));
         }
-        entry.unknownWrite = null;
         entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
@@ -1159,46 +1147,46 @@ import { reconcileUnknown } from './unknown-outcome.js';
   }
 
   // Cancel rebuilds the working copy from what the server last confirmed,
-  // landing where a page reload would. Discard never writes (rule 1):
-  // no unanswered write outstanding, that rebuild is purely local, as
-  // always. With one (or after its conflict) the rows are rebuilt from
-  // one fresh read instead — held inert while it runs so nothing typed
-  // is lost; a failed read keeps the draft and says so. The leave
-  // dialog's Discard takes the local path: leaving needs no read.
+  // landing where a page reload would. Discard never writes: no
+  // unsettled write outstanding, that rebuild is purely local. With one
+  // (or after its conflict) the rows are rebuilt from one fresh bounded
+  // read instead; a failed read keeps the draft and says so. The leave
+  // dialog's Discard takes the local path: leaving needs no read. The
+  // button runs through withStateOperation, so the section's controls
+  // are held while the read runs, a header Save waits for the whole
+  // operation instead of writing underneath it, and completion focus
+  // is recovered through the same guarded policy as every other
+  // operation — never taken from someone typing elsewhere meanwhile.
   async function cancelEdits() {
-    if (!entries.some(e => e.unknownWrite)) { cancelEditsNow(); return; }
-    const starter = document.getElementById('state-cancel');
-    // Hold the section (other sections stay usable) and keep the
-    // draft in place — and counted dirty — until the read ends:
-    // nothing typed meanwhile can be replaced by it. The read has
-    // the same 10 second bound as Home's and Actions'.
-    panel.inert = true;
+    if (!writes.hasOutstanding()) { cancelEditsNow(); return; }
     setStatus(msg('state.checkingSaved'));
-    let data;
+    // Hold the whole panel while the read runs (the operation wrapper
+    // already holds the controls and the header Save's place in line).
+    panel.inert = true;
+    let result;
     try {
-      data = await readState(10000);
-    } catch {
+      result = await writes.prepareDiscard();
+    } finally {
       panel.inert = false;
+    }
+    if (!result.ok) {
       setStatus(msg('state.discardCheckFailed'));
-      if (starter) recoverFocus(starter, starter, starter);
       return;
     }
-    panel.inert = false;
-    entries = Object.keys(data).sort().map(key => parseEntry(key, data[key]));
+    entries = Object.keys(result.data).sort().map(key => parseEntry(key, result.data[key]));
     loaded = true;
     cancelEditsNow();
   }
 
   function cancelEditsNow() {
     strandedDraft = false;
+    writes.reset();
     // Discarding the protected draft withdraws the protection notice
     // everywhere, header included.
     clearEditorNotice(msg('state.protectedDraft'));
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus(msg('state.editsDiscarded'));
-    // Discard hides its own button, which would drop focus to <body>.
-    focusAndReveal(document.getElementById('state-panel-title'));
   }
 
   async function eraseAll() {
@@ -1281,7 +1269,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
     if (e.key === 'Enter') { e.preventDefault(); addKey(); }
   });
   document.getElementById('state-save').addEventListener('click', () => withStateOperation(() => saveState()));
-  document.getElementById('state-cancel').addEventListener('click', cancelEdits);
+  document.getElementById('state-cancel').addEventListener('click', () => withStateOperation(cancelEdits));
   document.getElementById('state-erase').addEventListener('click', () => withStateOperation(eraseAll));
 
   // An import replaces the inspector's client-side working copy, preserving

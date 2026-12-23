@@ -6,7 +6,7 @@ import { modalFor } from './modal.js';
 import { drawPreview, drawAccess } from './home-preview.js';
 import { generateHome } from './home-generation.js';
 import { msg } from './messages.js';
-import { reconcileUnknown } from './unknown-outcome.js';
+import { createWriteRecovery, isUnsettledStatus } from './unknown-outcome.js';
 
 class SaveConflict extends Error {}
 
@@ -20,6 +20,14 @@ export function basedOn(document, body, confirm = false) {
 
 export function revisionsDiffer(a, b) {
   return a.source_revision !== b.source_revision || a.home_widget_revision !== b.home_widget_revision;
+}
+
+// A saved widget definition is only a representation while it names
+// its body and both revisions: a successful answer without them
+// confirms nothing and is treated as an unreadable success.
+function validHomeDefinition(data) {
+  return !!data && typeof data.body === 'string' &&
+    typeof data.source_revision === 'string' && typeof data.home_widget_revision === 'string';
 }
 
 // Preserve a byte-for-byte working copy. The only JSON parse of a definition
@@ -88,12 +96,35 @@ export default class extends Controller {
     }
   }
 
+  // Lazily created so tooling can drive the controller without a
+  // Stimulus connect. The one record: submitted body against its base.
+  get recoveryWrites() {
+    if (!this._recoveryWrites) {
+      this._recoveryWrites = createWriteRecovery({
+        read: signal => this.request(this.url, { signal }, 10000),
+        decode: raw => validHomeDefinition(raw) ? { values: { body: raw.body } } : null,
+        adopt: (key, value, { outcome, base, submitted, raw }) => {
+          // A confirmation-only write (submitted == base) adopts
+          // nothing: its 409 is a moved source to compare, not a
+          // landed body to install over the owner's draft.
+          if (outcome !== 'landed' || submitted === base) return;
+          this.landedSave = true;
+          this.saveFailure = null;
+          this.setSaveStatus('');
+          this.adopt(raw, this.sourceTarget.value !== submitted);
+        },
+      });
+    }
+    return this._recoveryWrites;
+  }
+
   dirty() {
-    // While a lost save's outcome is unknown, text that matches the
-    // old base but not the submitted body is still unsaved work: the
-    // server may be holding the submitted body.
-    return !!this.base && (this.sourceTarget.value !== this.base.body || this.confirmTarget.checked ||
-      (!!this.unknownHome && this.sourceTarget.value !== this.unknownHome.body));
+    // An open comparison is outstanding work until the owner chooses,
+    // and text matching the old base but not a lost save's submitted
+    // body is still unsaved: the server may be holding the submitted
+    // body. Neither may read clean.
+    return !!this.base && (!!this.newer || this.sourceTarget.value !== this.base.body ||
+      this.confirmTarget.checked || this.recoveryWrites.isDirty('body', this.sourceTarget.value));
   }
 
   update() {
@@ -245,34 +276,41 @@ export default class extends Controller {
   // refresh): expiry aborts the fetch and surfaces as the same
   // unreachable failure a dropped connection would.
   async request(path, options = {}, timeoutMs = 0) {
-    const { signal } = this.lifetime;
-    let effective = signal;
+    const { signal, ...rest } = options;
+    const signals = [this.lifetime.signal];
+    if (signal) signals.push(signal);
     let timer = null;
     if (timeoutMs) {
       const controller = new AbortController();
       timer = setTimeout(() => controller.abort(), timeoutMs);
-      effective = typeof AbortSignal !== 'undefined' && AbortSignal.any
-        ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+      signals.push(controller.signal);
     }
+    const effective = signals.length === 1 ? signals[0]
+      : typeof AbortSignal !== 'undefined' && AbortSignal.any
+        ? AbortSignal.any(signals) : signals[signals.length - 1];
     try {
       let response;
       try {
-        response = await apiFetch(path, { ...options, signal: effective });
+        response = await apiFetch(path, { ...rest, signal: effective });
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (this.lifetime.signal.aborted) throw error;
         const unreachable = new Error(msg('editorSession.unreachable'));
         unreachable.network = true;
         throw unreachable;
       }
       const data = await response.json().catch(() => null);
-      signal.throwIfAborted();
+      this.lifetime.signal.throwIfAborted();
       if (!response.ok) {
         const message = data?.error || msg('home.editor.requestFailed');
         const error = response.status === 409 ? new SaveConflict(message) : new Error(message);
         error.status = response.status;
         throw error;
       }
-      if (!data) throw new Error(msg('home.editor.unreadable'));
+      if (!data) {
+        const error = new Error(msg('home.editor.unreadable'));
+        error.unreadable = true;
+        throw error;
+      }
       return data;
     } finally {
       if (timer) clearTimeout(timer);
@@ -368,24 +406,18 @@ export default class extends Controller {
         },
       };
     }
-    if (error.network || error.status >= 500) {
-      // A 5xx may have committed: the next save decides it by a
-      // read, exactly like a lost answer. The server's own error
-      // sentence is kept; a bare status text never shows.
+    if (error.network || error.unreadable || error.status >= 500) {
+      // A 5xx may have committed: the next save decides it by a read,
+      // exactly like a lost answer. The server's own error sentence is
+      // kept; a bare status text never shows.
       const bareStatus = /^(gateway timeout|service unavailable|bad gateway|internal server error)$/i.test(String(error.message || '').trim());
-      if (!error.network && error.status >= 500 && error.message && !bareStatus && error.message !== msg('home.editor.requestFailed')) {
-        return {
-          message: error.message,
-          local: msg('home.editor.saveFailedReason'),
-          network: true,
-          focus: () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null }),
-        };
-      }
-      const message = msg('home.editor.unreachableWidget');
+      const serverReason = !error.network && !error.unreadable && error.status >= 500 && error.message &&
+        !bareStatus && error.message !== msg('home.editor.requestFailed') ? error.message : null;
+      const message = serverReason || msg('home.editor.unreachableWidget');
       return {
         message,
-        local: message,
-        standalone: true,
+        local: serverReason ? msg('home.editor.saveFailedReason') : message,
+        standalone: !serverReason,
         network: true,
         focus: () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null }),
       };
@@ -398,71 +430,81 @@ export default class extends Controller {
     };
   }
 
+  // The one operation wrapper: currentOperation covers the whole life
+  // of an operation, so idle() resolves only when another save is
+  // safe. Focus returns only to whoever held it at the start.
   async run(work, kind = 'misc', starterOverride) {
     if (this.busy || this.lifetime.signal.aborted) return false;
     const { signal } = this.lifetime;
-    // Whoever held focus when this operation started owns the right
-    // to get it back at the end — and only they: typing elsewhere
-    // during the run is never overridden (focus-reveal's rule).
     const starter = starterOverride ?? document.activeElement;
     this.busy = true;
     this.update();
-    const operation = (async () => { await work(signal); return !signal.aborted; })();
-    this.currentOperation = operation;
-    try {
-      return await operation;
-    } catch (error) {
-      if (signal.aborted) return false;
-      if (error instanceof SaveConflict) {
-        try {
-          const current = await this.request(this.url);
-          if (this.unknownHome && this.reconcileHome(current) === 'landed') return false;
-          if (this.base && revisionsDiffer(this.base, current)) {
-            this.compareNewer(current);
-            return false;
-          }
-        } catch { /* The original failure still matters. */ }
-      }
-      if (!signal.aborted) this.reportError(error, kind);
-      return false;
-    } finally {
-      if (this.currentOperation === operation) this.currentOperation = null;
-      this.validating = false;
-      this.validatingBody = undefined;
-      if (!signal.aborted) {
-        this.busy = false;
-        this.update();
-        // Deferred focus lands here, once: after the operation finished
-        // and controls hold their final enabled state.
-        if (this.focusAfterRun) {
-          const target = this.focusAfterRun;
-          const companion = this.focusCompanion;
-          this.focusAfterRun = null;
-          this.focusCompanion = null;
-          recoverFocus(target, null, starter, companion);
+    const operation = (async () => {
+      try {
+        await work(signal);
+        return !signal.aborted;
+      } catch (error) {
+        if (signal.aborted) return false;
+        if (error instanceof SaveConflict) {
+          try {
+            if (await this.recoverFromConflict()) return false;
+          } catch { /* The original failure still matters. */ }
         }
-        if (this.pendingHistory) this.history();
+        if (!signal.aborted) this.reportError(error, kind);
+        return false;
+      } finally {
+        if (this.currentOperation === operation) this.currentOperation = null;
+        this.validating = false;
+        this.validatingBody = undefined;
+        if (!signal.aborted) {
+          this.busy = false;
+          this.update();
+          // Deferred focus lands here, once: after the operation
+          // finished and controls hold their final enabled state.
+          if (this.focusAfterRun) {
+            const target = this.focusAfterRun;
+            const companion = this.focusCompanion;
+            this.focusAfterRun = null;
+            this.focusCompanion = null;
+            recoverFocus(target, null, starter, companion);
+          }
+          if (this.pendingHistory) this.history();
+        }
       }
-    }
+    })();
+    this.currentOperation = operation;
+    return operation;
   }
 
-  // Decide a lost save against what a read found, once: landed
-  // (adopt the submitted body as the base, keeping any newer typing
-  // as the draft), not landed (base stands), or a real conflict
-  // (neither). Adopting a landed read here is what keeps the owner's
-  // own text from being shown back to them as "newer".
-  reconcileHome(current) {
-    if (!this.unknownHome || !this.base) return null;
-    const submitted = this.unknownHome.body;
-    const outcome = reconcileUnknown({ base: this.base.body || '', submitted, server: current.body || '' });
-    this.unknownHome = null;
-    if (outcome === 'landed') {
-      this.adopt(current, this.sourceTarget.value !== submitted);
-      // The lost save did land: its old failure line is spent.
-      this.saveFailure = null;
-      this.setSaveStatus('');
+  // A 409 is an unsettled write like any other: decide it by one
+  // bounded read through the recovery module (landed adopts, a
+  // conflict compares, a failed read keeps the record and falls
+  // back to the original report). With nothing outstanding, a moved
+  // revision still compares.
+  async recoverFromConflict() {
+    if (this.recoveryWrites.hasOutstanding()) {
+      this.landedSave = false;
+      const result = await this.recoveryWrites.prepareSave();
+      if (result.ok) {
+        if (result.outcomes.get('body') === 'landed' && this.landedSave) return true;
+        if (this.base && revisionsDiffer(this.base, result.data)) {
+          this.compareNewer(result.data);
+          return true;
+        }
+        return false;
+      }
+      if (result.reason === 'conflict') {
+        this.compareNewer(result.data);
+        return true;
+      }
+      return false;
     }
-    return outcome;
+    const current = await this.request(this.url, {}, 10000);
+    if (this.base && revisionsDiffer(this.base, current)) {
+      this.compareNewer(current);
+      return true;
+    }
+    return false;
   }
 
   // Queue the read-back behind any operation already running (a local
@@ -480,21 +522,35 @@ export default class extends Controller {
 
   async readbackAfterSourceSave() {
     if (this.lifetime.signal.aborted || !this.element.isConnected) return;
-    let current;
-    try {
-      current = await this.request(this.url, {}, 10000);
-    } catch {
-      if (this.lifetime.signal.aborted) return;
-      // The save landed but the widget could not be checked (or the
-      // read-back passed its 10s bound): say so in the header, with
-      // the row left exactly as it was.
+    // The save landed but the widget could not be checked (or the
+    // read-back passed its 10s bound): say so in the header, with
+    // the row left exactly as it was.
+    const failedRead = () => {
       const text = msg('home.editor.checkWidgetFailed');
       this.widgetNotice = text;
       announceEditorNotice(text);
-      return;
+    };
+    let current;
+    if (this.recoveryWrites.hasOutstanding()) {
+      this.landedSave = false;
+      const result = await this.recoveryWrites.prepareSave();
+      if (!result.ok) {
+        if (result.reason === 'conflict') this.compareNewer(result.data);
+        else if (!this.lifetime.signal.aborted) failedRead();
+        return;
+      }
+      current = result.data;
+      if (result.outcomes.get('body') === 'landed' && this.landedSave) return;
+    } else {
+      try {
+        current = await this.request(this.url, {}, 10000);
+      } catch {
+        if (this.lifetime.signal.aborted) return;
+        failedRead();
+        return;
+      }
     }
     if (this.lifetime.signal.aborted) return;
-    if (this.unknownHome && this.reconcileHome(current) === 'landed') return;
     const draftKept = this.dirty();
     // Same path as load(): a draft present and the WIDGET revision or
     // body moved means someone else saved over us — compare, never
@@ -527,15 +583,22 @@ export default class extends Controller {
     this.loadIssueTarget.hidden = true;
     this.statusTarget.textContent = msg('home.editor.checking');
     try {
-      const current = await this.request(this.url);
-      if (this.unknownHome) {
-        const outcome = this.reconcileHome(current);
-        if (outcome === 'landed') { /* submitted is the base now; fall through */ }
-        else if (outcome === 'conflict' && this.dirty()) return this.compareNewer(current);
-        else this.adopt(current, this.dirty());
+      if (this.recoveryWrites.hasOutstanding()) {
+        this.landedSave = false;
+        const result = await this.recoveryWrites.prepareSave();
+        if (!result.ok) {
+          if (result.reason === 'conflict' && this.dirty()) return this.compareNewer(result.data);
+          throw new Error(result.signedOut ? msg('editorSession.signedOut') : msg('home.editor.requestFailed'));
+        }
+        // A landed read already adopted its representation (keeping
+        // any newer typing as the draft); anything else adopts here.
+        if (result.outcomes.get('body') !== 'landed' || !this.landedSave) this.adopt(result.data, this.dirty());
       }
-      else if (this.dirty() && revisionsDiffer(this.base, current)) return this.compareNewer(current);
-      else this.adopt(current, this.dirty());
+      else {
+        const current = await this.request(this.url);
+        if (this.dirty() && revisionsDiffer(this.base, current)) return this.compareNewer(current);
+        this.adopt(current, this.dirty());
+      }
       if (!this.starters) {
         const { templates } = await this.request('/api/home-templates');
         this.starters = templates;
@@ -664,63 +727,52 @@ export default class extends Controller {
   // and show what it holds. Discard itself still writes nothing.
   async discard(event) {
     if (!this.base || this.busy) return;
-    if (!this.unknownHome) { this.discardNow(); return; }
+    if (!this.recoveryWrites.hasOutstanding()) { this.discardNow(); return; }
     const starter = event?.currentTarget || document.activeElement;
     this.clearDiscardStatus();
-    // The read holds this section's controls (other sections stay
-    // usable) for at most ten seconds: text typed after the press
-    // can never be replaced by the answer. The shared session
-    // waits on idle() while it runs, so a header Save cannot race
-    // it either.
-    const operation = (async () => {
+    // The operation wrapper owns this read: the section is held for
+    // at most ten seconds, the session waits on idle() so a header
+    // Save cannot race it, and completion focus lands through
+    // recoverFocus for the pressing control alone.
+    await this.run(async () => {
       this.element.inert = true;
       try {
-        return await this.request(this.url, {}, 10000);
+        const result = await this.recoveryWrites.prepareDiscard();
+        if (!result.ok) {
+          // Beside the visible button: in choices mode that is the
+          // Discard button itself; in the editor the save line shows.
+          const text = msg('home.editor.discardCheckFailed');
+          const besideChoices = this.hasDiscardStatusTarget && this.hasDiscardDraftTarget && !this.discardDraftTarget.hidden;
+          if (besideChoices) {
+            this.discardStatusTarget.textContent = text;
+            this.discardStatusTarget.hidden = false;
+          } else {
+            this.setSaveStatus(text);
+          }
+          this.focusAfterRun = starter;
+          this.focusCompanion = besideChoices ? this.discardStatusTarget : null;
+          return;
+        }
+        this.confirmTarget.checked = false;
+        this.layoutRepick = false;
+        this.adopt(result.data);
+        this.setSaveStatus('');
+        clearSaveIssue('home-screen');
+        this.update();
+        this.statusTarget.textContent = msg('home.editor.discarded');
+        this.focusAfterRun = this.element.querySelector('h2');
       } finally {
         this.element.inert = false;
       }
-    })();
-    this.busy = true;
-    this.currentOperation = operation;
-    this.update();
-    let current;
-    try {
-      current = await operation;
-    } catch {
-      if (this.currentOperation === operation) this.currentOperation = null;
-      this.busy = false;
-      // Beside the visible button: in choices mode that is the
-      // Discard button itself; in the editor the save line shows.
-      const text = msg('home.editor.discardCheckFailed');
-      const besideChoices = this.hasDiscardStatusTarget && this.hasDiscardDraftTarget && !this.discardDraftTarget.hidden;
-      if (besideChoices) {
-        this.discardStatusTarget.textContent = text;
-        this.discardStatusTarget.hidden = false;
-      } else {
-        this.setSaveStatus(text);
-      }
-      this.update();
-      if (starter) recoverFocus(starter, this.element.querySelector('h2'), starter, besideChoices ? this.discardStatusTarget : null);
-      return;
-    }
-    if (this.currentOperation === operation) this.currentOperation = null;
-    this.busy = false;
-    this.unknownHome = null;
-    this.confirmTarget.checked = false;
-    this.layoutRepick = false;
-    this.adopt(current);
-    this.setSaveStatus('');
-    clearSaveIssue('home-screen');
-    this.update();
-    this.statusTarget.textContent = msg('home.editor.discarded');
-    focusAndReveal(this.element.querySelector('h2'));
+    }, 'discard', starter?.nodeType === 1 ? starter : undefined);
   }
 
   // The leave dialog's Discard: local only, no read — leaving needs
   // none, and nothing is written either way.
   discardNow() {
     if (!this.base) return;
-    this.unknownHome = null;
+    const starter = document.activeElement;
+    this.recoveryWrites.reset();
     this.setSaveStatus('');
     clearSaveIssue('home-screen');
     this.confirmTarget.checked = false;
@@ -729,7 +781,7 @@ export default class extends Controller {
     if (!this.base.body) this.mode = 'choices';
     this.update();
     this.statusTarget.textContent = msg('home.editor.discarded');
-    focusAndReveal(this.element.querySelector('h2'));
+    recoverFocus(this.element.querySelector('h2'), null, starter);
   }
 
   async save(origin) {
@@ -761,69 +813,95 @@ export default class extends Controller {
     if (this.newer) {
       return refused(msg('home.editor.compareBeforeSaving'), this.element.querySelector('[data-action="home-editor#keep"]'), true);
     }
-    // A previous save whose answer never arrived is decided by a read
-    // before anything is sent again: landed becomes the base (and a
-    // clean draft is simply saved), not-landed falls through to the
-    // ordinary save, and a real conflict compares — never a false
-    // "changed elsewhere" over the owner's own submitted text. If
-    // that read fails the save stops there: sending with the old
-    // revisions would only manufacture a conflict.
-    if (this.unknownHome) {
-      let current;
-      try {
-        current = await this.request(this.url);
-      } catch (error) {
-        if (error?.status === 401) return refused(msg('editorSession.signedOut'), this.saveTarget, true);
-        return refused(msg('home.editor.saveCheckFailed'), this.saveTarget, true);
-      }
-      const outcome = this.reconcileHome(current);
-      if (outcome === 'conflict') {
-        this.compareNewer(current);
-        this.suppressNextOpen = true;
-        return { message: msg('home.editor.changedSinceStarted'), standalone: true, focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
-      }
-      if (outcome === 'landed' && !this.dirty()) {
-        if (local) this.setSaveStatus(msg('home.editor.saved'));
-        return true;
-      }
-    }
-    if (this.needsCheck && !this.confirmTarget.checked) {
-      this.confirmRefused = true;
-      return refused(msg('home.editor.confirmFirst'), this.confirmTarget, true);
-    }
-    // A stale check error must not sit beside this save's own result.
-    if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
-    const body = this.sourceTarget.value;
-    if (!body.trim()) return refused(msg('home.editor.useDelete'));
-    const confirmed = this.confirmTarget.checked;
-    const draft = basedOn(this.base, body, confirmed);
-    this.saveFailure = null;
-    this.setSaveStatus('');
+    // The whole save is one operation under run(), so idle() covers
+    // the deciding read, the gates and the PUT alike. settledOutcome
+    // ends it without a PUT (a refusal, a landed clean draft).
+    let settledOutcome = null;
+    this.landedSave = false;
     const saved = await this.run(async () => {
-      this.setSaveStatus(msg('home.editor.saving'));
-      const current = await this.request(this.url, { method: 'PUT', body: JSON.stringify(draft) });
-      this.adopt(current, this.sourceTarget.value !== body);
-      // A successful PUT consumes the compatibility confirmation: ticking
-      // it was the only outstanding edit in a confirm-only save, and
-      // leaving it ticked would keep the section unsaved forever.
-      if (confirmed && this.sourceTarget.value === body) {
-        this.needsCheck = false;
-        this.confirmTarget.checked = false;
-        this.update();
-        editorChanged();
+      if (this.recoveryWrites.hasOutstanding()) {
+        const result = await this.recoveryWrites.prepareSave();
+        if (!result.ok) {
+          if (result.signedOut) {
+            settledOutcome = refused(msg('editorSession.signedOut'), this.saveTarget, true);
+          } else if (result.reason === 'conflict') {
+            // A real conflict compares — never a false "changed
+            // elsewhere" over the owner's own submitted text.
+            this.compareNewer(result.data);
+            this.suppressNextOpen = true;
+            settledOutcome = { message: msg('home.editor.changedSinceStarted'), standalone: true, focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
+          } else {
+            // Sending with the old revisions would only manufacture
+            // a conflict: stop at the failed check.
+            settledOutcome = refused(msg('home.editor.saveCheckFailed'), this.saveTarget, true);
+          }
+          return;
+        }
+        if (result.outcomes.get('body') === 'landed' && !this.dirty()) {
+          if (local) this.setSaveStatus(msg('home.editor.saved'));
+          settledOutcome = true;
+          return;
+        }
+        // Landed with newer typing, or not landed: fall through to
+        // the ordinary PUT against the base the read established.
       }
-      this.published();
-      this.setSaveStatus(this.sourceTarget.value !== body ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
-    }, 'save');
+      if (this.needsCheck && !this.confirmTarget.checked) {
+        this.confirmRefused = true;
+        settledOutcome = refused(msg('home.editor.confirmFirst'), this.confirmTarget, true);
+        return;
+      }
+      // A stale check error must not sit beside this save's own result.
+      if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
+      const body = this.sourceTarget.value;
+      if (!body.trim()) { settledOutcome = refused(msg('home.editor.useDelete')); return; }
+      const confirmed = this.confirmTarget.checked;
+      const baseBody = this.base.body || '';
+      const draft = basedOn(this.base, body, confirmed);
+      this.saveFailure = null;
+      this.landedSave = false;
+      this.setSaveStatus(msg('home.editor.saving'));
+      try {
+        const current = await this.request(this.url, { method: 'PUT', body: JSON.stringify(draft) });
+        if (!validHomeDefinition(current)) {
+          const error = new Error(msg('home.editor.unreadable'));
+          error.unreadable = true;
+          throw error;
+        }
+        this.adopt(current, this.sourceTarget.value !== body);
+        // A successful PUT consumes the compatibility confirmation:
+        // ticking it was the only outstanding edit in a confirm-only
+        // save, and leaving it ticked would keep the section unsaved.
+        if (confirmed && this.sourceTarget.value === body) {
+          this.needsCheck = false;
+          this.confirmTarget.checked = false;
+          this.update();
+          editorChanged();
+        }
+        this.published();
+        this.setSaveStatus(this.sourceTarget.value !== body ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
+      } catch (error) {
+        // A lost answer, a 409, a 5xx and an unreadable success are
+        // all unsettled: remember base and submitted for the next
+        // read to decide. A clear refusal records nothing.
+        if (error.network || error.unreadable || isUnsettledStatus(error.status))
+          this.recoveryWrites.record('body', baseBody, body);
+        throw error;
+      }
+    }, 'save', starter?.nodeType === 1 ? starter : undefined);
+    if (settledOutcome != null) return settledOutcome;
     if (saved && !this.dirty()) {
       if (local && mayRecoverFocus(starter)) this.focusAfterRun = this.element.querySelector('h2');
       await this.validate(starter);
     }
     if (!saved) {
+      // A 409 whose deciding read found this PUT landed: the run's
+      // recovery adopted it as the base, so the save stands (newer
+      // typing stays a draft) instead of reporting the refusal.
+      if (this.landedSave) {
+        if (local) this.setSaveStatus(this.dirty() ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
+        return true;
+      }
       this.suppressNextOpen = true;
-      // An unanswered PUT may have landed: remember base and submitted
-      // until the next read decides between them (see reconcileHome).
-      if (this.saveFailure?.network) this.unknownHome = { body };
       let outcome;
       if (this.newer) {
         // A real conflict: the comparison panel already shows what

@@ -337,3 +337,45 @@ test('adopt never overwrites the unavailable-agent explanation; it only swaps al
   controller.adopt({ body: '', compatible: true, source_revision: 'r1', home_widget_revision: 'w3', head_seq: 5 });
   assert.equal(note.textContent, 'May use your agent allowance.', 'and the empty-widget note swaps back');
 });
+
+test('a Home conflict after reverting to the old text stays outstanding until the owner chooses', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  controller.preview = async () => {};
+  targets.sourceTarget.value = '{"title":"Juice"}';
+  const lost = new Error("Couldn't reach Exhibit. Try again.");
+  lost.network = true;
+  controller.request = async () => { throw lost; };
+  assert.notEqual(await controller.save({}), true, 'the lost answer is a failure');
+  // The owner puts the old text back, then another writer saves Coffee.
+  targets.sourceTarget.value = '{"title":"Water"}';
+  controller.request = async () => ({ body: '{"title":"Coffee"}', source_revision: 'r2', home_widget_revision: 'w2', head_seq: 4, compatible: true });
+  await controller.load(controller.lifetime.signal);
+  assert.ok(controller.newer, 'the comparison is shown');
+  assert.equal(controller.dirty(), true, 'an open comparison is outstanding work, never clean');
+  const outcome = await controller.save({ shared: true });
+  assert.equal(outcome.message, 'Compare widget versions before saving.');
+  assert.equal(controller.dirty(), true, 'still outstanding until the owner chooses in the comparison');
+});
+
+test('a Home success without a widget definition is unsettled, then decided by the next read', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  controller.preview = async () => {};
+  targets.sourceTarget.value = '{"title":"Juice"}';
+  controller.request = async () => ({}); // a successful status naming no definition
+  const first = await controller.save({});
+  assert.notEqual(first, true, 'an empty success confirms nothing');
+  assert.equal(first.message, "Couldn't reach Exhibit to save the Home Screen widget. Try again.");
+  assert.equal(controller.base.home_widget_revision, 'w1', 'the base was not replaced by an empty answer');
+  assert.equal(controller.dirty(), true);
+  // The next read finds the submitted widget on the server: landed.
+  controller.request = async () => ({ body: '{"title":"Juice"}', source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4, compatible: true });
+  assert.equal(await controller.save({}), true);
+  assert.equal(controller.base.home_widget_revision, 'w2', 'submitted became the base');
+  assert.equal(controller.dirty(), false);
+});
