@@ -200,6 +200,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
   function conflictError() {
     const error = new Error(msg('state.conflictSave'));
     error.standalone = true;
+    error.conflict = true;
     return error;
   }
 
@@ -1169,11 +1170,19 @@ import { reconcileUnknown } from './unknown-outcome.js';
     if (!ok) return;
     operationsInFlight++;
     setStatus(msg('state.erasing'));
-    // Erase resends no old writes first: what the server holds right
-    // now, from one read, is the expected state the erase is checked
-    // against.
-    let all;
-    try { all = await readState(); } catch { setStatus(msg('state.eraseFailed')); operationsInFlight--; syncSaveBar(); return; }
+    // Erase is guarded by what this page last confirmed, exactly as
+    // a save is: first decide any unanswered write by one read
+    // (which only reads, and only when something is uncertain),
+    // then check the erase against the confirmed entries. A value
+    // another writer added or changed since then meets a 409
+    // below — never a silent erase of work this page never saw.
+    // A conflict from either step erases nothing.
+    try { await reconcileUnknownWrites(); } catch (err) {
+      setStatus(err?.conflict ? msg('state.conflictErase') : msg('state.eraseFailed'));
+      operationsInFlight--; syncSaveBar();
+      return;
+    }
+    const all = Object.fromEntries(entries.filter(e => e.saved !== null).map(e => [e.key, e.raw]));
     let resp;
     try {
       resp = await api('DELETE', stateDeleteURL(), { expected: { all } });

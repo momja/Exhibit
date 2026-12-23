@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -553,6 +554,116 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 	}
 }
 
+// Erase all is guarded by what this page last confirmed: a key
+// another writer added since load survives, and an unanswered
+// write is first decided by a read (never resent) — a third value
+// refuses the erase and erases nothing.
+func TestEraseAllGuardBrowser(t *testing.T) {
+	const srcA = "<html><body>alpha</body></html>"
+	cases := []struct {
+		name string
+		run  func(t *testing.T, r *Router, page round4Page, appURL string, width int)
+	}{
+		{
+			name: "other writer adds a key survives",
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int) {
+				id := createArtifact(t, r, map[string]any{"title": "erase-guard", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`, "theirs": `"keep"`}, true))
+				page.eval(`window.confirm = () => true`)
+				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#state-erase"))))
+				page.wait(`document.querySelector('#state-status').textContent.includes('changed elsewhere')`)
+				state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+				require.NoError(t, err)
+				require.Equal(t, `"keep"`, state["theirs"], "their key survives an erase this page never confirmed")
+				require.Equal(t, `"A"`, state["note"])
+			},
+		},
+		{
+			name: "lost answer then erase succeeds",
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int) {
+				for _, landed := range []bool{true, false} {
+					id := createArtifact(t, r, map[string]any{"title": "erase-lost", "body": srcA})
+					require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+					openEdit(t, page.page, appURL, id, "#state-panel", width)
+					page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+					setNote(page, "B")
+					loseWrite(page, "/state", "PUT", landed)
+					pressSave(t, page)
+					waitLost(page, landed)
+					loseDone(page, landed)
+					page.eval(`window.confirm = () => true`)
+					require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#state-erase"))))
+					page.wait(`document.querySelector('#state-status').textContent.includes('erased')`)
+					state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+					require.NoError(t, err)
+					require.Empty(t, state, "erase after a lost answer (landed=%t) erased everything", landed)
+				}
+			},
+		},
+		{
+			name: "lost answer then other writer value refuses erase",
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int) {
+				id := createArtifact(t, r, map[string]any{"title": "erase-conflict", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				setNote(page, "B")
+				loseWrite(page, "/state", "PUT", true)
+				pressSave(t, page)
+				waitLost(page, true)
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"C"`}, true))
+				page.eval(`window.confirm = () => true`)
+				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#state-erase"))))
+				page.wait(`document.querySelector('#state-status').textContent.includes('changed elsewhere')`)
+				state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+				require.NoError(t, err)
+				require.Equal(t, `"C"`, state["note"], "the conflict refused the erase; their value stands")
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, width := range []int{320, 1280} {
+				t.Run(fmt.Sprint(width), func(t *testing.T) {
+					r, _ := newScopedTestRouter(t)
+					tab, appURL := round4Tab(t, r)
+					page := round4Page{t, tab}
+					tc.run(t, r, page, appURL, width)
+				})
+			}
+		})
+	}
+}
+
+// A title-only save carries no body, so the server answers with no
+// warnings and no footprint change. A site review still waiting
+// from an earlier source save (warnings with an unchanged
+// footprint) must survive it: only a save that concerned the
+// source may replace the pending warnings.
+func TestTitleSaveKeepsPendingSourceReviewBrowser(t *testing.T) {
+	for _, width := range []int{320, 1280} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			r, _ := newScopedTestRouter(t)
+			tab, appURL := round4Tab(t, r)
+			page := round4Page{t, tab}
+			body := `<html><body><script>fetch("https://corsproxy.io/?u=https://example.com")</script><p>v1</p></body></html>`
+			id := createArtifact(t, r, map[string]any{"title": "warn", "body": body})
+			openEdit(t, tab, appURL, id, "#source-panel", width)
+			setBody(page, strings.Replace(body, "v1", "v2", 1))
+			pressSave(t, page)
+			page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Review network access') && document.querySelector('#scan-result').style.display === 'block'`)
+			page.eval(`(() => { const t = document.getElementById('title'); t.value = 'Retitled'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+			pressSave(t, page)
+			page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Review network access') && document.querySelector('#scan-result').style.display === 'block'`)
+			require.Contains(t, getArtifactBody(t, r, id), "<p>v2</p>", "the source save landed")
+			require.Equal(t, "Retitled", getArtifactTitle(t, r, id), "the title-only save landed too")
+		})
+	}
+}
+
 // The read-back after a source save must not rebase a draft over
 // another writer's widget: comparison is offered, and the other
 // writer's widget stays on the server until Keep + Save.
@@ -735,4 +846,24 @@ func TestRunningThemeJobInIndexRowBrowser(t *testing.T) {
 	b.check(`document.querySelector('#presentation-summary-text').textContent.includes('Not supported')`)
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
 	b.wait(`document.querySelector('[data-theme-update-target=button]:disabled') && document.querySelector('#presentation-summary-text').textContent.includes('Adding theme support')`)
+	// The mock agent session is still running in the background and
+	// writes under the harness TempDirs: stop it with the agent
+	// tests' closeAndWait helper, then wait for its scratch
+	// directory to go too (the registry clears before removal
+	// finishes) before the test ends and TempDir cleanup runs.
+	if s := h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id); s != nil {
+		closeAndWait(t, h.router, s.ID)
+	}
+	require.Eventually(t, func() bool {
+		entries, err := os.ReadDir(h.workRoot)
+		if err != nil {
+			return false
+		}
+		for _, e := range entries {
+			if e.IsDir() && e.Name() != "prompts" {
+				return false
+			}
+		}
+		return true
+	}, 30*time.Second, 100*time.Millisecond, "the agent session scratch directory is removed before TempDir cleanup")
 }

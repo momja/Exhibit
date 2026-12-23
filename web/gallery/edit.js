@@ -720,6 +720,12 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
   if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
   const sourceChanged = !!reconciled?.bodyLanded || ('body' in payload && submitted.body !== savedArtifact.body);
+  // A PATCH without a body answers with no warnings and no
+  // footprint (the server scans only a submitted source), so only
+  // a save that concerned the source may replace the pending
+  // warnings — a title-only save must not clear a site review
+  // still waiting from an earlier source save.
+  const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
   const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
   // The row shows what the server now holds, which another tab or a save
   // whose answer was lost may have changed, unless the owner touched the row
@@ -766,7 +772,7 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   // A landed source the partial offers origins for gets its review
   // here. Only the list's presence is read: it is the pending flag.
   if (reconciled?.review && pendingSourceFootprint.length === 0) pendingSourceFootprint = [''];
-  pendingSourceWarnings = data.network_warnings || [];
+  if (sourceSave) pendingSourceWarnings = data.network_warnings || [];
   document.body.dispatchEvent(new CustomEvent('exhibit:network-warnings-changed'));
   // Blocks the user chose to forget, applied after the PATCH so a failed save
   // leaves every decision exactly as it was. A forget that fails is reported
