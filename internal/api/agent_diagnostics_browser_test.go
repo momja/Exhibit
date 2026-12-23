@@ -157,7 +157,9 @@ addEventListener('message', ({data}) => {
 		document.querySelector('#live-artifact-frame').contentWindow.postMessage('calculate', '*')`)
 	page.wait(`window.calculated`)
 	change(false)
-	page.run(chromedp.Click(chromedp.CSS("#modify-enter")))
+	// On short screens the first pointer press only expands the toolbar.
+	// Focusing its Modify control expands it before keyboard activation.
+	page.run(chromedp.Focus(chromedp.CSS("#modify-enter")), chromedp.KeyEvent(kb.Enter))
 	page.wait(`document.querySelector('#modify-mode').dataset.intent === 'modify'`)
 	page.run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Check preview diagnostics"),
 		chromedp.Click(chromedp.CSS("#modify-send")))
