@@ -23,8 +23,9 @@ import (
 // There are no account IDs, URLs or descriptions in the action payload.
 type permissionCard struct {
 	accessRequest
-	Review, ReviewURL           string
-	Shared, SharedData, AnySite bool
+	Review, ReviewURL                   string
+	NamedShares, PublicLink, SharedData bool
+	AnySite                             bool
 	// Site approval is shared. Consent to use the server is per viewer.
 	SiteSupportsRelay, OwnerAllowsRelay bool
 	Version                             int
@@ -75,8 +76,9 @@ func (ro *Router) permissionCard(ctx context.Context, s *agent.Session, interact
 		card.Status = "changed"
 		return card, nil
 	}
-	card.Shared = v.NamedShares || v.PublicLink
-	card.SharedData = card.Shared && v.SharedData
+	// Only named viewers can opt in to AI. A public link shows the owner's
+	// saved results even when named viewers keep their data separate.
+	card.NamedShares, card.PublicLink, card.SharedData = v.NamedShares, v.PublicLink, v.SharedData
 	card.AnySite = v.NetworkUnrestricted
 	card.SiteSupportsRelay = req.Kind == "site" && ro.supportsRelaySite(req.Origin, v.permissionReport)
 	card.OwnerAllowsRelay = card.SiteSupportsRelay && v.state.RelayAllowed

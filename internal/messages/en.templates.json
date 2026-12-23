@@ -485,7 +485,7 @@
   },
   "templates.agentPermission.ownAccount": {
     "message": "Only for your account.",
-    "description": "Server requests and AI calls require separate consent for each viewer of a shared artifact."
+    "description": "A server request grant applies only to the viewer who approves it."
   },
   "templates.agentPermission.review": {
     "message": "Make any changes in Review access, then continue.",
@@ -588,7 +588,7 @@
     "description": "Accessible info button label and heading for help with AI calls and billing."
   },
   "templates.agentPermission.aiHelp": {
-    "message": "The AI provider processes data sent by the artifact. Other viewers decide and pay separately.",
+    "message": "The provider processes the data this artifact sends. People you add must agree separately and pay for their own calls.",
     "description": "Explanation beside a diagram of AI calls and billing."
   },
   "templates.agentPermission.aboutReview": {
@@ -643,10 +643,6 @@
     "message": "The artifact can contact this site directly. You’ve allowed server requests, so Exhibit can contact it too.",
     "description": "The owner has separately approved server requests. Adding a site makes them possible at that destination."
   },
-  "templates.agentPermission.ownSharedData": {
-    "message": "Only for your account. Others can see saved results.",
-    "description": "The current viewer alone grants access. Other people using the artifact may see the results because it shares saved data."
-  },
   "templates.agentPermission.share": {
     "message": "Make any changes in Share, then continue.",
     "description": "Share opens the owner controls. Continue alone never changes sharing."
@@ -654,6 +650,18 @@
   "templates.agentPermission.sharedSite": {
     "message": "Site access is shared. Each person controls their own server requests.",
     "description": "Approving a site adds it for the entire artifact. Each viewer’s own consent still governs requests through Exhibit."
+  },
+  "templates.agentPermission.sharedResults": {
+    "message": "Others can see saved results.",
+    "description": "Named viewers share saved data and may see results saved after an AI call or a server request."
+  },
+  "templates.agentPermission.publicResults": {
+    "message": "Anyone with the link can see saved results.",
+    "description": "A public link shows the owner’s saved data regardless of the sharing mode selected for individual recipients."
+  },
+  "templates.agentPermission.changeAnySite": {
+    "message": "In Edit → Permissions, select Only allowed sites to see and change individual site approvals.",
+    "description": "With Any site on, individual sites are hidden. Edit, Permissions and Only allowed sites are control names."
   },
   "templates.agentAPIConnector.heading": {
     "message": "Review API connection",

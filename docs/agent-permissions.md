@@ -115,7 +115,9 @@ with the agent’s reason, the checked version and, for an approval, a diagram
 of where data goes. Opening or dismissing help never answers the request.
 For a site, the card checks both the destination policy and the owner’s
 existing server permission. Adding a site is artifact-wide. Each viewer’s
-consent to server requests remains independent.
+consent to server requests remains independent. AI approval enables named
+viewers who have opted in to use their own allowance or key. A public link
+shows the owner’s saved results even with **Separate data** selected.
 
 A permission alone never reloads the preview. Server
 requests check consent live. After allowing a site, save any unfinished

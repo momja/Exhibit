@@ -66,10 +66,13 @@
   {{else if eq .Kind "ai"}}
     {{if eq .Payer "own_key"}}{{msg "templates.accessReview.aiOwnKey"}}{{else}}{{msg "templates.accessReview.aiAllowance"}}{{end}}
   {{end}}</p>
-  {{if .Shared}}
-    <p>{{if eq .Kind "ai" "relay"}}
-      {{if .SharedData}}{{msg "templates.agentPermission.ownSharedData"}}{{else}}{{msg "templates.agentPermission.ownAccount"}}{{end}}
-    {{else if .SiteSupportsRelay}}{{msg "templates.agentPermission.sharedSite"}}
-    {{else}}{{msg "templates.agentPermission.shared"}}{{end}}</p>
+  {{if or .NamedShares .PublicLink}}
+    {{if eq .Kind "ai" "relay"}}
+      {{if eq .Kind "relay"}}<p>{{msg "templates.agentPermission.ownAccount"}}</p>
+      {{else if .NamedShares}}<p>{{msg "templates.accessReview.aiShared"}}</p>{{end}}
+      {{if .PublicLink}}<p>{{msg "templates.agentPermission.publicResults"}}</p>
+      {{else if .SharedData}}<p>{{msg "templates.agentPermission.sharedResults"}}</p>{{end}}
+    {{else if .SiteSupportsRelay}}<p>{{msg "templates.agentPermission.sharedSite"}}</p>
+    {{else}}<p>{{msg "templates.agentPermission.shared"}}</p>{{end}}
   {{end}}
 {{end}}

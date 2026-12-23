@@ -20,6 +20,7 @@
     {{$intro = msg "templates.agentPermission.deviceHelp"}}
   {{else if eq .Kind "site"}}
     {{$title = msg "templates.agentPermission.aboutSite"}}
+    {{if .AnySite}}{{$change = msg "templates.agentPermission.changeAnySite"}}{{end}}
     {{$intro = msg "templates.agentPermission.siteHelp"}}
     {{if .OwnerAllowsRelay}}{{$intro = msg "templates.agentPermission.siteRelayHelp"}}
     {{else if .AnySite}}{{$intro = msg "templates.accessReview.anySite"}}{{end}}
