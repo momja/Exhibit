@@ -146,13 +146,13 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 	app := httptest.NewServer(h.router)
 	t.Cleanup(app.Close)
 	id := createArtifact(t, h.router, map[string]any{"title": "Reading list", "body": "<html><body><h1>Reading list</h1></body></html>"})
-	settings := app.URL + "/artifacts/" + id + "/edit#presentation-panel"
+	settings := app.URL + "/artifacts/" + id + "/edit"
 	update := "/api/artifacts/" + id + "/themes/update"
 	running := func(status string) string {
 		return `(() => {
 			const button = document.querySelector('[data-theme-update-target=button]');
 			const status = document.querySelector('#theme-agent-hint');
-			return button?.disabled && status.innerText.includes('` + status + `') &&
+			return button?.disabled && status.checkVisibility() && status.innerText.includes('` + status + `') &&
 				status.innerText.includes('You can leave this page') && !status.innerText.includes('Runs the agent') &&
 				status.querySelector('.boil-strip').getAnimations()[0]?.playState === 'running' &&
 				!document.querySelector('[data-theme-update-target=status]').textContent;
@@ -162,6 +162,8 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 	b := newModalBrowser(t, 390)
 	b.run(chromedp.Navigate(settings))
 	b.wait(`document.querySelector('[data-theme-update-target=button]')?.disabled === false`)
+	b.check(`!document.querySelector('#presentation-panel').open`)
+	b.eval(`document.querySelector('#presentation-panel').open = true`)
 	require.Equal(t, http.StatusAccepted, doJSON(t, h.router, "POST", update, nil).Code)
 	require.Equal(t, http.StatusConflict, doJSON(t, h.router, "POST", update, nil).Code)
 

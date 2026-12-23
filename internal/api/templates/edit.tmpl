@@ -201,7 +201,7 @@
 
   {{/* The editor saves its override with the rest of the draft. An empty
        choice follows the library even when the library theme changes. */}}
-  <details class="details-panel" id="presentation-panel">
+  <details class="details-panel" id="presentation-panel"{{if .ThemeControls.Job}} open{{end}}>
     <summary id="presentation-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.appearance"}} <span class="security-summary-note" id="presentation-summary-text">{{if .ThemeControls.SupportsThemes}}· {{themeName .ThemeControls.EffectiveLook}}{{end}}</span></span></summary>
     <div class="panel-body">
       <div data-controller="theme-update" data-action="exhibit:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">

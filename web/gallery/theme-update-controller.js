@@ -83,7 +83,7 @@ export default class extends Controller {
       if (run !== this.run) return;
       if (response.status === 404) {
         // It ended after the page was drawn. The saved document has the result.
-        this.awaitResult();
+        this.retry();
         return;
       }
       if (!response.ok) throw new Error(response.statusText);
@@ -131,8 +131,7 @@ export default class extends Controller {
       if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
         this.complete(job);
       } else if (event.type === 'exhibit_guard_blocked') {
-        this.finish(event.message || msg('themeUpdate.blocked'));
-        apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
+        this.complete(job, event.message || msg('themeUpdate.blocked'));
       }
     };
     this.events.onerror = () => {
@@ -155,11 +154,11 @@ export default class extends Controller {
     this.retries++;
   }
 
-  complete(job) {
+  complete(job, failure) {
     this.events.close();
     clearTimeout(this.timer);
     apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
-    this.awaitResult();
+    this.awaitResult(failure);
   }
 
   // Ask the server for the job's state. failure is what to report if there is
