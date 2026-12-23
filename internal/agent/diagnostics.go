@@ -72,11 +72,6 @@ func (e PreviewDiagnostic) validCategory() bool {
 		case "script", "link", "img", "video", "audio", "source", "track", "iframe", "other":
 			return true
 		}
-	case "policy":
-		switch e.Detail {
-		case "connect-src", "script-src", "script-src-elem", "script-src-attr", "img-src", "font-src", "style-src", "style-src-elem", "style-src-attr", "media-src", "worker-src", "frame-src", "form-action", "other":
-			return true
-		}
 	}
 	return false
 }

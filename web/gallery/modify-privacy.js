@@ -141,8 +141,9 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   function settle(value, at) {
     if (disposed || typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
-    // A gap may span switching Private on and back off in another tab.
-    if (at > revision + 1) diagnosticsStart = null;
+    // Overlapping changes in another tab can both report the final default.
+    // Even consecutive shared revisions may span a private interval.
+    if (at > revision && at > 0) diagnosticsStart = null;
     enabled = value;
     revision = at;
     held = false;

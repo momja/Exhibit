@@ -3,8 +3,6 @@
 const errors = new Set(['Error', 'TypeError', 'ReferenceError', 'SyntaxError', 'RangeError',
   'URIError', 'EvalError', 'AggregateError', 'DOMException', 'unknown']);
 const resources = new Set(['script', 'link', 'img', 'video', 'audio', 'source', 'track', 'iframe', 'other']);
-const directives = new Set(['connect-src', 'script-src', 'script-src-elem', 'script-src-attr', 'img-src',
-  'font-src', 'style-src', 'style-src-elem', 'style-src-attr', 'media-src', 'worker-src', 'frame-src', 'form-action']);
 
 // Compare monotonic times across the host and frame. A change to the system
 // clock must never move private events past the start of a shared interval.
@@ -17,7 +15,6 @@ function category(kind, detail) {
     case 'error':
     case 'unhandledrejection': return errors.has(detail) ? detail : 'unknown';
     case 'resource': return resources.has(detail) ? detail : 'other';
-    case 'policy': return directives.has(detail) ? detail : 'other';
     default: return null;
   }
 }

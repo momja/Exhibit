@@ -76,6 +76,10 @@
     "message": "Checking preview errors",
     "description": "Status in a saved Modify conversation for a read of recent runtime errors in the person's artifact preview."
   },
+  "server.agent.tool.diagnosticsUnavailable": {
+    "message": "Couldn’t reach the live preview",
+    "description": "Neutral status in a saved Modify conversation after the live preview could not answer a request for recent errors."
+  },
   "server.agent.tool.readingSelection": {
     "message": "Reading selected elements",
     "description": "Status line while the agent reads the page elements the person selected in the preview."

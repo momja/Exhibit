@@ -30,6 +30,8 @@ type TranscriptMessage struct {
 	Images int `json:"images,omitempty"`
 	// Failed marks a tool that returned an error.
 	Failed bool `json:"failed,omitempty"`
+	// Unavailable marks a check that returned no report.
+	Unavailable bool `json:"unavailable,omitempty"`
 	// Questions contains only the explicitly projected prompts and answers,
 	// never a tool's arbitrary details or source content.
 	Questions *QuestionRequest `json:"questions,omitempty"`
@@ -111,38 +113,23 @@ func ProjectMessageDump(dump string) []TranscriptMessage {
 }
 
 func project(msgs []piMessage) []TranscriptMessage {
-	// A tool's outcome is a message of its own, after the call that asked for
-	// it, so which calls failed is known up front.
-	failed := map[string]bool{}
-	for _, m := range msgs {
-		if m.Role == "toolResult" && m.IsError {
-			failed[m.ToolCallID] = true
-		}
-	}
-
 	out := []TranscriptMessage{}
 	// Match each result to the preceding call. Providers can reuse a tool ID
-	// in a later turn; its reply must not replace an earlier question's answer.
-	questionRows := map[string]int{}
+	// in a later turn. Its reply must not replace an earlier outcome.
+	type pendingTool struct {
+		row  int
+		name string
+	}
+	pending := map[string]pendingTool{}
 	for _, m := range msgs {
 		switch m.Role {
 		case "toolResult":
-			row, ok := questionRows[m.ToolCallID]
-			if !ok || m.IsError {
+			call, ok := pending[m.ToolCallID]
+			if !ok {
 				continue
 			}
-			delete(questionRows, m.ToolCallID)
-			var result struct {
-				Exhibit string `json:"exhibit"`
-				QuestionRequest
-			}
-			if json.Unmarshal(m.Details, &result) == nil && result.Exhibit == "questions_answered" && validQuestions(result.Questions) {
-				if validateQuestionResponse(result.Questions, QuestionResponse{Answers: result.Answers, Message: result.Message, Cancelled: result.Cancelled}) == nil {
-					result.Pending = false
-					result.ID, result.ToolCallID = "", ""
-					out[row].Questions = &result.QuestionRequest
-				}
-			}
+			delete(pending, m.ToolCallID)
+			out[call.row].projectResult(call.name, m)
 		case "user":
 			text, images := userContent(m.Content)
 			out = append(out, TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images})
@@ -158,7 +145,7 @@ func project(msgs []piMessage) []TranscriptMessage {
 						out = append(out, TranscriptMessage{Role: "assistant", Text: b.Text})
 					}
 				case "toolCall":
-					delete(questionRows, b.ID)
+					pending[b.ID] = pendingTool{row: len(out), name: b.Name}
 					if b.Name == "ask_user" {
 						args, _ := json.Marshal(b.Arguments)
 						var prompts struct {
@@ -167,17 +154,51 @@ func project(msgs []piMessage) []TranscriptMessage {
 						_ = json.Unmarshal(args, &prompts)
 						request := QuestionRequest{Questions: prompts.Questions, Cancelled: true, Expired: true}
 						if validQuestions(request.Questions) {
-							questionRows[b.ID] = len(out)
 							out = append(out, TranscriptMessage{Role: "questions", Questions: &request})
 							continue
 						}
 					}
-					out = append(out, TranscriptMessage{Role: "tool", Text: toolLabel(b.Name, b.Arguments), Failed: failed[b.ID]})
+					out = append(out, TranscriptMessage{Role: "tool", Text: toolLabel(b.Name, b.Arguments)})
 				}
 			}
 		}
 	}
 	return out
+}
+
+// Only statuses and validated answers can change the row. The result text
+// and arbitrary details stay in Pi's session file.
+func (row *TranscriptMessage) projectResult(name string, m piMessage) {
+	if m.IsError {
+		row.Failed = row.Role == "tool"
+		return
+	}
+	if name == "get_diagnostics" {
+		var status struct {
+			Exhibit string `json:"exhibit"`
+		}
+		if json.Unmarshal(m.Details, &status) == nil && status.Exhibit == "diagnostics_unavailable" {
+			row.Unavailable = true
+			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsUnavailable")
+		}
+		return
+	}
+	if row.Role != "questions" {
+		return
+	}
+	var result struct {
+		Exhibit string `json:"exhibit"`
+		QuestionRequest
+	}
+	if json.Unmarshal(m.Details, &result) != nil || result.Exhibit != "questions_answered" || !validQuestions(result.Questions) {
+		return
+	}
+	answer := QuestionResponse{Answers: result.Answers, Message: result.Message, Cancelled: result.Cancelled}
+	if validateQuestionResponse(result.Questions, answer) == nil {
+		result.Pending = false
+		result.ID, result.ToolCallID = "", ""
+		row.Questions = &result.QuestionRequest
+	}
 }
 
 // userContent flattens a user message — a string, or text and image blocks —

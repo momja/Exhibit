@@ -436,10 +436,11 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   (pure, node-tested); wiring: `ext/exhibit.ts`.
 - **The API refuses anything outside the scope.** The sidecar authenticates
   with a per-session credential (`internal/agentscope`) that resolves to
-  (owner, artifact), not the service token. `authMiddleware` allows exactly
+  (owner, artifact), not the service token. The [route allowlist](security.md#51-pi-a-per-session-credential-scoped-to-one-artifact) includes
   `POST /api/artifacts` while unbound, plus `GET`/`PATCH` on the session's own
   artifact and the `state`, `widget` and `actions` sub-resources of that artifact,
   asset metadata reads, and `GET /api/agent/credential` to describe its scope.
+  Only a live browser Modify session can read `agent-diagnostics` with Private off.
   [Hosted actions](hosted-actions.md) require owner approval for Modify.
   Background widget generation has a narrower credential. It can read the
   artifact, state, widget and asset metadata and can only save the widget.
@@ -682,8 +683,9 @@ stale after an edit.
 
 When someone reports a problem in Modify, `get_diagnostics()` asks the page
 that sent the current message for a snapshot. Only an owner’s live preview
-keeps a window of up to 20 recent script errors, unhandled promise rejections,
-failed resource loads and content policy violations. It starts before the
+keeps a window of up to 20 recent script errors, unhandled promise rejections
+and failed resource loads. Network policy violation reports stay local.
+Capture starts before the
 artifact’s scripts, so a failure on first load can still be diagnosed.
 Closing or reloading the frame discards that window. A page includes
 pre-conversation failures only when it can confirm that the privacy default

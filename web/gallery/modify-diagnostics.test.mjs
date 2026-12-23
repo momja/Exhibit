@@ -2,6 +2,27 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { diagnosticsTime, readPreviewDiagnostics } from './modify-diagnostics.js';
+import { connectModifyPrivacy } from './modify-privacy.js';
+
+test('overlapping default updates can report shared twice across a private interval', t => {
+  const root = { dataset: { previewPeriod: 'initial' }, querySelector: () => ({}) };
+  const privacy = connectModifyPrivacy({ root });
+  t.after(() => privacy.dispose());
+  const clock = t.mock.method(performance, 'now', () => 100);
+  privacy.show(false, 0, 'initial');
+  privacy.show(false, 0);
+  assert.equal(privacy.diagnosticsSince(0), 0, 'uninterrupted startup still includes early failures');
+  privacy.show(false, 1);
+  const first = privacy.diagnosticsSince(1);
+  assert.equal(first, diagnosticsTime());
+  clock.mock.mockImplementation(() => 200);
+  privacy.show(false, 2);
+  assert.ok(privacy.diagnosticsSince(2) > first);
+  assert.equal(privacy.diagnosticsSince(1), null);
+  clock.mock.mockImplementation(() => 300);
+  privacy.show(false, 2);
+  assert.ok(privacy.diagnosticsSince(2) < diagnosticsTime(), 'a repeated report keeps the same cutoff');
+});
 
 function preview(data, beforeReply) {
   const frame = Object.assign(new EventTarget(), {
@@ -28,7 +49,6 @@ test('only public routing goes to the frame and only fixed categories and number
     { at, kind: 'error', detail: 'TypeError', line: 43, column: 7 },
     { at, kind: 'resource', detail: 'script', url: secret, line: -23, column: secret },
     { at, kind: 'unhandledrejection', detail: secret, stack: secret },
-    { at, kind: 'policy', detail: 'connect-src', source: secret },
     { at, kind: 'resource', detail: secret }
   ] });
   const { channel, preview: report } = await readPreviewDiagnostics(frame, 'art', at - 1);
@@ -38,7 +58,7 @@ test('only public routing goes to the frame and only fixed categories and number
   assert.equal(report.truncated, false);
   assert.deepEqual(report.events.map(e => [e.kind, e.detail, e.line, e.column, e.count]), [
     ['error', 'TypeError', 43, 7, 2], ['resource', 'script', 0, 0, 1],
-    ['unhandledrejection', 'unknown', 0, 0, 1], ['policy', 'connect-src', 0, 0, 1],
+    ['unhandledrejection', 'unknown', 0, 0, 1],
     ['resource', 'other', 0, 0, 1]
   ]);
   assert.ok(report.events.every(e => e.age_ms >= 100));
@@ -69,6 +89,7 @@ test('a replaced document, invalid report or different viewer is never reported 
     preview({ events: [] }, f => f.dispatchEvent(new Event('load'))),
     preview({ events: [], channel: 'other' }), preview({ events: null }), preview({ events: [], version: 0 }),
     preview({ events: [null] }), preview({ events: [{ at: 12, kind: 'unknown' }] }),
+    preview({ events: [{ at: 12, kind: 'policy', detail: 'connect-src' }] }),
     preview({ events: [{ at: Number.MAX_SAFE_INTEGER, kind: 'error', detail: 'Error' }] })
   ]) {
     const result = await readPreviewDiagnostics(frame, 'art', 0);

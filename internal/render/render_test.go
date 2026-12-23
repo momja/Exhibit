@@ -994,6 +994,7 @@ func TestPrependToHeadOpensTheHead(t *testing.T) {
 		{"commented head", `<!-- <head> --><head lang="en"><meta>`, "<!-- <head> --><head lang=\"en\">\nX<meta>"},
 		{"header is not head", `<title>t</title></head><body><header>h</header>`, "<title>t</title>X\n</head><body><header>h</header>"},
 		{"implicit head script", `<!doctype html><title>t</title><script>throw 1</script></head>`, "<!doctype html><title>t</title>\nX<script>throw 1</script></head>"},
+		{"inert template", `<!doctype html><template><script type="application/json">{}</script></template></head>`, "<!doctype html>\nX<template><script type=\"application/json\">{}</script></template></head>"},
 		{"no head at all", `<body><header>h</header></body>`, "X\n<body><header>h</header></body>"},
 	} {
 		if got := prependToHead(tc.in, "X"); got != tc.want {

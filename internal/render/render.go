@@ -3088,7 +3088,9 @@ func headContentStart(body string) (int, bool) {
 		switch name, _ := z.TagName(); string(name) {
 		case "head":
 			return offset, true
-		case "script":
+		case "script", "template":
+			// Stay ahead of the first script and outside any inert template
+			// that could contain one. The preamble must run in the document.
 			return offset - len(z.Raw()), true
 		case "body":
 			return 0, false

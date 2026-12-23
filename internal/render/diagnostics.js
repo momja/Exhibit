@@ -36,9 +36,6 @@
   window.addEventListener('unhandledrejection', event => {
     if (event.isTrusted) record('unhandledrejection', errorName(event.reason));
   });
-  document.addEventListener('securitypolicyviolation', event => {
-    if (event.isTrusted) record('policy', event.effectiveDirective, event.sourceFile, event.lineNumber, event.columnNumber);
-  });
   window.addEventListener('message', event => {
     if (event.source !== window.parent || event.origin !== config.origin ||
         event.data?.__avDiagnostics !== true || event.data.artifactId !== config.id || event.ports.length !== 1) return;

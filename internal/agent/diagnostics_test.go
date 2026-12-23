@@ -86,7 +86,7 @@ func TestDiagnosticsReadLifetime(t *testing.T) {
 }
 
 func TestPreviewDiagnosticsBounds(t *testing.T) {
-	e := PreviewDiagnostic{Kind: "policy", Detail: "connect-src", Count: 20}
+	e := PreviewDiagnostic{Kind: "error", Detail: "TypeError", Count: 20}
 	d := PreviewDiagnostics{Version: 1, Events: []PreviewDiagnostic{e}}
 	require.True(t, d.Valid())
 	d.Events = append(d.Events, PreviewDiagnostic{Kind: "resource", Detail: "script", Count: 1})
@@ -95,6 +95,8 @@ func TestPreviewDiagnosticsBounds(t *testing.T) {
 	require.True(t, d.Valid())
 	d.Events[0].Detail = "https://example.com"
 	require.False(t, d.Valid())
+	d.Events = []PreviewDiagnostic{{Kind: "policy", Detail: "connect-src", Count: 1}}
+	require.False(t, d.Valid(), "network violation reports stay local")
 	d.Events = []PreviewDiagnostic{}
 	require.True(t, d.Valid(), "a clean preview is a valid report")
 	d.Events = nil
