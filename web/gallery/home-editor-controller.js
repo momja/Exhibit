@@ -108,8 +108,6 @@ export default class extends Controller {
           // nothing: its 409 is a moved source to compare, not a
           // landed body to install over the owner's draft.
           if (outcome !== 'landed' || submitted === base) return;
-          this.landedSave = true;
-          this.saveFailure = null;
           this.setSaveStatus('');
           this.adopt(raw, this.sourceTarget.value !== submitted);
         },
@@ -360,7 +358,6 @@ export default class extends Controller {
       // shared header Save the header shows the one report. Either
       // way a failed save ends any preview verdict still on screen.
       const failure = this.saveFailureFor(error);
-      this.saveFailure = failure;
       this.statusTarget.textContent = '';
       this.setSaveStatus(this.saveLocal ? failure.local : '');
       return;
@@ -476,32 +473,33 @@ export default class extends Controller {
     return operation;
   }
 
-  // A 409 is an unsettled write like any other: decide it by one
-  // bounded read through the recovery module (landed adopts, a
-  // conflict compares, a failed read keeps the record and falls
-  // back to the original report). With nothing outstanding, a moved
-  // revision still compares.
+  // Decide an outstanding write (if any) against one bounded read:
+  // status is the verdict ('none' when nothing is outstanding), data
+  // the server definition handed back, adopted when a landed write
+  // installed it as the base.
+  async settleOutstanding() {
+    if (!this.recoveryWrites.hasOutstanding()) return { status: 'none', data: null, adopted: false };
+    const result = await this.recoveryWrites.read();
+    if (!result.ok) return { status: result.reason, data: result.raw, adopted: false };
+    return { status: result.outcomes.get('body'), data: result.raw, adopted: this.base === result.raw };
+  }
+
+  // A 409 is unsettled like any other write: a landed adoption stands,
+  // a conflict or moved revision compares. Nothing outstanding: a
+  // moved revision still compares.
   async recoverFromConflict() {
-    if (this.recoveryWrites.hasOutstanding()) {
-      this.landedSave = false;
-      const result = await this.recoveryWrites.read();
-      if (result.ok) {
-        if (result.outcomes.get('body') === 'landed' && this.landedSave) return true;
-        if (this.base && revisionsDiffer(this.base, result.raw)) {
-          this.compareNewer(result.raw);
-          return true;
-        }
-        return false;
-      }
-      if (result.reason === 'conflict') {
-        this.compareNewer(result.raw);
+    const settled = await this.settleOutstanding();
+    if (settled.status === 'none') {
+      const current = await this.request(this.url, {}, 10000);
+      if (this.base && revisionsDiffer(this.base, current)) {
+        this.compareNewer(current);
         return true;
       }
       return false;
     }
-    const current = await this.request(this.url, {}, 10000);
-    if (this.base && revisionsDiffer(this.base, current)) {
-      this.compareNewer(current);
+    if (settled.status === 'landed' && settled.adopted) return true;
+    if (settled.data && (settled.status === 'conflict' || (this.base && revisionsDiffer(this.base, settled.data)))) {
+      this.compareNewer(settled.data);
       return true;
     }
     return false;
@@ -531,16 +529,18 @@ export default class extends Controller {
       announceEditorNotice(text);
     };
     let current;
-    if (this.recoveryWrites.hasOutstanding()) {
-      this.landedSave = false;
-      const result = await this.recoveryWrites.read();
-      if (!result.ok) {
-        if (result.reason === 'conflict') this.compareNewer(result.raw);
-        else if (!this.lifetime.signal.aborted) failedRead();
-        return;
-      }
-      current = result.raw;
-      if (result.outcomes.get('body') === 'landed' && this.landedSave) return;
+    const settled = await this.settleOutstanding();
+    if (settled.status === 'conflict') {
+      this.compareNewer(settled.data);
+      return;
+    }
+    if (settled.status === 'read-failed' || settled.status === 'signed-out') {
+      if (!this.lifetime.signal.aborted) failedRead();
+      return;
+    }
+    if (settled.status !== 'none') {
+      current = settled.data;
+      if (settled.status === 'landed' && settled.adopted) return;
     } else {
       try {
         current = await this.request(this.url, {}, 10000);
@@ -583,16 +583,17 @@ export default class extends Controller {
     this.loadIssueTarget.hidden = true;
     this.statusTarget.textContent = msg('home.editor.checking');
     try {
-      if (this.recoveryWrites.hasOutstanding()) {
-        this.landedSave = false;
-        const result = await this.recoveryWrites.read();
-        if (!result.ok) {
-          if (result.reason === 'conflict' && this.dirty()) return this.compareNewer(result.raw);
-          throw new Error(result.reason === 'signed-out' ? msg('editorSession.signedOut') : msg('home.editor.requestFailed'));
+      const settled = await this.settleOutstanding();
+      if (settled.status !== 'none') {
+        if (settled.status === 'conflict') {
+          if (this.dirty()) return this.compareNewer(settled.data);
+          throw new Error(msg('home.editor.requestFailed'));
         }
+        if (settled.status === 'read-failed') throw new Error(msg('home.editor.requestFailed'));
+        if (settled.status === 'signed-out') throw new Error(msg('editorSession.signedOut'));
         // A landed read already adopted its representation (keeping
         // any newer typing as the draft); anything else adopts here.
-        if (result.outcomes.get('body') !== 'landed' || !this.landedSave) this.adopt(result.raw, this.dirty());
+        if (!(settled.status === 'landed' && settled.adopted)) this.adopt(settled.data, this.dirty());
       }
       else {
         const current = await this.request(this.url);
@@ -737,8 +738,8 @@ export default class extends Controller {
     await this.run(async () => {
       this.element.inert = true;
       try {
-        const result = await this.recoveryWrites.read();
-        if (!result.raw) {
+        const settled = await this.settleOutstanding();
+        if (!settled.data) {
           // Beside the visible button: in choices mode that is the
           // Discard button itself; in the editor the save line shows.
           const text = msg('home.editor.discardCheckFailed');
@@ -757,7 +758,7 @@ export default class extends Controller {
         this.recoveryWrites.reset();
         this.confirmTarget.checked = false;
         this.layoutRepick = false;
-        this.adopt(result.raw);
+        this.adopt(settled.data);
         this.setSaveStatus('');
         clearSaveIssue('home-screen');
         this.update();
@@ -784,6 +785,37 @@ export default class extends Controller {
     this.update();
     this.statusTarget.textContent = msg('home.editor.discarded');
     recoverFocus(this.element.querySelector('h2'), null, starter);
+  }
+
+  // The one conflict outcome: the comparison panel shows what changed
+  // and focus lands on keeping the draft, with its difference.
+  changedOutcome() {
+    return {
+      message: msg('home.editor.changedSinceStarted'),
+      standalone: true,
+      focus: () => ({
+        el: this.element.querySelector('[data-action="home-editor#keep"]'),
+        also: this.hasDifferenceTarget ? this.differenceTarget : null,
+      }),
+    };
+  }
+
+  focusOutcome(outcome, starter) {
+    const focused = outcome.focus();
+    recoverFocus(focused?.el || focused, null, starter, focused?.also);
+  }
+
+  // A failed PUT's outcome, captured here: the local line beside Save
+  // for the section's own button, and its focus recovery (the run
+  // disabled Save mid-flight, dropping focus to <body>).
+  failureOutcome(error, local, starter) {
+    this.suppressNextOpen = true;
+    const failure = this.saveFailureFor(error);
+    this.statusTarget.textContent = '';
+    this.setSaveStatus(local ? failure.local : '');
+    const outcome = { message: failure.message, standalone: !!failure.standalone, focus: failure.focus };
+    if (local) this.focusOutcome(outcome, starter);
+    return outcome;
   }
 
   async save(origin) {
@@ -815,52 +847,41 @@ export default class extends Controller {
     if (this.newer) {
       return refused(msg('home.editor.compareBeforeSaving'), this.element.querySelector('[data-action="home-editor#keep"]'), true);
     }
-    // The whole save is one operation under run(), so idle() covers
-    // the deciding read, the gates and the PUT alike. settledOutcome
-    // ends it without a PUT (a refusal, a landed clean draft).
-    let settledOutcome = null;
-    this.landedSave = false;
+    // One operation under run(), so idle() covers the deciding read,
+    // the gates and the PUT alike. `outcome` ends it without a PUT
+    // (a refusal, a landed clean draft) or carries a PUT failure.
+    let outcome = null;
     const saved = await this.run(async () => {
-      if (this.recoveryWrites.hasOutstanding()) {
-        const result = await this.recoveryWrites.read();
-        if (!result.ok) {
-          if (result.reason === 'signed-out') {
-            settledOutcome = refused(msg('editorSession.signedOut'), this.saveTarget, true);
-          } else if (result.reason === 'conflict') {
-            // A real conflict compares — never a false "changed
-            // elsewhere" over the owner's own submitted text.
-            this.compareNewer(result.raw);
-            this.suppressNextOpen = true;
-            settledOutcome = { message: msg('home.editor.changedSinceStarted'), standalone: true, focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
-          } else {
-            // Sending with the old revisions would only manufacture
-            // a conflict: stop at the failed check.
-            settledOutcome = refused(msg('home.editor.saveCheckFailed'), this.saveTarget, true);
-          }
-          return;
-        }
-        if (result.outcomes.get('body') === 'landed' && !this.dirty()) {
-          if (local) this.setSaveStatus(msg('home.editor.saved'));
-          settledOutcome = true;
-          return;
-        }
-        // Landed with newer typing, or not landed: fall through to
-        // the ordinary PUT against the base the read established.
+      const settled = await this.settleOutstanding();
+      if (settled.status === 'signed-out') { outcome = refused(msg('editorSession.signedOut'), this.saveTarget, true); return; }
+      if (settled.status === 'conflict') {
+        this.compareNewer(settled.data);
+        this.suppressNextOpen = true;
+        outcome = this.changedOutcome();
+        return;
       }
+      // Sending with the old revisions would only manufacture a
+      // conflict: stop at the failed check.
+      if (settled.status === 'read-failed') { outcome = refused(msg('home.editor.saveCheckFailed'), this.saveTarget, true); return; }
+      if (settled.status === 'landed' && !this.dirty()) {
+        if (local) this.setSaveStatus(msg('home.editor.saved'));
+        outcome = true;
+        return;
+      }
+      // Landed with newer typing, or not landed: fall through to the
+      // ordinary PUT against the base the read established.
       if (this.needsCheck && !this.confirmTarget.checked) {
         this.confirmRefused = true;
-        settledOutcome = refused(msg('home.editor.confirmFirst'), this.confirmTarget, true);
+        outcome = refused(msg('home.editor.confirmFirst'), this.confirmTarget, true);
         return;
       }
       // A stale check error must not sit beside this save's own result.
       if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
       const body = this.sourceTarget.value;
-      if (!body.trim()) { settledOutcome = refused(msg('home.editor.useDelete')); return; }
+      if (!body.trim()) { outcome = refused(msg('home.editor.useDelete')); return; }
       const confirmed = this.confirmTarget.checked;
       const baseBody = this.base.body || '';
       const draft = basedOn(this.base, body, confirmed);
-      this.saveFailure = null;
-      this.landedSave = false;
       this.setSaveStatus(msg('home.editor.saving'));
       try {
         const current = await this.request(this.url, { method: 'PUT', body: JSON.stringify(draft) });
@@ -887,60 +908,29 @@ export default class extends Controller {
         // read to decide. A clear refusal records nothing.
         if (error.network || error.unreadable || isUnsettledStatus(error.status))
           this.recoveryWrites.record('body', baseBody, body);
-        throw error;
+        if (error instanceof SaveConflict) {
+          const decided = await this.settleOutstanding();
+          if (decided.status === 'landed' && decided.adopted) {
+            outcome = true;
+            if (local) this.setSaveStatus(this.dirty() ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
+            return;
+          }
+          if (decided.status === 'conflict' || (decided.data && this.base && revisionsDiffer(this.base, decided.data))) {
+            this.compareNewer(decided.data);
+            this.suppressNextOpen = true;
+            outcome = this.changedOutcome();
+            this.setSaveStatus(local ? outcome.message : '');
+            if (local) this.focusOutcome(outcome, starter);
+            return;
+          }
+        }
+        outcome = this.failureOutcome(error, local, starter);
       }
     }, 'save', starter?.nodeType === 1 ? starter : undefined);
-    if (settledOutcome != null) return settledOutcome;
+    if (outcome !== null) return outcome;
     if (saved && !this.dirty()) {
       if (local && mayRecoverFocus(starter)) this.focusAfterRun = this.element.querySelector('h2');
       await this.validate(starter);
-    }
-    if (!saved) {
-      // A 409 whose deciding read found this PUT landed: the run's
-      // recovery adopted it as the base, so the save stands (newer
-      // typing stays a draft) instead of reporting the refusal.
-      if (this.landedSave) {
-        if (local) this.setSaveStatus(this.dirty() ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
-        return true;
-      }
-      this.suppressNextOpen = true;
-      let outcome;
-      if (this.newer) {
-        // A real conflict: the comparison panel already shows what
-        // changed. The save status must not sit on "Saving…", and
-        // focus lands on keeping the draft, revealed with the
-        // difference it is keeping against.
-        const message = msg('home.editor.changedSinceStarted');
-        this.setSaveStatus(local ? message : '');
-        outcome = {
-          message,
-          standalone: true,
-          focus: () => ({
-            el: this.element.querySelector('[data-action="home-editor#keep"]'),
-            also: this.hasDifferenceTarget ? this.differenceTarget : null,
-          }),
-        };
-      } else {
-        const failure = this.saveFailure;
-        const message = failure?.message || msg('home.editor.saveFailed');
-        // The fallback sentence is already whole: no "Couldn't save
-        // Home Screen:" wrapper in front of it.
-        outcome = {
-          message,
-          standalone: failure ? !!failure.standalone : true,
-          focus: failure?.focus || (() => ({ el: this.saveTarget, also: local ? this.saveStatusTarget : null })),
-        };
-        if (local && !failure) this.setSaveStatus(message);
-      }
-      // Under the section's own button nobody else lands this focus:
-      // the run disabled Save mid-flight and dropped it to <body> —
-      // unless the owner typed elsewhere meanwhile (the shared rule).
-      if (local) {
-        const focused = outcome.focus();
-        const el = focused?.el || focused;
-        recoverFocus(el, null, starter, focused?.also);
-      }
-      return outcome;
     }
     // Newer typing during the save is not a failure: the submitted
     // text saved, the newer text stays an unsaved draft, and Save
