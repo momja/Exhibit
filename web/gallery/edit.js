@@ -652,8 +652,8 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
   recoverFocus(this.querySelector('[data-network-review-heading]'), null, saveStarter);
 });
 
-async function approveOrigins() {
-  const starter = document.activeElement;
+async function approveOrigins(event) {
+  const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
   // The one live result for this operation sits beside its buttons.
   // A lost connection must say the outcome is unconfirmed here — the

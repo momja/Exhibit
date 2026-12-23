@@ -556,8 +556,10 @@ export default class extends Controller {
     if (!this.base || this.busy || this.newer) return false;
     // The press that started the whole save (the header Save for a shared
     // save, this section's own button otherwise): completions below,
-    // the automatic preview included, recover focus for it alone.
-    const starter = origin?.starter ?? document.activeElement;
+    // the automatic preview included, recover focus for it alone. A
+    // local press arrives as its click event, whose button is the
+    // starter even where the tap never focused it (Safari).
+    const starter = origin?.starter ?? origin?.currentTarget ?? document.activeElement;
     // The shared header Save passes { shared: true }; this section's
     // own button passes its click event. Only the latter writes the
     // local line beside Save — the session composes the header report

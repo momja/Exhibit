@@ -297,8 +297,9 @@ func TestKeepEditingDraftAfterReal409Browser(t *testing.T) {
 	require.Equal(t, draft, serverHomeBody(t, r, id))
 	require.True(t, serverHomeCompatible(t, r, id))
 
-	// Confirm-only: existing widget, external source change, tick, real
-	// 409, Keep editing lands focus on the checkbox.
+	// Confirm-only: existing widget, external source change, tick, then
+	// a *second* source change, then Save — a real 409 — and Keep
+	// editing lands focus on the checkbox.
 	id2 := createArtifact(t, r, map[string]any{"title": "Confirm 409", "body": "<html><body><p>c1</p></body></html>"})
 	putHomeWidget(t, r, id2)
 	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900)))
@@ -307,26 +308,31 @@ func TestKeepEditingDraftAfterReal409Browser(t *testing.T) {
 	page.wait(`!!document.querySelector('[data-home-editor-target="editorBody"]:not([hidden])')`)
 	patch2 := doJSON(t, r, "PATCH", "/api/artifacts/"+id2, map[string]any{"body": "<html><body><p>elsewhere2</p></body></html>"})
 	require.Equal(t, 200, patch2.Code, patch2.Body.String())
-	// Reopen so the compatibility tick is offered (the section reloads
-	// the widget against the new source), without editing the text.
-	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
+	// A real reload (navigating to the same URL with a hash would not
+	// reload): the section loads the widget against the new source, so
+	// the compatibility tick is offered without editing the text.
+	require.NoError(t, chromedp.Do(tab, chromedp.Reload()))
+	page.wait(`!!document.querySelector('[data-home-editor-target="editorBody"]:not([hidden])')`)
 	page.wait(`!document.querySelector('[data-home-editor-target="compatibility"]').hidden`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="confirm"]`))))
+	// Only now does the source change again, so the save below is the
+	// one that conflicts (409) against the revisions this page holds.
+	patch3 := doJSON(t, r, "PATCH", "/api/artifacts/"+id2, map[string]any{"body": "<html><body><p>elsewhere3</p></body></html>"})
+	require.Equal(t, 200, patch3.Code, patch3.Body.String())
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
-	page.wait(`!!document.querySelector('[data-action="home-editor#keep"]')`)
-	// Force the conflict to be about this save: the tick-only PUT above
-	// used fresh revisions, so bump the source again and save once more.
-	if page.evalBool(`document.querySelector('[data-home-editor-target="conflict"]').hidden`) {
-		patch3 := doJSON(t, r, "PATCH", "/api/artifacts/"+id2, map[string]any{"body": "<html><body><p>elsewhere3</p></body></html>"})
-		require.Equal(t, 200, patch3.Code, patch3.Body.String())
-	}
-	// Whatever the route, the tick must be reachable and focused after
-	// Keep editing when only the confirmation is missing.
+	// The real 409: the conflict panel appears and the header reports it.
+	page.wait(`!document.querySelector('[data-home-editor-target="conflict"]').hidden`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The saved version changed. Compare your draft with it.')`)
+	require.Contains(t, getArtifactBody(t, r, id2), "elsewhere3", "the 409 wrote nothing over the newer source")
+	require.Equal(t, round5Definition, serverHomeBody(t, r, id2), "the widget text is untouched")
+	// Keep editing: only the confirmation is missing, so the tick itself
+	// takes focus, fully visible.
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="home-editor#keep"]`))))
 	page.wait(`!document.querySelector('[data-home-editor-target="compatibility"]').hidden`)
 	focused2, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.dataset?.homeEditorTarget || ''`))
 	require.NoError(t, err)
 	require.Equal(t, "confirm", focused2, "only the confirmation missing: focus and reveal the checkbox")
+	require.True(t, page.evalBool(`document.querySelector('[data-home-editor-target="compatibility"]').checkVisibility()`), "the checkbox label is visible")
 }
 
 // A4: source and Home Screen saved together. The Home PUT lands first

@@ -118,6 +118,22 @@ export function headerOffset() {
   return header + (message ? message.getBoundingClientRect().height : 0) + 12;
 }
 
+// Is this a control a person types into? CodeMirror's content is
+// contenteditable inside its .cm-editor; hidden textareas behind it are
+// not the active element while editing. Checkbox, radio, file and
+// button inputs are not text entry: they hold no caret to lose.
+function isTextEntry(el) {
+  if (!el || typeof el !== 'object') return false;
+  if (el.isContentEditable) return true;
+  if (typeof el.closest === 'function' && el.closest('.cm-editor')) return true;
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+  if (el.tagName === 'INPUT') {
+    const type = String(el.type || 'text').toLowerCase();
+    return !['checkbox', 'radio', 'file', 'button', 'submit', 'reset', 'image', 'hidden'].includes(type);
+  }
+  return false;
+}
+
 // May a finishing operation move focus at all? Only when nobody real
 // holds it: the keyboard is on <body> (the control that had it was
 // disabled or removed mid-flight), on the control that started the
@@ -125,10 +141,24 @@ export function headerOffset() {
 // anywhere else through the end of a generation keeps their place —
 // stealing their focus to a button makes the next Space press that
 // button again.
-export function mayRecoverFocus(starter) {
+//
+// A focused text-entry control is always someone working, even when it
+// is the recorded starter: on Safari/iOS tapping a button never focuses
+// it, so the field being typed in is still active at the press and
+// would otherwise be recorded as the starter. Completion may land back
+// on that same field (`target`), never steal from it. If the operation
+// removed or disabled the field, focus is on <body> (or stranded without
+// rects on the hidden element) and recovery works as usual.
+export function mayRecoverFocus(starter, target) {
   if (typeof document === 'undefined') return true;
   const active = document.activeElement;
   if (!active || active === document.body) return true;
+  // Focus stranded on an element that is no longer rendered (its section
+  // was hidden by a swap/navigation cascade) is nobody working either:
+  // the browser drops it to <body> only lazily, and a recovery landing
+  // must not be blocked by the ghost of the control it replaces.
+  if (typeof active.getClientRects === 'function' && active.getClientRects().length === 0) return true;
+  if (isTextEntry(active)) return target === active;
   if (starter) {
     if (active === starter || (typeof starter.contains === 'function' && starter.contains(active))) return true;
     return false;
@@ -143,11 +173,11 @@ export function mayRecoverFocus(starter) {
 // (`starter`, defaulting to `el`): a finishing operation never takes
 // focus from a person working somewhere else.
 export function recoverFocus(el, fallback, starter, alsoVisible) {
-  if (!mayRecoverFocus(starter ?? el)) return false;
   // The target itself or the visible editor mounted over it — never
   // focusAndReveal's heading fallback behind the caller's back: the
   // caller's own `fallback` is the only other landing allowed.
   const direct = usable(el) ? el : visibleEditor(el);
+  if (!mayRecoverFocus(starter ?? el, direct ?? fallback)) return false;
   if (direct && focusAndReveal(direct, alsoVisible)) return true;
   return fallback ? focusAndReveal(fallback, alsoVisible) : false;
 }

@@ -97,8 +97,13 @@ export function clearEditorNotice(message) {
 export function announceEditorNotice(message, focusTarget, starter) {
   notice = { message, focusTarget: focusTarget || null, seq: ++messageSeq };
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
-  if (notice.focusTarget && typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
+  if (notice.focusTarget && typeof queueMicrotask === 'function') {
+    // A microtask, not a frame: it runs once the current swap/navigation
+    // cascade has settled (so a target function sees the final section),
+    // and it cannot be starved the way a backgrounded page's animation
+    // frame can — a notice whose focus waits for a frame that never
+    // comes strands the keyboard on <body>.
+    queueMicrotask(() => {
       if (!notice || notice.message !== message) return;
       const el = typeof notice.focusTarget === 'function' ? notice.focusTarget() : notice.focusTarget;
       // A notice arrives after a swap or a timer: it may only take focus
@@ -257,14 +262,18 @@ export function showEditorIssue() {
 
 let deferredFocus = false;
 
-export function saveEditorChanges() {
+export function saveEditorChanges(pressedButton) {
   if (saving) return saving;
   deferredFocus = false;
   // The control that started this save, captured at the press: every
   // completion below (section switches, focus landings, a Home Screen
   // read-back) may only take focus or section from it — never from a
-  // person who has since moved to another editable control.
-  const starter = typeof document !== 'undefined' ? document.activeElement : null;
+  // person who has since moved to another editable control. Callers
+  // that have the press event pass its button: on Safari a tapped
+  // button never takes focus, so activeElement would still name the
+  // field being typed in (focus-reveal also refuses to treat a focused
+  // text field as recoverable, starter or not).
+  const starter = pressedButton ?? (typeof document !== 'undefined' ? document.activeElement : null);
   // Locked by a running generation: refuse outright rather than saving
   // sections whose working copies the generation is about to replace.
   if (saveLocks > 0) return Promise.resolve(false);

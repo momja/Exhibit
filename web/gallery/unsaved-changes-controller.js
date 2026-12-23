@@ -67,8 +67,8 @@ export default class UnsavedChangesController extends Controller {
     showEditorIssue();
   }
 
-  async save() {
-    await saveEditorChanges();
+  async save(event) {
+    await saveEditorChanges(event?.currentTarget);
     // A clean save disables this button under the keyboard user and drops
     // focus to <body>: land on the showing section's heading (or the
     // title field on the index) once the operation has settled.
@@ -121,9 +121,10 @@ export default class UnsavedChangesController extends Controller {
     if (discarded) this.leave();
   }
 
-  async saveAndLeave() {
+  async saveAndLeave(event) {
     if (this.modal.pending) return;
-    const saved = await this.modal.run(saveEditorChanges);
+    const pressedButton = event?.currentTarget;
+    const saved = await this.modal.run(() => saveEditorChanges(pressedButton));
     if (saved === undefined) return; // The dialog was removed during this save.
     if (saved) this.leave();
     else if (editorSaveStatus().locked) {

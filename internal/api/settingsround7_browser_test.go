@@ -174,6 +174,29 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		require.Equal(t, 1, writeCount(page, "/api/artifacts/", "PATCH"))
 	})
 
+	t.Run("header Save failing, pressed without focusing Save (Safari)", func(t *testing.T) {
+		r, _ := newScopedTestRouter(t)
+		id := createArtifact(t, r, map[string]any{"title": "Safari press", "body": "<html><body>one</body></html>"})
+		tab, appURL := round4Tab(t, r)
+		page := round4Page{t, tab}
+		require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(320, 640), chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#source-panel")))
+		page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><body>local edit</body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+		installGate(page, "/api/artifacts/", "PATCH", "hold503")
+		// The Safari shape: the tap starts the save but focus never leaves
+		// the field being typed in. element.click() models the press
+		// without a focus move; Title then keeps focus through the flight.
+		page.eval(`document.getElementById('save-button').click()`)
+		page.wait(`window.__gated === true`)
+		goIndex(page)
+		focusTitle(page)
+		page.eval(`window.__releaseGate()`)
+		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't save")`)
+		finishTyping(t, page, "")
+		require.True(t, page.evalBool(`!!document.querySelector('[data-unsaved-changes-target="showIssue"]:not([hidden])')`), "the report waits behind Show, not over the typist")
+		require.NoError(t, chromedp.Do(tab, chromedp.Sleep(350*time.Millisecond)))
+		require.Equal(t, 1, writeCount(page, "/api/artifacts/", "PATCH"))
+	})
+
 	t.Run("network review arrival", func(t *testing.T) {
 		r, _ := newScopedTestRouter(t)
 		id := createArtifact(t, r, map[string]any{"title": "Held review", "body": "<html><body>hi</body></html>"})

@@ -295,19 +295,19 @@ export default class extends Controller {
     }
   }
 
-  save() {
+  save(event) {
     if (hasEditorChanges('actions-panel')) {
       this.statusTarget.textContent = msg('actionSettings.unsavedEdits');
       return;
     }
-    return this.update(false);
+    return this.update(false, event?.currentTarget);
   }
 
-  pause() {
-    return this.update(true);
+  pause(event) {
+    return this.update(true, event?.currentTarget);
   }
 
-  async update(suspend) {
+  async update(suspend, pressedButton) {
     const panel = this.element;
     const summary = this.summaryTarget;
     // The freeze lock, held until the policy refresh that follows a
@@ -318,7 +318,7 @@ export default class extends Controller {
     this.releasePendingLock();
     this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.applying') });
     // The press that started this submission owns its focus recovery.
-    this.operationStarter = document.activeElement;
+    this.operationStarter = pressedButton ?? document.activeElement;
     const pendingBefore = this.pendingChoices;
     const clicked = panel.querySelector(suspend ? '[data-action="action-settings#pause"]' : '[data-action="action-settings#save"]');
     const { artifact, source, approval } = summary.dataset;
