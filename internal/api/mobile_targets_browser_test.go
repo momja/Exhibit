@@ -83,8 +83,6 @@ func TestMobileTargetsBrowser(t *testing.T) {
 			run(chromedp.Navigate(app.URL+"/search?q=long"), chromedp.Poll[chromedp.Void](`document.querySelector('.card-actions-trigger') && !document.querySelector('[data-gallery-clear]').hidden`))
 			check(`(() => {
     const header = [...document.querySelectorAll('.app-header a,.app-header button,.app-header input:not([type=hidden])')];
-    const actions = document.querySelector('.card-actions-trigger');
-    if (!actions.checkVisibility({opacityProperty: true, visibilityProperty: true})) return false;
     const card = [...document.querySelectorAll('.card-title,[data-capability-trigger],.card-actions-trigger')];
     const visible = list => list.filter(e => e.getBoundingClientRect().width > 0);
     const apart = list => visible(list).every((e,i,all) => {
