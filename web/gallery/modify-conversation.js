@@ -30,6 +30,8 @@ const SHELL_TEMPLATE_IDS = {
 const TOOL_LABELS = {
   codemode: msg('modify.conversation.computing'),
   list_connections: msg('modify.conversation.checkingConnections'),
+  get_permissions: msg('modify.conversation.checkingPermissions'),
+  request_permission: msg('modify.conversation.requestingPermission'),
   request_connection: msg('modify.conversation.suggestingConnection'),
   get_selection: msg('modify.conversation.readingSelection'),
   get_diagnostics: msg('modify.conversation.readingDiagnostics'),
@@ -189,6 +191,7 @@ export function createTranscript({ messages }) {
     sealAssistant();
     const row = append('tool', label + '…');
     row.node.dataset.toolCallId = ev.toolCallId;
+    if (ev.toolName === 'get_permissions') row.node.dataset.permissionCheck = '';
     toolRows.set(ev.toolCallId, { ...row, label, done: false });
   }
 

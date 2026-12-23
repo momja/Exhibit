@@ -53,7 +53,9 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"agent-grants.test.mjs",
 		"tags.test.mjs",
 		"modal.test.mjs",
+		"help-tip.test.mjs",
 		"session-preparation.test.mjs",
+		"agent-interactions.test.mjs",
 		"agent-questions.test.mjs",
 		"message-actions.test.mjs",
 		// Modify mode on the artifact page (Exh-64uv), which is where the

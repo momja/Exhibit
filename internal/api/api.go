@@ -731,6 +731,7 @@ func (ro *Router) setupRoutes() {
 				r.Delete("/connections/{connectionID}", ro.deleteArtifactConnection)
 				r.Delete("/connection-data", ro.clearConnectionData)
 				r.Post("/connections/{connectionID}/standin", ro.connectionStandin)
+				r.Get("/agent-permissions", ro.agentPermissions)
 				r.Get("/agent-connections", ro.agentConnections)
 				r.Post("/agent-connections", ro.agentRequestConnection)
 				r.Post("/agent-api-proposals", ro.agentProposeAPIConnector)

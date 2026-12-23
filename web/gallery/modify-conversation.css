@@ -93,7 +93,7 @@
 #modify-conversation :is(.modify-message-assistant,#history .msg.assistant) a{color:var(--color-link);text-decoration:underline;text-underline-offset:2px}
 #modify-conversation :is(.modify-message-assistant,#history .msg.assistant) hr{border:0;border-top:1px solid var(--color-border)}
 
-/* Interactions (questions, API connector approvals) are siblings of the
+/* Interactions (questions, permissions and API connector approvals) are siblings of the
  * bubbles: agent-interactions.js mounts the server-rendered agentInteraction
  * partial, and the agent-questions controller keeps only the drafts. They need
  * their own quiet frame here; the semantics are the shared ones. */
@@ -108,6 +108,93 @@
 }
 #modify-conversation .question-heading{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);font-weight:600}
 #modify-conversation .question-progress{color:var(--color-muted);font-size:var(--text-helper);font-weight:400;white-space:nowrap}
+
+/* A successful check gives way to the decision. Standalone checks and
+ * failures keep their status. */
+#modify-conversation [data-permission-check].is-done:has(+ [data-interaction-kind="permission"]){display:none}
+#modify-conversation [data-interaction-kind="permission"][data-pending="true"]{max-width:26rem}
+#modify-conversation [data-interaction-kind="permission"]:focus-visible{outline-offset:-1px}
+#modify-conversation :is(.permission-title,.permission-result){
+	display:flex;
+	align-items:center;
+	gap:var(--space-3);
+}
+#modify-conversation :is(.permission-title,.permission-result)>i{font-size:1.25rem}
+#modify-conversation :is(.permission-title,.permission-result) h3{font-size:inherit;font-weight:600;margin:0;min-width:0}
+#modify-conversation .permission-title .help-tip-btn{margin-block:-10px -6px;margin-inline:auto -10px}
+#modify-conversation .permission-title .help-tip-btn:focus-visible{outline-offset:-8px}
+#modify-conversation form[data-permission="site"] h3{font-size:var(--text-secondary);line-height:1.4}
+#modify-conversation form[data-permission]>p:not(.question-status){
+	margin:var(--space-2) 0 0;
+	color:var(--color-ink-mid);
+	font-size:var(--text-secondary);
+	line-height:1.45;
+}
+#modify-conversation form[data-permission] .request-actions{
+	flex-flow:row wrap;
+	margin:var(--space-5) 0 0;
+	gap:var(--space-3);
+}
+#modify-conversation form[data-permission] .request-actions>*{min-width:0;max-width:100%;white-space:normal}
+#modify-conversation form[data-permission] :is([value="allow"],[value="decline"]){flex:1 1 6rem;max-width:9rem}
+@container (max-width:12rem){
+	#modify-conversation form[data-permission]:not([data-permission="site"]) :is(h3,p){hyphens:auto}
+	#modify-conversation .permission-title{flex-wrap:wrap}
+	#modify-conversation .permission-title h3{order:1;flex-basis:100%}
+	#modify-conversation form[data-permission] :is([value="allow"],[value="decline"]){max-width:100%}
+}
+#modify-conversation [data-interaction-kind="permission"][data-pending="false"]{
+	border:0;
+	background:none;
+	padding:0;
+}
+#modify-conversation .permission-result{flex-wrap:wrap;font-size:var(--text-secondary);color:var(--color-ink-soft)}
+#modify-conversation .permission-result p{display:flex;margin:0}
+
+/* The diagram has the whole width of the help tip. Stack it at large text sizes. */
+#modify-permission-help{container-type:inline-size}
+#modify-permission-help h2[tabindex="-1"]:focus-visible{outline:none}
+#modify-permission-help .permission-flow{
+	display:flex;
+	align-items:flex-start;
+	padding:var(--space-6) var(--space-2);
+	margin-block:var(--space-6);
+	border-radius:var(--radius-lg);
+	background:var(--help-tip-points);
+	color:var(--help-tip-points-ink);
+}
+#modify-permission-help .permission-flow span{
+	flex:1 1 min-content;
+	min-width:0;
+	display:grid;
+	justify-items:center;
+	gap:var(--space-2);
+	font-size:var(--text-helper);
+	font-weight:600;
+	text-align:center;
+	overflow-wrap:break-word;
+}
+#modify-permission-help .permission-flow i{font-size:1.625rem}
+#modify-permission-help .permission-flow svg{
+	flex:0 0 auto;
+	width:clamp(16px,8cqi,40px);
+	height:1.625rem;
+	stroke:currentColor;
+	stroke-width:1.8;
+	stroke-linecap:round;
+	fill:none;
+	opacity:.7;
+}
+#modify-permission-help:dir(rtl) .permission-flow svg{transform:scaleX(-1)}
+@container (max-width:13.5rem){
+	#modify-permission-help :is(h2,p,dl,.permission-flow){hyphens:auto}
+	#modify-permission-help .permission-flow{flex-direction:column;align-items:center}
+	#modify-permission-help .permission-flow span{flex-basis:auto;max-width:100%}
+	#modify-permission-help .permission-flow svg{width:1.25rem;transform:rotate(90deg)}
+}
+#modify-permission-help .help-tip-points{background:none;padding:0;font-size:var(--text-helper);overflow-wrap:anywhere}
+#modify-permission-help dd{unicode-bidi:plaintext}
+
 #modify-conversation :is(.question-help,.question-instruction){color:var(--color-muted);font-size:var(--text-helper);margin:var(--space-2) 0 var(--space-6)}
 #modify-conversation .question-instruction{margin:0 0 var(--space-3)}
 #modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-7)}

@@ -140,6 +140,22 @@
     "message": "Answer the questions or reply in chat.",
     "description": "An agent is waiting for answers to its questions."
   },
+  "server.agent.reviewPermission": {
+    "message": "Review the permission request in the conversation.",
+    "description": "Shown when someone replies in chat while the agent is waiting for an owner decision."
+  },
+  "server.agent.permissionChanged": {
+    "message": "Access changed. Review this request again.",
+    "description": "A stale Allow button in Modify refreshed its permission disclosure. No change was applied."
+  },
+  "server.agent.tool.checkingPermissions": {
+    "message": "Checking permissions",
+    "description": "Status line in a saved conversation while the agent checks the artifact’s current permissions."
+  },
+  "server.agent.tool.requestingPermission": {
+    "message": "Requesting permission",
+    "description": "Status line in a saved conversation while the agent asks the owner to review a permission."
+  },
   "server.agent.reviewConnection": {
     "message": "Review the connection request in the conversation. Never send a key in chat.",
     "description": "A connection request needs attention. The person may have already answered it and only need to continue."

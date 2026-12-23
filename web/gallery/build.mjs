@@ -29,7 +29,7 @@ const files = [
   // imported as a JSON module, so the helper and its data ride the same
   // relative-import rules as the page scripts and need no bundler.
   "messages.js", "messages-en.json",
-  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "library-look-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "action-settings-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
+  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "library-look-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "action-settings-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "help-tip.js", "help-tip-controller.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
   "event-scope.js", "request-id.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connection-requests.js", "connections.css", "connections-picker.css",
@@ -70,7 +70,7 @@ const files = [
   // went with the agent workspace page (Exh-xj41): the conversation is on the
   // artifact page now, and its transcript, typed interactions and message
   // actions are the parts still loaded there.
-  "session-preparation.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "message-actions.js",
+  "session-preparation.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "agent-permission-controller.js", "message-actions.js",
   // The login page (av-q30x) works without script, being the one page a
   // not-yet-authenticated visitor has to be able to use. Its only script is
   // the descent module (Exh-vsw0), loaded on the one visit that animates; it

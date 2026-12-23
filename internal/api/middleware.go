@@ -445,8 +445,10 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 	if strings.Contains(sub, "/") {
 		return false
 	}
-	if sub == "agent-diagnostics" {
-		return scope.Modify && method == http.MethodGet
+	// Bound at issuance. A create session that later acquires an artifact
+	// has no Modify surface. No agent can reach the owner's reply route.
+	if sub == "agent-diagnostics" || sub == "agent-permissions" {
+		return scope.Modify && !scope.Library && scope.DeviceID == "" && method == http.MethodGet
 	}
 	allowed := agentSubResources
 	if scope.Library {

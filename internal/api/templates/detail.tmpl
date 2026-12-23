@@ -145,6 +145,15 @@
   </div>
 </div>
 {{end}}
+{{if .ModifyChrome}}
+<div id="site-reload-banner" class="banner banner-info" role="status" hidden>
+  <div class="banner-body">
+    <p>{{msg "templates.agentPermission.reload"}}</p>
+    <button type="button" class="banner-action" id="site-reload"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> {{msg "templates.detail.reloadArtifact"}}</button>
+  </div>
+  <button type="button" class="banner-action" id="site-reload-dismiss" aria-label="{{msg "templates.common.dismiss"}}"><i class="ph ph-x" aria-hidden="true"></i></button>
+</div>
+{{end}}
 {{/* State changed under the artifact's feet (av-v991). The host refetches the
      artifact's saved data and posts it into the frame, where the shim applies
      it and fires real 'storage' events — so an artifact written to the platform

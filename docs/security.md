@@ -901,8 +901,10 @@ Five properties of the reporter are load-bearing:
   it would clobber decisions made elsewhere since its page loaded — and could
   express neither a block nor a return to undecided. An **agent session cannot
   reach this route at all**: `agentSubResources` is a deny-by-default
-  allowlist. Pi’s direct PATCH still accepts `network_allowlist`. Library
-  grants cannot set it on create or PATCH (§5.5).
+  allowlist. Pi and library grants cannot approve sites on create or PATCH.
+  An empty array on Pi create grants nothing and remains compatible with
+  the shipped extension. The separate Modify card requires the owner to
+  approve one exact origin in trusted app chrome (§5).
 
 **Where the prompt is, and is not.**
 
@@ -1390,7 +1392,16 @@ download bridge is UX and the sandbox is the wall (§4).
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/widget` | only the session's own artifact |
   | `GET /api/artifacts/{id}/assets` | metadata for the session's own artifact |
   | `GET /api/artifacts/{id}/agent-diagnostics` | only the live browser Modify process for this artifact, with Private off |
+  | `GET /api/artifacts/{id}/agent-permissions` | exact live browser Modify grant for the existing artifact, read only |
   | `GET` / `POST /api/artifacts/{id}/actions` | the app must approve Modify to execute an agent action |
+
+  [Permission checks](agent-permissions.md) expose approved origins and current
+  setup requests. Runtime violations, private saved data, credentials and
+  account records stay outside the results. Only the owner can respond in
+  the browser. A live interaction, matching viewer channel, source, version
+  and access snapshot are required for approval. The decision is checked
+  again in the write transaction. The agent cannot answer the interaction or
+  include permission fields with a source edit.
 
   Background widget credentials have a separate allowlist. They can inspect
   their own scope, read the bound artifact, state, widget and asset metadata,

@@ -45,6 +45,7 @@ import { Type } from "typebox";
 import { applyEdits } from "./edit.ts";
 import { installSourceContext, type ArtifactSourceSnapshot } from "./source-context.ts";
 import { registerAPIConnectors } from "./api-connectors.ts";
+import { registerPermissions } from "./permissions.ts";
 import { registerQuestions } from "./questions.ts";
 import { registerClock } from "./clock.ts";
 
@@ -318,6 +319,10 @@ export default function (pi: ExtensionAPI) {
 	}
 	// A background action has no chat surface to answer a dialog.
 	if (!oneShot) registerQuestions(pi);
+	const browserModify = !oneShot && process.env.EXHIBIT_MODIFY === "1" && !!boundArtifactId;
+	if (browserModify) {
+		registerPermissions(pi, api, requireBoundArtifact);
+	}
 	if (!themeUpdate) registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC
@@ -948,7 +953,7 @@ export default function (pi: ExtensionAPI) {
 		},
 	});
 
-	if (process.env.EXHIBIT_MODIFY === "1") {
+	if (browserModify) {
 		register({
 			name: "get_diagnostics",
 			label: "Read preview diagnostics",

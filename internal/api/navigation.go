@@ -117,6 +117,17 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 	// The app owns the review UI. A new or retired declaration needs a
 	// fresh owner page. Neither the sandbox nor recipients receive its ID.
 	if urls.viewerID == a.OwnerID {
+		// An owner can approve a capability after saving new source but
+		// before that source replaces the preview. Renew the host's flags
+		// from the same artifact snapshot as the document revision.
+		preview["approvals"] = map[string]bool{
+			"downloads_approved":   a.DownloadsApproved,
+			"clipboard_approved":   a.ClipboardApproved,
+			"links_approved":       a.LinksApproved,
+			"camera_approved":      a.CameraApproved,
+			"microphone_approved":  a.MicrophoneApproved,
+			"geolocation_approved": a.GeolocationApproved,
+		}
 		setup, err := ro.cfg.Store.GetArtifactSetup(r.Context(), a.OwnerID, id)
 		if err != nil {
 			serverError(w, r, "preview setup", err)

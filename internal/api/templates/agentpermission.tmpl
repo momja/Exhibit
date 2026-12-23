@@ -1,0 +1,78 @@
+{{define "permissionName"}}{{if eq .Kind "site"}}<bdi dir="ltr">{{range $i, $part := .OriginParts}}{{if $i}}<wbr>{{end}}{{$part}}{{end}}</bdi>{{else}}{{template "accessRequestName" .}}{{end}}{{end}}
+
+{{define "agentPermissionBody"}}
+  {{if .Pending}}
+  {{with .Card}}
+  <form class="request-list" data-controller="agent-permission" data-review="{{.Review}}" data-permission="{{.Kind}}">
+    <div class="permission-title">
+      {{template "accessRequestIcon" .}}
+      <h3>{{template "permissionName" .}}</h3>
+      {{if and (not $.DeliveryPending) (eq .Status "ask" "review")}}
+        {{template "permissionHelp" .}}
+      {{end}}
+    </div>
+    {{if $.DeliveryPending}}<p>{{msg "templates.agentPermission.saved"}}</p>
+    {{else if eq .Status "ask"}}{{template "permissionScope" .}}
+    {{else if eq .Status "review"}}<p>{{if eq .Kind "sharing"}}{{msg "templates.agentPermission.share"}}{{else}}{{msg "templates.agentPermission.review"}}{{end}}</p>
+    {{else if eq .Status "approved"}}<p>{{msg "templates.agentPermission.alreadyAllowed"}}</p>
+    {{else}}<p>{{msg "templates.agentPermission.changed"}}</p>{{end}}
+    <div class="request-actions">
+      {{if $.DeliveryPending}}
+        <button type="button" class="btn btn-sec" data-action="agent-permission#reply" value="reconcile">{{msg "templates.common.continue"}}</button>
+      {{else if eq .Status "ask"}}
+        <button type="button" class="btn btn-sec" data-action="agent-permission#reply" value="allow">{{msg "templates.common.allow"}}</button>
+        <button type="button" class="btn btn-sec" data-action="agent-permission#reply" value="decline">{{msg "templates.common.decline"}}</button>
+      {{else}}
+        {{if eq .Status "review"}}
+          {{if eq .Kind "sharing"}}<button type="button" class="btn btn-sec" data-action="agent-permission#share">{{msg "templates.common.share"}}</button>
+          {{else}}<a class="btn btn-sec" href="{{.ReviewURL}}" target="_blank" rel="noopener noreferrer">{{msg "templates.accessReview.heading"}} <i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>{{end}}
+        {{end}}
+        <button type="button" class="connect-text" data-action="agent-permission#reply" value="continue">{{msg "templates.common.continue"}}</button>
+      {{end}}
+    </div>
+
+    <p class="interaction-status question-status" role="status" aria-live="polite"></p>
+  </form>
+  {{end}}
+  {{else}}
+  <div class="permission-result" data-permission="{{.Card.Kind}}"{{if .DecisionCommitted}} data-decision-committed{{end}}>
+    {{template "accessRequestIcon" .Card}}
+    <h3>{{template "permissionName" .Card}}</h3>
+    <p class="interaction-status" role="status">
+      {{if and .DecisionCommitted (eq .State "completed")}}<span class="request-saved"><i class="ph ph-check-circle" aria-hidden="true"></i>{{msg "templates.accessReview.saved"}}</span>
+      {{else if and .DecisionCommitted (eq .State "expired")}}{{msg "templates.agentPermission.stoppedAfterSave"}}
+      {{else if .DecisionCommitted}}{{msg "templates.agentPermission.withdrawn"}}
+      {{else if eq .State "cancelled"}}{{msg "templates.agentPermission.declined"}}
+      {{else if eq .State "completed"}}{{msg "templates.agentPermission.continued"}}
+      {{else}}{{msg "templates.agentPermission.cancelled"}}{{end}}
+    </p>
+  </div>
+  {{end}}
+{{end}}
+
+{{/* These are Exhibit's terms. An agent's reason never supplies the scope,
+     audience, billing terms or destination of an approval. */}}
+{{define "permissionScope"}}
+  <p>{{if eq .Kind "clipboard"}}{{msg "templates.agentPermission.clipboardScope"}}
+  {{else if eq .Kind "downloads"}}{{msg "templates.agentPermission.downloadScope"}}
+  {{else if eq .Kind "links"}}{{msg "templates.agentPermission.linksScope"}}
+  {{else if eq .Kind "camera" "microphone" "geolocation"}}{{msg "templates.agentPermission.deviceScope"}}
+  {{else if eq .Kind "site"}}
+    {{if and .AnySite .OwnerAllowsRelay}}{{msg "templates.agentPermission.siteRelay"}}
+    {{else if .AnySite}}{{msg "templates.agentPermission.siteEligible"}}
+    {{else if .OwnerAllowsRelay}}{{msg "templates.agentPermission.siteBoth"}}
+    {{else}}{{msg "templates.agentPermission.siteScope"}}{{end}}
+  {{else if eq .Kind "relay"}}{{msg "templates.agentPermission.relayScope"}}
+  {{else if eq .Kind "ai"}}
+    {{if eq .Payer "own_key"}}{{msg "templates.accessReview.aiOwnKey"}}{{else}}{{msg "templates.accessReview.aiAllowance"}}{{end}}
+  {{end}}</p>
+  {{if or .NamedShares .PublicLink}}
+    {{if eq .Kind "ai" "relay"}}
+      {{if eq .Kind "relay"}}<p>{{msg "templates.agentPermission.ownAccount"}}</p>
+      {{else if .NamedShares}}<p>{{msg "templates.accessReview.aiShared"}}</p>{{end}}
+      {{if .PublicLink}}<p>{{msg "templates.agentPermission.publicResults"}}</p>
+      {{else if .SharedData}}<p>{{msg "templates.agentPermission.sharedResults"}}</p>{{end}}
+    {{else if .SiteSupportsRelay}}<p>{{msg "templates.agentPermission.sharedSite"}}</p>
+    {{else}}<p>{{msg "templates.agentPermission.shared"}}</p>{{end}}
+  {{end}}
+{{end}}

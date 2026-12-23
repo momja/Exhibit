@@ -198,6 +198,8 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/{artifactID}/setup"},
 	{route: "/api/artifacts/{artifactID}/connections"},
 	{route: "/api/artifacts/{artifactID}/agent-connections"},
+	// Inspection never presents, consumes or approves a request.
+	{route: "/api/artifacts/{artifactID}/agent-permissions"},
 	{route: "/api/artifacts/{artifactID}/relay-bundle"},
 	{route: "/api/artifacts/{artifactID}/relay-grant"},
 	{route: "/api/artifacts/{artifactID}/inference"},

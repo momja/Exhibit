@@ -177,6 +177,6 @@ func TestEditPageRendersMediaControls(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	js := string(editJS)
-	assert.Contains(t, js, "if (cameraApprovedDirty) payload.camera_approved = cameraApproved;")
-	assert.Contains(t, js, "if (microphoneApprovedDirty) payload.microphone_approved = microphoneApproved;")
+	assert.Contains(t, js, "approvalControl('cam-select', 'camera_approved', cameraApproved)")
+	assert.Contains(t, js, "approvalControl('mic-select', 'microphone_approved', microphoneApproved)")
 }

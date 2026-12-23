@@ -69,13 +69,15 @@ function initializeSharePanel() {
     const input = byId('share-add-input');
     if (input) input.value = '';
   });
-  document.getElementById('share-open').addEventListener('click', event => {
-    if (dialog.show(event.currentTarget)) {
+  function open(trigger) {
+    if (dialog.show(trigger)) {
       panel.querySelector('.modal-body')?.scrollTo({ top: 0 });
     }
     if (needsRefresh) refresh();
     else status('');
-  });
+  }
+  document.getElementById('share-open').addEventListener('click', event => open(event.currentTarget));
+  document.addEventListener('exhibit:review-sharing', event => open(event.target));
 
   async function request(path, options) {
     const response = await apiFetch(path, options);

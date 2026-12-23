@@ -134,5 +134,5 @@ func TestEditPageRendersGeolocationControl(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	assert.Contains(t, string(editJS),
-		"if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;")
+		"approvalControl('geo-select', 'geolocation_approved', geolocationApproved)")
 }
