@@ -103,17 +103,7 @@ func agentPrivatePrefix(loc messages.Locale, value string, agentStatePrivate boo
 
 func newSettingsNav(input settingsNavInput) settingsNavView {
 	loc := input.locale
-	networkUnrestricted := input.networkUnrestricted
-	allowlist, unapproved, otherFeatures := input.allowlist, input.unapproved, input.otherFeatures
-	inferenceApproved, agentStatePrivate := input.inferenceApproved, input.agentStatePrivate
 	controls := input.controls
-	tagNames := input.tagNames
-	hasWidget, hasHome, homeCompatible := input.hasWidget, input.hasHome, input.homeCompatible
-	versions := input.versions
-	showActions := input.showActions
-	actions := input.actions
-	stateCount := input.stateCount
-	stateKnown, stateProtected := input.stateKnown, input.stateProtected
 	appearance := messages.Text(loc, "server.api.settingsNav.notSupported")
 	if controls.Job != nil {
 		// A running theme update outlives the page; the index row names it
@@ -129,28 +119,28 @@ func newSettingsNav(input settingsNavInput) settingsNavView {
 
 	tags := messages.Text(loc, "server.api.settingsNav.none")
 	switch {
-	case len(tagNames) == 1:
-		tags = tagNames[0]
-	case len(tagNames) == 2:
-		tags = messages.List(loc, tagNames)
-	case len(tagNames) > 2:
-		tags = messages.Text(loc, "server.api.settingsNav.tagMore", "first", tagNames[0], "count", len(tagNames)-1)
+	case len(input.tagNames) == 1:
+		tags = input.tagNames[0]
+	case len(input.tagNames) == 2:
+		tags = messages.List(loc, input.tagNames)
+	case len(input.tagNames) > 2:
+		tags = messages.Text(loc, "server.api.settingsNav.tagMore", "first", input.tagNames[0], "count", len(input.tagNames)-1)
 	}
 
-	permissions, attention := permissionsValue(loc, networkUnrestricted, allowlist, unapproved, otherFeatures, inferenceApproved, agentStatePrivate)
+	permissions, attention := permissionsValue(loc, input.networkUnrestricted, input.allowlist, input.unapproved, input.otherFeatures, input.inferenceApproved, input.agentStatePrivate)
 
 	state := ""
 	switch {
-	case stateProtected:
+	case input.stateProtected:
 		state = messages.Text(loc, "server.api.settingsNav.stateProtected")
-	case stateKnown && stateCount > 0:
-		state = messages.Text(loc, "server.api.settingsNav.keyCount", "count", stateCount)
-	case stateKnown:
+	case input.stateKnown && input.stateCount > 0:
+		state = messages.Text(loc, "server.api.settingsNav.keyCount", "count", input.stateCount)
+	case input.stateKnown:
 		state = messages.Text(loc, "server.api.settingsNav.empty")
 	}
 
 	actionValue, actionAttention := "", false
-	if actions != nil {
+	if actions := input.actions; actions != nil {
 		switch {
 		case !actions.Enabled:
 			actionValue = messages.Text(loc, "server.api.settingsNav.actionsDisabled")
@@ -168,49 +158,24 @@ func newSettingsNav(input settingsNavInput) settingsNavView {
 	// page has or has not opened since.
 	home := messages.Text(loc, "server.api.settingsNav.homeNone")
 	homeAttention := false
-	if hasHome && homeCompatible {
+	if input.hasHome && input.homeCompatible {
 		home = messages.Text(loc, "server.api.settingsNav.homeAvailable")
-	} else if hasHome {
+	} else if input.hasHome {
 		home, homeAttention = messages.Text(loc, "server.api.settingsNav.homeNeedsReview"), true
 	}
 
 	glance := messages.Text(loc, "server.api.settingsNav.glanceDefault")
-	if hasWidget {
+	if input.hasWidget {
 		glance = messages.Text(loc, "server.api.settingsNav.glanceCustom")
 	}
 
-	label := func(fragment string) string {
-		switch fragment {
-		case "presentation-panel":
-			return messages.Text(loc, "templates.edit.appearance")
-		case "tags-panel":
-			return messages.Text(loc, "templates.edit.tags")
-		case "security-panel":
-			return messages.Text(loc, "templates.edit.permissions")
-		case "actions-panel":
-			return messages.Text(loc, "templates.actionSettings.title")
-		case "state-panel":
-			return messages.Text(loc, "templates.edit.savedData")
-		case "assets-panel":
-			return messages.Text(loc, "templates.edit.storedAssets")
-		case "widget-panel":
-			return messages.Text(loc, "templates.edit.cardGlance")
-		case "home-screen":
-			return messages.Text(loc, "templates.home.editorTitle")
-		case "source-panel":
-			return messages.Text(loc, "templates.edit.artifactSource")
-		case "versions-panel":
-			return messages.Text(loc, "templates.edit.versions")
-		}
-		return ""
-	}
-	row := func(fragment, icon, value string, attention bool) settingsNavRow {
+	row := func(fragment, label, icon, value string, attention bool) settingsNavRow {
 		unsaved := messages.Text(loc, "templates.settingsNav.unsaved")
 		if fragment == "actions-panel" {
 			unsaved = messages.Text(loc, "templates.settingsNav.notApplied")
 		}
 		return settingsNavRow{
-			Fragment: fragment, Label: label(fragment), Icon: icon,
+			Fragment: fragment, Label: label, Icon: icon,
 			Value: value, Attention: attention, Unsaved: unsaved,
 		}
 	}
@@ -218,27 +183,27 @@ func newSettingsNav(input settingsNavInput) settingsNavView {
 
 	groups := []settingsNavGroup{
 		{Title: messages.Text(loc, "server.api.settingsNav.groupGeneral"), Rows: []settingsNavRow{
-			withID(row("presentation-panel", "ph-palette", appearance, false), "presentation-summary-text"),
-			row("tags-panel", "ph-tag", tags, false),
+			withID(row("presentation-panel", messages.Text(loc, "templates.edit.appearance"), "ph-palette", appearance, false), "presentation-summary-text"),
+			row("tags-panel", messages.Text(loc, "templates.edit.tags"), "ph-tag", tags, false),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupAccess"), Rows: []settingsNavRow{
-			withID(row("security-panel", "ph-shield-check", permissions, attention), "security-summary-text"),
+			withID(row("security-panel", messages.Text(loc, "templates.edit.permissions"), "ph-shield-check", permissions, attention), "security-summary-text"),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupData"), Rows: []settingsNavRow{
-			withID(row("state-panel", "ph-database", state, false), "state-summary-text"),
-			row("assets-panel", "ph-hard-drives", "", false),
+			withID(row("state-panel", messages.Text(loc, "templates.edit.savedData"), "ph-database", state, false), "state-summary-text"),
+			row("assets-panel", messages.Text(loc, "templates.edit.storedAssets"), "ph-hard-drives", "", false),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupWidgets"), Rows: []settingsNavRow{
-			row("widget-panel", "ph-frame-corners", glance, false),
-			row("home-screen", "ph-squares-four", home, homeAttention),
+			row("widget-panel", messages.Text(loc, "templates.edit.cardGlance"), "ph-frame-corners", glance, false),
+			row("home-screen", messages.Text(loc, "templates.home.editorTitle"), "ph-squares-four", home, homeAttention),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupSourceHistory"), Rows: []settingsNavRow{
-			row("source-panel", "ph-code", "", false),
-			row("versions-panel", "ph-clock-counter-clockwise", messages.Text(loc, "server.api.settingsNav.versions", "count", versions), false),
+			row("source-panel", messages.Text(loc, "templates.edit.artifactSource"), "ph-code", "", false),
+			row("versions-panel", messages.Text(loc, "templates.edit.versions"), "ph-clock-counter-clockwise", messages.Text(loc, "server.api.settingsNav.versions", "count", input.versions), false),
 		}},
 	}
-	if showActions {
-		groups[1].Rows = append(groups[1].Rows, row("actions-panel", "ph-robot", actionValue, actionAttention))
+	if input.showActions {
+		groups[1].Rows = append(groups[1].Rows, row("actions-panel", messages.Text(loc, "templates.actionSettings.title"), "ph-robot", actionValue, actionAttention))
 	}
 	return settingsNavView{Groups: groups}
 }

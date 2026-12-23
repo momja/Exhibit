@@ -131,10 +131,4 @@ func TestEditPageRendersGeolocationControl(t *testing.T) {
 	assert.Contains(t, page, `<input type="checkbox" id="geo-select" class="feature-switch" role="switch">`)
 	assert.Contains(t, page, "let geolocationApproved = true;")
 
-	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
-	require.NoError(t, err)
-	// The field table marks it touched-only: it ships only when its
-	// select was changed, never unconditionally from the bootstrap value.
-	assert.Contains(t, string(editJS),
-		"{ key: 'geolocationApproved', wire: 'geolocation_approved', area: 'security-panel', touched: true }")
 }

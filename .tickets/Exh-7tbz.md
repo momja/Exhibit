@@ -21,4 +21,3 @@ The artifact editor (/artifacts/{id}/edit) stacks up to ten equal accordions aro
 - Repeated explanations and help text are cut; remaining copy is short and in the message catalogs.
 - Works at 320, 390, 768 and 1280px, light and dark, by keyboard and screen reader, with 44px touch targets on phones.
 - Independent judges score every dimension consistently high.
-

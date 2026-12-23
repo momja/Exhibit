@@ -364,8 +364,10 @@ func TestPercentEncodedArtifactIDResolvesConsistently(t *testing.T) {
 
 // The owner's body read carries the source footprint the edit page
 // needs after a landed-but-unanswered source save, so the review
-// can be rebuilt without probing rendered markup. An agent grant
-// reading its own artifact gets the body without the footprint.
+// can be rebuilt without probing rendered markup. Every other
+// reader — a transient or saved agent grant, a public visitor, a
+// metadata-only read — gets no footprint, and an empty footprint
+// still arrives as an (empty) list for the owner.
 func TestOwnerBodyReadReturnsFootprintAgentReadDoesNot(t *testing.T) {
 	r, reg := newScopedTestRouter(t)
 
@@ -388,4 +390,44 @@ func TestOwnerBodyReadReturnsFootprintAgentReadDoesNot(t *testing.T) {
 	_, hasFootprint := agent["network_footprint"]
 	assert.False(t, hasFootprint, "an agent grant reading its artifact gets no footprint")
 	assert.Contains(t, agent["body"], "cdn.example.com", "the agent still reads its own body")
+
+	// A saved (persisted) agent credential resolves to the same kind.
+	r.cfg.MCPURL = "https://agents.example.test/mcp"
+	saved := issueAgentGrant(t, r, "Footprint reader")
+	w = doWithToken(t, r, "GET", "/api/artifacts/"+id+"?body=true", saved.Token, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var savedAgent map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &savedAgent))
+	_, hasFootprint = savedAgent["network_footprint"]
+	assert.False(t, hasFootprint, "a saved agent reading its artifact gets no footprint")
+	assert.Contains(t, savedAgent["body"], "cdn.example.com")
+
+	// A metadata-only read carries neither body nor footprint.
+	w = doJSON(t, r, "GET", "/api/artifacts/"+id, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var meta map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &meta))
+	_, hasFootprint = meta["network_footprint"]
+	assert.False(t, hasFootprint, "a metadata-only read gets no footprint")
+
+	// A public visitor reading the published artifact gets no footprint.
+	r.cfg.Public = PublicMode{Enabled: true, OwnerID: defaultOwnerID}
+	w = anon(t, r, "GET", "/api/artifacts/"+id+"?body=true", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var visitor map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &visitor))
+	_, hasFootprint = visitor["network_footprint"]
+	assert.False(t, hasFootprint, "a public visitor gets no footprint")
+
+	// An owner read of a source with no outside origins still carries
+	// the footprint, as an empty list.
+	plain := createArtifact(t, r, map[string]any{"title": "Plain", "body": "<html><body>plain</body></html>"})
+	w = doJSON(t, r, "GET", "/api/artifacts/"+plain+"?body=true", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var empty struct {
+		NetworkFootprint []string `json:"network_footprint"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &empty))
+	assert.NotNil(t, empty.NetworkFootprint, "an empty footprint is present, not omitted")
+	assert.Empty(t, empty.NetworkFootprint)
 }

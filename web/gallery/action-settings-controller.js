@@ -537,8 +537,7 @@ export default class extends Controller {
         return;
       }
       this.unresolved = { controls: new Set(submittedPending), suspend, accepted: true };
-      if (suspend) {
-      } else {
+      if (!suspend) {
 // Submitted choices are the server's now: pending entries clear
 // against them, so a later untick stays unsaved.
         this.serverChoices = new Map(submitted);

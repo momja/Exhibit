@@ -247,15 +247,9 @@ export default class SettingsNavigationController extends Controller {
     return this.element.querySelector(`[data-settings-row="${id}"]`);
   }
 
-  value(id) {
-    return this.row(id)?.querySelector('.settings-nav-value');
-  }
-
   markUnsaved() {
     const dirty = new Set();
-    for (const area of dirtyEditorAreas()) {
-      dirty.add(area === 'state' ? 'state-panel' : area === 'home-screen' ? 'home-screen' : area);
-    }
+    for (const area of dirtyEditorAreas()) dirty.add(area);
     for (const marker of this.element.querySelectorAll('[data-settings-unsaved]')) {
       const area = marker.dataset.settingsUnsaved;
       // Ticked-but-unapplied action choices are unsaved too; their own
@@ -263,14 +257,6 @@ export default class SettingsNavigationController extends Controller {
       const actionsPending = area === 'actions-panel' && this.row(area)?.dataset.pending === '1';
       marker.hidden = !dirty.has(area) && !actionsPending;
     }
-  }
-
-  setAttention(id, attention) {
-    const link = this.row(id);
-    if (!link) return;
-    link.classList.toggle('is-attention', attention);
-    const icon = link.querySelector('[data-settings-attention]');
-    if (icon) icon.hidden = !attention;
   }
 
 // Row values recomputed only from successful swaps (below).
