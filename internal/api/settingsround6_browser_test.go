@@ -457,7 +457,7 @@ func TestHomeEditClearsStaleResultsBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="preview"]`))))
 	page.wait(`!document.querySelector('[data-home-editor-target="checkIssue"]').hidden`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="save"]`))))
-	page.wait(`!document.querySelector('[data-home-editor-target="saveStatus"]').hidden`)
+	page.wait(`document.querySelector('[data-home-editor-target="saveStatus"]').textContent.includes('Fix the error in Definition JSON, then save.')`)
 	require.True(t, page.evalBool(`document.querySelector('[data-home-editor-target="checkIssue"]').hidden`), "the stale check error is gone")
 	require.Contains(t, page.text(`[data-home-editor-target="saveStatus"]`), "Fix the error in Definition JSON, then save.")
 	count, err := chromedp.Run(tab, chromedp.Evaluate[int](`[...document.querySelectorAll('#home-screen [role="alert"]')].filter(el => !el.hidden && el.textContent.trim()).length`))
