@@ -150,7 +150,10 @@ test("the Agents row is sent again after a save whose answer was lost, and shows
   const lost = { ok: false, status: 504, statusText: "Gateway Timeout", json: async () => ({}) };
   const holds = (agentStatePrivate) => ({ ok: true, status: 200,
     json: async () => ({ artifact: { title: "Renamed", agent_state_private: agentStatePrivate } }) });
-  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, holds(true), holds(false)] });
+  // The deciding read is the flat metadata GET, not the PATCH shape.
+  const reads = (agentStatePrivate) => ({ ok: true, status: 200,
+    json: async () => ({ title: "A tool", agent_state_private: agentStatePrivate }) });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, reads(true), holds(false)] });
   const select = page.byId("agent-state-select");
 
   select.value = "false";

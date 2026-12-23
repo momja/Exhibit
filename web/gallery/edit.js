@@ -33,7 +33,7 @@ import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges, clearSaveIssue, lockEditorSave } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
-import { differsFromAny, reconcileUnknown } from './unknown-outcome.js';
+import { createWriteRecovery, isUnsettledStatus } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------
@@ -95,22 +95,19 @@ mountEditorWhenOpen('widget-panel', 'widget-src');
 // Save button fires the single PATCH below. This mirrors the panel's own
 // posture summary, which is also derived from these working copies.
 
-// Dirty flags for the grants the *host frame* can also change while this page
-// is open (av-r0dk, av-mv3k, av-f446): their bootstrap value goes stale the
-// moment the viewer approves in another tab, so an unconditional write on Save
-// would revoke a newer grant nobody asked to revoke. Only a select the user
-// actually touched ships.
-let linksApprovedDirty = false;
-let cameraApprovedDirty = false;
-let microphoneApprovedDirty = false;
-let geolocationApprovedDirty = false;
-let inferenceApprovedDirty = false;
-// The same holds for the Agents row (Exh-uf6a): another tab may change it, and
-// a save whose answer was lost may have changed it already, so the baseline
-// cannot say whether the row's value is on the server. A touched row ships
-// until a save confirms it. Its edits are counted, so a save's answer knows
-// whether the owner touched the row meanwhile, even back to where it was.
-let agentStatePrivateDirty = false;
+// Touched fields for the grants the *host frame* can also change while this
+// page is open (av-r0dk, av-mv3k, av-f446): their bootstrap value goes stale
+// the moment the viewer approves in another tab, so an unconditional write
+// on Save would revoke a newer grant nobody asked to revoke. Only a select
+// the user actually touched ships. One set, keyed by draft field name (see
+// the field table at the recovery below).
+const touchedFields = new Set();
+// The same holds for the Agents row (Exh-uf6a, in touchedFields above):
+// another tab may change it, and a save whose answer was lost may have
+// changed it already, so the baseline cannot say whether the row's value
+// is on the server. A touched row ships until a save confirms it. Its
+// edits are counted, so a save's answer knows whether the owner touched
+// the row meanwhile, even back to where it was.
 let agentStatePrivateEdits = 0;
 // Empty follows the library. Theme changes share the editor's Save and
 // Discard controls, including when the user edits again during a save.
@@ -191,7 +188,7 @@ const aiSelect = document.getElementById('ai-select');
 if (aiSelect) aiSelect.checked = inferenceApproved;
 aiSelect?.addEventListener('change', function(e) {
   inferenceApproved = e.target.checked;
-  inferenceApprovedDirty = true;
+  touchedFields.add('inferenceApproved');
   renderSecurityPanel();
 });
 
@@ -207,7 +204,7 @@ const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {
   agentStatePrivate = e.target.value === 'true';
-  agentStatePrivateDirty = true;
+  touchedFields.add('agentStatePrivate');
   agentStatePrivateEdits++;
   renderSecurityPanel();
 });
@@ -221,22 +218,22 @@ document.getElementById('clip-select').addEventListener('change', function(e) {
 });
 document.getElementById('link-select').addEventListener('change', function(e) {
   linksApproved = e.target.checked;
-  linksApprovedDirty = true;
+  touchedFields.add('linksApproved');
   renderSecurityPanel();
 });
 document.getElementById('cam-select').addEventListener('change', function(e) {
   cameraApproved = e.target.checked;
-  cameraApprovedDirty = true;
+  touchedFields.add('cameraApproved');
   renderSecurityPanel();
 });
 document.getElementById('mic-select').addEventListener('change', function(e) {
   microphoneApproved = e.target.checked;
-  microphoneApprovedDirty = true;
+  touchedFields.add('microphoneApproved');
   renderSecurityPanel();
 });
 document.getElementById('geo-select').addEventListener('change', function(e) {
   geolocationApproved = e.target.checked;
-  geolocationApprovedDirty = true;
+  touchedFields.add('geolocationApproved');
   renderSecurityPanel();
 });
 
@@ -245,7 +242,6 @@ document.getElementById('geo-select').addEventListener('change', function(e) {
 // and the select stays on "Only allowed sites" unless the owner confirms.
 // Narrowing back needs no confirmation. Like every other control here, the
 // answer is a working copy until Save, and ships only when it was touched.
-let networkUnrestrictedDirty = false;
 const netModeSelect = document.getElementById('net-mode-select');
 const netModeHint = document.getElementById('net-mode-hint');
 // The origin decisions, which "Any site" keeps but makes moot, so hides.
@@ -255,7 +251,7 @@ const netModeModal = netModeDialog && modalFor(netModeDialog);
 
 function setNetworkUnrestricted(value) {
   networkUnrestricted = value;
-  networkUnrestrictedDirty = true;
+  touchedFields.add('networkUnrestricted');
   renderNetworkMode();
   renderSecurityPanel();
 }
@@ -429,21 +425,31 @@ function artifactDraft() {
 
 function artifactDirty() {
   const draft = artifactDraft();
-  const {title, body, ...settings} = draft;
-  const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
-  // than serializing another copy on every input event.
-  // Until a lost save is decided by a read, a field differing from
-  // EITHER base or submitted is unsaved — reverting to the old text
-  // does not make it saved while the server may hold the edit.
-  return networkUnrestrictedDirty || agentStatePrivateDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck || forgotten.length > 0 || title !== savedTitle || normalizeBody(body) !== normalizeBody(savedBody) || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty() || unknownDirtyFields(draft).length > 0;
+  // than serializing another copy on every input event. Until an unsettled
+  // save is decided by a read, a field differing from EITHER base or
+  // submitted is unsaved — reverting to the old text does not make it
+  // saved while the server may hold the edit.
+  return artifactChanges(draft, savedArtifact).length > 0 ||
+    artifactWrites.keys().some(key => artifactWrites.isDirty(key, draft[key])) ||
+    pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck ||
+    forgotten.length > 0 || !!widgetPanel?.isDirty() || derivedListsDiffer(draft);
+}
+
+// The derived origin lists move only with the allowlist, a footprint
+// install or a forget — all counted above — but compare them anyway so
+// the index and the header can never disagree about a decision.
+function derivedListsDiffer(draft) {
+  return JSON.stringify(draft.unapproved) !== JSON.stringify(savedArtifact.unapproved) ||
+    JSON.stringify(draft.blocked) !== JSON.stringify(savedArtifact.blocked);
 }
 
 function discardArtifact() {
-  // Discard never writes and never reads (rule 1): reached only from
-  // the leave dialog, which leaves straight after. Clearing the
-  // record just stops the discarded draft counting as unsaved work.
-  unknownArtifactSave = null;
+  // Discard never writes and never reads: reached only from the leave
+  // dialog, which leaves straight after. Clearing the records just
+  // stops the discarded draft counting as unsaved work.
+  artifactWrites.reset();
+  touchedFields.clear();
   const draft = savedArtifact;
   document.getElementById('title').value = draft.title;
   setSource('body', draft.body);
@@ -462,7 +468,6 @@ function discardArtifact() {
   for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
     document.getElementById(id).checked = value;
   }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   pendingSiteCheck = false;
@@ -484,22 +489,49 @@ function failure(message, area, focus, standalone = false) {
 // arrives by swap may only take focus back for it.
 let saveStarter = null;
 
-// A PATCH whose answer never arrived: what it carried, field by field,
-// against the last confirmed snapshot. The next Save reads the
-// artifact first and decides per field (unknown-outcome.js): landed
-// fields become the confirmed snapshot, unlanded ones simply save
-// again, and a field the server holds at a third value is a conflict
-// named before anything else is written.
-let unknownArtifactSave = null;
-const unknownFieldFor = {
-  title: ['title', 'title'], body: ['body', 'source-panel'],
-  network_allowlist: ['allowlist', 'security-panel'], downloads_approved: ['downloadsApproved', 'security-panel'],
-  clipboard_approved: ['clipboardApproved', 'security-panel'], links_approved: ['linksApproved', 'security-panel'],
-  camera_approved: ['cameraApproved', 'security-panel'], microphone_approved: ['microphoneApproved', 'security-panel'],
-  geolocation_approved: ['geolocationApproved', 'security-panel'], inference_approved: ['inferenceApproved', 'security-panel'],
-  network_unrestricted: ['networkUnrestricted', 'security-panel'], agent_state_private: ['agentStatePrivate', 'security-panel'],
-  look: ['artifactLook', 'presentation-panel'],
-};
+// One field table for the whole artifact draft: wire name, index area,
+// and the exceptional behaviour (touched-only grants, a field whose
+// answer may omit it). Changes, dirty areas, the payload, recovery
+// records and adoption all derive from it, so the confirmed snapshot
+// is the only base — no second overlay of submitted values. A touched
+// field ships whenever its select was changed, even back to the
+// confirmed value; others ship only when they differ from the snapshot.
+const ARTIFACT_FIELDS = [
+  { key: 'title', wire: 'title', area: 'title', equals: (a, b) => String(a ?? '').trim() === String(b ?? '').trim() },
+  { key: 'body', wire: 'body', area: 'source-panel' },
+  { key: 'allowlist', wire: 'network_allowlist', area: 'security-panel' },
+  { key: 'downloadsApproved', wire: 'downloads_approved', area: 'security-panel' },
+  { key: 'clipboardApproved', wire: 'clipboard_approved', area: 'security-panel' },
+  { key: 'linksApproved', wire: 'links_approved', area: 'security-panel', touched: true },
+  { key: 'cameraApproved', wire: 'camera_approved', area: 'security-panel', touched: true },
+  { key: 'microphoneApproved', wire: 'microphone_approved', area: 'security-panel', touched: true },
+  { key: 'geolocationApproved', wire: 'geolocation_approved', area: 'security-panel', touched: true },
+  { key: 'inferenceApproved', wire: 'inference_approved', area: 'security-panel', touched: true },
+  { key: 'networkUnrestricted', wire: 'network_unrestricted', area: 'security-panel', touched: true },
+  { key: 'agentStatePrivate', wire: 'agent_state_private', area: 'security-panel', touched: true, keepBaseWhenAbsent: true },
+  { key: 'artifactLook', wire: 'look', area: 'presentation-panel' },
+];
+const artifactFieldByKey = Object.fromEntries(ARTIFACT_FIELDS.map(f => [f.key, f]));
+
+// What this save would send, field by field: { field, value } with the
+// wire value (the title trimmed, with the untitled fallback).
+function artifactChanges(draft, base) {
+  const changes = [];
+  for (const field of ARTIFACT_FIELDS) {
+    const value = draft[field.key];
+    let changed, wireValue = value;
+    if (field.touched) changed = touchedFields.has(field.key);
+    else if (field.key === 'title') {
+      wireValue = value.trim() || msg('edit.untitled');
+      changed = wireValue !== base.title;
+    } else if (field.key === 'body') changed = normalizeBody(value) !== normalizeBody(base.body);
+    else if (field.key === 'allowlist') changed = JSON.stringify(value) !== JSON.stringify(base.allowlist);
+    else changed = value !== base[field.key];
+    if (changed) changes.push({ field, value: wireValue });
+  }
+  return changes;
+}
+
 // The server normalises origins (scheme/host lowercased, default port
 // and path dropped, trailing dot stripped): compare allowlists as
 // the sets they describe, not by order or spelling.
@@ -524,42 +556,81 @@ function sameFieldValue(draftKey, a, b) {
   }
   return JSON.stringify(a) === JSON.stringify(b);
 }
-// Fields whose on-screen value differs from EITHER the confirmed base
-// or the submitted (lost) value: unsaved work until a read decides.
-function unknownDirtyFields(draft) {
-  if (!unknownArtifactSave) return [];
-  return unknownArtifactSave.fields.filter(f =>
-    differsFromAny(draft[f.draftKey], [f.base, f.submitted], (a, b) => sameFieldValue(f.draftKey, a, b)));
-}
+// Unsettled PATCHes are owned by the recovery module: it decides each
+// sent field against one bounded read and installs landed fields into
+// the confirmed snapshot (with source revision, footprint and theme)
+// before the next write can fail. The read carries the body only when
+// the source is to be decided (or a site check is outstanding).
+let lookAppliedByRecovery = false;
+const artifactWrites = createWriteRecovery({
+  read: async (signal, keys) => {
+    const path = '/api/artifacts/' + encodeURIComponent(ID) +
+      (keys.includes('body') || pendingSiteCheck ? '/?body=true' : '');
+    const resp = await apiFetch(path, { signal });
+    if (resp.status === 401) { const e = new Error(msg('editorSession.signedOut')); e.status = 401; throw e; }
+    if (!resp.ok) { const e = new Error('unreadable'); e.status = resp.status; throw e; }
+    const data = await resp.json().catch(() => null);
+    if (!data || typeof data !== 'object') throw new Error('unreadable');
+    return data;
+  },
+  decode: (data, keys) => {
+    const values = {};
+    for (const key of keys) {
+      const field = artifactFieldByKey[key];
+      const value = data[field.wire];
+      if (value !== undefined) values[key] = field.key === 'artifactLook' ? (value || '') : value;
+    }
+    return { values };
+  },
+  adopt: (key, serverValue, { outcome, submitted, raw }) => {
+    if (outcome !== 'landed') return;
+    const field = artifactFieldByKey[key];
+    // A landed touched grant is confirmed: the next ordinary save must
+    // not ship it again (and thereby restore a revocation made since
+    // the deciding read), unless the owner touched it again meanwhile.
+    if (field.touched && artifactDraft()[field.key] === submitted) touchedFields.delete(field.key);
+    savedArtifact[field.key] = field.key === 'body' ? normalizeBody(serverValue)
+      : Array.isArray(serverValue) ? [...serverValue] : serverValue;
+    if (field.key === 'allowlist' && JSON.stringify(allowlist) === JSON.stringify(submitted))
+      allowlist = [...serverValue];
+    if (field.key === 'body') {
+      if (typeof raw.source_revision === 'string')
+        document.getElementById('body').dataset.revision = raw.source_revision;
+      pendingSourceWarnings = raw.network_warnings || [];
+      if (Array.isArray(raw.network_footprint)) installSourceFootprint(raw);
+      else pendingSiteCheck = true;
+    }
+    if (field.key === 'artifactLook' && artifactLook === serverValue && themeChoices) {
+      const savedOption = themeChoices.querySelector(`input[value="${serverValue || libraryLook}"]`);
+      if (savedOption) {
+        applyPageTheme(serverValue || libraryLook, savedOption.dataset);
+        document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+        lookAppliedByRecovery = true;
+      }
+    }
+  },
+  equals: (key, a, b) => {
+    const field = artifactFieldByKey[key];
+    return field?.equals ? field.equals(a, b) : sameFieldValue(key, a, b);
+  },
+});
 
-function rememberUnknownSave(payload, confirmed, submittedDraft, submittedPrivacyEdits) {
-  const fields = [];
-  for (const key of Object.keys(payload)) {
-    const spec = unknownFieldFor[key];
-    if (!spec) continue;
-    const [draftKey, area] = spec;
-    const copy = v => Array.isArray(v) ? [...v] : v;
-    fields.push({ draftKey, area, submitted: copy(payload[key]), base: copy(confirmed[draftKey]) });
-  }
-  unknownArtifactSave = { fields, payload: {...payload}, submittedDraft, submittedPrivacyEdits };
-}
 
 // The transport-failure sentence names what this save actually
 // carried: the title, the permissions, the source, or (several
 // things at once, or just the appearance) the owner's changes.
 function unreachableForFields(keys) {
-  keys = keys.filter(k => k !== 'expected_source_revision');
-  const areas = keys.map(k => unknownFieldFor[k]?.[1]);
-  if (keys.length === 1 && keys[0] === 'title') return msg('editorSession.unreachableTitle');
-  if (keys.length > 0 && areas.every(a => a === 'security-panel')) return msg('editorSession.unreachablePermissions');
-  if (keys.length === 1 && keys[0] === 'body') return msg('editorSession.unreachableSource');
+  const fields = keys.map(k => artifactFieldByKey[k]).filter(Boolean);
+  if (fields.length === 1 && fields[0].key === 'title') return msg('editorSession.unreachableTitle');
+  if (fields.length > 0 && fields.every(f => f.area === 'security-panel')) return msg('editorSession.unreachablePermissions');
+  if (fields.length === 1 && fields[0].key === 'body') return msg('editorSession.unreachableSource');
   return msg('editorSession.unreachableChanges');
 }
 
 function unknownConflictMessage(draftKey) {
   if (draftKey === 'title') return msg('edit.titleChangedElsewhere');
   if (draftKey === 'artifactLook') return msg('edit.lookChangedElsewhere');
-  if (draftKey === 'body') return msg("edit.sourceChangedElsewhereYourEditsAre");
+  if (draftKey === 'body') return msg('edit.sourceChangedElsewhereYourEditsAre');
   return msg('edit.permissionsChangedElsewhere');
 }
 
@@ -575,155 +646,61 @@ function installSourceFootprint(data) {
   renderSecurityPanel();
 }
 
-// Decide an unsettled PATCH against one read, field by field:
-// { failed: true } keeps the record and stops the caller; a field at
-// a third value is a conflict — record, base and revision untouched,
-// so every later Save refuses again; otherwise landed fields are
-// written into the confirmed snapshot IMMEDIATELY (before the next
-// write can fail and lose them) and the ordinary save carries on
-// in the same call. Only sent fields are decided: the payload
-// carries changed fields only, so nothing untouched is adopted.
-// A pendingSiteCheck with no record is the same read with nothing
-// to decide: it only re-checks the footprint.
-async function reconcileUnknownSave() {
-  if (!unknownArtifactSave && !pendingSiteCheck) return null;
-  const unknown = unknownArtifactSave;
-  let data;
-  try {
-    const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/?body=true');
-    if (resp.status === 401) return { failed: true, signedOut: true };
-    if (!resp.ok) return { failed: true };
-    data = await resp.json().catch(() => null);
-  } catch { return { failed: true }; }
-  if (!data) return { failed: true };
-  const serverValue = {
-    title: data.title, body: data.body, allowlist: data.network_allowlist,
-    downloadsApproved: data.downloads_approved, clipboardApproved: data.clipboard_approved,
-    linksApproved: data.links_approved, cameraApproved: data.camera_approved,
-    microphoneApproved: data.microphone_approved, geolocationApproved: data.geolocation_approved,
-    inferenceApproved: data.inference_approved, networkUnrestricted: data.network_unrestricted,
-    agentStatePrivate: data.agent_state_private, artifactLook: data.look || '',
-  };
-  if (!unknown) {
-    if (!Array.isArray(data.network_footprint)) return { failed: true, siteCheck: true };
-    pendingSiteCheck = false;
-    installSourceFootprint(data);
-    pendingSourceWarnings = data.network_warnings || [];
-    return { conflict: false, anyLanded: false, bodyLanded: false, landed: {}, data, warnings: data.network_warnings || [] };
-  }
-  const landed = {};
-  let anyLanded = false;
-  let bodyLanded = false;
-  for (const field of unknown.fields) {
-    const server = serverValue[field.draftKey];
-    if (server === undefined) continue;
-    const eq = (a, b) => sameFieldValue(field.draftKey, a, b);
-    if (eq(field.base, field.submitted)) continue;
-    const outcome = reconcileUnknown({ base: field.base, submitted: field.submitted, server }, eq);
-    if (outcome === 'conflict') return { conflict: true, area: field.area, draftKey: field.draftKey };
-    if (outcome === 'landed') {
-      landed[field.draftKey] = Array.isArray(field.submitted) ? [...field.submitted] : field.submitted;
-      anyLanded = true;
-      if (field.draftKey === 'body') bodyLanded = true;
-    }
-    // Not landed: the base stands and the ordinary save below resends.
-  }
-  unknownArtifactSave = null;
-  // What the read confirms is installed now, before any next write:
-  // a failure of that write then leaves the difference dirty
-  // against this base instead of silently restoring the old one.
-  const installed = {};
-  for (const [key, value] of Object.entries(landed)) {
-    installed[key] = key === 'allowlist' ? [...(serverValue.allowlist || [])]
-      : key === 'body' ? normalizeBody(serverValue.body)
-      : Array.isArray(value) ? [...value] : value;
-  }
-  if (Object.keys(installed).length) savedArtifact = { ...savedArtifact, ...installed };
-  if (installed.allowlist && JSON.stringify(allowlist) === JSON.stringify(landed.allowlist)) allowlist = [...installed.allowlist];
-  const bodyField = unknown.fields.find(field => field.draftKey === 'body');
-  if (bodyField && typeof data.source_revision === 'string') {
-    document.getElementById('body').dataset.revision = data.source_revision;
-  }
-  let lookApplied = false;
-  if (landed.artifactLook !== undefined && artifactLook === landed.artifactLook && themeChoices) {
-    const savedOption = themeChoices.querySelector(`input[value="${landed.artifactLook || libraryLook}"]`);
-    if (savedOption) {
-      applyPageTheme(landed.artifactLook || libraryLook, savedOption.dataset);
-      document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
-      lookApplied = true;
-    }
-  }
-  if (bodyLanded) {
-    pendingSourceWarnings = data.network_warnings || [];
-    if (Array.isArray(data.network_footprint)) installSourceFootprint(data);
-    else pendingSiteCheck = true;
-  }
-  return { conflict: false, anyLanded, bodyLanded, landed, landedLook: landed.artifactLook, lookApplied, data, warnings: data.network_warnings || [] };
-}
-
 async function save(origin) {
   saveStarter = origin?.starter || null;
   // Areas are captured when this save is submitted, not when it fails:
   // typing elsewhere during the request must not rename the failure.
   const submittedAreas = artifactDirtyAreas();
   if (!document.getElementById('body').value.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
-  // An unsettled PATCH (lost answer, 5xx, or 409) is decided by one
-  // read first; clear answers fall through into the one ordinary
-  // save below.
+  // An unsettled PATCH (lost answer, 5xx, 409, or an unreadable success
+  // that needed a representation) is decided by one bounded read first;
+  // clear answers fall through into the one ordinary save below, computed
+  // from what is on screen now against the base that read establishes.
   let reconciled = null;
-  if (unknownArtifactSave || pendingSiteCheck) {
-    const record = unknownArtifactSave;
-    reconciled = await reconcileUnknownSave();
-    if (reconciled?.signedOut) {
+  if (artifactWrites.hasOutstanding() || pendingSiteCheck) {
+    const hadRecords = artifactWrites.hasOutstanding();
+    lookAppliedByRecovery = false;
+    const result = await artifactWrites.prepareSave({ force: pendingSiteCheck });
+    if (result.signedOut) {
       return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
     }
-    if (reconciled?.failed && reconciled?.siteCheck) {
-      return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
+    if (!result.ok && result.reason === 'conflict') {
+      return failure(unknownConflictMessage(result.conflictKey), artifactFieldByKey[result.conflictKey].area, undefined, true);
     }
-    if (reconciled?.failed) {
-      return failure(unreachableForFields(Object.keys(record?.payload || [])), submittedAreas[0] || 'source-panel', undefined, true);
+    if (!result.ok) {
+      if (!hadRecords) return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
+      return failure(unreachableForFields(artifactWrites.keys()), submittedAreas[0] || 'source-panel', undefined, true);
     }
-    if (reconciled?.conflict) {
-      return failure(unknownConflictMessage(reconciled.draftKey), reconciled.area, undefined, true);
+    reconciled = {
+      data: result.data,
+      warnings: result.data?.network_warnings || [],
+      bodyLanded: result.outcomes.get('body') === 'landed',
+      landedLook: result.landed.get('artifactLook'),
+      lookApplied: lookAppliedByRecovery,
+    };
+    if (pendingSiteCheck && !reconciled.bodyLanded && Array.isArray(result.data?.network_footprint)) {
+      pendingSiteCheck = false;
+      installSourceFootprint(result.data);
+      pendingSourceWarnings = result.data.network_warnings || pendingSourceWarnings;
     }
   }
   const submitted = artifactDraft();
   const submittedPrivacyEdits = agentStatePrivateEdits;
-  const title = submitted.title.trim();
-  const body = submitted.body;
-  // The base for this save: the confirmed snapshot with any landed
-  // fields adopted (settled for real by the success path below).
-  const base = { ...savedArtifact, ...(reconciled?.landed || {}) };
-  // Send only what the owner changed, so a title or permission save
-  // can never carry stale source over another writer's.
+  const base = savedArtifact;
+  const changes = artifactChanges(submitted, base);
   const payload = {};
-  if ((title || msg("edit.untitled")) !== base.title) payload.title = title || msg("edit.untitled");
-  if (normalizeBody(body) !== normalizeBody(base.body)) {
-    payload.body = body;
+  for (const { field, value } of changes) payload[field.wire] = value;
+  if (changes.some(c => c.field.key === 'body'))
     payload.expected_source_revision = document.getElementById('body').dataset.revision;
-  }
-  if (JSON.stringify(submitted.allowlist) !== JSON.stringify(base.allowlist)) payload.network_allowlist = submitted.allowlist;
-  if (submitted.downloadsApproved !== base.downloadsApproved) payload.downloads_approved = submitted.downloadsApproved;
-  if (submitted.clipboardApproved !== base.clipboardApproved) payload.clipboard_approved = submitted.clipboardApproved;
-  // These ship only when their select was actually changed (see the
-  // dirty flags): the bootstrap value is stale if the host granted the
-  // capability in another tab, and an unconditional write would revoke
-  // that newer grant on an unrelated save.
-  if (linksApprovedDirty) payload.links_approved = linksApproved;
-  if (cameraApprovedDirty) payload.camera_approved = cameraApproved;
-  if (microphoneApprovedDirty) payload.microphone_approved = microphoneApproved;
-  if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
-  if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
-  if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
-  if (agentStatePrivateDirty) payload.agent_state_private = agentStatePrivate;
-  // Textareas normalize line endings, which cannot be a change: a
-  // look-only save leaves source and revision alone above.
-  if (submitted.artifactLook !== base.artifactLook) payload.look = submitted.artifactLook;
-  if (Object.keys(payload).length === 0 && submitted.forgotten.length === 0 && !widgetPanel?.isDirty()) {
-    // Nothing left to send (the lost save landed, or never did and
-    // the draft matches the base): finish through the same success
-    // path a PATCH answer takes, over what the server is confirmed
-    // to hold — the reconciled read, else the confirmed snapshot.
+  // Remember every sent field, against the snapshot it was computed from.
+  const recordUnsettled = () => {
+    for (const { field, value } of changes) artifactWrites.record(field.key, base[field.key], value);
+  };
+  if (Object.keys(payload).length === 0) {
+    // Nothing left to send (the unsettled save landed, or never did and
+    // the draft matches the base, or only the glance/forgotten blocks
+    // are outstanding): no empty PATCH — finish through the same
+    // success path over what the server is confirmed to hold.
     const data = reconciled
       ? { artifact: reconciled.data, network_warnings: reconciled.warnings }
       : { artifact: { title: savedArtifact.title, network_allowlist: savedArtifact.allowlist, agent_state_private: savedArtifact.agentStatePrivate, source_revision: document.getElementById('body').dataset.revision } };
@@ -738,34 +715,34 @@ async function save(origin) {
       body: JSON.stringify(payload)
     });
   } catch {
-    rememberUnknownSave(payload, base, submitted, submittedPrivacyEdits);
-    return failure(unreachableForFields(Object.keys(payload)), submittedAreas[0] || 'source-panel', undefined, true);
+    recordUnsettled();
+    return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
-  const data = (await resp.json?.().catch(() => ({}))) || {};
+  const parsed = await resp.json?.().catch(() => null);
+  const data = parsed || {};
   if (!resp.ok) {
     if (resp.status === 401) {
       return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
     }
+    if (isUnsettledStatus(resp.status)) recordUnsettled();
     if (resp.status === 409) {
-      // Not clearly refused either: the same unsettled record a
-      // lost answer leaves, decided by the next read — so the
-      // conflict stands through typing the old text back and
-      // through saving another field.
-      rememberUnknownSave(payload, base, submitted, submittedPrivacyEdits);
+      // Not clearly refused either: the same unsettled record a lost
+      // answer leaves, decided by the next read — so the conflict
+      // stands through typing the old text back and through saving
+      // another field.
       return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel', undefined, true);
     }
     if (resp.status >= 500) {
       // A server failure may have committed: unsettled, decided by
       // the next read. The server's own error sentence is kept;
       // a bare status text ("Gateway Timeout" and kin) never shows.
-      rememberUnknownSave(payload, base, submitted, submittedPrivacyEdits);
       const bareStatus = typeof data.error === 'string' && /^(gateway timeout|service unavailable|bad gateway|internal server error)$/i.test(data.error.trim());
       const serverReason = typeof data.error === 'string' && data.error && data.error !== resp.statusText && !bareStatus ? data.error : null;
       if (serverReason) {
         const area = /origin|site|network|allowlist/.test(serverReason.toLowerCase()) ? 'security-panel' : (submittedAreas[0] || 'source-panel');
         return failure(serverReason, area);
       }
-      const message = 'body' in payload ? msg('edit.sourceSaveFailed') : unreachableForFields(Object.keys(payload));
+      const message = 'body' in payload ? msg('edit.sourceSaveFailed') : unreachableForFields(changes.map(c => c.field.key));
       return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
     }
     const reason = data.error || resp.statusText;
@@ -776,6 +753,15 @@ async function save(origin) {
     // The session wraps this in "Couldn't save <section>:", so the
     // reason itself stays unwrapped.
     return failure(reason, area);
+  }
+  // A source save is only confirmed by an answer naming the new
+  // revision: a successful status without that representation is
+  // unsettled, decided by the next read — never adopted from the
+  // submitted draft, which would clear the edit and skip the review.
+  if ('body' in payload &&
+      (!parsed?.artifact || typeof parsed.artifact !== 'object' || typeof parsed.artifact.source_revision !== 'string')) {
+    recordUnsettled();
+    return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
   return applySavedArtifact(data, payload, submitted, submittedPrivacyEdits, reconciled);
 }
@@ -791,9 +777,24 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   // An answer that cannot be read names no revision; the last one known stays.
   const savedRevision = data.artifact?.source_revision;
   if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
+  // The confirmed snapshot adopts the server's representation field by
+  // field (the table's keepBaseWhenAbsent fields keep the old base
+  // instead): an answer that does not name a field confirms nothing
+  // about it, and no submitted overlay is laid over a reconciled read.
+  const confirmed = { ...submitted };
+  for (const field of ARTIFACT_FIELDS) {
+    // The look stays the submitted snapshot: the theme refresh compares
+    // it against the picked look to decide whether to adopt the
+    // refreshed panel's look, and a landed look was already installed
+    // by the recovery read that confirmed it.
+    if (field.key === 'artifactLook') continue;
+    const value = data.artifact?.[field.wire];
+    if (value !== undefined) confirmed[field.key] = Array.isArray(value) ? [...value] : value;
+    else if (field.keepBaseWhenAbsent) confirmed[field.key] = savedArtifact[field.key];
+  }
   // PATCH overrides blocks only for submitted allow decisions. A queued Forget
   // remains an unsaved operation until its own DELETE succeeds below.
-  const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
+  const savedAllowlist = confirmed.allowlist;
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
   if (Array.isArray(data.network_footprint) && ('body' in payload || data.footprint_changed)) {
@@ -807,30 +808,27 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   // warnings — a title-only save must not clear a site review
   // still waiting from an earlier source save.
   const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
-  const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
+  const savedTitle = confirmed.title;
   // The row shows what the server now holds, which another tab or a save
   // whose answer was lost may have changed, unless the owner touched the row
   // while this save was on its way. An answer that does not say confirms
   // nothing: a touched row stays to be saved.
   const heldPrivate = data.artifact?.agent_state_private;
   const privacyConfirmed = typeof heldPrivate === 'boolean';
-  savedArtifact = {...submitted, title: savedTitle,
-    agentStatePrivate: privacyConfirmed ? heldPrivate : savedArtifact.agentStatePrivate,
-    allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
+  savedArtifact = { ...confirmed, forgotten: [], ...originGroups(savedAllowlist, savedBlocks) };
   if (privacyConfirmed && agentStatePrivateEdits === submittedPrivacyEdits) {
     agentStatePrivate = heldPrivate;
-    agentStatePrivateDirty = false;
+    touchedFields.delete('agentStatePrivate');
     if (agentStateSelect) agentStateSelect.value = String(heldPrivate);
   }
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
   document.title = msg("edit.title", { title: savedTitle });
-  if (linksApproved === submitted.linksApproved) linksApprovedDirty = false;
-  if (cameraApproved === submitted.cameraApproved) cameraApprovedDirty = false;
-  if (microphoneApproved === submitted.microphoneApproved) microphoneApprovedDirty = false;
-  if (geolocationApproved === submitted.geolocationApproved) geolocationApprovedDirty = false;
-  if (inferenceApproved === submitted.inferenceApproved) inferenceApprovedDirty = false;
-  if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
+  const now = artifactDraft();
+  for (const field of ARTIFACT_FIELDS) {
+    if (field.touched && field.key !== 'agentStatePrivate' && now[field.key] === submitted[field.key])
+      touchedFields.delete(field.key);
+  }
   if (themeChoices && data.library_look) {
     libraryLook = data.library_look;
     document.getElementById('library-theme-name').textContent = themeName(libraryLook);
@@ -859,7 +857,7 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
   renderSecurityPanel();
   if (forgottenFailure) return failure(forgottenFailure, 'security-panel', undefined, true);
-  if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty())) {
+  if (widgetPanel?.isDirty()) {
     const widgetOutcome = await widgetPanel.save();
     if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
   }
@@ -942,10 +940,21 @@ async function approveOrigins(event) {
   const status = document.getElementById('network-approval-status');
   const say = text => { if (status) status.textContent = text; };
   say(msg("edit.applying"));
-  // Union with the allowlist already written by save() above — a bare
-  // overwrite would drop origins the security panel approved that the new
-  // body's footprint doesn't happen to reference.
-  const merged = Array.from(new Set([...allowlist, ...selected]));
+  // Union the ticked sites with the allowlist the server holds right
+  // now — read just before writing, never with this page's working
+  // copy, which another tab may have revoked since. If the read fails
+  // nothing is written.
+  let current;
+  try {
+    const read = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
+    const data = read.ok ? await read.json().catch(() => null) : null;
+    if (!data || !Array.isArray(data.network_allowlist)) throw new Error('unreadable');
+    current = data.network_allowlist;
+  } catch {
+    say(msg('edit.networkApprovalUnconfirmed'));
+    return;
+  }
+  const merged = Array.from(new Set([...current, ...selected]));
   const previousAllowlist = [...allowlist];
   let r;
   try {
@@ -962,9 +971,11 @@ async function approveOrigins(event) {
     say(data.error || msg("edit.couldnTUpdateAllowedSites"));
     return;
   }
-  applySavedAllowlist(previousAllowlist, merged);
-  savedArtifact.allowlist = [...merged];
-  Object.assign(savedArtifact, originGroups(merged, savedArtifact.blocked));
+  const answer = await r.json?.().catch(() => null);
+  const confirmed = Array.isArray(answer?.artifact?.network_allowlist) ? answer.artifact.network_allowlist : merged;
+  applySavedAllowlist(previousAllowlist, confirmed);
+  savedArtifact.allowlist = [...confirmed];
+  Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
   renderSecurityPanel();
   finishEdit(true, starter);
 }
@@ -980,10 +991,6 @@ function finishEdit(returnFocus = false, starter) {
   clearSaveIssue();
   editorChanged();
   if (returnFocus) recoverFocus(document.getElementById('source-panel-title'), null, start);
-}
-
-function esc(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 async function deleteArtifact() {
@@ -1018,7 +1025,6 @@ async function deleteArtifact() {
 const widgetPanel = (function() {
   const src = document.getElementById('widget-src');
   const status = document.getElementById('widget-status');
-  const saveBtn = document.getElementById('save-button');
   const removeBtn = document.getElementById('widget-remove');
   const generateBtn = document.getElementById('widget-generate');
   if (!src) return;
@@ -1028,6 +1034,32 @@ const widgetPanel = (function() {
   function refreshPreview() {
     document.body.dispatchEvent(new CustomEvent('exhibit:widget-saved'));
   }
+
+  // Unsettled glance writes share the recovery module: a lost PUT or
+  // removal is decided by one bounded GET (a missing widget's 404 is
+  // a value, not a failure). Comparisons trim: the server holds the
+  // trimmed document, the buffer is as typed.
+  const widgetWrites = createWriteRecovery({
+    read: async (signal) => {
+      const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/widget', { signal });
+      if (resp.status === 401) { const e = new Error(msg('editorSession.signedOut')); e.status = 401; throw e; }
+      const data = await resp.json().catch(() => null);
+      if (resp.status === 404) return data && typeof data === 'object' ? data : { body: '', widget_revision: src.dataset.revision };
+      if (!resp.ok) { const e = new Error('unreadable'); e.status = resp.status; throw e; }
+      if (!data || typeof data !== 'object') throw new Error('unreadable');
+      return data;
+    },
+    decode: (data) => typeof data?.widget_revision === 'string'
+      ? { values: { widget: data.body || '' } } : null,
+    adopt: (key, serverValue, { outcome, base, submitted, raw }) => {
+      if (typeof raw.widget_revision === 'string') src.dataset.revision = raw.widget_revision;
+      if (outcome !== 'landed') return;
+      savedWidget = submitted;
+      if (submitted === '' && src.value === base) setSource('widget-src', '');
+      setHasWidget(!!serverValue.trim());
+    },
+    equals: (key, a, b) => String(a ?? '').trim() === String(b ?? '').trim(),
+  });
 
   // The summary line is the only thing outside this panel that reports whether
   // the artifact has a widget, so keep it honest as the panel changes it.
@@ -1040,8 +1072,6 @@ const widgetPanel = (function() {
   }
 
   async function saveWidget() {
-    const submitted = src.value;
-    const body = submitted.trim();
     // The glance saves only through the shared header Save, so a
     // failure's plain reason returns to the session and the local
     // line stays empty — the header carries the one report.
@@ -1049,11 +1079,29 @@ const widgetPanel = (function() {
       status.textContent = '';
       return { message, standalone, focus: () => src };
     };
+    // An unsettled earlier write is decided by one bounded read first;
+    // a landed one simply confirms, with no second PUT.
+    if (widgetWrites.hasOutstanding()) {
+      const result = await widgetWrites.prepareSave();
+      if (result.signedOut) return refused(msg('editorSession.signedOut'), true);
+      if (!result.ok && result.reason === 'conflict') return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
+      if (!result.ok) return refused(msg('editorSession.unreachable'));
+      if (src.value === savedWidget) {
+        status.textContent = msg("edit.saved");
+        setHasWidget(!!savedWidget.trim());
+        refreshPreview();
+        editorChanged();
+        return true;
+      }
+    }
+    const submitted = src.value;
+    const body = submitted.trim();
     if (!body) {
       if (!hasWidget) { savedWidget = submitted; return true; }
       return refused(msg("edit.widgetHtmlCannotBeEmptyChoose"));
     }
     status.textContent = msg("edit.saving");
+    const recordUnsettled = () => widgetWrites.record('widget', savedWidget, submitted);
     let r;
     try {
       r = await apiFetch('/api/artifacts/' + ID + '/widget', {
@@ -1061,15 +1109,22 @@ const widgetPanel = (function() {
         body: JSON.stringify({body: body, expected_widget_revision: src.dataset.revision})
       });
     } catch {
+      recordUnsettled();
       return refused(msg('editorSession.unreachable'));
     }
+    const data = await r.json?.().catch(() => null);
+    if (r.status === 401) return refused(msg('editorSession.signedOut'), true);
+    if (isUnsettledStatus(r.status)) recordUnsettled();
     if (!r.ok) {
-      if (r.status === 401) return refused(msg('editorSession.signedOut'), true);
       if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
-      const data = (await r.json?.().catch(() => ({}))) || {};
-      return refused(data.error || msg("edit.saveFailed", { reason: r.statusText }));
+      return refused(data?.error || msg("edit.saveFailed", { reason: r.statusText }));
     }
-    const data = (await r.json?.().catch(() => ({}))) || {};
+    // A success naming no revision confirms nothing: unsettled, to be
+    // decided by the next read instead of adopting the submitted text.
+    if (!data || typeof data.widget_revision !== 'string') {
+      recordUnsettled();
+      return refused(msg('editorSession.unreachable'));
+    }
     src.dataset.revision = data.widget_revision;
     savedWidget = submitted;
     // A widget shares the artifact's allowlist, so an origin missing from it
@@ -1099,10 +1154,12 @@ const widgetPanel = (function() {
         headers: { 'If-Match': src.dataset.revision }
       });
     } catch {
+      widgetWrites.record('widget', savedWidget, '');
       status.textContent = msg('editorSession.unreachable');
       return;
     }
     if (!r.ok) {
+      if (isUnsettledStatus(r.status)) widgetWrites.record('widget', savedWidget, '');
       if (r.status === 409) {
         status.textContent = msg("edit.widgetChangedElsewhereYourEditsAre");
       } else {
@@ -1193,6 +1250,7 @@ const widgetPanel = (function() {
                 // replaced when nothing newer was typed over it, so
                 // in-flight typing survives as a dirty draft.
                 src.dataset.revision = snapshot.widget_revision;
+                widgetWrites.reset();
                 savedWidget = snapshot.body || '';
                 if (src.value === generationBuffer) setSource('widget-src', snapshot.body || '');
                 editorChanged();
@@ -1229,30 +1287,26 @@ const widgetPanel = (function() {
   }
   return {
     save: saveWidget,
-    isDirty: () => src.value !== savedWidget,
-    discard: () => setSource('widget-src', savedWidget)
+    isDirty: () => src.value !== savedWidget || widgetWrites.isDirty('widget', src.value),
+    discard: () => { widgetWrites.reset(); setSource('widget-src', savedWidget); }
   };
 })();
 
 // Which settings rows hold the artifact registration's unsaved edits:
-// exactly the areas whose working copy differs from the confirmed
-// snapshot, so the index marks one row for one change (and the title
-// field itself for a title change).
+// exactly the areas the field table's changes (touched grants
+// included), an unsettled write's dirty fields, a pending review or a
+// staged forget name, so the index marks one row for one change (and
+// the title field itself for a title change).
 function artifactDirtyAreas() {
-  const areas = [];
   const draft = artifactDraft();
-  if (draft.title !== savedArtifact.title) areas.push('title');
-  if (normalizeBody(draft.body) !== normalizeBody(savedArtifact.body) || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck) areas.push('source-panel');
-  const permissionKeys = ['allowlist', 'unapproved', 'blocked', 'forgotten', 'downloadsApproved', 'clipboardApproved', 'linksApproved', 'cameraApproved', 'microphoneApproved', 'geolocationApproved', 'inferenceApproved', 'networkUnrestricted', 'agentStatePrivate'];
-  if (permissionKeys.some(key => JSON.stringify(draft[key]) !== JSON.stringify(savedArtifact[key])) ||
-      networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty ||
-      geolocationApprovedDirty || inferenceApprovedDirty || draft.forgotten.length > 0) areas.push('security-panel');
-  if (draft.artifactLook !== savedArtifact.artifactLook) areas.push('presentation-panel');
-  if (widgetPanel?.isDirty()) areas.push('widget-panel');
-  for (const field of unknownDirtyFields(draft)) {
-    if (!areas.includes(field.area)) areas.push(field.area);
+  const areas = new Set(artifactChanges(draft, savedArtifact).map(c => c.field.area));
+  for (const key of artifactWrites.keys()) {
+    if (artifactWrites.isDirty(key, draft[key])) areas.add(artifactFieldByKey[key].area);
   }
-  return ['title', 'source-panel', 'security-panel', 'presentation-panel', 'widget-panel'].filter(a => areas.includes(a));
+  if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck) areas.add('source-panel');
+  if (draft.forgotten.length > 0 || derivedListsDiffer(draft)) areas.add('security-panel');
+  if (widgetPanel?.isDirty()) areas.add('widget-panel');
+  return ['title', 'source-panel', 'security-panel', 'presentation-panel', 'widget-panel'].filter(a => areas.has(a));
 }
 
 savedArtifact = artifactDraft();

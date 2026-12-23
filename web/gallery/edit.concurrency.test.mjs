@@ -18,14 +18,18 @@ async function load(responses, widgetBody = '<b>my tile</b>') {
   apiFetch:api.apiFetch, confirm:()=>true,
   CustomEvent:class {constructor(type) {this.type=type;}},
   // Navigation must wait until both documents have been saved.
-  setTimeout:callback=>timers.push(callback)
+  setTimeout:callback=>timers.push(callback),
+  // Clearing a timer removes its callback, as the browser's does: the
+  // recovery module's bounded-read timer is scheduled and cleared on
+  // every decided read, and must not read as a leaked timer.
+  clearTimeout:id=>{ if(id) timers.splice(id-1,1); }
  }, {
   title:{value:'Draft title'},
   body:{value:'<p>my source</p>', dataset:{revision:'source-v1'}},
   'widget-src':{value:widgetBody, dataset:{revision:'widget-v1'}},
   'scan-result':{style:{}}
  });
- const module = await page.loadModule(script, ['save', 'artifactDirty', 'saveEditorChanges']);
+ const module = await page.loadModule(script, ['save', 'artifactDirty', 'artifactDraft', 'saveEditorChanges']);
  Object.assign(page.context, module);
  // The glance row in the settings index carries one value word, kept
  // current by the widget panel wherever the saved state changes.
@@ -44,6 +48,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  const pendingWidget = new Promise(resolve=>{finishWidget=resolve;});
  const p=await load([sourceSaved,pendingWidget]);
  p.byId('title').value='Edited title';
+ p.byId('widget-src').value='<b>edited tile</b>';
  let refreshed=0;
  p.document.body.addEventListener('exhibit:widget-saved',()=>refreshed++);
  const saving=p.context.save();
@@ -52,7 +57,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  assert.equal(p.api.calls[0].method,'PATCH');
  assert.equal(p.api.calls[1].method,'PUT');
  assert.equal(p.api.calls[1].path,'/api/artifacts/art-1/widget');
- assert.equal(JSON.parse(p.api.calls[1].body).body,'<b>my tile</b>');
+ assert.equal(JSON.parse(p.api.calls[1].body).body,'<b>edited tile</b>');
  assert.equal(p.timers.length,0);
  assert.equal(p.byId('widget-status').textContent,'Saving…');
  finishWidget(widgetSaved);
@@ -63,6 +68,15 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  assert.equal(p.shownSummary(),'Custom');
  assert.equal(p.timers.length,0);
  assert.equal(p.window.location.href,undefined);
+});
+
+test('an unchanged glance is not written during an artifact save', async()=>{
+ const p=await load([sourceSaved]);
+ p.byId('title').value='Edited title';
+ assert.equal(await p.context.save(),true);
+ assert.deepEqual(p.api.calls.map(call=>call.method),['PATCH'],'only the title ships; the clean glance is left alone');
+ assert.equal(p.context.artifactDirty(),false);
+ assert.equal(p.timers.length,0);
 });
 
 test('an empty default widget is left absent', async()=>{
@@ -80,14 +94,15 @@ test('Save and leave accepts whitespace typed into an empty default widget', asy
  assert.equal(p.context.artifactDirty(),true);
  assert.equal(await p.context.saveEditorChanges(),true);
  assert.equal(p.context.artifactDirty(),false);
- assert.deepEqual(p.api.calls.map(call=>call.method),['PATCH']);
+ assert.deepEqual(p.api.calls.map(call=>call.method),[],'nothing changed on the server, so no empty PATCH is sent');
 });
 
 test('the page Save creates a newly written widget', async()=>{
- const p=await load([sourceSaved,widgetSaved],'');
+ const p=await load([widgetSaved],'');
  p.byId('widget-src').value='<b>new tile</b>';
  await p.context.save();
- assert.equal(JSON.parse(p.api.calls[1].body).body,'<b>new tile</b>');
+ assert.deepEqual(p.api.calls.map(call=>call.method),['PUT'],'a widget-only change sends no artifact PATCH');
+ assert.equal(JSON.parse(p.api.calls[0].body).body,'<b>new tile</b>');
  assert.equal(p.byId('widget-generate-label').textContent,'Regenerate');
 });
 
@@ -104,23 +119,24 @@ test('a source conflict preserves edits and sends no follow-up requests', async(
 });
 
 test('success remembers the source token returned for the submitted bytes', async()=>{
- const p=await load([sourceSaved,widgetSaved,conflict]);
+ const p=await load([sourceSaved,conflict]);
  p.byId('body').value='<p>edited source</p>';
  await p.context.save();
  p.byId('body').value='<p>another edit</p>';
  await p.context.save();
- assert.equal(JSON.parse(p.api.calls[2].body).expected_source_revision,'source-v2');
+ assert.equal(JSON.parse(p.api.calls[1].body).expected_source_revision,'source-v2');
  assert.equal(p.byId('body').value,'<p>another edit</p>');
 });
 
 test('a widget conflict preserves its buffer and read token', async()=>{
  const p=await load([sourceSaved,conflict]);
  p.byId('title').value='Edited title';
+ p.byId('widget-src').value='<b>edited tile</b>';
  const outcome=await p.context.save();
  assert.equal(outcome.area,'widget-panel');
  assert.equal(p.api.calls.length,2);
  assert.equal(JSON.parse(p.api.calls[1].body).expected_widget_revision,'widget-v1');
- assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
+ assert.equal(p.byId('widget-src').value,'<b>edited tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
  assert.equal(p.byId('widget-status').textContent,'','the shared save carries the report in the header, not the local line');
  assert.match(outcome.message,/Copy your edits, then reload/,'the glance outcome carries its own reason to the session');
@@ -128,22 +144,24 @@ test('a widget conflict preserves its buffer and read token', async()=>{
 });
 
 test('a second widget save uses the first save response token', async()=>{
- const p=await load([sourceSaved,widgetSaved,sourceSaved,conflict]);
+ const p=await load([sourceSaved,widgetSaved,conflict]);
  p.byId('title').value='Edited title';
+ p.byId('widget-src').value='<b>first tile</b>';
  await p.context.save();
  p.byId('widget-src').value='<b>second tile</b>';
  await p.context.save();
- assert.equal(JSON.parse(p.api.calls[3].body).expected_widget_revision,'widget-v2');
+ assert.equal(JSON.parse(p.api.calls[2].body).expected_widget_revision,'widget-v2');
 });
 
 test('a failed widget save preserves edits and does not navigate', async()=>{
  const p=await load([sourceSaved,{ok:false,status:500,text:async()=>'Storage unavailable'}]);
  p.byId('title').value='Edited title';
+ p.byId('widget-src').value='<b>edited tile</b>';
  const outcome=await p.context.save();
  assert.match(outcome.message,/Couldn’t save/);
  assert.equal(p.byId('widget-status').textContent,'','the local glance line stays empty under the shared save');
  assert.notEqual(outcome,true);
- assert.equal(p.byId('widget-src').value,'<b>my tile</b>');
+ assert.equal(p.byId('widget-src').value,'<b>edited tile</b>');
  assert.equal(p.byId('widget-src').dataset.revision,'widget-v1');
  assert.equal(p.timers.length,0);
 });
@@ -153,10 +171,12 @@ test('retrying a failed widget save retains the source network approval gate', a
   artifact:{source_revision:'source-v2'},
   footprint_changed:true,network_footprint:['https://new.example.com']
  })};
- const p=await load([sourceWithNewOrigin,conflict,sourceSaved,widgetSaved]);
+ const widgetUnchanged = {ok:true,status:200,json:async()=>({body:'<b>my tile</b>',widget_revision:'widget-v1'})};
+ const p=await load([sourceWithNewOrigin,conflict,widgetUnchanged,widgetSaved]);
  let reviews=0;
  p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
  p.byId('body').value='<p>edited source</p>';
+ p.byId('widget-src').value='<b>edited tile</b>';
  await p.context.save();
  assert.equal(p.timers.length,0);
  await p.context.save();
@@ -192,7 +212,7 @@ test('clearing an existing widget requires explicit removal', async()=>{
  const p=await load([sourceSaved]);
  p.byId('widget-src').value='';
  const outcome=await p.context.save();
- assert.equal(p.api.calls.length,1);
+ assert.equal(p.api.calls.length,0,'no empty PATCH and no PUT are sent for a cleared glance');
  assert.match(outcome.message,/choose Restore default/);
  assert.equal(p.byId('widget-status').textContent,'');
  assert.equal(p.timers.length,0);
@@ -366,4 +386,91 @@ test('a landed source with a new site goes through the shared success path into 
   assert.equal(second.pending, true, 'the landed new site is offered for review, not silently saved');
   assert.equal(second.kind, 'review');
   assert.equal(savedEvents, 1, 'the artifact-saved event fires so Home read-back and refreshes run');
+});
+
+test('a truncated successful source answer is unsettled, not adopted from the draft', async () => {
+  const truncated = { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); } };
+  const p = await load([truncated, artifactGet('<p>edited</p>')]);
+  p.byId('body').value = '<p>edited</p>';
+  const first = await p.context.save();
+  assert.notEqual(first, true, 'a success naming no revision confirms nothing');
+  assert.match(first.message, /Couldn't reach Exhibit to save the source/);
+  assert.equal(p.byId('body').dataset.revision, 'source-v1', 'the last known revision stays');
+  assert.equal(p.context.artifactDirty(), true);
+  assert.equal(await p.context.save(), true, 'the next read decides it');
+  assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1, 'no second PATCH is sent');
+  assert.equal(p.byId('body').dataset.revision, 'source-v2');
+});
+
+test('a reconciled permission grant is confirmed, not sent a second time', async () => {
+  const landedCamera = artifactGet('<p>my source</p>');
+  const origJson = landedCamera.json;
+  landedCamera.json = async () => ({ ...(await origJson()), camera_approved: true });
+  const p = await load([lostAnswer(), landedCamera]);
+  await p.byId('cam-select').dispatchEvent({ type: 'change', target: { checked: true } });
+  assert.notEqual(await p.context.save(), true);
+  assert.deepEqual(JSON.parse(p.api.calls[0].body), { camera_approved: true });
+  assert.equal(await p.context.save(), true);
+  assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1,
+    'the read confirmed the grant, so no second PATCH can restore a later revocation');
+  assert.equal(p.api.calls[1].path, '/api/artifacts/art-1',
+    'a recovery that does not involve the source reads metadata only, not ?body=true');
+  assert.equal(p.context.artifactDirty(), false);
+});
+
+test('a landed allowlist adopts the server spelling, not the submitted one', async () => {
+  const landedAllowlist = artifactGet('<p>my source</p>');
+  const origJson = landedAllowlist.json;
+  landedAllowlist.json = async () => ({ ...(await origJson()), network_allowlist: ['https://cdn.example.com'] });
+  const p = await load([lostAnswer(), landedAllowlist]);
+  p.byId('al-add-input').value = 'https://CDN.example.com/';
+  await p.byId('al-add-btn').click();
+  assert.notEqual(await p.context.save(), true);
+  assert.equal(await p.context.save(), true);
+  assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1,
+    'the normalised spelling is the base; it does not ship again as a change');
+  assert.deepEqual(Array.from(p.context.artifactDraft().allowlist), ['https://cdn.example.com']);
+  assert.equal(p.context.artifactDirty(), false);
+});
+
+test('a lost glance answer that landed is confirmed by the next read, with the new revision', async () => {
+  const widgetGet = { ok: true, status: 200, json: async () => ({ body: '<b>edited tile</b>', widget_revision: 'widget-v2' }) };
+  const p = await load([lostAnswer(), widgetGet]);
+  p.byId('widget-src').value = '<b>edited tile</b>';
+  const first = await p.context.save();
+  assert.notEqual(first, true, 'the lost glance write is unsettled');
+  assert.equal(first.area, 'widget-panel');
+  // Putting the old glance back does not make the page clean while the
+  // server may hold the submitted one.
+  p.byId('widget-src').value = '<b>my tile</b>';
+  assert.equal(p.context.artifactDirty(), true);
+  p.byId('widget-src').value = '<b>edited tile</b>';
+  assert.equal(await p.context.save(), true, 'the read confirms the submitted glance landed');
+  assert.deepEqual(p.api.calls.map(call => call.method), ['PUT', 'GET'], 'no second PUT is sent');
+  assert.equal(p.byId('widget-src').dataset.revision, 'widget-v2');
+  assert.equal(p.context.artifactDirty(), false);
+});
+
+test('a glance success naming no revision is unsettled, not adopted from the buffer', async () => {
+  const truncated = { ok: true, status: 200, json: async () => { throw new SyntaxError('Unexpected end'); } };
+  const widgetGet = { ok: true, status: 200, json: async () => ({ body: '<b>edited tile</b>', widget_revision: 'widget-v2' }) };
+  const p = await load([truncated, widgetGet]);
+  p.byId('widget-src').value = '<b>edited tile</b>';
+  const first = await p.context.save();
+  assert.notEqual(first, true);
+  assert.equal(p.byId('widget-src').dataset.revision, 'widget-v1', 'no revision was adopted from an unreadable answer');
+  assert.equal(await p.context.save(), true);
+  assert.deepEqual(p.api.calls.map(call => call.method), ['PUT', 'GET'], 'the read, not a resend, confirms it');
+  assert.equal(p.byId('widget-src').dataset.revision, 'widget-v2');
+});
+
+test('a lost glance write the server never received saves again against the read revision', async () => {
+  const widgetGet = { ok: true, status: 200, json: async () => ({ body: '<b>my tile</b>', widget_revision: 'widget-v1' }) };
+  const p = await load([lostAnswer(), widgetGet, widgetSaved]);
+  p.byId('widget-src').value = '<b>edited tile</b>';
+  assert.notEqual(await p.context.save(), true);
+  assert.equal(await p.context.save(), true);
+  assert.deepEqual(p.api.calls.map(call => call.method), ['PUT', 'GET', 'PUT']);
+  assert.equal(JSON.parse(p.api.calls[2].body).expected_widget_revision, 'widget-v1');
+  assert.equal(p.context.artifactDirty(), false);
 });

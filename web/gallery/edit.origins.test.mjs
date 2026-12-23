@@ -96,8 +96,10 @@ for (const [selectID, field] of [['link-select', 'links_approved'], ['cam-select
 test('approving source origins reconciles the blocked and undecided groups', async () => {
   const fresh = 'https://new.example.com';
   const page = await loadEdit({footprint: [BLOCKED], responses: [
-    {ok: true, json: async () => ({footprint_changed: true, network_footprint: [BLOCKED, fresh]})},
-    {ok: true}
+    {ok: true, json: async () => ({artifact: {source_revision: 'source-v2', network_allowlist: []}, footprint_changed: true, network_footprint: [BLOCKED, fresh]})},
+    // approveOrigins reads the current allowlist (flat metadata GET) before writing.
+    {ok: true, json: async () => ({network_allowlist: []})},
+    {ok: true, json: async () => ({artifact: {network_allowlist: [BLOCKED, fresh]}})}
   ]});
   page.byId('body').value += '<script src="' + fresh + '/lib.js"></script>';
   assert.equal(await page.context.saveEditorChanges(), false);
@@ -113,7 +115,7 @@ test('approving source origins reconciles the blocked and undecided groups', asy
 test('keeping new origins blocked leaves them available as undecided after saving', async () => {
   const fresh = 'https://new.example.com';
   const page = await loadEdit({blocked: [], responses: [
-    {ok: true, json: async () => ({footprint_changed: true, network_footprint: [fresh]})}
+    {ok: true, json: async () => ({artifact: {source_revision: 'source-v2', network_allowlist: []}, footprint_changed: true, network_footprint: [fresh]})}
   ]});
   page.byId('body').value += '<script src="' + fresh + '/lib.js"></script>';
   assert.equal(await page.context.saveEditorChanges(), false);
@@ -133,7 +135,7 @@ test('forgetting a referenced block returns it to undecided after saving', async
 
 test('discard after a failed Forget restores the last confirmed block', async () => {
   const page = await loadEdit({footprint: [BLOCKED], responses: [
-    {ok: true, json: async () => ({})}, {ok: false, status: 500}
+    {ok: false, status: 500} // the Forget DELETE (no PATCH is sent for a forget alone)
   ]});
   await page.clickRow('forget', BLOCKED);
   assert.equal(await page.context.saveEditorChanges(), false);
@@ -233,6 +235,7 @@ test("the forget lands after the PATCH, so a failed save changes nothing", async
   const page = await loadEdit({
     responses: [{ ok: false, status: 400, json: async () => ({ error: "nope" }) }]
   });
+  page.byId("title").value = "Renamed";
   page.clickRow("forget", BLOCKED);
   await saveButton(page)();
 
@@ -243,8 +246,7 @@ test("the forget lands after the PATCH, so a failed save changes nothing", async
 test("a failed forget is reported rather than passed off as a clean save", async () => {
   const page = await loadEdit({
     responses: [
-      { ok: true, status: 200, json: async () => ({}) },              // the PATCH
-      { ok: false, status: 500, json: async () => ({}) }               // the DELETE
+      { ok: false, status: 500, json: async () => ({}) }               // the DELETE (a forget alone sends no PATCH)
     ]
   });
   page.clickRow("forget", BLOCKED);
@@ -281,4 +283,30 @@ test("the location select ships only when it was touched", async () => {
   await saveButton(touched)();
   const [second] = touched.api.calls.filter((c) => c.method === "PATCH");
   assert.equal(JSON.parse(second.body).geolocation_approved, true);
+});
+
+test('approving sites unions with the allowlist the server holds now, not the page copy', async () => {
+  const fresh = 'https://new.example.com';
+  const current = 'https://current.example.com';
+  const page = await loadEdit({responses: [
+    {ok: true, json: async () => ({network_allowlist: [current]})},
+    {ok: true, json: async () => ({artifact: {network_allowlist: [current, fresh]}})}
+  ]});
+  page.document.querySelectorAll = selector => selector === '.al-origin:checked' ? [{value: fresh}] : [];
+  await page.context.approveOrigins();
+  const patch = JSON.parse(page.api.calls.find(c => c.method === 'PATCH').body);
+  assert.deepEqual(patch.network_allowlist, [current, fresh],
+    'a site revoked in another tab is not restored from this page\'s stale working copy');
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [current, fresh]);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test('approving sites writes nothing when the current allowlist cannot be read', async () => {
+  const page = await loadEdit({responses: [
+    {ok: false, status: 503, json: async () => ({error: 'down'})}
+  ]});
+  page.document.querySelectorAll = selector => selector === '.al-origin:checked' ? [{value: 'https://new.example.com'}] : [];
+  await page.context.approveOrigins();
+  assert.equal(page.api.calls.filter(c => c.method === 'PATCH').length, 0, 'no write follows a failed read');
+  assert.match(page.byId('network-approval-status').textContent, /Couldn't confirm the site permissions/);
 });
