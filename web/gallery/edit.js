@@ -573,8 +573,15 @@ async function save(origin) {
   }
   // An ok status naming no artifact (or, for a source save, no
   // source revision) is unreadable: unsettled, decided by the next read.
+  // A permission PATCH is confirmed only when the answer carries every
+  // submitted permission field with the right type: a missing field
+  // would otherwise read as the submitted value, which nobody confirmed.
+  const permissionFields = ARTIFACT_FIELDS.filter(field => field.area === 'security-panel' && field.wire in payload);
+  const confirmedPermissions = artifact => permissionFields.every(field =>
+    field.key === 'allowlist' ? Array.isArray(artifact[field.wire]) : typeof artifact[field.wire] === 'boolean');
   const classified = await readMutationResponse(resp, data =>
     data && typeof data === 'object' && data.artifact && typeof data.artifact === 'object' &&
+    confirmedPermissions(data.artifact) &&
     (!('body' in payload) || typeof data.artifact.source_revision === 'string'));
   const area = 'network_allowlist' in payload ? 'security-panel' : (submittedAreas[0] || 'source-panel');
   if (classified.kind === 'unreadable') {
@@ -627,13 +634,11 @@ async function applySavedArtifact(data, payload, submitted, submittedTouches, re
   // Only a source save may replace the pending warnings.
   const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
   const savedTitle = confirmed.title;
-  const privacyConfirmed = typeof data.artifact?.agent_state_private === 'boolean';
   savedArtifact = { ...confirmed, forgotten: [], ...originGroups(savedAllowlist, savedBlocks) };
   // Every permission not edited since this save began shows what the
-  // server holds. An unconfirmed Agents row stays touched.
+  // server holds; submitted ones were confirmed by the answer itself.
   for (const { key, touched } of ARTIFACT_FIELDS) {
     if (!touched || touchedFields.get(key) !== submittedTouches.get(key)) continue;
-    if (key === 'agentStatePrivate' && !privacyConfirmed) continue;
     touchedFields.delete(key);
     showTouchedField(key, confirmed[key]);
   }
@@ -669,11 +674,6 @@ async function applySavedArtifact(data, payload, submitted, submittedTouches, re
   if (widgetPanel?.isDirty()) {
     const widgetOutcome = await widgetPanel.save();
     if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
-  }
-  if ('agent_state_private' in payload && !privacyConfirmed) {
-    // Saved, but the answer does not confirm the Agents row: it
-    // stays touched and dirty, reported standalone.
-    return failure(msg("edit.agentPrivacyUnconfirmed"), 'security-panel', undefined, true);
   }
   if (pendingSiteCheck) {
     // Source installed, site check outstanding: say so, stay dirty.

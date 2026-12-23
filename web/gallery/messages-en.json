@@ -199,10 +199,6 @@
     "message": "Glance saved. Your newer edits are still unsaved.",
     "description": "On the artifact settings page in the Gallery glance section, after the glance saved while newer typing was still unsaved."
   },
-  "edit.agentPrivacyUnconfirmed": {
-    "message": "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.",
-    "description": "On an artifact's edit page, status text beside the buttons. The save went through, but its answer didn't say whether the Agents setting for saved data changed, so that change is still waiting to be saved."
-  },
   "edit.saving": {
     "message": "Saving…",
     "description": "On a tool's edit page, status text beside the buttons."

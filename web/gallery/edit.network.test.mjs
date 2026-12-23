@@ -198,22 +198,51 @@ test("a choice made while a save is on its way stands, even one that ends where 
   assert.equal(patches(page.api)[1].agent_state_private, true);
 });
 
-test("a save whose answer does not confirm the Agents row leaves it touched to be saved", async () => {
+test("a save whose answer does not confirm the Agents row is unreadable and decided by the next read", async () => {
   const unreadable = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool" } }) };
+  const decided = { ok: true, status: 200, json: async () => ({ agent_state_private: true }) };
   const held = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool", agent_state_private: false } }) };
-  const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, held] });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, decided, held] });
   page.byId("body").dataset.revision = "rev-1";
   const select = page.byId("agent-state-select");
   select.value = "false";
   await select.dispatchEvent({ type: "change", target: select });
   assert.equal(await page.context.saveEditorChanges(), false, "nothing confirmed the change");
-  assert.equal(page.session.editorSaveStatus().shown,
-    "Saved, but Exhibit couldn’t confirm the Agents setting. Save again to make sure it applies.");
-  assert.equal(page.context.artifactDirty(), true);
-  assert.equal(page.byId("body").dataset.revision, "rev-1", "an answer naming no revision keeps the last one known");
-  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(page.context.artifactDirty(), true, "the unconfirmed Agents choice stays unsaved");
+  assert.equal(await page.context.saveEditorChanges(), true, "the deciding read shows it never landed, so the same press sends it again");
   assert.equal(patches(page.api)[1].agent_state_private, false, "so the next save sends it again");
   assert.equal(patches(page.api)[1].expected_source_revision, "rev-1",
     "a permissions save is fenced by the reviewed source revision, though the source itself is unchanged");
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("a permission answer omitting a submitted field is unreadable, never Saved", async () => {
+  const page = await loadEdit({ responses: [
+    savedArtifact({ title: "A tool" }),
+    { ok: true, status: 200, json: async () => ({ downloads_approved: false, network_allowlist: ["https://cdn.example.com"] }) },
+    savedArtifact({ downloads_approved: true }),
+  ]});
+  const select = page.byId("dl-select");
+  select.checked = true;
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(await page.context.saveEditorChanges(), false, "the answer never confirmed downloads_approved");
+  assert.equal(page.context.artifactDirty(), true, "and the choice stays unsaved until a read decides it");
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[1].downloads_approved, true, "the deciding read showed it never landed, so the retry sends it");
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("a permission answer carrying a submitted field with the wrong type is unreadable", async () => {
+  const page = await loadEdit({ responses: [
+    savedArtifact({ network_allowlist: "https://new.example.com" }),
+    { ok: true, status: 200, json: async () => ({ network_allowlist: ["https://cdn.example.com"] }) },
+    savedArtifact({ network_allowlist: ["https://cdn.example.com", "https://new.example.com"] }),
+  ]});
+  page.byId("al-add-input").value = "https://new.example.com";
+  await page.byId("al-add-btn").click();
+  assert.equal(await page.context.saveEditorChanges(), false, "a string is not a confirmed allowlist");
+  assert.equal(page.context.artifactDirty(), true);
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.deepEqual(patches(page.api)[1].network_allowlist, ["https://cdn.example.com", "https://new.example.com"]);
   assert.equal(page.context.artifactDirty(), false);
 });
