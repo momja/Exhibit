@@ -123,7 +123,6 @@
 #modify-conversation :is(.permission-title,.permission-result) h3{font-size:inherit;font-weight:600;margin:0;min-width:0}
 #modify-conversation .permission-title .help-tip-btn{margin-block:-10px -6px;margin-inline:auto -10px}
 #modify-conversation .permission-title .help-tip-btn:focus-visible{outline-offset:-8px}
-#modify-conversation form[data-permission]:not([data-permission="site"]){hyphens:auto}
 #modify-conversation form[data-permission="site"] h3{font-size:var(--text-secondary);line-height:1.4}
 #modify-conversation form[data-permission]>p:not(.question-status){
 	margin:var(--space-2) 0 0;
@@ -139,6 +138,7 @@
 #modify-conversation form[data-permission] .request-actions>*{min-width:0;max-width:100%;white-space:normal}
 #modify-conversation form[data-permission] :is([value="allow"],[value="decline"]){flex:1 1 6rem;max-width:9rem}
 @container (max-width:12rem){
+	#modify-conversation form[data-permission]:not([data-permission="site"]) :is(h3,p){hyphens:auto}
 	#modify-conversation .permission-title{flex-wrap:wrap}
 	#modify-conversation .permission-title h3{order:1;flex-basis:100%}
 	#modify-conversation form[data-permission] :is([value="allow"],[value="decline"]){max-width:100%}
@@ -152,7 +152,7 @@
 #modify-conversation .permission-result p{display:flex;margin:0}
 
 /* The diagram has the whole width of the help tip. Stack it at large text sizes. */
-#modify-permission-help{container-type:inline-size;hyphens:auto}
+#modify-permission-help{container-type:inline-size}
 #modify-permission-help h2[tabindex="-1"]:focus-visible{outline:none}
 #modify-permission-help .permission-flow{
 	display:flex;
@@ -187,6 +187,7 @@
 }
 #modify-permission-help:dir(rtl) .permission-flow svg{transform:scaleX(-1)}
 @container (max-width:13.5rem){
+	#modify-permission-help :is(h2,p,dl,.permission-flow){hyphens:auto}
 	#modify-permission-help .permission-flow{flex-direction:column;align-items:center}
 	#modify-permission-help .permission-flow span{flex-basis:auto;max-width:100%}
 	#modify-permission-help .permission-flow svg{width:1.25rem;transform:rotate(90deg)}
