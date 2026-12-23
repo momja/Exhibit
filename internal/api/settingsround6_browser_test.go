@@ -322,7 +322,7 @@ func TestKeepEditingDraftAfterReal409Browser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
 	// The real 409: the conflict panel appears and the header reports it.
 	page.wait(`!document.querySelector('[data-home-editor-target="conflict"]').hidden`)
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The saved version changed. Compare your draft with it.')`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The saved widget changed. Compare it with your draft.')`)
 	require.Contains(t, getArtifactBody(t, r, id2), "elsewhere3", "the 409 wrote nothing over the newer source")
 	require.Equal(t, round5Definition, serverHomeBody(t, r, id2), "the widget text is untouched")
 	// Keep editing: only the confirmation is missing, so the tick itself
@@ -368,7 +368,7 @@ func TestSourceAndHomeSaveReportsIncompatibleBrowser(t *testing.T) {
 		return !serverHomeCompatible(t, r, id) && containsBoth(t, r, id)
 	}, 12*time.Second, 200*time.Millisecond, "server: both saved, widget incompatible with the new source")
 	// The page reads that back instead of stopping at Saved.
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Source saved. Confirm the Home Screen widget still matches it.')`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Source saved. Check that the Home Screen widget still works.')`)
 	rowValue := page.text(`[data-settings-row="home-screen"] .settings-nav-value`)
 	require.Equal(t, "Needs review", rowValue)
 }

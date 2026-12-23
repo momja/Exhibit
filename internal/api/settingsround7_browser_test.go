@@ -149,7 +149,7 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		goIndex(page)
 		focusTitle(page)
 		page.eval(`window.__releaseGate()`)
-		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't save Saved data")`)
+		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't save \\"note\\"")`)
 		finishTyping(t, page, "")
 		require.NoError(t, chromedp.Do(tab, chromedp.Sleep(350*time.Millisecond)))
 		require.Equal(t, 1, writeCount(page, "/state", "PUT"))
@@ -352,7 +352,7 @@ func TestActionsLostApprovalResponseBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#save"]`))))
 	page.wait(`window.__gated === true`)
 	page.eval(`window.__releaseGate()`)
-	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes('Change unconfirmed. Select Retry')`)
+	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes('Couldn't confirm your access changes. Select Retry')`)
 	require.True(t, page.evalBool(`!document.querySelector('[data-action-settings-target="retry"]').hidden`), "Retry is offered")
 	require.True(t, page.evalBool(`document.querySelector('[data-action="action-settings#save"]').disabled`), "apply stays disabled until the re-read")
 	// Retry re-reads (the gate only holds the approval PUT): the ticked
@@ -398,7 +398,7 @@ func TestHomeSourceOnlySaveReadbackBrowser(t *testing.T) {
 	page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><body>s2</body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
 	page.wait(`document.querySelector('[data-home-summary]').textContent === 'Needs review'`)
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Source saved. Confirm the Home Screen widget still matches it.')`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Source saved. Check that the Home Screen widget still works.')`)
 	// Reload: the server renders the same fact.
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id+"/edit")))
 	page.wait(`document.querySelector('[data-home-summary]').textContent === 'Needs review'`)
@@ -419,7 +419,7 @@ func TestHomeCombinedSaveLeaveAndConfirmBrowser(t *testing.T) {
 	page.eval(`document.querySelector('[data-settings-row="source-panel"]').click()`)
 	page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><body><p>combined v2</p></body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Source saved. Confirm the Home Screen widget still matches it.')`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('Source saved. Check that the Home Screen widget still works.')`)
 	require.Equal(t, "Needs review", homeRowValue(page))
 	// Save and leave: clean, so the header link leaves at once. Reopening
 	// shows Needs review from the server, not Available.
@@ -474,7 +474,7 @@ func TestHomeLateTypingDuringSourceSaveBrowser(t *testing.T) {
 	page.eval(`document.querySelector('[data-settings-row="home-screen"]').click()`)
 	editDefinition(page, "Submitted items", "Newer items")
 	page.eval(`window.__releaseGate()`)
-	page.wait(`document.querySelector('[data-home-editor-target="status"]').textContent === 'The source changed. Save to compare your draft with it.'`)
+	page.wait(`document.querySelector('[data-home-editor-target="status"]').textContent === 'The source changed. Check that your draft still works, then save.'`)
 	v, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('home-definition').value`))
 	require.NoError(t, err)
 	require.Contains(t, v, "Newer items", "the draft stays")
