@@ -327,14 +327,11 @@ function artifactDraft() {
   };
 }
 
+// Dirty is exactly "some area is dirty": the one area calculation
+// (changes, unsettled writes, a pending review, staged forgets and
+// the widget panel) is the definition, not a second copy of it.
 function artifactDirty() {
-  const draft = artifactDraft();
-  // Until an unsettled save is decided, a field differing from
-  // either base or submitted is unsaved.
-  return artifactChanges(draft, savedArtifact).length > 0 ||
-    ARTIFACT_FIELDS.some(field => artifactWrites.isDirty(field.key, draft[field.key])) ||
-    pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck ||
-    forgotten.length > 0 || !!widgetPanel?.isDirty() || derivedListsDiffer(draft);
+  return artifactDirtyAreas().length > 0;
 }
 
 function derivedListsDiffer(draft) {
