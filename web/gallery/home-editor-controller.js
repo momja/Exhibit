@@ -691,6 +691,9 @@ export default class extends Controller {
       : source ? msg('home.editor.newerSource') : msg('home.editor.newerWidget', { version });
     this.remoteTarget.textContent = current.body || msg('home.editor.none');
     this.statusTarget.textContent = msg('home.editor.draftKept');
+    // The comparison supersedes the last save attempt's local line:
+    // a stale unreachable report must not sit beside it.
+    this.setSaveStatus('');
     // Whoever calls this (header save, read-back, lost PUT), the
     // comparison is the section's state now: shown, with the
     // ordinary Save disabled behind it, immediately.

@@ -441,6 +441,18 @@ test('a Home conflict after reverting to the old text stays outstanding until th
   assert.equal(controller.dirty(), true, 'still outstanding until the owner chooses in the comparison');
 });
 
+test('opening the comparison clears the stale local unreachable line', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.clearPreview = () => {};
+  controller.setSaveStatus("Couldn't reach Exhibit to save the Home Screen widget. Try again.");
+  assert.equal(targets.saveStatusTarget.hidden, false);
+  controller.compareNewer({ body: '{"title":"Coffee"}', source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4, compatible: true });
+  assert.ok(controller.newer, 'the comparison is open');
+  assert.equal(targets.saveStatusTarget.textContent, '', 'the unreachable line does not sit over the comparison');
+  assert.equal(targets.saveStatusTarget.hidden, true);
+});
+
 test('keeping a draft after a genuine third widget value clears the record and PUTs against the new revisions', async () => {
   const { controller, targets } = await setup();
   const A = '{"title":"Water"}';
