@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/momja/Exhibit/internal/auth"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
@@ -185,11 +186,16 @@ var writeRoutes = []struct {
 // only exist on an instance that has one, are registered too.
 func bodyLimitRouter(t *testing.T) *Router {
 	t.Helper()
+	return bodyLimitRouterWithCredential(t, newTestCredential(t, "admin", "pw"))
+}
+
+func bodyLimitRouterWithCredential(t *testing.T, credential *auth.Credential) *Router {
+	t.Helper()
 	ro := newTestRouter(t)
 	cfg := ro.cfg
 	cfg.MaxRequestBodyBytes = testBodyLimit
 	cfg.Actions = testActionRunner(t)
-	cfg.LocalCredential = newTestCredential(t, "admin", "pw")
+	cfg.LocalCredential = credential
 	cfg.MCPURL = "https://agents.example.test/mcp"
 	cfg.Relay.Enabled = true
 	cfg.Relay.SchedulesEnabled = true
@@ -198,7 +204,9 @@ func bodyLimitRouter(t *testing.T) *Router {
 }
 
 func TestEveryWriteRouteRefusesAnOversizedBody(t *testing.T) {
-	ro := bodyLimitRouter(t)
+	// Each route needs its own store, but the login credential is immutable.
+	credential := newTestCredential(t, "admin", "pw")
+	ro := bodyLimitRouterWithCredential(t, credential)
 
 	var registered []string
 	require.NoError(t, chi.Walk(ro.Mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -229,7 +237,7 @@ func TestEveryWriteRouteRefusesAnOversizedBody(t *testing.T) {
 		t.Run(wr.method+" "+wr.route, func(t *testing.T) {
 			// A router per row, because a DELETE row really deletes and must
 			// not leave the next row a 404 in place of a decoder.
-			ro := bodyLimitRouter(t)
+			ro := bodyLimitRouterWithCredential(t, credential)
 			path := seedBodyLimitFixtures(t, ro).Replace(wr.route)
 			contentType := "application/json"
 			if wr.route == "/auth/local" || wr.route == "/oauth/token" || (wr.route == "/api/library/look" && wr.method == http.MethodPost) {
