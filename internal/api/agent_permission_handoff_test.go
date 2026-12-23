@@ -111,6 +111,8 @@ func TestPiPermissionOwnerHandoffs(t *testing.T) {
 	})
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	require.Equal(t, "paused", assess().ActionPolicy)
+	kept := keptConversation(t, ro, id, session, 4)
+	require.NotContains(t, kept.SessionFile, "private-picker-secret")
 }
 
 func TestPiPermissionKeepsExistingReviewAndDenial(t *testing.T) {
@@ -175,6 +177,7 @@ func TestPiPermissionKeepsExistingReviewAndDenial(t *testing.T) {
 	rows, err := ro.cfg.Store.PermissionSites(ctx, defaultOwnerID, id, store.PermissionSiteQuery{})
 	require.NoError(t, err)
 	require.Equal(t, []store.PermissionSite{{Origin: "https://another.example"}}, rows)
+	keptConversation(t, ro, id, session, 1)
 }
 
 func TestPiPermissionActionsRequireAnAgentAction(t *testing.T) {
@@ -239,6 +242,8 @@ func TestPiPermissionAnySiteWithSetup(t *testing.T) {
 	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, site, store.DecisionBlock, "user"))
 	check("denied")
 	require.NotContains(t, turn.card(t), `value="allow"`)
+	require.NoError(t, s.Abort(ctx))
+	keptConversation(t, ro, id, session, 1)
 }
 
 func TestPiPermissionServiceOnlySite(t *testing.T) {
@@ -292,6 +297,8 @@ func TestPiPermissionServiceOnlySite(t *testing.T) {
 	enableCalendarConnections(ro)
 	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, site, store.DecisionAllow, "user"))
 	require.Equal(t, []permissionSite{{Origin: site, Decision: store.DecisionAllow, Direct: true, RelayEligible: true}}, list())
+	kept := keptConversation(t, ro, id, session, 1)
+	require.NotContains(t, kept.SessionFile, "private-operator-key")
 }
 
 type permissionReviewStore struct {

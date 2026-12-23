@@ -179,6 +179,9 @@ func TestPiPermissionDecision(t *testing.T) {
 	require.Contains(t, result, "Exhibit confirmed this permission")
 	require.NotContains(t, result, answer["channel"])
 	require.NotContains(t, result, answer["review"])
+	kept := keptConversation(t, ro, id, session, 1)
+	require.NotContains(t, kept.SessionFile, answer["channel"])
+	require.NotContains(t, kept.SessionFile, answer["review"])
 }
 
 func TestPiPermissionRechecksOwnerRevisionAndSource(t *testing.T) {
@@ -286,6 +289,7 @@ func TestPiPermissionStopAfterSave(t *testing.T) {
 	require.Contains(t, body, "Permission was saved before the request stopped.")
 	require.NotContains(t, body, "Permission request cancelled")
 	require.NotContains(t, body, `value="reconcile"`)
+	keptConversation(t, turn.router, turn.artifact, turn.session, 1)
 }
 
 func savedPermissionAwaitingDelivery(t *testing.T, h *piHarness) (permissionTurn, map[string]any) {
@@ -337,6 +341,7 @@ func TestPiPermissionReconcileAfterRevocation(t *testing.T) {
 	tool := strings.Join(h.llm.messagesInRole("tool"), "\n")
 	require.Contains(t, tool, "withdrawn")
 	require.NotContains(t, tool, "Exhibit confirmed this permission")
+	keptConversation(t, ro, id, turn.session, 1)
 }
 
 func TestPiPermissionInventoryPrivate(t *testing.T) {
@@ -424,6 +429,9 @@ func TestPiPermissionInventoryPrivate(t *testing.T) {
 	require.True(t, inspect(site).Sites[0].RelayEligible)
 	require.Equal(t, "unavailable", inspect(ro.cfg.AppOrigin).Permissions["site"].Status)
 	require.Equal(t, "unavailable", inspect(ro.cfg.RenderOrigin).Permissions["site"].Status)
+	kept := keptConversation(t, ro, id, session, 1)
+	require.NotContains(t, kept.SessionFile, "saved-value-marker")
+	require.NotContains(t, kept.SessionFile, "private-picker-secret")
 }
 
 func TestPiPermissionAIAndRelayConsent(t *testing.T) {
@@ -494,6 +502,7 @@ func TestPiPermissionAIAndRelayConsent(t *testing.T) {
 	owner, err = db.GetRelayGrant(ctx, defaultOwnerID, id)
 	require.NoError(t, err)
 	require.False(t, owner.Allowed)
+	keptConversation(t, ro, id, session, 3)
 }
 
 func TestPiPermissionPagingPastOmittedOrigins(t *testing.T) {
