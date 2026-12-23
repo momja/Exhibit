@@ -527,6 +527,11 @@ async function save(origin) {
       if (!hadRecords) return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
       return failure(unreachableForFields(result.keys), submittedAreas[0] || 'source-panel', undefined, true);
     }
+    // The recovery read just fetched the server's current revision:
+    // a re-send in this same press fences against it, so a permission
+    // field lost before it landed can still be decided and sent.
+    if (typeof result.raw?.source_revision === 'string')
+      document.getElementById('body').dataset.revision = result.raw.source_revision;
     reconciled = {
       data: result.raw,
       warnings: result.raw?.network_warnings || [],

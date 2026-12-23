@@ -455,9 +455,8 @@ func TestApproveOriginsKeepsPendingPermissionsEditsBrowser(t *testing.T) {
 	require.Contains(t, art.NetworkAllowlist, "https://a.example.com", "the confirmed list keeps the site whose removal is still pending")
 	require.Contains(t, art.NetworkAllowlist, "https://b.example.com")
 	require.NotContains(t, art.NetworkAllowlist, "https://c.example.com", "the pending addition was not silently saved")
-	require.True(t, page.evalBool(`!!document.querySelector('#allowlist-rows [data-origin="https://b.example.com"]') &&
+	page.wait(`!!document.querySelector('#allowlist-rows [data-origin="https://b.example.com"]') &&
 		!!document.querySelector('#allowlist-rows [data-origin="https://c.example.com"]') &&
-		!document.querySelector('#allowlist-rows [data-origin="https://a.example.com"]')`),
-		"the page shows the rebased working copy: B allowed, C added, A still removed")
+		!document.querySelector('#allowlist-rows [data-origin="https://a.example.com"]')`)
 	require.Equal(t, "Unsaved", headerStatus(page), "the pending edits remain unsaved")
 }

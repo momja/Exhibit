@@ -485,6 +485,18 @@ test('a title-only save sends no source revision', async () => {
   assert.deepEqual(Object.keys(JSON.parse(p.api.calls[0].body)), ['title']);
 });
 
+test('a lost permission save re-sends against the revision its recovery read fetched', async () => {
+  const p = await load([lostAnswer(), artifactGet('<p>their source</p>'),
+    { ok: true, status: 200, json: async () => ({ artifact: { downloads_approved: true, source_revision: 'source-v2' } }) }]);
+  await p.byId('dl-select').dispatchEvent({ type: 'change', target: { checked: true } });
+  assert.notEqual(await p.context.save(), true, 'the first answer never arrived');
+  assert.equal(await p.context.save(), true, 'recovery decides not-landed, then the same press re-sends');
+  const resent = JSON.parse(p.api.calls.filter(call => call.method === 'PATCH')[1].body);
+  assert.equal(resent.downloads_approved, true);
+  assert.equal(resent.expected_source_revision, 'source-v2', 'fenced by the revision the recovery read just fetched');
+  assert.equal(p.context.artifactDirty(), false);
+});
+
 test('a permission answer naming no artifact is unreadable, then decided by the next read', async () => {
   const landedCamera = artifactGet('<p>my source</p>');
   const origJson = landedCamera.json;
