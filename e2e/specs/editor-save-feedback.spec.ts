@@ -73,7 +73,7 @@ test('failed editor Save keeps its explanation visible and supports a successful
     await page.locator('#versions-panel').evaluate(element => { element.scrollIntoView({ block: 'start' }); window.scrollBy(0, -72); });
     const before = (await (await api.get(`/api/artifacts/${artifact.id}`)).json()).title;
     await page.route(`**/api/artifacts/${artifact.id}`, route => route.request().method() === 'PATCH'
-      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary save failure. Try again.' }) })
+      ? route.fulfill({ status: 503, contentType: 'application/json', headers: { 'X-Exhibit-Error': 'true' }, body: JSON.stringify({ error: 'Temporary save failure. Try again.' }) })
       : route.continue());
     const save = page.locator('#save-button');
     await save.click();

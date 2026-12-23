@@ -140,9 +140,9 @@
       <div class="version-viewer-note">{{msg "templates.partials.previewNote"}}</div>
     </div>
     <div class="version-viewer-actions">
-      {{if .Restorable}}<button type="button" class="btn btn-sm" data-action="restore" data-seq="{{.Seq}}"><i class="ph ph-arrow-counter-clockwise"></i> {{msg "templates.partials.restoreVersion" "version" .Seq}}</button>{{end}}
+      {{if .Restorable}}<button type="button" class="btn btn-sm" data-action="restore" data-seq="{{.Seq}}"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{msg "templates.partials.restoreVersion" "version" .Seq}}</button>{{end}}
       <button type="button" class="btn btn-sm btn-sec" data-action="close-version-viewer">{{msg "templates.partials.backCurrent"}}</button>
-    </div>
+    </div><p class="versions-restore-failure text-sm" role="alert" hidden></p>
   </div>
   <div class="banner banner-warn" id="version-viewer-unsaved" role="alert" hidden>
     <i class="ph ph-warning" aria-hidden="true"></i>

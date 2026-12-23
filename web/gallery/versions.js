@@ -28,7 +28,7 @@
  */
 import { msg } from './messages.js';
 import { announceEditorNotice, lockEditorSave } from './editor-session.js';
-import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
+import { mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 
 (function () {
   const panel = document.getElementById('versions-panel');
@@ -83,7 +83,7 @@ import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js
     const btn = e.target.closest('[data-action="restore"]');
     if (!btn) return;
     const seq = btn.dataset.seq;
-    document.querySelectorAll('.versions-restore-failure').forEach(el => el.remove());
+    document.querySelectorAll('.versions-restore-failure').forEach(el => { el.textContent = ''; el.hidden = true; });
 
     if (!window.confirm(msg('versions.restore.confirm', { seq }))) return;
 
@@ -126,21 +126,12 @@ import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js
       const bar = btn.closest('.version-viewer-bar');
       const placed = row || bar;
       const panelVisible = !panel.hidden && (typeof panel.getClientRects !== 'function' || panel.getClientRects().length > 0);
+      const note = placed?.querySelector('.versions-restore-failure');
+      if (note) { note.textContent = message; note.hidden = false; }
       if (placed && panelVisible) {
-        const note = document.createElement('div');
-        note.className = 'versions-restore-failure text-sm';
-        note.setAttribute('role', 'alert');
-        note.textContent = message;
-        placed.after(note);
         setStatus('');
         recoverFocus(btn, panel.querySelector('h2'), btn);
       } else {
-        if (placed) {
-          const note = document.createElement('div');
-          note.className = 'versions-restore-failure text-sm';
-          note.textContent = message;
-          placed.after(note);
-        }
         setStatus(message, true);
         announceEditorNotice(message);
       }

@@ -7,6 +7,27 @@ export function apiFetch(path, options) {
 }
 
 // Do not follow a login redirect as if it were an authenticated response.
+// The one classification for an editor mutation's answer.
+// kind: ok (a valid representation, when `validate` is given and
+// required), unreadable (ok status, no usable representation — the
+// write may have landed), signed-out, unsettled (409/5xx: may have
+// landed), refused (a definite answer). A 5xx reason is trusted only
+// when our server marked it (writeError's X-Exhibit-Error header);
+// a proxy's bare status phrase is never shown raw, and no English
+// word list decides that.
+export async function readMutationResponse(response, validate) {
+  const data = await response.json?.().catch(() => null);
+  if (response.ok) {
+    return !validate || validate(data) ? { kind: 'ok', data: data ?? {} } : { kind: 'unreadable', data };
+  }
+  const serverError = typeof data?.error === 'string' && data.error ? data.error : null;
+  const marked = typeof response.headers?.get === 'function' && response.headers.get('x-exhibit-error');
+  const reason = response.status >= 500 && !marked ? null : serverError || response.statusText || null;
+  if (response.status === 401) return { kind: 'signed-out', data, reason };
+  if (response.status === 409 || response.status >= 500) return { kind: 'unsettled', data, reason };
+  return { kind: 'refused', data, reason };
+}
+
 export function lostViewer(response) {
   return response.type === 'opaqueredirect' || response.redirected ||
     [401, 403, 404].includes(response.status);

@@ -19,9 +19,9 @@
 // mounted over a hidden textarea, and the section heading — so every
 // caller gets a real landing without knowing which case it is in.
 export function focusAndReveal(el, alsoVisible) {
-  for (const target of candidates(el)) {
+  for (const { target, focus } of candidates(el)) {
     if (!usable(target)) continue;
-    target.focus({ preventScroll: true });
+    focus();
     if (!landed(target)) continue;
     reveal(target, alsoVisible);
     return true;
@@ -29,25 +29,23 @@ export function focusAndReveal(el, alsoVisible) {
   return false;
 }
 
+// Candidates are {target, focus}: target is measured and checked for
+// landing, focus is how it takes focus. A mounted editor is promised
+// through its textarea's artifactEditor handle (ArtifactEditor.mount),
+// so the visible CodeMirror surface is reached by the editor's own
+// focus() without knowing its internal DOM.
 function candidates(el) {
   const list = [];
-  const add = candidate => { if (candidate && !list.includes(candidate)) list.push(candidate); };
-  add(el);
-  add(visibleEditor(el));
+  const add = candidate => {
+    if (candidate && !list.includes(candidate)) list.push(candidate);
+  };
+  if (el && typeof el === 'object') add({ target: el, focus: () => el.focus?.({ preventScroll: true }) });
+  const handle = el?.artifactEditor;
+  if (handle?.dom) add({ target: handle.dom, focus: () => handle.focus() });
   const section = typeof el?.closest === 'function' ? el.closest('section') : null;
-  add(typeof section?.querySelector === 'function' ? section.querySelector('h2') : null);
+  const heading = typeof section?.querySelector === 'function' ? section.querySelector('h2') : null;
+  if (heading) add({ target: heading, focus: () => heading.focus?.({ preventScroll: true }) });
   return list;
-}
-
-// CodeMirror mounts beside its textarea and hides the textarea itself:
-// the content element beside (or around) it is the visible editor.
-function visibleEditor(el) {
-  if (!el || typeof el !== 'object') return null;
-  const sibling = el.nextElementSibling;
-  const editor = sibling?.classList?.contains?.('cm-editor') ? sibling
-    : (typeof el.closest === 'function' ? el.closest('.cm-editor') : null);
-  if (!editor || typeof editor.querySelector !== 'function') return null;
-  return editor.querySelector('.cm-content') || editor;
 }
 
 function hasRects(el) {
@@ -56,22 +54,17 @@ function hasRects(el) {
 
 function usable(el) {
   if (!el || el.isConnected === false || typeof el.focus !== 'function' ||
-      el.disabled || el.hidden || !hasRects(el)) return false;
-  // A control inside a disabled fieldset cannot take focus either
-  // (its own `disabled` property stays false), except in the
-  // fieldset's first legend.
-  const fieldset = typeof el.closest === 'function' ? el.closest('fieldset[disabled]') : null;
-  if (fieldset && fieldset.tagName === 'FIELDSET') {
-    const legend = [...(fieldset.children || [])].find(child => child.tagName === 'LEGEND');
-    if (!legend || !legend.contains?.(el)) return false;
-  }
-  return true;
+      el.hidden || !hasRects(el)) return false;
+  // :disabled covers a control in a disabled fieldset (except in its
+  // first legend) natively; fall back to the property where a DOM
+  // cannot answer matches().
+  const disabled = typeof el.matches === 'function' ? el.matches(':disabled') : el.disabled;
+  return !disabled;
 }
 
 function landed(target) {
-  if (typeof document === 'undefined') return true;
   const active = document.activeElement;
-  return active === target || target.focused === true ||
+  return active === target ||
     (typeof target.contains === 'function' && !!active && target.contains(active));
 }
 
@@ -150,7 +143,6 @@ function isTextEntry(el) {
 // removed or disabled the field, focus is on <body> (or stranded without
 // rects on the hidden element) and recovery works as usual.
 export function mayRecoverFocus(starter, target) {
-  if (typeof document === 'undefined') return true;
   const active = document.activeElement;
   if (!active || active === document.body) return true;
   // Focus stranded on an element that is no longer rendered (its section
@@ -158,7 +150,7 @@ export function mayRecoverFocus(starter, target) {
   // the browser drops it to <body> only lazily, and a recovery landing
   // must not be blocked by the ghost of the control it replaces.
   if (typeof active.getClientRects === 'function' && active.getClientRects().length === 0) return true;
-  if (isTextEntry(active)) return target === active;
+  if (isTextEntry(active)) return target === active || (typeof target?.contains === 'function' && target.contains(active));
   if (starter) {
     if (active === starter || (typeof starter.contains === 'function' && starter.contains(active))) return true;
     return false;
@@ -173,11 +165,12 @@ export function mayRecoverFocus(starter, target) {
 // (`starter`, defaulting to `el`): a finishing operation never takes
 // focus from a person working somewhere else.
 export function recoverFocus(el, fallback, starter, alsoVisible) {
-  // The target itself or the visible editor mounted over it — never
+  // The target itself or the mounted editor over it — never
   // focusAndReveal's heading fallback behind the caller's back: the
   // caller's own `fallback` is the only other landing allowed.
-  const direct = usable(el) ? el : visibleEditor(el);
+  const handle = el?.artifactEditor;
+  const direct = usable(el) ? el : handle?.dom;
   if (!mayRecoverFocus(starter ?? el, direct ?? fallback)) return false;
-  if (direct && focusAndReveal(direct, alsoVisible)) return true;
+  if (direct && focusAndReveal(el, alsoVisible)) return true;
   return fallback ? focusAndReveal(fallback, alsoVisible) : false;
 }

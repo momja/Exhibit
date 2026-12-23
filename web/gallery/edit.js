@@ -30,7 +30,7 @@
 import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
-import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
+import { apiFetch, apiEventSource, artifactJobURLs, readMutationResponse } from './api-module.js';
 import { registerEditorSection, editorChanged, clearSaveIssue, lockEditorSave } from './editor-session.js';
 import { updateSettingsRow } from './settings-navigation-controller.js';
 import { recoverFocus } from './focus-reveal.js';
@@ -711,52 +711,35 @@ async function save(origin) {
     recordUnsettled();
     return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
-  const parsed = await resp.json?.().catch(() => null);
-  const data = parsed || {};
-  if (!resp.ok) {
-    if (resp.status === 401) {
-      return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
-    }
-    if (isUnsettledStatus(resp.status)) recordUnsettled();
-    if (resp.status === 409) {
-      // Not clearly refused either: the same unsettled record a lost
-      // answer leaves, decided by the next read — so the conflict
-      // stands through typing the old text back and through saving
-      // another field.
-      return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel', undefined, true);
-    }
-    if (resp.status >= 500) {
-      // A server failure may have committed: unsettled, decided by
-      // the next read. The server's own error sentence is kept;
-      // a bare status text ("Gateway Timeout" and kin) never shows.
-      const bareStatus = typeof data.error === 'string' && /^(gateway timeout|service unavailable|bad gateway|internal server error)$/i.test(data.error.trim());
-      const serverReason = typeof data.error === 'string' && data.error && data.error !== resp.statusText && !bareStatus ? data.error : null;
-      if (serverReason) {
-        const area = /origin|site|network|allowlist/.test(serverReason.toLowerCase()) ? 'security-panel' : (submittedAreas[0] || 'source-panel');
-        return failure(serverReason, area);
-      }
-      const message = 'body' in payload ? msg('edit.sourceSaveFailed') : unreachableForFields(changes.map(c => c.field.key));
-      return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
-    }
-    const reason = data.error || resp.statusText;
-    // An origin refusal concerns Permissions; anything else is reported
-    // against the first area outstanding when this save was submitted,
-    // which is where the header message sends the person.
-    const area = /origin|site|network|allowlist/.test(String(reason).toLowerCase()) ? 'security-panel' : (submittedAreas[0] || 'source-panel');
-    // The session wraps this in "Couldn't save <section>:", so the
-    // reason itself stays unwrapped.
-    return failure(reason, area);
-  }
-  // A source save is only confirmed by an answer naming the new
-  // revision: a successful status without that representation is
-  // unsettled, decided by the next read — never adopted from the
-  // submitted draft, which would clear the edit and skip the review.
-  if ('body' in payload &&
-      (!parsed?.artifact || typeof parsed.artifact !== 'object' || typeof parsed.artifact.source_revision !== 'string')) {
+  // One classification for the PATCH answer: an ok status with no
+  // source revision named is unreadable (unsettled, decided by the
+  // next read), never adopted from the submitted draft.
+  const classified = await readMutationResponse(resp, data =>
+    !('body' in payload) || (data && typeof data === 'object' && data.artifact && typeof data.artifact.source_revision === 'string'));
+  const area = 'network_allowlist' in payload ? 'security-panel' : (submittedAreas[0] || 'source-panel');
+  if (classified.kind === 'unreadable') {
     recordUnsettled();
     return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
-  return applySavedArtifact(data, payload, submitted, submittedPrivacyEdits, reconciled);
+  if (classified.kind === 'signed-out') {
+    return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
+  }
+  if (classified.kind === 'unsettled') {
+    recordUnsettled();
+    if (resp.status === 409) {
+      return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel', undefined, true);
+    }
+    if (classified.reason) return failure(classified.reason, area);
+    const message = 'body' in payload ? msg('edit.sourceSaveFailed') : unreachableForFields(changes.map(c => c.field.key));
+    return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
+  }
+  if (classified.kind === 'refused') {
+    // The session wraps this in "Couldn't save <section>:", so the
+    // reason itself stays unwrapped. An origin refusal can only come
+    // from a submitted allowlist, so the area follows the payload.
+    return failure(classified.reason || resp.statusText, area);
+  }
+  return applySavedArtifact(classified.data, payload, submitted, submittedPrivacyEdits, reconciled);
 }
 
 // The one success path for an artifact save: a PATCH answer and a

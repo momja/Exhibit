@@ -293,11 +293,13 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
     return i;
   }
 
-  // The shared disclosure caret (panelCaret): right while collapsed, down
-  // while open, swapped by the toggle's aria-expanded in edit.css.
+  // The shared disclosure caret (panelCaret), cloned from the server-
+  // rendered template: right while collapsed, down while open.
   function caret() {
     const span = el('span', 'state-caret');
-    span.append(icon('ph-caret-right details-caret-closed'), icon('ph-caret-down details-caret-open'));
+    const template = document.getElementById('panel-caret-template');
+    if (template?.content) span.append(template.content.cloneNode(true));
+    else span.append(icon('ph-caret-right details-caret details-caret-closed'), icon('ph-caret-down details-caret details-caret-open'));
     return span;
   }
 

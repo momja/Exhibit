@@ -209,6 +209,7 @@
     <h2 id="state-panel-title" tabindex="-1">{{msg "templates.edit.savedData"}}</h2>
     <fieldset class="panel-body state-body" id="state-controls" aria-label="{{msg "templates.edit.savedDataControls"}}">
       <p class="form-help">{{msg "templates.edit.savedDataSyncs"}}</p>
+      <template id="panel-caret-template">{{template "panelCaret"}}</template>
       <div id="state-rows"></div>
       <details class="state-add-details" id="state-add-details" hidden>
         <summary>{{template "panelCaret"}} {{msg "templates.edit.addKey"}}</summary>
@@ -222,7 +223,7 @@
             <option value="list">{{msg "templates.edit.typeList"}}</option>
             <option value="object">{{msg "templates.edit.typeObject"}}</option>
           </select>
-          <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus"></i> {{msg "templates.edit.addKey"}}</button>
+          <button type="button" class="btn btn-sm btn-sec" id="state-add-btn"><i class="ph ph-plus" aria-hidden="true"></i> {{msg "templates.edit.addKey"}}</button>
         </div>
       </details>
       {{/* The live status is its own always-rendered element inside the
@@ -233,7 +234,7 @@
       <div class="state-savebar" id="state-savebar">
         <span id="state-status" class="text-sm muted" role="status" tabindex="-1"></span>
         <button type="button" class="btn btn-sm btn-sec" id="state-retry" hidden>{{msg "templates.home.retry"}}</button>
-        <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x"></i> <span class="state-savebar-label">{{msg "templates.edit.discardShort"}}</span></button>
+        <button type="button" class="btn btn-sm btn-sec" id="state-cancel" hidden aria-label="{{msg "templates.edit.discardData"}}"><i class="ph ph-x" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.discardShort"}}</span></button>
         <button type="button" class="btn btn-sm btn-sec" id="state-save" hidden aria-label="{{msg "templates.edit.saveData"}}"><i class="ph ph-floppy-disk" aria-hidden="true"></i> <span class="state-savebar-label">{{msg "templates.edit.saveData"}}</span></button>
       </div>
       <div class="state-transfers">
@@ -248,7 +249,7 @@
         <p class="form-help" id="state-import-help">{{msg "templates.edit.importHelp"}}</p>
       </div>
       <div class="btn-row state-danger-actions">
-        <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning"></i> {{msg "templates.edit.eraseData"}}</button>
+        <button type="button" class="btn btn-sm btn-sec btn-danger-outline" id="state-erase"><i class="ph ph-warning" aria-hidden="true"></i> {{msg "templates.edit.eraseData"}}</button>
       </div>
     </fieldset>
   </section>
@@ -325,8 +326,8 @@
              here for a caller to put into the model's context. Disabled with
              its reason in the title when the agent can't run. */}}
         <div class="btn-row">
-          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} {{msg "templates.edit.enterWidgetManually"}}"{{end}}><i class="ph ph-sparkle"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generateWidget"}}{{end}}</span></button>
-          <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash"></i> {{msg "templates.edit.widgetRestoreDefault"}}</button>
+          <button type="button" class="btn btn-sm" id="widget-generate"{{if not .ThemeControls.CanRunAgent}} disabled title="{{.ThemeControls.GenerateHint}} {{msg "templates.edit.enterWidgetManually"}}"{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> <span id="widget-generate-label">{{if .WidgetSrc}}{{msg "templates.edit.regenerate"}}{{else}}{{msg "templates.edit.generateWidget"}}{{end}}</span></button>
+          <button type="button" class="btn btn-sm btn-sec" id="widget-remove"><i class="ph ph-trash" aria-hidden="true"></i> {{msg "templates.edit.widgetRestoreDefault"}}</button>
           <span id="widget-status" class="text-sm muted" role="status"></span>
         </div>
       </div>

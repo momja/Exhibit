@@ -19,10 +19,11 @@ async function setup() {
 test('a hidden textarea behind CodeMirror focuses the visible editor content', async () => {
   const { page, reveal, visible } = await setup();
   const content = visible(page.byId('cm-content'));
-  const editor = { classList: { contains: name => name === 'cm-editor' }, querySelector: () => content };
+  const dom = visible(page.byId('cm-editor'));
+  dom.contains = el => el === content;
   const textarea = page.byId('body');
   textarea.getClientRects = () => [];
-  textarea.nextElementSibling = editor;
+  textarea.artifactEditor = { dom, focus: () => content.focus() };
   assert.equal(reveal.focusAndReveal(textarea), true);
   assert.equal(page.document.activeElement, content, 'focus lands in the editor the user can see');
 });

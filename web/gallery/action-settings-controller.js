@@ -9,7 +9,12 @@ export default class extends Controller {
   static targets = ['summary', 'status', 'pending', 'access', 'retry', 'dropped'];
 
   connect() {
-    this.element.addEventListener('change', () => this.syncPending());
+    // Every element listener lives for this connection only: aborting
+    // on disconnect leaves a reconnect with exactly one set, and a
+    // removed controller's late htmx events decide nothing.
+    this.listenAbort = new AbortController();
+    const listen = (type, fn) => this.element.addEventListener(type, fn, { signal: this.listenAbort.signal });
+    listen('change', () => this.syncPending());
     // The dropped-choices notice belongs to its refresh: only a
     // genuinely different effective section withdraws it, and
     // navigation alone says whether this showing is one.
@@ -38,11 +43,11 @@ export default class extends Controller {
     // Watch the swap itself: a refresh can remove the summary (and
     // pending choices' home) entirely, and replaces the focused
     // control, whose landing must be recovered.
-    this.element.addEventListener('htmx:before:swap', () => {
+    listen('htmx:before:swap', () => {
       const active = document.activeElement;
       if (active && this.element.contains(active)) this.starter = this.snapshotStarter(active);
     });
-    this.element.addEventListener('htmx:after:swap', () => {
+    listen('htmx:after:swap', () => {
       // A refresh that removes the summary entirely (the manifest is
       // gone) lands no summary to release the approval lock either.
       if (!this.hasSummaryTarget) this.releasePendingLock();
@@ -58,7 +63,7 @@ export default class extends Controller {
     // Only a successful policy response may replace these controls:
     // a failed response never swaps, and the finally handler
     // releases the freeze and offers a re-read-only Retry.
-    this.element.addEventListener('htmx:after:request', event => {
+    listen('htmx:after:request', event => {
       const ctx = event.detail?.ctx;
       if ((ctx?.response?.status ?? 0) >= 400 && !ctx?.hx?.refresh) {
         event.preventDefault();
@@ -66,11 +71,11 @@ export default class extends Controller {
         if (record) record.failed = true;
       }
     });
-    this.element.addEventListener('htmx:error', () => {
+    listen('htmx:error', () => {
       const record = this.refreshFor(null);
       if (record) record.failed = true;
     });
-    this.element.addEventListener('htmx:before:request', event => {
+    listen('htmx:before:request', event => {
       let record = this.refresh;
       if (!record || record.started) record = this.startRefresh(record?.context ?? null);
       record.started = true;
@@ -80,7 +85,7 @@ export default class extends Controller {
         (this.refreshAborts ??= new Map()).set(abort, record);
       }
     });
-    this.element.addEventListener('htmx:finally:request', event => {
+    listen('htmx:finally:request', event => {
       const ctx = event.detail?.ctx;
       const record = this.refreshFor(ctx);
       if (!record) return;
@@ -91,6 +96,7 @@ export default class extends Controller {
   }
 
   disconnect() {
+    this.listenAbort?.abort();
     if (this.onSectionShown) document.body.removeEventListener('exhibit:section-shown', this.onSectionShown);
     if (this.onEditorChanged) document.body.removeEventListener('exhibit:editor-changed', this.onEditorChanged);
     const record = this.refresh;

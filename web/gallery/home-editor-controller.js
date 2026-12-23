@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { apiFetch } from './api-module.js';
+import { apiFetch, readMutationResponse } from './api-module.js';
 import { announceEditorNotice, clearSaveIssue, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 import { modalFor } from './modal.js';
@@ -297,20 +297,23 @@ export default class extends Controller {
         unreachable.network = true;
         throw unreachable;
       }
-      const data = await response.json().catch(() => null);
+      const result = await readMutationResponse(response);
       this.lifetime.signal.throwIfAborted();
-      if (!response.ok) {
-        const message = data?.error || msg('home.editor.requestFailed');
-        const error = response.status === 409 ? new SaveConflict(message) : new Error(message);
-        error.status = response.status;
-        throw error;
+      if (result.kind === 'ok') {
+        if (!Object.keys(result.data).length) {
+          const error = new Error(msg('home.editor.unreadable'));
+          error.unreadable = true;
+          throw error;
+        }
+        return result.data;
       }
-      if (!data) {
-        const error = new Error(msg('home.editor.unreadable'));
-        error.unreadable = true;
-        throw error;
-      }
-      return data;
+      const message = result.reason || msg('home.editor.requestFailed');
+      const error = response.status === 409 ? new SaveConflict(message) : new Error(message);
+      error.status = response.status;
+      // Only a marked server sentence may be shown for a 5xx; the
+      // classification lives here, where the response was read.
+      error.serverReason = result.kind === 'unsettled' && response.status >= 500 ? result.reason : null;
+      throw error;
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -397,9 +400,7 @@ export default class extends Controller {
       // A 5xx may have committed: the next save decides it by a read,
       // exactly like a lost answer. The server's own error sentence is
       // kept; a bare status text never shows.
-      const bareStatus = /^(gateway timeout|service unavailable|bad gateway|internal server error)$/i.test(String(error.message || '').trim());
-      const serverReason = !error.network && !error.unreadable && error.status >= 500 && error.message &&
-        !bareStatus && error.message !== msg('home.editor.requestFailed') ? error.message : null;
+      const serverReason = !error.network && !error.unreadable && error.status >= 500 ? (error.serverReason || null) : null;
       const message = serverReason || msg('home.editor.unreachableWidget');
       return {
         message,

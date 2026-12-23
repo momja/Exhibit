@@ -34,6 +34,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
+	// Marks this sentence as ours: mutation readers trust a 5xx reason
+	// only under this mark, never a proxy's bare status phrase.
+	w.Header().Set("X-Exhibit-Error", "true")
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
