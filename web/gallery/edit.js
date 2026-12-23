@@ -33,6 +33,7 @@ import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges, clearSaveIssue, lockEditorSave } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
+import { reconcileUnknown } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------
@@ -457,14 +458,95 @@ function failure(message, area, focus, standalone = false) {
 // arrives by swap may only take focus back for it.
 let saveStarter = null;
 
+// A PATCH whose answer never arrived: what it carried, field by field,
+// against the last confirmed snapshot. The next Save reads the
+// artifact first and decides per field (unknown-outcome.js): landed
+// fields become the confirmed snapshot, unlanded ones simply save
+// again, and a field the server holds at a third value is a conflict
+// named before anything else is written.
+let unknownArtifactSave = null;
+const unknownFieldFor = {
+  title: ['title', 'title'], body: ['body', 'source-panel'],
+  network_allowlist: ['allowlist', 'security-panel'], downloads_approved: ['downloadsApproved', 'security-panel'],
+  clipboard_approved: ['clipboardApproved', 'security-panel'], links_approved: ['linksApproved', 'security-panel'],
+  camera_approved: ['cameraApproved', 'security-panel'], microphone_approved: ['microphoneApproved', 'security-panel'],
+  geolocation_approved: ['geolocationApproved', 'security-panel'], inference_approved: ['inferenceApproved', 'security-panel'],
+  network_unrestricted: ['networkUnrestricted', 'security-panel'], agent_state_private: ['agentStatePrivate', 'security-panel'],
+  look: ['artifactLook', 'presentation-panel'],
+};
+const sameFieldValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function rememberUnknownSave(payload, confirmed) {
+  const fields = [];
+  for (const key of Object.keys(payload)) {
+    const spec = unknownFieldFor[key];
+    if (!spec) continue;
+    const [draftKey, area] = spec;
+    fields.push({ draftKey, area, submitted: payload[key], base: confirmed[draftKey] });
+  }
+  unknownArtifactSave = { fields };
+}
+
+async function reconcileUnknownSave() {
+  if (!unknownArtifactSave) return null;
+  let data;
+  try {
+    const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/?body=true');
+    if (!resp.ok) return null;
+    data = await resp.json().catch(() => null);
+  } catch { return null; }
+  if (!data) return null;
+  const unknown = unknownArtifactSave;
+  unknownArtifactSave = null;
+  const serverValue = {
+    title: data.title, body: data.body, allowlist: data.network_allowlist,
+    downloadsApproved: data.downloads_approved, clipboardApproved: data.clipboard_approved,
+    linksApproved: data.links_approved, cameraApproved: data.camera_approved,
+    microphoneApproved: data.microphone_approved, geolocationApproved: data.geolocation_approved,
+    inferenceApproved: data.inference_approved, networkUnrestricted: data.network_unrestricted,
+    agentStatePrivate: data.agent_state_private, artifactLook: data.look || '',
+  };
+  for (const field of unknown.fields) {
+    const server = serverValue[field.draftKey];
+    if (server === undefined) continue;
+    const outcome = reconcileUnknown({ base: field.base, submitted: field.submitted, server }, sameFieldValue);
+    if (outcome === 'landed') {
+      savedArtifact[field.draftKey] = Array.isArray(field.submitted) ? [...field.submitted] : field.submitted;
+      if (field.draftKey === 'body' && typeof data.source_revision === 'string') {
+        document.getElementById('body').dataset.revision = data.source_revision;
+      }
+    } else if (outcome === 'conflict') {
+      return { conflict: true, area: field.area };
+    }
+  }
+  if (linksApproved === savedArtifact.linksApproved) linksApprovedDirty = false;
+  if (cameraApproved === savedArtifact.cameraApproved) cameraApprovedDirty = false;
+  if (microphoneApproved === savedArtifact.microphoneApproved) microphoneApprovedDirty = false;
+  if (geolocationApproved === savedArtifact.geolocationApproved) geolocationApprovedDirty = false;
+  if (inferenceApproved === savedArtifact.inferenceApproved) inferenceApprovedDirty = false;
+  if (networkUnrestricted === savedArtifact.networkUnrestricted) networkUnrestrictedDirty = false;
+  if (agentStatePrivate === savedArtifact.agentStatePrivate) agentStatePrivateDirty = false;
+  return { conflict: false };
+}
+
 async function save(origin) {
   saveStarter = origin?.starter || null;
   const submitted = artifactDraft();
   const submittedPrivacyEdits = agentStatePrivateEdits;
   const title = document.getElementById('title').value.trim();
   const body  = document.getElementById('body').value;
-  const firstDirtyArea = () => artifactDirtyAreas()[0] || 'source-panel';
+  // Areas are captured when this save is submitted, not when it fails:
+  // typing elsewhere during the request must not rename the failure.
+  const submittedAreas = artifactDirtyAreas();
   if (!body.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
+  // A lost answer from the last PATCH is decided by a read first:
+  // landed fields are confirmed without resending, a real conflict
+  // stops here, and only what remains saves again below.
+  if (unknownArtifactSave) {
+    const reconciled = await reconcileUnknownSave();
+    if (reconciled?.conflict) return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), reconciled.area);
+    if (reconciled && !artifactDirty()) return true;
+  }
   document.getElementById('scan-result').style.display = 'none';
   document.getElementById('source-network-warnings').hidden = false;
   const payload = {
@@ -506,18 +588,22 @@ async function save(origin) {
       body: JSON.stringify(payload)
     });
   } catch {
-    return failure(msg('editorSession.unreachable'), firstDirtyArea());
+    rememberUnknownSave(payload, savedArtifact);
+    return failure(msg('editorSession.unreachableSource'), submittedAreas[0] || 'source-panel', undefined, true);
   }
   const data = (await resp.json?.().catch(() => ({}))) || {};
   if (!resp.ok) {
+    if (resp.status === 401) {
+      return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
+    }
     if (resp.status === 409) {
       return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel');
     }
     const reason = data.error || resp.statusText;
     // An origin refusal concerns Permissions; anything else is reported
-    // against the first outstanding area, which is where the header
-    // message sends the person.
-    const area = /origin|site|network|allowlist/.test(String(reason).toLowerCase()) ? 'security-panel' : firstDirtyArea();
+    // against the first area outstanding when this save was submitted,
+    // which is where the header message sends the person.
+    const area = /origin|site|network|allowlist/.test(String(reason).toLowerCase()) ? 'security-panel' : (submittedAreas[0] || 'source-panel');
     // The session wraps this in "Couldn't save <section>:", so the
     // reason itself stays unwrapped.
     return failure(reason, area);
@@ -764,9 +850,9 @@ const widgetPanel = (function() {
     // The glance saves only through the shared header Save, so a
     // failure's plain reason returns to the session and the local
     // line stays empty — the header carries the one report.
-    const refused = message => {
+    const refused = (message, standalone = false) => {
       status.textContent = '';
-      return { message, focus: () => src };
+      return { message, standalone, focus: () => src };
     };
     if (!body) {
       if (!hasWidget) { savedWidget = submitted; return true; }
@@ -783,6 +869,7 @@ const widgetPanel = (function() {
       return refused(msg('editorSession.unreachable'));
     }
     if (!r.ok) {
+      if (r.status === 401) return refused(msg('editorSession.signedOut'), true);
       if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
       const data = (await r.json?.().catch(() => ({}))) || {};
       return refused(data.error || msg("edit.saveFailed", { reason: r.statusText }));
@@ -961,7 +1048,7 @@ function artifactDirtyAreas() {
   const draft = artifactDraft();
   if (draft.title !== savedArtifact.title) areas.push('title');
   if (draft.body !== savedArtifact.body || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) areas.push('source-panel');
-  const permissionKeys = ['allowlist', 'unapproved', 'blocked', 'forgotten', 'downloadsApproved', 'clipboardApproved', 'linksApproved', 'cameraApproved', 'microphoneApproved', 'geolocationApproved', 'inferenceApproved', 'networkUnrestricted'];
+  const permissionKeys = ['allowlist', 'unapproved', 'blocked', 'forgotten', 'downloadsApproved', 'clipboardApproved', 'linksApproved', 'cameraApproved', 'microphoneApproved', 'geolocationApproved', 'inferenceApproved', 'networkUnrestricted', 'agentStatePrivate'];
   if (permissionKeys.some(key => JSON.stringify(draft[key]) !== JSON.stringify(savedArtifact[key])) ||
       networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty ||
       geolocationApprovedDirty || inferenceApprovedDirty || draft.forgotten.length > 0) areas.push('security-panel');

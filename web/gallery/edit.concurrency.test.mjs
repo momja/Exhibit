@@ -279,3 +279,25 @@ test('changing presentation preserves the original source and widget bytes', asy
  assert.equal(darkMeta.content, '#190f0a');
  assert.equal(page.byId('body').dataset.revision, 'source-v1');
 });
+
+const lostAnswer = () => Promise.reject(new TypeError('Failed to fetch'));
+const artifactGet = body => ({ ok: true, status: 200, json: async () => ({
+  title: 'Draft title', body, source_revision: 'source-v2', look: '',
+  network_allowlist: [], downloads_approved: false, clipboard_approved: false,
+  links_approved: false, camera_approved: false, microphone_approved: false,
+  geolocation_approved: false, inference_approved: false, network_unrestricted: false,
+  agent_state_private: false,
+})});
+
+test('a lost source answer that landed is adopted from the next read, not a false conflict', async () => {
+  const p = await load([lostAnswer(), artifactGet('<p>edited</p>'), artifactGet('<p>edited</p>')]);
+  p.byId('body').value = '<p>edited</p>';
+  const first = await p.context.save();
+  assert.notEqual(first, true);
+  assert.match(first.message, /Couldn't reach Exhibit to save the source/);
+  const second = await p.context.save();
+  assert.equal(second, true, 'the landed write is confirmed by the read');
+  assert.deepEqual(p.api.calls.map(call => call.method), ['PATCH', 'GET'], 'no second PATCH is sent');
+  assert.equal(p.byId('body').dataset.revision, 'source-v2');
+  assert.equal(p.byId('body').value, '<p>edited</p>');
+});
