@@ -11,8 +11,8 @@ export default class extends Controller {
 
   async connect() {
     if (this.modeValue === 'manage') return;
-    this.fitLoginToViewport();
     this.connection = new AbortController();
+    this.fitLoginToViewport();
     const { signal } = this.connection;
     if (this.modeValue === 'user') this.setAccountState('loading', msg('clerk.loadingAccount'));
     try {
@@ -128,6 +128,15 @@ export default class extends Controller {
   fitLoginToViewport() {
     const page = this.element.closest('.login-hosted');
     if (!page) return;
+    // Safari can pan into the painting when focusing a field, even with a
+    // clipped root. Let the keyboard or pinch zoom pan the form until it fits.
+    const restorePosition = () => {
+      if (window.scrollY > 0 && window.visualViewport?.height >= page.clientHeight) window.scrollTo(0, 0);
+    };
+    const { signal } = this.connection;
+    window.addEventListener('scroll', restorePosition, { signal });
+    window.visualViewport?.addEventListener('resize', restorePosition, { signal });
+
     const content = this.element.closest('.login-content');
     this.loginFitObserver = new ResizeObserver(() => {
       // The content is centred with auto margins; measure from where it would

@@ -150,6 +150,7 @@
  * or switches authentication steps. Give it space before using the fit scale. */
 .login-hosted{height:100dvh;min-height:0;overflow:clip;contain:paint}
 .login-hosted .app-header-slot{flex-shrink:0}
+.login-content-clip{display:contents}
 .login-hosted .login-content{
   flex:none;margin-block:auto;gap:clamp(20px,4.5dvh,48px);padding-block:clamp(10px,2.5dvh,34px) 16px;
   transform:scale(var(--login-fit,1));transform-origin:var(--login-inset) 0;
@@ -186,6 +187,24 @@
   .login-hosted .login-content{margin-block:0;gap:22px;padding-block:clamp(8px,1.8dvh,16px) 12px;transform-origin:top center}
   .login-hosted .login-headline{font-size:clamp(32px,min(12vw,6.2dvh),56px)}
   .login-hosted .login-clerk{padding-block:16px}
+}
+
+/* Narrow iOS WebKit, including iPad Split View. Safari paints document
+ * overflow behind its floating toolbar. Clip at the root so a swipe cannot
+ * scroll the form. Keep oversized Clerk steps inside the fitted page. */
+@media (max-width:600px) and (display-mode:browser){
+  @supports (-webkit-touch-callout:none) and (height:100lvh){
+    html:has(> .login-hosted){overflow:clip;background:var(--painting-sky-top)}
+    .login-hosted{overflow:visible;contain:none}
+    .login-hosted .login-content-clip{display:flex;flex-direction:column;flex:1;min-height:0;overflow:clip}
+    .login-hosted .login-scene{
+      /* Even the large viewport excludes the compact bar (58px measured).
+       * Allow 64px for it. Only the scene grows, so Clerk still fits 100dvh. */
+      bottom:auto;height:calc(100lvh + 64px);
+      /* Blend the shaded sky into the status bar's unshaded canvas. */
+      mask-image:linear-gradient(transparent,#000 var(--header-height));
+    }
+  }
 }
 
 @media (max-height:650px){
