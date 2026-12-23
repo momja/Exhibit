@@ -120,7 +120,7 @@ func TestActionsRefreshFailureKeepsLastKnownPolicyBrowser(t *testing.T) {
 				want := map[string]string{
 					"approve": "Actions approved. Select Retry to update this section.",
 					"pause":   "Actions paused. Select Retry to update this section.",
-					"title":   "Couldn't refresh Actions. Your access choices are still here.",
+					"title":   "Couldn't refresh Actions. Your choices are safe. Select Retry.",
 				}[mode]
 				// The refresh failure is reported once: beside Retry
 				// under Actions' own button, in the header under the

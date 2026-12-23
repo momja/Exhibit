@@ -26,7 +26,11 @@ async function setup(apiFetch) {
   const element = {
     _listeners: {},
     addEventListener(type, fn) { (this._listeners[type] ||= []).push(fn); },
-    querySelector(sel) { return sel === 'input[name=modify]' ? modify : null; },
+    querySelector(sel) {
+      if (sel === 'input[name=modify]') return modify;
+      const match = sel.match(/value="([^"]+)"/);
+      return match ? grants.find(g => g.value === match[1]) || null : null;
+    },
     querySelectorAll(sel) { return sel.includes(':checked') ? grants.filter(g => g.checked) : grants; },
     closest() { return null; },
   };
@@ -52,11 +56,12 @@ test('ticked but unapplied choices show as pending, and clearing them hides it',
   grants[0].checked = false;
   await tick(element);
   assert.equal(pending.hidden, false, 'an unapplied tick reads as Not applied yet');
-  assert.deepEqual([...controller.pendingChoices.grants], []);
+  assert.deepEqual([...controller.pending.keys()], ['grant:g1']);
+  assert.equal(controller.pending.get('grant:g1'), false);
   grants[0].checked = true;
   await tick(element);
   assert.equal(pending.hidden, true);
-  assert.equal(controller.pendingChoices, null);
+  assert.equal(controller.pending.size, 0);
 });
 
 test('pending choices survive a refresh that re-renders the confirmed state', async () => {
@@ -110,7 +115,8 @@ test('a choice changed while the submission is in flight is not cleared', async 
   assert.equal(disabledDuringSubmit, true, 'the access fieldset locks during submission');
   assert.equal(env.access.disabled, false, 'and unlocks after');
   assert.equal(pending.hidden, false, 'the in-flight tick stays pending, not silently cleared');
-  assert.deepEqual([...controller.pendingChoices.grants], ['g1', 'g2']);
+  assert.deepEqual([...controller.pending.keys()], ['grant:g2']);
+  assert.equal(controller.pending.get('grant:g2'), true);
 });
 
 test('own-button sections are asked last, whatever the registration order', async () => {
@@ -139,7 +145,7 @@ test('choices for grants that no longer exist are dropped once, not left pending
   grants.splice(1, 1);
   grants[0].checked = true;
   controller.summaryTargetConnected(summary);
-  assert.equal(controller.pendingChoices, null, 'the vanished grant takes its pending choice with it');
+  assert.equal(controller.pending.size, 0, 'the vanished grant takes its pending choice with it');
   assert.equal(pending.hidden, true);
   assert.equal(dropped.textContent, 'An agent is no longer available. Its access choice was removed.', 'the drop is said once, beside the heading');
   assert.equal(dropped.hidden, false);
@@ -199,7 +205,8 @@ test('a failed Actions refresh keeps the pending choices, releases the lock and 
   assert.equal(prevented.value, true, 'the 503 fragment never swaps in as if it were policy');
   finallyRequest({ detail: { ctx: { status: 'issuing', response: { status: 503 } } } });
   assert.equal(released, true, 'the freeze is released on failure');
-  assert.equal(controller.pendingChoices.grants.join(','), 'g1,g2', 'the pending choice is still here');
+  assert.equal(controller.pending.get('grant:g2'), true, 'the pending choice is still here');
+  assert.equal(grants[1].checked, true, 'the ticked control is untouched by the failed refresh');
   assert.equal(status.textContent, "Actions approved. Select Retry to update this section.");
   assert.equal(retry.hidden, false, 'Retry is offered');
   // An aborted refresh (transport error) takes the same path.
@@ -207,8 +214,8 @@ test('a failed Actions refresh keeps the pending choices, releases the lock and 
   status.textContent = '';
   element._listeners['htmx:error'][0]({});
   finallyRequest({ detail: { ctx: { status: 'error: TypeError' } } });
-  assert.equal(status.textContent, "Couldn't refresh Actions. Your access choices are still here.");
-  assert.equal(controller.pendingChoices.grants.join(','), 'g1,g2');
+  assert.equal(status.textContent, "Couldn't refresh Actions. Your choices are safe. Select Retry.");
+  assert.equal(controller.pending.get('grant:g2'), true);
 });
 
 test('after an accepted approval a lost revocation survives the failed refresh and Retry', async () => {
@@ -224,7 +231,7 @@ test('after an accepted approval a lost revocation survives the failed refresh a
   modify.checked = true;
   controller.syncPending();
   await controller.update(false);
-  assert.equal(controller.confirmed.modify, true, 'the submitted choices are confirmed at once');
+  assert.equal(controller.serverChoices.get('modify'), true, 'the submitted choices are confirmed at once');
   controller.onRefreshFailed();
   assert.equal(retry.hidden, false, 'Retry is offered');
   assert.equal(status.textContent, 'Actions approved. Select Retry to update this section.');
@@ -232,7 +239,7 @@ test('after an accepted approval a lost revocation survives the failed refresh a
   modify.checked = false;
   controller.syncPending();
   assert.equal(pending.hidden, false, 'the untick is pending, not silently nothing');
-  assert.equal(controller.pendingChoices.modify, false);
+  assert.equal(controller.pending.get('modify'), false);
   assert.equal(env.session.hasEditorChanges(), true, 'the header sees unsaved work');
   // Retry re-reads: fresh controls arrive ticked (the server state), and
   // the pending untick is re-applied over them.

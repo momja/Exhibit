@@ -171,7 +171,7 @@ test('pending access choices are reported only once everything else saved', asyn
     save: () => ({ pending: true, message: 'Apply access changes in Actions.', focus: () => null }),
   });
   assert.equal(await session.saveEditorChanges(), false);
-  assert.match(session.editorSaveStatus().issue, /^Saved: Title\. Apply access changes in Actions\.$/);
+  assert.match(session.editorSaveStatus().issue, /^Title saved\. Apply access changes in Actions\.$/);
 });
 
 test('while frozen, the freeze message outranks an older issue and the issue returns after', async () => {

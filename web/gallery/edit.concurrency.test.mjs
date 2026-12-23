@@ -296,8 +296,8 @@ test('changing presentation preserves the original source and widget bytes', asy
 });
 
 const lostAnswer = () => Promise.reject(new TypeError('Failed to fetch'));
-const artifactGet = body => ({ ok: true, status: 200, json: async () => ({
-  title: 'Draft title', body, source_revision: 'source-v2', look: '',
+const artifactGet = (body, footprint = []) => ({ ok: true, status: 200, json: async () => ({
+  title: 'Draft title', body, source_revision: 'source-v2', look: '', network_footprint: footprint,
   network_allowlist: [], downloads_approved: false, clipboard_approved: false,
   links_approved: false, camera_approved: false, microphone_approved: false,
   geolocation_approved: false, inference_approved: false, network_unrestricted: false,
@@ -356,9 +356,9 @@ test('an unchanged field moved by someone else does not block a landed save', as
 });
 
 test('a landed source with a new site goes through the shared success path into review', async () => {
-  const partial = { ok: true, status: 200, text: async () => '<h3 data-network-review-heading>Review</h3><label class="origin-row"><input class="al-origin" value="https://new.example.com"></label>' };
-  const p = await load([lostAnswer(), artifactGet('<p>edited</p>'), partial]);
-  p.byId('body').value = '<p>edited</p>';
+  const siteBody = '<p><script src="https://new.example.com/x.js"></script>edited</p>';
+  const p = await load([lostAnswer(), artifactGet(siteBody, ['https://new.example.com'])]);
+  p.byId('body').value = siteBody;
   assert.notEqual(await p.context.save(), true);
   let savedEvents = 0;
   p.document.body.addEventListener('exhibit:artifact-saved', () => savedEvents++);

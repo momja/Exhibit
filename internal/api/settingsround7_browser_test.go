@@ -489,7 +489,7 @@ func TestHomeReadbackFailureBrowser(t *testing.T) {
 	require.Equal(t, "Available", homeRowValue(page))
 	installGate(page, "/home-widget", "GET", "now503")
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Saved. Couldn't check the Home Screen widget.")`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Source saved. Reopen Home Screen to check the widget.")`)
 	require.Equal(t, "Available", homeRowValue(page), "the row is unchanged when the read-back fails")
 	require.Contains(t, getArtifactBody(t, r, id), "f2", "the source save itself landed")
 }

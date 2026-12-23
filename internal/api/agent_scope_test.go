@@ -361,3 +361,31 @@ func TestPercentEncodedArtifactIDResolvesConsistently(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&got))
 	assert.Equal(t, id, got["id"])
 }
+
+// The owner's body read carries the source footprint the edit page
+// needs after a landed-but-unanswered source save, so the review
+// can be rebuilt without probing rendered markup. An agent grant
+// reading its own artifact gets the body without the footprint.
+func TestOwnerBodyReadReturnsFootprintAgentReadDoesNot(t *testing.T) {
+	r, reg := newScopedTestRouter(t)
+
+	id := createArtifact(t, r, map[string]any{"title": "Footprint", "body": `<html><head><script src="https://cdn.example.com/x.js"></script></head><body>hi</body></html>`})
+
+	w := doJSON(t, r, "GET", "/api/artifacts/"+id+"?body=true", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var owner struct {
+		NetworkFootprint []string `json:"network_footprint"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &owner))
+	assert.Contains(t, owner.NetworkFootprint, "https://cdn.example.com")
+
+	grant, err := reg.Issue(1, id, "")
+	require.NoError(t, err)
+	w = doWithToken(t, r, "GET", "/api/artifacts/"+id+"?body=true", grant.Token(), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var agent map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &agent))
+	_, hasFootprint := agent["network_footprint"]
+	assert.False(t, hasFootprint, "an agent grant reading its artifact gets no footprint")
+	assert.Contains(t, agent["body"], "cdn.example.com", "the agent still reads its own body")
+}

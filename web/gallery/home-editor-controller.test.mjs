@@ -140,7 +140,7 @@ test('a stale validation response is dropped; a fresh one reports once by Check'
   assert.equal(targets.checkIssueTarget.hidden, false);
   assert.equal(targets.definitionIssueTarget.textContent, 'duplicate key "schema"', 'parser detail sits beside the editor');
   assert.equal(targets.statusTarget.textContent, '', 'the error is printed once, not also in the status line');
-  assert.equal(targets.previewTarget.focused, true, 'focus returns to Check');
+  assert.equal(targets.sourceTarget.focused, true, 'focus lands on Definition JSON, revealing its specific error');
 });
 
 test('a failed Check distinguishes a service failure from a JSON validation response', async () => {
@@ -173,7 +173,7 @@ test('a confirm-only save clears the confirmation instead of staying unsaved for
   assert.equal(controller.dirty(), false);
 });
 
-test('a failed local save reports the server reason beside Save, never as preview status', async () => {
+test('a failed local save reports the unreachable sentence beside Save, never as preview status', async () => {
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
   controller.lifetime = new AbortController();
@@ -183,14 +183,14 @@ test('a failed local save reports the server reason beside Save, never as previe
   controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
   const outcome = await controller.save({});
   assert.notEqual(outcome, true);
-  assert.equal(outcome.message, 'Service Unavailable', 'the plain reason is returned to the caller');
-  assert.match(targets.saveStatusTarget.textContent, /Couldn't save the Home Screen widget: Service Unavailable/);
+  assert.equal(outcome.message, "Couldn't reach Exhibit to save the Home Screen widget. Try again.", 'the plain reason is returned to the caller, never the raw status');
+  assert.equal(targets.saveStatusTarget.textContent, "Couldn't reach Exhibit to save the Home Screen widget. Try again.");
   assert.equal(targets.saveStatusTarget.hidden, false);
   assert.equal(targets.statusTarget.textContent, '', 'a failed save clears "Preview ready."');
   assert.equal(controller.suppressNextOpen, true, 'opening the section to show this error must not refresh it away');
 });
 
-test('a failed shared (header) save leaves the local line empty and returns only the reason', async () => {
+test('a failed shared (header) save leaves the local line empty and returns only the sentence', async () => {
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
   controller.lifetime = new AbortController();
@@ -200,7 +200,7 @@ test('a failed shared (header) save leaves the local line empty and returns only
   targets.saveStatusTarget.textContent = 'Saving…';
   controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
   const outcome = await controller.save({ shared: true });
-  assert.equal(outcome.message, 'Service Unavailable');
+  assert.equal(outcome.message, "Couldn't reach Exhibit to save the Home Screen widget. Try again.");
   assert.equal(targets.saveStatusTarget.textContent, '', 'the header carries the one report; the local line stays empty');
   assert.equal(targets.statusTarget.textContent, '', '"Preview ready." does not survive a failed save');
 });
