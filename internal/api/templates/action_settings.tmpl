@@ -1,7 +1,7 @@
 {{define "actionSettings"}}{{with .}}
   <summary data-action-settings-target="summary"
     data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{template "panelCaret"}} {{msg "templates.actionSettings.title"}} <span class="text-sm muted">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></summary>
-  {{if .Enabled}}{{template "helpTipButton" (helpTipButton "actions-help" (msg "templates.actionSettings.about"))}}{{end}}
+  {{template "helpTipButton" (helpTipButton "actions-help" (msg "templates.actionSettings.about"))}}
   <div class="panel-body">
     {{if .Protected}}<p id="action-protected" class="form-help">{{msg "templates.actionSettings.protected"}}</p>{{end}}
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>

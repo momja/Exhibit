@@ -13,7 +13,7 @@ import (
 	"github.com/momja/Exhibit/internal/agent"
 )
 
-// Help tips on their real pages (Exh-esty): the markup, the link and the
+// Help tips on their real pages (Exh-esty): the markup, the icon and the
 // first-use memory are shared, so this follows one of each through Chromium.
 
 func TestModifyHelpTipsBrowser(t *testing.T) {
@@ -48,6 +48,12 @@ func TestModifyHelpTipsBrowser(t *testing.T) {
 			b.check(`document.getElementById('modify-pen-help').open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
 			b.check(`document.activeElement === ` + penInfo)
+			// A mark that lands behind the open tip takes the icon with it.
+			b.eval(penInfo + `.focus();` + penInfo + `.click(); document.getElementById('modify-notes').hidden = false`)
+			b.check(penInfo + `.getClientRects().length === 0`)
+			b.run(chromedp.KeyEvent(kb.Escape))
+			b.check(`!document.querySelector('.help-tip[open]') && document.activeElement.id === 'modify-pen-toggle'`)
+			b.eval(`document.getElementById('modify-notes').hidden = true`)
 			b.eval(`window.request = document.getElementById('modify-request'); request.value = 'Bigger'`)
 			b.check(penInfo + `.getClientRects().length === 0`)
 			b.eval(`request.value = ''`)

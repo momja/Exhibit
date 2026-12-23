@@ -31,7 +31,7 @@ test('a tip shows itself once in a browser, and always when asked for', async ()
   assert.equal(later.showHelpTip(later.dialog, later.trigger), true);
 });
 
-test('a tip somebody already opened from its link does not show itself later', async () => {
+test('a tip somebody already opened from its icon does not show itself later', async () => {
   const p = await fixture(memory());
   p.showHelpTip(p.dialog, p.trigger);
   p.dialog.close();

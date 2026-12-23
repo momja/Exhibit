@@ -35,7 +35,7 @@ export default class extends Controller {
     const panel = this.element;
     const summary = this.summaryTarget;
     const { artifact, source, approval } = summary.dataset;
-    const buttons = panel.querySelectorAll('button');
+    const buttons = panel.querySelectorAll('.panel-body button');
     buttons.forEach(button => { button.disabled = true; });
     this.statusTarget.textContent = msg('actionSettings.saving');
     try {

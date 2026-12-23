@@ -610,7 +610,6 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
 /* A quiet glyph in a thumb-sized target. */
 .help-tip-btn{display:inline-grid;flex:0 0 auto;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:var(--radius-pill);background:none;color:var(--color-muted);font-size:1.125rem;cursor:pointer}
 .help-tip-btn:hover{color:var(--color-ink)}
-.help-tip-btn:focus-visible{outline-offset:-4px}
 /* In an open panel it ends the header row. It follows the summary rather than
  * sitting in it, where a press would also have to not close the panel. */
 .details-panel:has(>.help-tip-btn){position:relative}
