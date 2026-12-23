@@ -460,3 +460,39 @@ func TestApproveOriginsKeepsPendingPermissionsEditsBrowser(t *testing.T) {
 		!document.querySelector('#allowlist-rows [data-origin="https://a.example.com"]')`)
 	require.Equal(t, "Unsaved", headerStatus(page), "the pending edits remain unsaved")
 }
+
+// An approval the server commits but whose answer is dropped must
+// not read as Saved after Continue: the next Save reads first and
+// sends the draft, removing the landed site from the server list.
+func TestLandedLostApprovalContinueThenSaveBrowser(t *testing.T) {
+	for _, width := range []int{320, 1280} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			r, _ := newScopedTestRouter(t)
+			id := createArtifact(t, r, map[string]any{"title": "Lost approval", "body": "<html><body><p>plain</p></body></html>"})
+			granted := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"network_allowlist": []string{"https://a.example.com"}})
+			require.Equal(t, 200, granted.Code, granted.Body.String())
+			tab, appURL := settingsTab(t, r)
+			page := settingsPage{t, tab}
+			openEdit(t, tab, appURL, id, "#source-panel", width)
+			setBody(page, "<html><head><script src=\"https://b.example.com/x.js\"></script></head><body><p>plain</p></body></html>")
+			pressSave(t, page)
+			page.wait(`!!document.querySelector('#scan-result .al-origin[value="https://b.example.com"]')`)
+			installDropAfterCommit(page, "/api/artifacts/"+id, "PATCH")
+			page.eval(`document.querySelector('#scan-result .al-origin[value="https://b.example.com"]').checked = true;
+				document.querySelector('#scan-result button[onclick*="approveOrigins"]').click()`)
+			page.wait(`window.__dropped === 1 && document.getElementById('network-approval-status').textContent.includes("Couldn't confirm which sites were allowed")`)
+			art, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+			require.NoError(t, err)
+			require.Contains(t, art.NetworkAllowlist, "https://b.example.com", "the dropped approval landed on the server")
+			page.eval(`document.querySelector('#scan-result button[onclick*="finishEdit"]').click()`)
+			page.wait(`document.getElementById('scan-result').style.display === 'none'`)
+			require.Equal(t, "Unsaved", headerStatus(page), "Continue does not call an unconfirmed approval Saved")
+			pressSave(t, page)
+			page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+			art, err = r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+			require.NoError(t, err)
+			require.Equal(t, []string{"https://a.example.com"}, art.NetworkAllowlist,
+				"the saving press read first and removed the landed site again")
+		})
+	}
+}
