@@ -1507,8 +1507,8 @@ when `MOCK_LLM_URL` is set.
 
 ### Pi runtime compatibility
 
-The Dockerfile pins [**Pi Bolt 1.3.1**](https://github.com/opensec-git/Pi-Bolt/releases/tag/bolt-v1.3.1),
-which contains **Pi 1.6.0**. It runs natively on glibc Linux without Node or npm.
+The Dockerfile pins [**Pi Bolt 1.6.0**](https://github.com/opensec-git/Pi-Bolt/releases/tag/pi-bolt-v1.6.0),
+which contains **Pi 1.10.0**. It runs natively on glibc Linux without Node or npm.
 The build verifies SHA-256 hashes pinned alongside the version, uses the baseline
 non-AVX2 archive for amd64 and the ARM64 archive for arm64, and retains the whole
 release directory (assets, native helpers and license notices). The default
@@ -1518,14 +1518,14 @@ that would require coordinating installed paths/timestamps with materialization.
 
 The image exposes both `pi` and `pi-bolt`, preserving the default `PI_BIN=pi`.
 Source installs should use the same release from the
-[upstream installation instructions](https://github.com/opensec-git/Pi-Bolt/blob/bolt-v1.3.1/README.md#quick-start),
+[upstream installation instructions](https://github.com/opensec-git/Pi-Bolt/blob/pi-bolt-v1.6.0/README.md#quick-start),
 keep its adjacent assets, and either put it on `PATH` as `pi` or set
 `PI_BIN=/absolute/path/to/pi-bolt`. Integration tests discover `pi` on `PATH`,
-so provide that name when running them. Standard Pi 1.6.0 on Node ≥22.19.0
+so provide that name when running them. Standard Pi 1.10.0 on Node ≥22.19.0
 remains an option for source installs (`npm install -g --ignore-scripts
---engine-strict @earendil-works/pi-coding-agent@1.6.0`).
+--engine-strict @earendil-works/pi-coding-agent@1.10.0`).
 
-The [upstream Pi release notes](https://github.com/earendil-works/pi/blob/v1.6.0/packages/coding-agent/CHANGELOG.md)
+The [upstream Pi release notes](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/CHANGELOG.md)
 and the real-agent suites cover Exhibit's RPC and session contracts:
 
 - Pi 1.0 requires `--model` when passing `--provider`. When the configured
@@ -1582,10 +1582,21 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   shown to the model differs. Pi 1.6.0 hands extensions `readonly` render
   arrays that a component reuses while it is unchanged; Exhibit registers no
   message or tool renderers, so it copies nothing before drawing.
+- Pi 1.9.1 adds a `model` section to the structured system prompt naming the
+  provider and model. Pi 1.10.0 sends that prompt as a `role: "system"` message
+  with `sections`, including on `message_start`, `message_end` and `agent_end`.
+  Platform mode removes `sections.model` in `internal/agent/redact.go` so the
+  event stream keeps the rest of the prompt without exposing the model;
+  stored session files remain Pi's original bytes.
+- Pi 1.9.0 changed codemode's prompt and `api()` lookup, and Pi 1.10.0 changed
+  `reachesTools` to return no tools. Exhibit calls
+  `createCodemodeExtension({models: false})` and registers no `reachesTools`
+  consumer, so the sandbox contract and export stay unchanged.
 
-No RPC, tool, or transcript format adapter change was needed for Pi Bolt.
-Before changing the pin again, build assets and run the API and agent suites
-with the intended Pi installed on `PATH`:
+No RPC, tool, or transcript format adapter change was needed for Pi Bolt;
+Pi 1.10.0's structured system prompt needed only the platform-mode event
+redaction above. Before changing the pin again, build assets and run the API and
+agent suites with the intended Pi installed on `PATH`:
 
 ```sh
 sh scripts/build-assets.sh
