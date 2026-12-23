@@ -281,9 +281,18 @@ function applySavedAllowlist(previous, confirmed) {
   allowlist = [...new Set([...confirmed.filter(origin => !removed.has(origin)), ...added])];
 }
 
+let lastOriginDraft = null;
+
 function renderSecurityPanel() {
   ({blocked, unapproved} = originGroups(allowlist, savedArtifact.blocked, forgotten));
-  document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
+  // The origin lists refresh only when the origin draft itself
+  // changed: a capability toggle (camera, downloads, ...) recomputes
+  // the summary above without touching either list.
+  const originDraft = JSON.stringify({ allowlist, blocked, unapproved, forgotten });
+  if (originDraft !== lastOriginDraft) {
+    lastOriginDraft = originDraft;
+    document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
+  }
 
   let value;
   let attention = false;

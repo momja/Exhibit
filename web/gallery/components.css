@@ -308,9 +308,6 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
  * by all three panels so they open the same way. */
 .details-panel>.panel-body{margin-top:0;padding:4px 0 16px;border-top:0}
 :where(.details-panel .panel-body) p.form-help{margin:0 0 12px}
-.panel-transfer{display:grid;grid-template-columns:11.25rem minmax(0,1fr);gap:12px;align-items:start;margin-top:16px}
-.panel-transfer p.form-help{margin:0}
-@media(max-width:640px){.panel-transfer{grid-template-columns:minmax(0,1fr);gap:8px}}
 
 /* --- controls --------------------------------------------------------- */
 /* Floor for controls no rule below names: an unstyled input inherits the UA's

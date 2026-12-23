@@ -58,9 +58,6 @@
 .home-check-issue{color:var(--color-danger-hover)}
 .home-generation{align-items:center}
 .home-manage-link{display:inline-flex;align-items:center;min-height:44px}
-.home-editor details>summary .details-caret-open{display:none}
-.home-editor details[open]>summary .details-caret-closed{display:none}
-.home-editor details[open]>summary .details-caret-open{display:inline}
 
 .home-back-row{margin-bottom:16px}
 .home-generation{flex:1 1 100%}
