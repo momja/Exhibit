@@ -174,7 +174,8 @@ test('a permission edit made while source saves remains unsaved', async () => {
   await page.byId('al-add-btn').click();
   finish({ok: true, json: async () => ({})});
   assert.equal(await saving, false);
-  assert.deepEqual(JSON.parse(page.api.calls[0].body).network_allowlist, []);
+  assert.equal("network_allowlist" in JSON.parse(page.api.calls[0].body), false,
+    "the unchanged allowlist is not sent (round 9: only changed fields ship)");
   assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://later.example.com']);
   assert.equal(page.context.artifactDirty(), true);
 });
@@ -270,6 +271,7 @@ test("an origin forgotten and then re-allowed keeps the allow", async () => {
 // back would revoke a newer approval nobody asked to revoke.
 test("the location select ships only when it was touched", async () => {
   const untouched = await loadEdit({ blocked: [] });
+  untouched.byId("title").value = "Renamed";
   await saveButton(untouched)();
   const [first] = untouched.api.calls.filter((c) => c.method === "PATCH");
   assert.equal("geolocation_approved" in JSON.parse(first.body), false);

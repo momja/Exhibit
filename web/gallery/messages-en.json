@@ -208,19 +208,19 @@
     "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.sourceChangedElsewhereYourEditsAre": {
-    "message": "Source changed elsewhere. Copy your edits, then reload.",
+    "message": "The source changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
   },
   "edit.titleChangedElsewhere": {
-    "message": "Title changed elsewhere. Copy your edits, then reload.",
+    "message": "The title changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved title changed elsewhere while the owner was editing."
   },
   "edit.permissionsChangedElsewhere": {
-    "message": "Permissions changed elsewhere. Copy your edits, then reload.",
+    "message": "The permissions changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved permissions changed elsewhere while the owner was editing."
   },
   "edit.lookChangedElsewhere": {
-    "message": "Appearance changed elsewhere. Copy your edits, then reload.",
+    "message": "The appearance changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved appearance changed elsewhere while the owner was editing."
   },
   "edit.theAgentFinishedWithoutSavingA": {
@@ -1276,6 +1276,18 @@
     "message": "Couldn't reach Exhibit to save the source. Try again.",
     "description": "Header message when the browser could not reach the Exhibit server while saving the artifact source."
   },
+  "editorSession.unreachableTitle": {
+    "message": "Couldn't reach Exhibit to save the title. Try again.",
+    "description": "Header message when the browser could not reach the Exhibit server while saving only the artifact's title."
+  },
+  "editorSession.unreachablePermissions": {
+    "message": "Couldn't reach Exhibit to save permissions. Try again.",
+    "description": "Header message when the browser could not reach the Exhibit server while saving only the artifact's permissions."
+  },
+  "editorSession.unreachableChanges": {
+    "message": "Couldn't reach Exhibit to save your changes. Try again.",
+    "description": "Header message when the browser could not reach the Exhibit server while saving several kinds of changes at once."
+  },
   "editorSession.signedOut": {
     "message": "You're signed out. Sign in in another tab, then save.",
     "description": "Header message when a save was refused because the session has expired."
@@ -2193,7 +2205,7 @@
     "description": "In the saved-data editor on a tool’s settings page. Error when the data changed on the server, so Erase did nothing."
   },
   "state.conflictSave": {
-    "message": "Changed elsewhere. Copy your edits, then reload.",
+    "message": "Saved data changed elsewhere. Copy your edits, then reload.",
     "description": "In the saved-data editor on a tool’s settings page. The plain reason the data changed on the server while the person was editing it, so the edits were not saved."
   },
   "state.protectedEmpty": {
@@ -2280,6 +2292,10 @@
   "state.saveKeyFailed": {
     "message": "Couldn't save \"{key}\". Try again.",
     "description": "Saved data editor on a tool's edit page. Error when the server failed (5xx) while saving one key, shown on its own or after the header's section wording. {key} is the key whose save was refused."
+  },
+  "state.discardCheckFailed": {
+    "message": "Couldn't check what was saved. Your edits are still here. Try Discard again.",
+    "description": "Saved data editor on a tool's settings page. Shown when Discard could not read the server's saved data to rebuild the rows, so the person's edits were kept."
   },
   "state.saveError": {
     "message": "Key \"{key}\" was refused. Try again.",
@@ -2578,7 +2594,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Shown after the person stopped the agent."
   },
   "home.generation.timedOut": {
-    "message": "The agent took too long. Reopen the Home Screen section to check the saved widget before trying again.",
+    "message": "The agent timed out. Reopen Home Screen to check whether the widget was saved.",
     "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error after three minutes without a result."
   },
   "home.generation.unavailable": {

@@ -84,8 +84,8 @@ test("confirming marks the draft and Save ships network_unrestricted", async () 
   assert.equal(await page.context.saveEditorChanges(), true);
   const [patch] = patches(page.api);
   assert.equal(patch.network_unrestricted, true);
-  assert.deepEqual(Array.from(patch.network_allowlist), ["https://cdn.example.com"],
-    "the allowlist is kept for when approval is turned back on");
+  assert.equal("network_allowlist" in patch, false,
+    "the unchanged allowlist is not sent (round 9: only changed fields ship); the server keeps it for when approval is turned back on");
   assert.equal(page.context.artifactDirty(), false);
 });
 
@@ -207,6 +207,7 @@ test("a save whose answer cannot be read leaves a touched Agents row to be saved
   assert.equal(page.byId("body").dataset.revision, "rev-1", "an answer naming no revision keeps the last one known");
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal(patches(page.api)[1].agent_state_private, false, "so the next save sends it again");
-  assert.equal(patches(page.api)[1].expected_source_revision, "rev-1");
+  assert.equal("expected_source_revision" in patches(page.api)[1], false,
+    "the unchanged source is not sent either (round 9: only changed fields ship)");
   assert.equal(page.context.artifactDirty(), false);
 });

@@ -15,9 +15,9 @@
 // against submitted would call a landed write unsaved forever.
 //
 // `equals` compares one section's values (a choices object, a pair of
-// revisions, a field). Saved data does not call this: its writes carry
-// the server-honoured write name from Exh-3qkq, so the server makes the
-// same decision on the resend itself.
+// revisions, a field). Every caller reads first and decides here;
+// none resends the lost write, because a receipt for it cannot say
+// what the server holds now.
 export function reconcileUnknown({ base, submitted, server }, equals = Object.is) {
   if (equals(server, submitted)) return 'landed';
   if (equals(server, base)) return 'not-landed';

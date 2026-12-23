@@ -43,6 +43,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  let finishWidget;
  const pendingWidget = new Promise(resolve=>{finishWidget=resolve;});
  const p=await load([sourceSaved,pendingWidget]);
+ p.byId('title').value='Edited title';
  let refreshed=0;
  p.document.body.addEventListener('exhibit:widget-saved',()=>refreshed++);
  const saving=p.context.save();
@@ -66,6 +67,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
 
 test('an empty default widget is left absent', async()=>{
  const p=await load([sourceSaved],' \n ');
+ p.byId('title').value='Edited title';
  assert.equal(await p.context.save(),true);
  assert.equal(p.api.calls.length,1);
  assert.equal(p.context.artifactDirty(),false,'the clean result is reported by the header, not a footer line');
@@ -91,17 +93,19 @@ test('the page Save creates a newly written widget', async()=>{
 
 test('a source conflict preserves edits and sends no follow-up requests', async()=>{
  const p=await load([conflict]);
+ p.byId('body').value='<p>edited source</p>';
  const outcome=await p.context.save();
  assert.match(outcome.message,/Copy your edits, then reload\./);
  assert.equal(p.api.calls.length,1);
  assert.equal(JSON.parse(p.api.calls[0].body).expected_source_revision,'source-v1');
- assert.equal(p.byId('body').value,'<p>my source</p>');
+ assert.equal(p.byId('body').value,'<p>edited source</p>');
  assert.equal(p.byId('body').dataset.revision,'source-v1');
  assert.equal(p.byId('title').value,'Draft title');
 });
 
 test('success remembers the source token returned for the submitted bytes', async()=>{
  const p=await load([sourceSaved,widgetSaved,conflict]);
+ p.byId('body').value='<p>edited source</p>';
  await p.context.save();
  p.byId('body').value='<p>another edit</p>';
  await p.context.save();
@@ -111,6 +115,7 @@ test('success remembers the source token returned for the submitted bytes', asyn
 
 test('a widget conflict preserves its buffer and read token', async()=>{
  const p=await load([sourceSaved,conflict]);
+ p.byId('title').value='Edited title';
  const outcome=await p.context.save();
  assert.equal(outcome.area,'widget-panel');
  assert.equal(p.api.calls.length,2);
@@ -124,13 +129,16 @@ test('a widget conflict preserves its buffer and read token', async()=>{
 
 test('a second widget save uses the first save response token', async()=>{
  const p=await load([sourceSaved,widgetSaved,sourceSaved,conflict]);
+ p.byId('title').value='Edited title';
  await p.context.save();
+ p.byId('widget-src').value='<b>second tile</b>';
  await p.context.save();
  assert.equal(JSON.parse(p.api.calls[3].body).expected_widget_revision,'widget-v2');
 });
 
 test('a failed widget save preserves edits and does not navigate', async()=>{
  const p=await load([sourceSaved,{ok:false,status:500,text:async()=>'Storage unavailable'}]);
+ p.byId('title').value='Edited title';
  const outcome=await p.context.save();
  assert.match(outcome.message,/Couldn’t save/);
  assert.equal(p.byId('widget-status').textContent,'','the local glance line stays empty under the shared save');
@@ -148,6 +156,7 @@ test('retrying a failed widget save retains the source network approval gate', a
  const p=await load([sourceWithNewOrigin,conflict,sourceSaved,widgetSaved]);
  let reviews=0;
  p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
+ p.byId('body').value='<p>edited source</p>';
  await p.context.save();
  assert.equal(p.timers.length,0);
  await p.context.save();
@@ -164,6 +173,7 @@ test('new network warnings require review even when the origin footprint is unch
  let warnings=0,reviews=0;
  p.document.body.addEventListener('exhibit:network-warnings-changed',()=>warnings++);
  p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
+ p.byId('title').value='Edited title';
  assert.equal((await p.context.save()).pending,true);
  assert.equal(p.context.artifactDirty(),true,'warning review keeps Save and leave from navigating');
  assert.equal(warnings,1);
@@ -188,6 +198,7 @@ test('clearing an existing widget requires explicit removal', async()=>{
 test('Save after removing a widget keeps the default tile', async()=>{
  const p=await load([{ok:true,status:204,headers:new Map([['X-Widget-Revision','widget-removed']])},sourceSaved]);
  await p.byId('widget-remove').click();
+ p.byId('title').value='Edited title';
  await p.context.save();
  assert.deepEqual(p.api.calls.map(call=>call.method),['DELETE','PATCH']);
  assert.equal(p.shownSummary(),'Default');
@@ -207,6 +218,7 @@ test('typing while a source save is pending keeps the later draft dirty', async(
  let finishSource;
  const response = new Promise(resolve=>{finishSource=resolve;});
  const p=await load([response,widgetSaved]);
+ p.byId('body').value='<p>initial edit</p>';
  const saving=p.context.save();
  p.byId('body').value='<p>typed while saving</p>';
  p.byId('title').value='A later title';
@@ -290,7 +302,7 @@ const artifactGet = body => ({ ok: true, status: 200, json: async () => ({
 })});
 
 test('a lost source answer that landed is adopted from the next read, not a false conflict', async () => {
-  const p = await load([lostAnswer(), artifactGet('<p>edited</p>'), artifactGet('<p>edited</p>')]);
+  const p = await load([lostAnswer(), artifactGet('<p>edited</p>'), {ok:true,status:200,text:async()=>'<h3 data-network-review-heading>Review</h3>'}, artifactGet('<p>edited</p>')]);
   p.byId('body').value = '<p>edited</p>';
   const first = await p.context.save();
   assert.notEqual(first, true);
@@ -315,7 +327,7 @@ test('after a lost answer, putting the old source back is still unsaved work', a
 
 test('a failed reconcile read stops with unreachable and keeps the unknown state', async () => {
   const unavailable = { ok: false, status: 503, json: async () => ({ error: 'down' }) };
-  const p = await load([lostAnswer(), unavailable, artifactGet('<p>edited</p>')]);
+  const p = await load([lostAnswer(), unavailable, artifactGet('<p>edited</p>'), {ok:true,status:200,text:async()=>'<h3 data-network-review-heading>Review</h3>'}]);
   p.byId('body').value = '<p>edited</p>';
   assert.notEqual(await p.context.save(), true);
   const stopped = await p.context.save();
@@ -331,7 +343,7 @@ test('an unchanged field moved by someone else does not block a landed save', as
   const otherTitle = artifactGet('<p>edited</p>');
   const origJson = otherTitle.json;
   otherTitle.json = async () => ({ ...(await origJson()), title: 'Someone else' });
-  const p = await load([lostAnswer(), otherTitle, artifactGet('<p>edited</p>')]);
+  const p = await load([lostAnswer(), otherTitle, {ok:true,status:200,text:async()=>'<h3 data-network-review-heading>Review</h3>'}, artifactGet('<p>edited</p>')]);
   p.byId('body').value = '<p>edited</p>';
   assert.notEqual(await p.context.save(), true);
   const second = await p.context.save();
