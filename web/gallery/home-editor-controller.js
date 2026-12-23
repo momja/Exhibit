@@ -677,7 +677,10 @@ export default class extends Controller {
   keep() {
     if (this.busy || !this.newer) return;
     // Keeping the draft against the newer version resolves the conflict
-    // the header and the line beside Save were reporting.
+    // the header and the line beside Save were reporting, and spends
+    // the remembered write: the next save PUTs against the new base
+    // instead of deciding the old submission against it again.
+    this.recoveryWrites.reset();
     this.setSaveStatus('');
     clearSaveIssue('home-screen');
     // What the draft still needs decides where keeping it lands:

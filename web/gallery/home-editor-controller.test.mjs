@@ -360,6 +360,40 @@ test('a Home conflict after reverting to the old text stays outstanding until th
   assert.equal(controller.dirty(), true, 'still outstanding until the owner chooses in the comparison');
 });
 
+test('keeping a draft after a genuine third widget value clears the record and PUTs against the new revisions', async () => {
+  const { controller, targets } = await setup();
+  const A = '{"title":"Water"}';
+  const B = '{"title":"Juice"}';
+  const C = { body: '{"title":"Coffee"}', source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4, compatible: true };
+  controller.base = { body: A, source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  controller.validate = () => {};
+  targets.sourceTarget.value = B;
+  // The failed save of B against A is remembered, and C has landed since.
+  controller.recoveryWrites.record('body', A, B);
+  controller.compareNewer(C);
+  assert.ok(controller.newer, 'the comparison is open');
+  controller.keep();
+  assert.equal(controller.recoveryWrites.hasOutstanding(), false, 'keeping the draft resolves the remembered write');
+  assert.equal(controller.base.home_widget_revision, 'w2', 'the compared definition is the new base');
+  assert.equal(targets.sourceTarget.value, B, 'the draft is kept word for word');
+  let putBody = null;
+  controller.request = async (url, opts = {}) => {
+    if (opts.method === 'PUT') {
+      putBody = JSON.parse(opts.body);
+      return { body: B, source_revision: 'r1', home_widget_revision: 'w3', head_seq: 5, compatible: true };
+    }
+    return C;
+  };
+  assert.equal(await controller.save({}), true);
+  assert.ok(putBody, 'the next save PUTs instead of comparing again');
+  assert.equal(putBody.body, B);
+  assert.equal(putBody.expected_home_widget_revision, 'w2');
+  assert.equal(putBody.expected_source_revision, 'r1');
+  assert.equal(controller.dirty(), false);
+});
+
 test('a Home success without a widget definition is unsettled, then decided by the next read', async () => {
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
