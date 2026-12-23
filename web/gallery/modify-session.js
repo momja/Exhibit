@@ -390,9 +390,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         error.status = response.status;
         throw error;
       }
-      // A replacement preparation can start at revision zero again.
-      // Reserve undefined for updates to an existing conversation.
-      started.preview_period ??= '';
       return started;
     },
     // An unclaimed session is closed in preparation; a claimed one is this
@@ -723,8 +720,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // What a start, a ticket, a refused prompt or the stream says the
   // conversation is held to. While a change's outcome is in doubt it may
   // predate that change, so it only shows the server can be reached: ask again.
-  function reportPrivacy({ private_state: value, privacy_revision: at, preview_period: period }) {
-    if (privacy?.show(value, at, period) === false) void resolvePrivacyDoubt();
+  function reportPrivacy({ private_state: value, privacy_revision: at }, prepared) {
+    if (privacy?.show(value, at, prepared) === false) void resolvePrivacyDoubt();
+  }
+
+  function reportPreparation(started) {
+    reportPrivacy(started, { id: started.stream_id || started.id, period: started.preview_period });
   }
 
   // A press made while this asks leaves the question behind, and its own
@@ -1074,7 +1075,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // A new conversation is the one a press made with none was for, so that
     // press carries on; one replacing another conversation starts over.
     if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
-    else reportPrivacy(started);
+    else reportPreparation(started);
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -1547,7 +1548,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // it is still the one a send would claim: the default may have changed
       // since the page was drawn.
       if (started && !sessionId && !observing && !disposed) {
-        reportPrivacy(started);
+        reportPreparation(started);
       }
       return !!started && !admissionRefusal();
     } catch (error) {

@@ -50,6 +50,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   const dialog = find('modify-private-dialog');
   const artifactDefault = root?.dataset?.modifyPrivate === 'true';
   let previewPeriod = root?.dataset?.previewPeriod;
+  let preparationId;
   let enabled = artifactDefault;
   // Include startup errors on the first ordinary visit. After a private,
   // uncertain or different conversation, only later failures can be shared.
@@ -123,15 +124,16 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     }
   }
 
-  function show(value, at, period) {
-    // A page can outlive a prepared session. Every start needs proof that
-    // sharing was uninterrupted, even if both sessions have revision zero.
-    // Stream updates omit the period and keep the current cutoff.
-    if (period !== undefined && (!period || period !== previewPeriod)) {
-      diagnosticsStart = null;
-      previewPeriod = period;
+  function show(value, at, prepared) {
+    // An unused preparation can expire. Revisions belong to one process,
+    // whereas the proof of uninterrupted sharing belongs to the preview.
+    if (prepared && prepared.id !== preparationId) {
+      preparationId = prepared.id;
+      revision = -1;
+      if (!prepared.period || prepared.period !== previewPeriod) diagnosticsStart = null;
+      previewPeriod = prepared.period;
     }
-    if (revision < 0 && !period) diagnosticsStart = null;
+    if (revision < 0 && !prepared) diagnosticsStart = null;
     if (doubted) {
       if (Number.isInteger(at)) revision = Math.max(revision, at);
       return false;
@@ -154,6 +156,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   function adopt(value, at) {
     press++;
+    preparationId = undefined;
     busy = false;
     target = undefined;
     held = false;

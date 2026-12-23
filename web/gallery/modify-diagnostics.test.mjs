@@ -9,7 +9,7 @@ test('overlapping default updates can report shared twice across a private inter
   const privacy = connectModifyPrivacy({ root });
   t.after(() => privacy.dispose());
   const clock = t.mock.method(performance, 'now', () => 100);
-  privacy.show(false, 0, 'initial');
+  privacy.show(false, 0, { id: 'first', period: 'initial' });
   privacy.show(false, 0);
   assert.equal(privacy.diagnosticsSince(0), 0, 'uninterrupted startup still includes early failures');
   privacy.show(false, 1);
@@ -22,6 +22,9 @@ test('overlapping default updates can report shared twice across a private inter
   clock.mock.mockImplementation(() => 300);
   privacy.show(false, 2);
   assert.ok(privacy.diagnosticsSince(2) < diagnosticsTime(), 'a repeated report keeps the same cutoff');
+  privacy.show(false, 0, { id: 'first', period: 'initial' });
+  assert.equal(privacy.diagnosticsSince(0), null, 'a duplicate start cannot roll back the same process');
+  assert.ok(privacy.diagnosticsSince(2) < diagnosticsTime());
 });
 
 function preview(data, beforeReply) {
