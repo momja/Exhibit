@@ -73,7 +73,7 @@ export default class extends Controller {
     });
     this.element.addEventListener('htmx:before:request', event => {
       let record = this.refresh;
-      if (!record || record.started) record = this.startRefresh(record?.context ?? 'saved');
+      if (!record || record.started) record = this.startRefresh(record?.context ?? null);
       record.started = true;
       const abort = event.detail?.ctx?.request?.abort;
       if (abort) {
@@ -398,7 +398,7 @@ export default class extends Controller {
     this.releasePendingLock();
     if (this.confirmation) {
       this.lastConfirmation = this.confirmation;
-      if (this.hasStatusTarget && !dropped) this.statusTarget.textContent = this.confirmation;
+      if (this.hasStatusTarget && !dropped.length) this.statusTarget.textContent = this.confirmation;
       // Land on the apply button beside its confirmation together.
       if (document.body.dataset.currentSettingsSection === 'actions-panel') {
         const heading = this.element.closest('section')?.querySelector('h2');
