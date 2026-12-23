@@ -20,6 +20,8 @@ type PermissionState struct {
 	ActionPolicy                               string
 	ModifyActions, ScheduledRefresh            bool
 	SetupID, AIDecision, RelayDecision         string
+	SetupConnections                           []SetupConnection
+	AIDeclared, SiteDeclared                   bool
 	Site, SiteDecision, SiteReview             string
 	Revision                                   string
 }
@@ -33,7 +35,7 @@ func (s *SQLiteStore) ArtifactPermissions(ctx context.Context, ownerID int64, id
 
 func readPermissions(ctx context.Context, q rowQueryer, ownerID int64, id, site, reviewKind string) (*PermissionState, error) {
 	p := &PermissionState{Site: site}
-	var access, actionSource, actionApproval string
+	var access, actionSource, actionApproval, connections string
 	var relay sql.NullBool
 	var modify bool
 	row := q.QueryRowContext(ctx, `SELECT `+artifactColsA+`,
@@ -42,25 +44,36 @@ func readPermissions(ctx context.Context, q rowQueryer, ownerID int64, id, site,
 		EXISTS(SELECT 1 FROM artifact_connection_data_policies WHERE artifact_id=a.id AND (viewer_id=a.owner_id OR a.share_state_mode='shared')),
 		EXISTS(SELECT 1 FROM relay_schedules WHERE artifact_id=a.id AND viewer_id=a.owner_id AND enabled=1),
 		COALESCE(p.approval,''), COALESCE(p.source_revision,''), COALESCE(p.modify,0),
-		COALESCE(s.id,''),
+		COALESCE(s.id,''), COALESCE(json_extract(s.declaration,'$.connections'),''),
+		json_type(s.declaration,'$.ai') IS 'object',
+		EXISTS(SELECT 1 FROM artifact_setup_sites WHERE artifact_id=s.artifact_id AND origin=?3),
 		COALESCE((SELECT decision FROM artifact_setup_decisions WHERE artifact_id=a.id AND item='ai'),''),
 		COALESCE((SELECT decision FROM artifact_setup_decisions WHERE artifact_id=a.id AND item='relay'),''),
 		COALESCE((SELECT decision FROM artifact_network_origins WHERE artifact_id=a.id AND origin=?3),''),
 		COALESCE((SELECT decision FROM artifact_setup_decisions WHERE artifact_id=a.id AND item='site:'||?3),''),
 		CASE WHEN ?4 THEN `+artifactAccessSQL+` ELSE '' END
 		FROM artifacts a
-		LEFT JOIN artifact_setups s ON s.artifact_id=a.id AND s.source_blob_id=a.source_blob_id
+		LEFT JOIN artifact_setups s INDEXED BY artifact_setup_metadata
+			ON s.artifact_id=a.id AND s.source_blob_id=a.source_blob_id
 		LEFT JOIN artifact_action_policy p ON p.artifact_id=a.id
 		WHERE a.id=?1 AND a.owner_id=?2 AND NOT EXISTS
 			(SELECT 1 FROM users WHERE id=a.owner_id AND disabled_at IS NOT NULL)`, id, ownerID, site, reviewKind != "")
 	a, err := scanArtifact(row, &relay, &p.ConnectionsLinked, &p.Protected, &p.ScheduledRefresh,
-		&actionApproval, &actionSource, &modify, &p.SetupID, &p.AIDecision, &p.RelayDecision,
+		&actionApproval, &actionSource, &modify, &p.SetupID, &connections, &p.AIDeclared, &p.SiteDeclared,
+		&p.AIDecision, &p.RelayDecision,
 		&p.SiteDecision, &p.SiteReview, &access)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	// At most MaxConnectionRequests. Resolve these against the current
+	// provider directory before exposing any service destinations.
+	if connections != "" {
+		if err := json.Unmarshal([]byte(connections), &p.SetupConnections); err != nil {
+			return nil, err
+		}
 	}
 	p.Artifact = a
 	p.RelayAllowed = relay.Bool
@@ -96,13 +109,24 @@ type PermissionSite struct {
 	Origin, Decision string
 }
 
+// Bind the live service destinations to the same setup that requested them.
+// A concurrent replacement must not carry old service sites into a new page.
+type PermissionSiteQuery struct {
+	After, SetupID string
+	ServiceSites   []string
+}
+
 // Page only allowed origins and site requests declared for this exact source.
 // Never enumerate runtime observations or a history of declined destinations.
 // A block is visible only on a current request or an exact lookup. Exclude
 // oversized entries before paging so every seek key is bounded.
-func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id, after string) ([]PermissionSite, error) {
-	// Merge the two ordered sets before looking up decisions. The join runs
-	// only for this page, including when many declared sites are approved.
+func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id string, q PermissionSiteQuery) ([]PermissionSite, error) {
+	services, err := json.Marshal(q.ServiceSites)
+	if err != nil {
+		return nil, err
+	}
+	// Merge both ordered indexes and the small set of service destinations
+	// before looking up decisions, so overlapping sites count only once.
 	rows, err := s.db.QueryContext(ctx, `WITH page AS (
 			SELECT o.origin FROM artifact_network_origins o
 			JOIN artifacts a ON a.id=o.artifact_id
@@ -114,11 +138,16 @@ func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id, af
 			JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
 			WHERE a.id=?1 AND a.owner_id=?2 AND p.origin>?5
 				AND length(CAST(p.origin AS BLOB))<=?3
+			UNION
+			SELECT j.value FROM json_each(?6) j
+			JOIN artifact_setups s ON s.id=?7 AND s.artifact_id=?1
+			JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
+			WHERE a.owner_id=?2 AND j.value>?5 AND length(CAST(j.value AS BLOB))<=?3
 			ORDER BY 1 LIMIT ?4
 		)
 		SELECT page.origin,COALESCE(o.decision,'')
 		FROM page LEFT JOIN artifact_network_origins o ON o.artifact_id=?1 AND o.origin=page.origin
-		ORDER BY page.origin`, id, ownerID, MaxPermissionOriginBytes, PermissionPageSize+1, after)
+		ORDER BY page.origin`, id, ownerID, MaxPermissionOriginBytes, PermissionPageSize+1, q.After, string(services), q.SetupID)
 	if err != nil {
 		return nil, err
 	}

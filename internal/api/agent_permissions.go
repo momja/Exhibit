@@ -70,6 +70,21 @@ type permissionAssessment struct {
 	state           *store.PermissionState
 	ai              inference.Availability
 	privacyRevision uint64
+	serviceSites    []string
+}
+
+// A decision can outlive its declaration. Only hand off to Review access
+// when it still presents this exact item.
+func (v *permissionAssessment) setupCovers(kind string) bool {
+	switch kind {
+	case "ai":
+		return v.state.AIDeclared
+	case "relay":
+		return len(v.serviceSites) != 0
+	case "site":
+		return v.state.SiteDeclared || slices.Contains(v.serviceSites, v.state.Site)
+	}
+	return false
 }
 
 // An exact origin lookup is independent of paging. Do not log or echo
@@ -116,18 +131,20 @@ func (ro *Router) agentPermissions(w http.ResponseWriter, r *http.Request) {
 		writeArtifactError(w, r, "inspect artifact permissions", err)
 		return
 	}
-	report := assessment.permissionReport
 	if site == "" {
-		if err := ro.permissionSitePage(ctx, s, &report, after); err != nil {
+		if err := ro.permissionSitePage(ctx, s, assessment, after); err != nil {
 			writeArtifactError(w, r, "read permission sites", err)
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, report)
+	writeJSON(w, http.StatusOK, assessment.permissionReport)
 }
 
-func (ro *Router) permissionSitePage(ctx context.Context, s *agent.Session, report *permissionReport, after string) error {
-	rows, err := ro.cfg.Store.PermissionSites(ctx, s.OwnerID, s.ArtifactID(), after)
+func (ro *Router) permissionSitePage(ctx context.Context, s *agent.Session, v *permissionAssessment, after string) error {
+	report := &v.permissionReport
+	rows, err := ro.cfg.Store.PermissionSites(ctx, s.OwnerID, s.ArtifactID(), store.PermissionSiteQuery{
+		After: after, SetupID: v.state.SetupID, ServiceSites: v.serviceSites,
+	})
 	if err != nil {
 		return err
 	}
@@ -253,6 +270,16 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 	add("geolocation", a.GeolocationApproved, report.DirectOpen, "")
 	add("ai", a.InferenceApproved, report.AIAvailable || report.AIPending, state.AIDecision)
 	add("relay", state.RelayAllowed, report.RelayEnabled, state.RelayDecision)
+	// Resolve only the requested providers, never accounts or all site
+	// decisions. A single site check must not build the entire owner review.
+	var serviceSites []string
+	if len(state.SetupConnections) > 0 {
+		providers := ro.setupProviders()
+		for _, req := range state.SetupConnections {
+			p := ro.setupProvider(providers, req)
+			serviceSites = append(serviceSites, p.Origins...)
+		}
+	}
 	if site != "" {
 		entry := ro.permissionSite(site, state.SiteDecision, report)
 		report.Sites = []permissionSite{entry}
@@ -271,21 +298,15 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 			switch {
 			case !eligibleForRelay:
 				status = "covered"
-			case status == "review":
-				review, err := ro.currentReview(ctx, a)
-				if err != nil {
-					return nil, err
-				}
-				// A service may need this same destination. In that case
-				// the existing review names the service and offers Allow.
-				if review != nil && review.Setup.ID == state.SetupID && slices.ContainsFunc(review.Items, func(item accessRequest) bool {
-					return item.Kind == "site" && item.Origin == site && item.Status == "approved"
-				}) {
-					status = "ask"
-				}
+			case status == "review" && state.SiteDeclared && !slices.Contains(serviceSites, site):
+				// The existing review already marks this scanned site as
+				// allowed. Service destinations keep their named review.
+				status = "ask"
 			}
 			report.Permissions["site"] = permissionDecision{Status: status}
 		}
 	}
-	return &permissionAssessment{permissionReport: report, state: state, ai: ai, privacyRevision: privacyRevision}, nil
+	return &permissionAssessment{
+		permissionReport: report, state: state, ai: ai, privacyRevision: privacyRevision, serviceSites: serviceSites,
+	}, nil
 }

@@ -25,7 +25,7 @@ while the corresponding feature is unavailable.
 | Clipboard | One approval covers reading and writing text through the host. Browser gesture and operating system rules still apply. | The owner can allow `clipboard` in Modify, at first use or in Edit. |
 | External links | The host checks external links separately from allowed network sites and applies the viewer's navigation policy. | The owner can allow `links` in Modify, at first use or in Edit. A link approval does not enable fetching from that site. |
 | Camera, microphone and location | Each of `camera`, `microphone` and `geolocation` controls its own top-level Permissions-Policy feature. An embedded preview cannot use the device. Retained connection data can prevent direct opening. | The owner approves each feature separately in Modify, at first use or in Edit. The viewer also chooses whether to open directly and grants browser or device access. |
-| One site | The render policy uses exact approved origins. The model sees approved origins and site requests from the current saved setup. An exact check respects a previous block, deferral or denial. Runtime violations stay local. | Allow one `site` in Modify, Review access, at first use or in Edit. The artifact's owner can block or forget an origin in the existing site controls. Declining a Modify suggestion leaves the site's stored decision untouched. |
+| One site | The render policy uses exact approved origins. The model sees approved origins and site requests from the current saved setup, including destinations required by its configured services. An exact check respects a previous block, deferral or denial. Runtime violations stay local. | Allow one `site` in Modify, Review access, at first use or in Edit. The artifact's owner can block or forget an origin in the existing site controls. Declining a Modify suggestion leaves the site's stored decision untouched. |
 | Any site | `network_unrestricted` reports the existing mode. It covers direct network requests while preserving old per-site decisions. Relay still requires an explicit allow entry. | Only the owner changes this mode in Edit. Widening it requires the existing confirmation. There is no agent request to disable site approval. |
 | Server requests | `relay` is a single consent for this viewer and artifact, including requests that change or delete data. Each relayed destination also needs an explicit approved HTTPS origin and must pass operator and runtime checks. | Modify can ask for the owner's own consent. Each viewer controls their own consent in **Connections → Advanced** or at first use. Public links cannot use the relay. |
 | AI | `ai` reports the owner's approval separately from cached completion, decision and image availability. Catalog discovery may be pending. Inspection starts no AI job. | The owner reviews the data and billing disclosure in Modify, Review access, at first use or in Edit. Each signed-in recipient must separately consent and pays for their own calls. Key setup stays in Settings. |
@@ -59,8 +59,11 @@ for the remaining runtime requirements.
   Credentials, paths, queries, fragments and wildcards are rejected. Origins
   over 320 bytes are excluded. Unsupported entries on a page set `omitted`
   without returning the rejected destinations. The list excludes historical
-  blocks and runtime reports. A known destination can be checked directly
-  without enumerating unrelated decisions.
+  blocks and runtime reports. For a service request, Exhibit checks that
+  the configured provider still matches the service the owner was asked to
+  review. A disabled or replaced service contributes no destinations.
+  A known destination can be checked directly without enumerating unrelated
+  decisions.
 - `approved` records consent. `status` can be `approved`, `ask`, `review`,
   `denied`, `deferred`, `unavailable` or `covered`. A `covered` site already
   has direct access under Any site. `relay_eligible` describes the site
@@ -74,8 +77,7 @@ for the remaining runtime requirements.
   already has direct access. Modify can still ask for an explicit grant for
   server requests to an eligible site. A site required by a configured
   service keeps its existing review with the service name. A status of
-  `review` and all
-  entries in `reviews` only offer navigation. **Continue** makes no changes
+  `review` and all entries in `reviews` only offer navigation. **Continue** makes no changes
   and returns no claim of approval. Recheck after the person returns.
   The App actions handoff appears only if the current program declares
   actions that can be approved for agents.

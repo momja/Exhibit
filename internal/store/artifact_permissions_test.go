@@ -119,7 +119,7 @@ func BenchmarkArtifactPermissions(b *testing.B) {
 						b.Fatal(err)
 					}
 					if mode == "page" {
-						if _, err := s.PermissionSites(ctx, 1, "app", ""); err != nil {
+						if _, err := s.PermissionSites(ctx, 1, "app", PermissionSiteQuery{}); err != nil {
 							b.Fatal(err)
 						}
 					}
@@ -147,12 +147,12 @@ func TestPermissionReviewBindsDeclarationAndPreservesOtherSites(t *testing.T) {
 	p, err = s.ArtifactPermissions(ctx, 1, id, site, "site")
 	require.NoError(t, err)
 	require.NoError(t, s.ApprovePermission(ctx, 1, id, "site", site, p.Revision))
-	decisions, err := s.PermissionSites(ctx, 1, id, "")
+	decisions, err := s.PermissionSites(ctx, 1, id, PermissionSiteQuery{})
 	require.NoError(t, err)
 	require.Len(t, decisions, PermissionPageSize+1)
 	require.Equal(t, DecisionAllow, decisions[0].Decision)
 	after := decisions[PermissionPageSize-1].Origin
-	next, err := s.PermissionSites(ctx, 1, id, after)
+	next, err := s.PermissionSites(ctx, 1, id, PermissionSiteQuery{After: after})
 	require.NoError(t, err)
 	require.Len(t, next, 5)
 	require.Equal(t, decisions[PermissionPageSize], next[0])
@@ -161,16 +161,16 @@ func TestPermissionReviewBindsDeclarationAndPreservesOtherSites(t *testing.T) {
 	// Insertion before a page boundary must not duplicate or skip the
 	// next origin. Only later decisions can affect the next page.
 	require.NoError(t, s.SetOriginDecision(ctx, 1, id, "https://00-a.example", DecisionAllow, "user"))
-	reloaded, err := s.PermissionSites(ctx, 1, id, after)
+	reloaded, err := s.PermissionSites(ctx, 1, id, PermissionSiteQuery{After: after})
 	require.NoError(t, err)
 	require.Equal(t, next, reloaded)
 	// Approval must not duplicate the entry also declared by the source.
 	require.NoError(t, s.SetOriginDecision(ctx, 1, id, "https://example.test", DecisionAllow, "user"))
-	next, err = s.PermissionSites(ctx, 1, id, after)
+	next, err = s.PermissionSites(ctx, 1, id, PermissionSiteQuery{After: after})
 	require.NoError(t, err)
 	require.Len(t, next, 5)
 	require.Equal(t, PermissionSite{Origin: "https://example.test", Decision: DecisionAllow}, next[3])
-	foreign, err := s.PermissionSites(ctx, 2, id, "")
+	foreign, err := s.PermissionSites(ctx, 2, id, PermissionSiteQuery{})
 	require.NoError(t, err)
 	require.Empty(t, foreign)
 }
@@ -188,10 +188,21 @@ func BenchmarkPermissionSites(b *testing.B) {
 			sites[i] = fmt.Sprintf("https://%05d.example", i)
 		}
 		require.NoError(b, s.PutArtifact(ctx, &Artifact{ID: "app", OwnerID: 1, Title: "App", SourceBlobID: "v1", Tier: Tier1, NetworkAllowlist: sites[:count/2]}))
+		require.NoError(b, s.UpdateArtifact(ctx, 1, "app", map[string]any{"network_unrestricted": true}))
 		rev := ContentRevision("v1")
 		_, err = s.CommitVersion(ctx, 1, "app", VersionChange{CheckOnly: true, ExpectedSourceRevision: &rev,
 			Setup: &ArtifactSetup{Agent: "Library builder", Sites: sites}})
 		require.NoError(b, err)
+		// This site is scanned but has no individual grant. Any site
+		// covers direct access while a relay grant still needs review.
+		b.Run(fmt.Sprintf("declared-%d/exact-any-site", count), func(b *testing.B) {
+			for b.Loop() {
+				p, err := s.ArtifactPermissions(ctx, 1, "app", sites[count-1], "")
+				if err != nil || !p.Artifact.NetworkUnrestricted || !p.SiteDeclared || p.SiteDecision != "" {
+					b.Fatalf("incorrect exact origin lookup: %v", err)
+				}
+			}
+		})
 		for _, offset := range []int{0, count / 2} {
 			after := ""
 			if offset > 0 {
@@ -199,7 +210,7 @@ func BenchmarkPermissionSites(b *testing.B) {
 			}
 			b.Run(fmt.Sprintf("declared-%d/offset-%d", count, offset), func(b *testing.B) {
 				for b.Loop() {
-					got, err := s.PermissionSites(ctx, 1, "app", after)
+					got, err := s.PermissionSites(ctx, 1, "app", PermissionSiteQuery{After: after})
 					if err != nil || len(got) != PermissionPageSize+1 || got[0].Origin != sites[offset] {
 						b.Fatalf("incorrect permission page: %v (%d entries)", err, len(got))
 					}
@@ -229,11 +240,27 @@ func TestPermissionSitesFollowCurrentSetupAcrossUpgrade(t *testing.T) {
 	defer s.Close()
 	check := func(expected ...PermissionSite) {
 		t.Helper()
-		sites, err := s.PermissionSites(ctx, alice, id, "")
+		sites, err := s.PermissionSites(ctx, alice, id, PermissionSiteQuery{})
 		require.NoError(t, err)
 		require.Equal(t, expected, sites)
 	}
 	check(PermissionSite{Origin: site, Decision: DecisionBlock})
+	p, err := s.ArtifactPermissions(ctx, alice, id, site, "")
+	require.NoError(t, err)
+	require.True(t, p.SiteDeclared && p.AIDeclared)
+	require.Equal(t, setupFixture().Connections, p.SetupConnections)
+	const service = "https://service.example"
+	query := PermissionSiteQuery{SetupID: p.SetupID, ServiceSites: []string{site, service}}
+	rows, err := s.PermissionSites(ctx, alice, id, query)
+	require.NoError(t, err)
+	require.Equal(t, []PermissionSite{{Origin: site, Decision: DecisionBlock}, {Origin: service}}, rows)
+	query.After = site
+	rows, err = s.PermissionSites(ctx, alice, id, query)
+	require.NoError(t, err)
+	require.Equal(t, []PermissionSite{{Origin: service}}, rows)
+	rows, err = s.PermissionSites(ctx, 2, id, query)
+	require.NoError(t, err)
+	require.Empty(t, rows)
 	rev := ContentRevision("v1")
 	const other = "https://new.example"
 	_, err = s.CommitVersion(ctx, alice, id, VersionChange{
@@ -242,13 +269,18 @@ func TestPermissionSitesFollowCurrentSetupAcrossUpgrade(t *testing.T) {
 	})
 	require.NoError(t, err)
 	check(PermissionSite{Origin: other})
-	p, err := s.ArtifactPermissions(ctx, alice, id, site, "")
+	rows, err = s.PermissionSites(ctx, alice, id, query)
 	require.NoError(t, err)
+	require.Equal(t, []PermissionSite{{Origin: other}}, rows, "the service belonged to the previous setup")
+	p, err = s.ArtifactPermissions(ctx, alice, id, site, "")
+	require.NoError(t, err)
+	require.False(t, p.SiteDeclared || p.AIDeclared)
+	require.Empty(t, p.SetupConnections)
 	require.Equal(t, DecisionBlock, p.SiteDecision, "replacing setup must not change stored decisions")
 	_, err = s.CommitVersion(ctx, alice, id, VersionChange{ExpectedSourceRevision: &rev, BodyBlobID: strPtr("v2")})
 	require.NoError(t, err)
 	check()
-	var rows int
-	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM artifact_setup_sites").Scan(&rows))
-	require.Zero(t, rows, "retiring the declaration removes the projection")
+	var remaining int
+	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM artifact_setup_sites").Scan(&remaining))
+	require.Zero(t, remaining, "retiring the declaration removes the projection")
 }

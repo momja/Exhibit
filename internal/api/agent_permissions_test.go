@@ -518,8 +518,10 @@ func TestPiPermissionPagingPastOmittedOrigins(t *testing.T) {
 		t.Helper()
 		after, ok := s.PermissionPage(page)
 		require.True(t, ok)
-		var report permissionReport
-		require.NoError(t, ro.permissionSitePage(ctx, s, &report, after))
+		v, err := ro.permissionInventory(ctx, s, "")
+		require.NoError(t, err)
+		require.NoError(t, ro.permissionSitePage(ctx, s, v, after))
+		report := v.permissionReport
 		raw, err := json.Marshal(report)
 		require.NoError(t, err)
 		require.NotContains(t, string(raw), "hidden")

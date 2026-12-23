@@ -4,6 +4,13 @@
 CREATE INDEX artifact_allowed_sites ON artifact_network_origins(artifact_id, origin)
     WHERE decision = 'allow';
 
+-- Reading the small connection list and the AI flag must not parse a
+-- declaration with thousands of scanned sites on each permission check.
+CREATE INDEX artifact_setup_metadata ON artifact_setups (
+    artifact_id, source_blob_id, id,
+    json_extract(declaration, '$.connections'), json_type(declaration, '$.ai')
+);
+
 CREATE TABLE artifact_setup_sites (
     artifact_id TEXT NOT NULL REFERENCES artifact_setups(artifact_id) ON DELETE CASCADE,
     origin TEXT NOT NULL,
@@ -38,4 +45,5 @@ END;
 DROP TRIGGER replace_setup_sites;
 DROP TRIGGER index_setup_sites;
 DROP TABLE artifact_setup_sites;
+DROP INDEX artifact_setup_metadata;
 DROP INDEX artifact_allowed_sites;

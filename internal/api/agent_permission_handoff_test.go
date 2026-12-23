@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -148,7 +150,7 @@ func TestPiPermissionKeepsExistingReviewAndDenial(t *testing.T) {
 	require.Equal(t, "deferred", v.Permissions["ai"].Status)
 	require.False(t, v.Permissions["site"].Approved)
 	require.False(t, v.Permissions["ai"].Approved)
-	rows, err := ro.cfg.Store.PermissionSites(ctx, defaultOwnerID, id, "")
+	rows, err := ro.cfg.Store.PermissionSites(ctx, defaultOwnerID, id, store.PermissionSiteQuery{})
 	require.NoError(t, err)
 	require.Equal(t, []store.PermissionSite{{Origin: "https://another.example"}}, rows)
 }
@@ -217,6 +219,69 @@ func TestPiPermissionAnySiteWithSetup(t *testing.T) {
 	require.NotContains(t, turn.card(t), `value="allow"`)
 }
 
+func TestPiPermissionServiceOnlySite(t *testing.T) {
+	h := newPiHarness(t)
+	ro, ctx := h.router, t.Context()
+	enableCalendarConnections(ro)
+	const site = "https://calendar.example.test"
+	token := libraryGrantForSave(t, ro)
+	created := doWithToken(t, ro, http.MethodPost, "/api/artifacts", token, map[string]any{
+		"body": "<main>Agenda</main>",
+		"setup": map[string]any{"connections": []map[string]any{{
+			"provider": "team-calendar", "reason": "Show scheduled meetings.", "optional": true,
+		}}},
+	})
+	id := readLibrarySave(t, created, http.StatusCreated).Artifact.ID
+	review := ownerReview(t, ro, id)
+	require.Empty(t, review.Setup.Sites)
+	require.Equal(t, site, review.Items[1].Origin)
+
+	session := startSessionFor(t, ro, id)
+	s := ro.cfg.Agent.Get(defaultOwnerID, session)
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	w := doJSON(t, ro, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "Check artifact permissions"})
+	require.Equal(t, http.StatusAccepted, w.Code)
+	awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"agent_settled"`) }, "Pi to inspect permissions")
+	result := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	require.Contains(t, result, `"origin":"`+site+`","decision":"undecided"`)
+	for _, private := range []string{"Show scheduled meetings.", "team-calendar", "private-operator-key", review.Setup.ID, review.Setup.Connections[0].Fingerprint} {
+		require.NotContains(t, result, private)
+	}
+	list := func() []permissionSite {
+		t.Helper()
+		v, err := ro.permissionInventory(ctx, s, "")
+		require.NoError(t, err)
+		require.NoError(t, ro.permissionSitePage(ctx, s, v, ""))
+		return v.Sites
+	}
+	ro.cfg.Relay.OperatorDenyOrigins = []string{site}
+	require.Empty(t, list(), "a disabled service has no current destination")
+	ro.cfg.Relay.OperatorDenyOrigins = nil
+	require.Len(t, list(), 1)
+	ro.cfg.Connections = connectors.New(connectors.Config{
+		Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets, VendorEnabled: true,
+		Vendor: connectors.VendorConfig{SecretKey: "private-operator-key", Providers: map[string]connectors.VendorProvider{
+			"team-calendar": {Name: "New calendar", Toolkit: "other", Origins: []string{"https://other.example.test"}},
+		}},
+	})
+	require.True(t, ro.setupProviders().find("team-calendar").Enabled)
+	require.Empty(t, list(), "a reused alias must not substitute another destination")
+	enableCalendarConnections(ro)
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, site, store.DecisionAllow, "user"))
+	require.Equal(t, []permissionSite{{Origin: site, Decision: store.DecisionAllow, Direct: true, RelayEligible: true}}, list())
+}
+
+type permissionReviewStore struct {
+	*store.SQLiteStore
+	reads int
+}
+
+func (db *permissionReviewStore) GetArtifactSetup(ctx context.Context, ownerID int64, id string) (*store.ArtifactSetup, error) {
+	db.reads++
+	return db.SQLiteStore.GetArtifactSetup(ctx, ownerID, id)
+}
+
 func TestPiPermissionAnySiteKeepsServiceReview(t *testing.T) {
 	h := newPiHarness(t)
 	ro, ctx := h.router, t.Context()
@@ -238,13 +303,19 @@ func TestPiPermissionAnySiteKeepsServiceReview(t *testing.T) {
 	v, err := ro.permissionInventory(ctx, s, site)
 	require.NoError(t, err)
 	require.Equal(t, "review", v.Permissions["site"].Status)
-	card, err := ro.permissionCard(ctx, s, agent.Interaction{
+	db := &permissionReviewStore{SQLiteStore: ro.cfg.Store.(*store.SQLiteStore)}
+	ro.cfg.Store = db
+	req := agent.Interaction{
 		Kind: agent.InteractionPermission, State: agent.InteractionPending,
 		Permission: agent.PermissionRequest{
 			Kind: "site", Origin: site, ReviewOnly: true, Version: v.Version, SourceRevision: v.SourceRevision,
 		},
-	})
-	require.NoError(t, err)
-	require.Equal(t, "/artifacts/"+id+"?review_access="+review.Setup.ID, card.ReviewURL)
-	require.Empty(t, card.Review)
+	}
+	for range 2 {
+		card, err := ro.permissionCard(ctx, s, req)
+		require.NoError(t, err)
+		require.Equal(t, "/artifacts/"+id+"?review_access="+review.Setup.ID, card.ReviewURL)
+		require.Empty(t, card.Review)
+		require.Zero(t, db.reads, "a single destination must not materialize the full review")
+	}
 }

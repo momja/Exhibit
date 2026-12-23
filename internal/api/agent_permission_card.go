@@ -95,15 +95,7 @@ func (ro *Router) permissionCard(ctx context.Context, s *agent.Session, interact
 		case "schedules":
 			card.ReviewURL = "/connections?advanced=1&artifact=" + url.QueryEscape(id) + "#schedule-url"
 		default:
-			// Decisions outlive a declaration. Only link to Review access
-			// when the current declaration still covers the exact target.
-			review, err := ro.currentReview(ctx, v.state.Artifact)
-			if err != nil {
-				return nil, err
-			}
-			if review != nil && review.Setup.ID == v.state.SetupID && slices.ContainsFunc(review.Items, func(item accessRequest) bool {
-				return item.Kind == req.Kind && item.Origin == req.Origin
-			}) {
+			if v.setupCovers(req.Kind) {
 				card.ReviewURL = "/artifacts/" + url.PathEscape(id) + "?review_access=" + url.QueryEscape(v.state.SetupID)
 			} else if req.Kind == "relay" {
 				card.ReviewURL = "/connections?advanced=1&artifact=" + url.QueryEscape(id)
