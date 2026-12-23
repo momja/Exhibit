@@ -541,6 +541,7 @@ async function save(origin) {
     }
   }
   const submitted = artifactDraft();
+  if (!submitted.body.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
   const submittedTouches = new Map(touchedFields);
   const base = savedArtifact;
   const changes = artifactChanges(submitted, base);

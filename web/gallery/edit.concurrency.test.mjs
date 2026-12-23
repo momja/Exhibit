@@ -500,6 +500,29 @@ test('a permission answer naming no artifact is unreadable, then decided by the 
   assert.equal(p.context.artifactDirty(), false);
 });
 
+for (const cleared of ['', ' \n ']) {
+  test(`clearing the source during a recovery read (${JSON.stringify(cleared)} cleared) sends no empty-body PATCH`, async () => {
+    let releaseGet;
+    const heldGet = new Promise(resolve => { releaseGet = resolve; });
+    const p = await load([
+      { ok: false, status: 503, json: async () => ({ error: 'down' }) },
+      heldGet,
+    ]);
+    p.byId('title').value = 'Edited title';
+    assert.notEqual(await p.context.save(), true, 'the title save is unsettled');
+    const saving = p.context.save();
+    while (p.api.calls.length < 2) await new Promise(resolve => setImmediate(resolve));
+    p.byId('body').value = cleared;
+    releaseGet(artifactGet('<p>my source</p>'));
+    const outcome = await saving;
+    assert.notEqual(outcome, true);
+    assert.match(outcome.message, /HTML source cannot be empty/);
+    assert.deepEqual(p.api.calls.map(call => call.method), ['PATCH', 'GET'],
+      'the draft actually submitted is validated, so the empty body never ships as a no-op');
+    assert.equal(p.context.artifactDirty(), true);
+  });
+}
+
 test('a lost glance write the server never received saves again against the read revision', async () => {
   const widgetGet = { ok: true, status: 200, json: async () => ({ body: '<b>my tile</b>', widget_revision: 'widget-v1' }) };
   const p = await load([lostAnswer(), widgetGet, widgetSaved]);
