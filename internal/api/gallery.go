@@ -1686,7 +1686,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		HasHome:             hasHome,
 		ThemeControls:       controls,
 		TagPanel:            tagPanel,
-		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), otherFeatures(a), a.InferenceApproved, a.AgentStatePrivate, controls, tagNames, widgetSrc != "", hasHome, len(versions), showActions, navActions, inst.StateKeys, inst.StateKnown, inst.ActionSettings != nil && inst.ActionSettings.Protected),
+		SettingsNav:         newSettingsNav(creds.locale(), a.NetworkUnrestricted, len(origins.Allowlist), len(origins.Unapproved), otherFeatures(a), a.InferenceApproved, a.AgentStatePrivate, controls, tagNames, widgetSrc != "", hasHome, hasHome && versions[0].Home.Compatible(versions[0].BodyBlobID), len(versions), showActions, navActions, inst.StateKeys, inst.StateKnown, inst.ActionSettings != nil && inst.ActionSettings.Protected),
 		Versions:            newVersionViews(creds.locale(), versions),
 		Presets:             color.Presets,
 		DownloadsApproved:   a.DownloadsApproved,

@@ -2527,6 +2527,10 @@
     "message": "Available",
     "description": "Value in the artifact settings index when the artifact has a Home Screen widget."
   },
+  "server.api.settingsNav.homeNeedsReview": {
+    "message": "Needs review",
+    "description": "Value in the artifact settings index when the artifact has a Home Screen widget that no longer matches the saved source and must be confirmed."
+  },
   "server.api.settingsNav.homeNone": {
     "message": "None",
     "description": "Value in the artifact settings index when the artifact has no Home Screen widget."

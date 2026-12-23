@@ -84,7 +84,7 @@ func agentPrivateSuffix(loc messages.Locale, value string, agentStatePrivate boo
 	return value + " · " + messages.Text(loc, "server.api.settingsNav.agentDataPrivate")
 }
 
-func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved, agentStatePrivate bool, controls themeControls, tagNames []string, hasWidget, hasHome bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {
+func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved, agentStatePrivate bool, controls themeControls, tagNames []string, hasWidget, hasHome, homeCompatible bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {
 	appearance := messages.Text(loc, "server.api.settingsNav.notSupported")
 	if controls.Job != nil {
 		// A running theme update outlives the page; the index row names it
@@ -134,9 +134,15 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 		}
 	}
 
+	// The row is the server fact, rendered on first paint: a saved widget
+	// the saved source no longer matches needs review, whatever this
+	// page has or has not opened since.
 	home := messages.Text(loc, "server.api.settingsNav.homeNone")
-	if hasHome {
+	homeAttention := false
+	if hasHome && homeCompatible {
 		home = messages.Text(loc, "server.api.settingsNav.homeAvailable")
+	} else if hasHome {
+		home, homeAttention = messages.Text(loc, "server.api.settingsNav.homeNeedsReview"), true
 	}
 
 	glance := messages.Text(loc, "server.api.settingsNav.glanceDefault")
@@ -163,7 +169,7 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupWidgets"), Rows: []settingsNavRow{
 			row("widget-panel", "ph-frame-corners", glance, false),
-			row("home-screen", "ph-squares-four", home, false),
+			row("home-screen", "ph-squares-four", home, homeAttention),
 		}},
 		{Title: messages.Text(loc, "server.api.settingsNav.groupSourceHistory"), Rows: []settingsNavRow{
 			row("source-panel", "ph-code", "", false),

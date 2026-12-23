@@ -1,7 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
-import { announceEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
-import { focusAndReveal, recoverFocus } from './focus-reveal.js';
+import { announceEditorNotice, clearEditorNotice, clearSaveIssue, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 import { modalFor } from './modal.js';
 import { drawPreview, drawAccess } from './home-preview.js';
 import { generateHome } from './home-generation.js';
@@ -42,25 +42,15 @@ export default class extends Controller {
     this.url = this.path + '/home-widget';
     this.unregister = registerEditorSection('home-screen', {
       isDirty: () => this.dirty(), save: origin => this.save(origin), discard: () => this.discard(),
-      idle: () => this.currentOperation || null,
+      idle: () => this.readback || this.currentOperation || null,
     });
     document.body.addEventListener('exhibit:artifact-saved', () => {
-      if (this.base && this.base.source_revision !== document.getElementById('body')?.dataset.revision) {
-        this.clearPreview();
-        this.statusTarget.textContent = msg('home.editor.sourceChanged');
-        if (!this.dirty() && !this.busy) {
-          // Read the widget back against the new source revision: a
-          // save that landed both may have left it incompatible, and
-          // "Saved" alone would hide that.
-          this.refresh().then(() => {
-            if (this.base?.body && this.base.compatible === false) {
-              const text = msg('home.editor.sourceSavedConfirm');
-              this.statusTarget.textContent = text;
-              announceEditorNotice(text);
-            }
-          });
-        }
-      }
+      // This page's own save changed the source under the widget: re-read
+      // the widget once as part of that save (the shared session waits on
+      // idle() before reporting), whether or not this section was ever
+      // opened and whether or not newer typing is sitting here.
+      if (this.base && this.base.source_revision === document.getElementById('body')?.dataset.revision) return;
+      this.scheduleReadback();
     }, { signal: this.lifetime.signal });
     // The settings navigation shows this section and announces it; that
     // announcement (or the dataset it sets first) is the refresh trigger,
@@ -332,13 +322,13 @@ export default class extends Controller {
     };
   }
 
-  async run(work, kind = 'misc') {
+  async run(work, kind = 'misc', starterOverride) {
     if (this.busy || this.lifetime.signal.aborted) return false;
     const { signal } = this.lifetime;
     // Whoever held focus when this operation started owns the right
     // to get it back at the end — and only they: typing elsewhere
     // during the run is never overridden (focus-reveal's rule).
-    const starter = document.activeElement;
+    const starter = starterOverride ?? document.activeElement;
     this.busy = true;
     this.update();
     const operation = (async () => { await work(signal); return !signal.aborted; })();
@@ -376,6 +366,48 @@ export default class extends Controller {
         }
         if (this.pendingHistory) this.history();
       }
+    }
+  }
+
+  // Queue the read-back behind any operation already running (a local
+  // save's automatic preview), exactly once until it settles.
+  scheduleReadback() {
+    if (this.readback) return this.readback;
+    const settled = (this.currentOperation || Promise.resolve()).catch(() => {});
+    const run = settled.then(async () => {
+      try { await this.readbackAfterSourceSave(); }
+      finally { if (this.readback === run) this.readback = null; }
+    });
+    this.readback = run;
+    return run;
+  }
+
+  async readbackAfterSourceSave() {
+    if (this.lifetime.signal.aborted || !this.element.isConnected) return;
+    let current;
+    try {
+      current = await this.request(this.url);
+    } catch {
+      if (this.lifetime.signal.aborted) return;
+      // The save landed but the widget could not be checked: say so in
+      // the header, with the row left exactly as it was.
+      const text = msg('home.editor.checkWidgetFailed');
+      this.widgetNotice = text;
+      announceEditorNotice(text);
+      return;
+    }
+    if (this.lifetime.signal.aborted) return;
+    const draftKept = this.dirty();
+    const sourceChanged = !this.base || this.base.source_revision !== current.source_revision;
+    this.adopt(current, draftKept);
+    if (draftKept && sourceChanged) {
+      // The draft stays; the next save compares it with the new source.
+      this.statusTarget.textContent = msg('home.editor.sourceChanged');
+    } else if (current.body && !current.compatible) {
+      const text = msg('home.editor.sourceSavedConfirm');
+      this.statusTarget.textContent = text;
+      this.widgetNotice = text;
+      announceEditorNotice(text);
     }
   }
 
@@ -424,17 +456,16 @@ export default class extends Controller {
     this.previous = null;
     this.comparisonTarget.hidden = true;
     if (!unchanged) this.confirmTarget.checked = false;
-    const summary = document.querySelector('[data-home-summary]');
-    const needsReviewRow = !!current.body && this.needsCheck && !current.compatible;
-    if (summary) summary.textContent = needsReviewRow ? msg('home.editor.needsReview')
-      : current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
-    const row = document.querySelector('[data-settings-row="home-screen"]');
-    if (row) {
-      row.classList.toggle('is-attention', needsReviewRow);
-      const attention = row.querySelector('[data-settings-attention]');
-      if (attention) attention.hidden = !needsReviewRow;
+    this.setHomeRow(current);
+    // The compatibility notice dies with its cause: once the widget is
+    // compatible (or gone), the header stops demanding confirmation.
+    if ((current.compatible || !current.body) && this.widgetNotice) {
+      clearEditorNotice(this.widgetNotice);
+      this.widgetNotice = null;
     }
-    if (this.hasGenerationNoteTarget) {
+    // With no agent available the server's own explanation stands;
+    // only swap between the two allowance notes when generation runs.
+    if (this.hasGenerationNoteTarget && this.generateValue) {
       this.generationNoteTarget.textContent = current.body
         ? msg('home.editor.generateNoteSaved') : msg('home.editor.generateNote');
     }
@@ -451,8 +482,24 @@ export default class extends Controller {
     editorChanged();
   }
 
+  // The index row is the server fact: a saved widget the saved source
+  // no longer matches reads Needs review, draft or no draft.
+  setHomeRow(current) {
+    const needsReviewRow = !!current.body && !current.compatible;
+    const summary = document.querySelector('[data-home-summary]');
+    if (summary) summary.textContent = needsReviewRow ? msg('home.editor.needsReview')
+      : current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
+    const row = document.querySelector('[data-settings-row="home-screen"]');
+    if (row) {
+      row.classList.toggle('is-attention', needsReviewRow);
+      const attention = row.querySelector('[data-settings-attention]');
+      if (attention) attention.hidden = !needsReviewRow;
+    }
+  }
+
   compareNewer(current) {
     this.loadIssueTarget.hidden = true;
+    this.setHomeRow(current);
     this.newer = current;
     this.clearPreview();
     const source = this.base.source_revision !== current.source_revision;
@@ -466,6 +513,10 @@ export default class extends Controller {
 
   keep() {
     if (this.busy || !this.newer) return;
+    // Keeping the draft against the newer version resolves the conflict
+    // the header and the line beside Save were reporting.
+    this.setSaveStatus('');
+    clearSaveIssue('home-screen');
     // What the draft still needs decides where keeping it lands:
     // text that differs from the server is edited in the definition
     // (open, editor showing — never the choices, which would hide
@@ -476,7 +527,7 @@ export default class extends Controller {
     this.adopt(this.newer, true);
     if (onlyConfirmation && this.needsCheck) {
       this.update();
-      focusAndReveal(this.confirmTarget);
+      focusAndReveal(this.confirmTarget, this.compatibilityTarget);
     } else if (this.sourceTarget.value.trim()) {
       this.mode = 'json';
       this.definitionDetailsTarget.open = true;
@@ -491,6 +542,7 @@ export default class extends Controller {
   discard() {
     if (!this.base) return;
     this.setSaveStatus('');
+    clearSaveIssue('home-screen');
     this.confirmTarget.checked = false;
     this.layoutRepick = false;
     this.adopt(this.newer ?? this.base);
@@ -502,7 +554,10 @@ export default class extends Controller {
 
   async save(origin) {
     if (!this.base || this.busy || this.newer) return false;
-    const starter = document.activeElement;
+    // The press that started the whole save (the header Save for a shared
+    // save, this section's own button otherwise): completions below,
+    // the automatic preview included, recover focus for it alone.
+    const starter = origin?.starter ?? document.activeElement;
     // The shared header Save passes { shared: true }; this section's
     // own button passes its click event. Only the latter writes the
     // local line beside Save — the session composes the header report
@@ -516,7 +571,8 @@ export default class extends Controller {
     const refused = (message, el = this.saveTarget) => {
       if (local) this.setSaveStatus(message);
       this.suppressNextOpen = true;
-      return { message, focus: () => ({ el, also: local ? this.saveStatusTarget : null }) };
+      const also = el === this.confirmTarget ? this.compatibilityTarget : local ? this.saveStatusTarget : null;
+      return { message, focus: () => ({ el, also }) };
     };
     if (this.needsCheck && !this.confirmTarget.checked) {
       return refused(msg('home.editor.confirmFirst'), this.confirmTarget);
@@ -546,8 +602,8 @@ export default class extends Controller {
       this.setSaveStatus(this.sourceTarget.value !== body ? msg('home.editor.savedWithEdits') : msg('home.editor.saved'));
     }, 'save');
     if (saved && !this.dirty()) {
-      if (local) this.focusAfterRun = this.element.querySelector('h2');
-      await this.validate();
+      if (local && mayRecoverFocus(starter)) this.focusAfterRun = this.element.querySelector('h2');
+      await this.validate(starter);
     }
     if (!saved) {
       this.suppressNextOpen = true;
@@ -602,6 +658,7 @@ export default class extends Controller {
 
   async remove() {
     if (!this.base?.body || this.dirty() || this.busy) return;
+    const starter = document.activeElement;
     const { signal } = this.lifetime;
     const modal = modalFor(this.dialogTarget);
     const submittedBody = this.sourceTarget.value;
@@ -616,18 +673,22 @@ export default class extends Controller {
     if (signal.aborted) return;
     if (saved || this.newer) {
       modal.close();
-      if (saved) focusAndReveal(this.element.querySelector('h2'));
+      if (saved) recoverFocus(this.element.querySelector('h2'), null, starter);
     }
     // Otherwise the dialog stays open and the runner has already put
     // the failure in deleteIssue, beside the confirmation.
   }
 
-  validate() {
+  validate(starterArg) {
     if (!this.base || this.newer || !this.sourceTarget.value.trim()) return;
     this.setGenerationStatus('');
-    // pressed Check itself: its focus returns when the check settles
-    if (document.activeElement === this.previewTarget) this.focusAfterRun = this.previewTarget;
-    return this.run(() => this.preview(), 'preview');
+    // Pressed Check itself: its focus returns when the check settles. An
+    // automatic check after a save carries the save's own starter (an
+    // element) and has no right of its own to move focus; the Stimulus
+    // action passes its click event here instead, which is not one.
+    const starterOverride = starterArg?.nodeType === 1 ? starterArg : undefined;
+    if (!starterOverride && document.activeElement === this.previewTarget) this.focusAfterRun = this.previewTarget;
+    return this.run(() => this.preview(), 'preview', starterOverride);
   }
 
   async preview(control) {
@@ -655,6 +716,12 @@ export default class extends Controller {
     this.statusTarget.textContent = control ? msg('home.editor.previewOnly')
       : this.value.status === 'repair' ? msg('home.editor.repair')
       : msg('home.editor.valid');
+    if (!control && this.value.status !== 'repair') {
+      // A successful check resolves whatever a failed save reported:
+      // the header stops demanding a fix that is no longer needed.
+      clearSaveIssue('home-screen');
+      if (this.focusAfterRun) this.focusCompanion = this.statusTarget;
+    }
   }
 
   clearPreview() {
