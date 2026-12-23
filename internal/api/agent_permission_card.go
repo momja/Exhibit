@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/momja/Exhibit/internal/agent"
@@ -17,15 +18,27 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-// The owner sees the same access descriptions and billing disclosure as
-// Review access. Only a server-defined decision can carry a review revision.
+// The owner sees the same permissions and billing terms as Review access.
+// Only a server-defined decision can carry a review revision.
 // There are no account IDs, URLs or descriptions in the action payload.
 type permissionCard struct {
 	accessRequest
 	Review, ReviewURL           string
 	Shared, SharedData, AnySite bool
-	Version                     int
-	storeRevision               string
+	// Site approval is shared. Consent to use the server is per viewer.
+	SiteSupportsRelay, OwnerAllowsRelay bool
+	Version                             int
+	storeRevision                       string
+}
+
+// Give narrow cards safe line breaks after the scheme and between host labels.
+// The visible text (including a non-default port) remains the exact origin.
+func (c *permissionCard) OriginParts() []string {
+	scheme, host, ok := strings.Cut(c.Origin, "://")
+	if !ok {
+		return []string{c.Origin}
+	}
+	return append([]string{scheme + "://"}, strings.SplitAfter(host, ".")...)
 }
 
 func (ro *Router) permissionOwner(w http.ResponseWriter, r *http.Request) bool {
@@ -63,7 +76,10 @@ func (ro *Router) permissionCard(ctx context.Context, s *agent.Session, interact
 		return card, nil
 	}
 	card.Shared = v.NamedShares || v.PublicLink
-	card.AIShared, card.SharedData, card.AnySite = card.Shared, v.SharedData, v.NetworkUnrestricted
+	card.SharedData = card.Shared && v.SharedData
+	card.AnySite = v.NetworkUnrestricted
+	card.SiteSupportsRelay = req.Kind == "site" && ro.supportsRelaySite(req.Origin, v.permissionReport)
+	card.OwnerAllowsRelay = card.SiteSupportsRelay && v.state.RelayAllowed
 	card.Payer, card.NoKey = v.ai.Payer, v.ai.Reason == "no_key"
 	card.Status = v.Permissions[req.Kind].Status
 	if slices.Contains(v.Reviews, req.Kind) {
@@ -79,7 +95,7 @@ func (ro *Router) permissionCard(ctx context.Context, s *agent.Session, interact
 		// different payer must never silently approve a changed disclosure.
 		card.storeRevision = v.state.Revision
 		body, _ := json.Marshal([]any{s.StreamID, interaction.ID, req, card.storeRevision,
-			card.Payer, v.PrivateState, v.privacyRevision, v.AIAvailable, v.AIPending, v.RelayEnabled})
+			card.Payer, v.PrivateState, v.privacyRevision, v.AIAvailable, v.AIPending, v.RelayEnabled, card.SiteSupportsRelay})
 		sum := sha256.Sum256(body)
 		card.Review = base64.RawURLEncoding.EncodeToString(sum[:])
 	case "review":

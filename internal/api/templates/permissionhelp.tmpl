@@ -1,0 +1,73 @@
+{{/* A pending card carries only its own explanation. The controller shows it
+     outside the live transcript, so reading it never submits a reply. */}}
+{{define "permissionHelp"}}
+  {{$title := msg "templates.agentPermission.aboutReview"}}
+  {{$intro := msg "templates.agentPermission.reviewHelp"}}
+  {{$change := msg "templates.agentPermission.change"}}
+  {{if eq .Status "review"}}
+    {{$change = ""}}
+  {{else if eq .Kind "clipboard"}}
+    {{$title = msg "templates.agentPermission.aboutClipboard"}}
+    {{$intro = msg "templates.agentPermission.clipboardHelp"}}
+  {{else if eq .Kind "downloads"}}
+    {{$title = msg "templates.agentPermission.aboutDownloads"}}
+    {{$intro = msg "templates.agentPermission.downloadHelp"}}
+  {{else if eq .Kind "links"}}
+    {{$title = msg "templates.agentPermission.aboutLinks"}}
+    {{$intro = msg "templates.agentPermission.linksHelp"}}
+  {{else if eq .Kind "camera" "microphone" "geolocation"}}
+    {{$title = msg "templates.agentPermission.aboutDevice"}}
+    {{$intro = msg "templates.agentPermission.deviceHelp"}}
+  {{else if eq .Kind "site"}}
+    {{$title = msg "templates.agentPermission.aboutSite"}}
+    {{$intro = msg "templates.agentPermission.siteHelp"}}
+    {{if .OwnerAllowsRelay}}{{$intro = msg "templates.agentPermission.siteRelayHelp"}}
+    {{else if .AnySite}}{{$intro = msg "templates.accessReview.anySite"}}{{end}}
+  {{else if eq .Kind "relay"}}
+    {{$title = msg "templates.agentPermission.aboutRelay"}}
+    {{$intro = msg "templates.agentPermission.relayHelp"}}
+    {{$change = msg "templates.agentPermission.relay"}}
+  {{else if eq .Kind "ai"}}
+    {{$title = msg "templates.agentPermission.aboutAI"}}
+    {{$intro = msg "templates.agentPermission.aiHelp"}}
+    {{$change = msg "templates.inference.revokeOwner"}}
+  {{end}}
+  <button type="button" class="help-tip-btn" aria-haspopup="dialog" aria-label="{{$title}}" title="{{$title}}" data-action="agent-permission#explain"><i class="ph ph-info" aria-hidden="true"></i></button>
+  <template data-agent-permission-target="help">
+    {{template "helpTip" (helpTip "modify-permission-help" "ph-info" $title $intro $change
+       (helpTipPoint "ph-robot" (msg "templates.agentPermission.suggestion" "version" (number .Version)) .Reason))}}
+    {{if ne .Status "review"}}{{template "permissionFlow" .}}{{end}}
+  </template>
+{{end}}
+
+{{/* A static picture of the same facts as the explanation. Arrows show which
+     way information travels, not an instruction to approve. */}}
+{{define "permissionFlow"}}
+  <div class="permission-flow" aria-hidden="true">
+    {{if eq .Kind "camera" "microphone" "geolocation"}}
+      <span>{{template "accessRequestIcon" .}}{{template "accessRequestName" .}}</span>
+      {{template "permissionArrow" false}}
+      <span><i class="ph ph-browser"></i>{{msg "templates.agentPermission.browser"}}</span>
+      {{template "permissionArrow" false}}
+      {{template "permissionArtifact"}}
+    {{else}}
+      {{template "permissionArtifact"}}
+      {{if or (eq .Kind "ai" "relay") (and (eq .Kind "site") .AnySite)}}
+        {{template "permissionArrow" true}}
+        <span><i class="ph ph-hard-drives"></i>{{msg "templates.agentPermission.exhibit"}}</span>
+      {{end}}
+      {{template "permissionArrow" (eq .Kind "site" "ai" "relay" "clipboard")}}
+      {{if eq .Kind "downloads"}}<span><i class="ph ph-file-arrow-down"></i>{{msg "templates.agentPermission.files"}}</span>
+      {{else if eq .Kind "links"}}<span><i class="ph ph-arrow-square-out"></i>{{msg "templates.agentPermission.tab"}}</span>
+      {{else if eq .Kind "site"}}<span><i class="ph ph-globe"></i>{{msg "templates.agentPermission.oneSite"}}</span>
+      {{else if eq .Kind "relay"}}<span><i class="ph ph-globe"></i>{{msg "templates.agentPermission.sites"}}</span>
+      {{else if eq .Kind "ai"}}<span><i class="ph ph-sparkle"></i>{{msg "templates.agentPermission.provider"}}</span>
+      {{else}}<span>{{template "accessRequestIcon" .}}{{template "accessRequestName" .}}</span>{{end}}
+    {{end}}
+  </div>
+{{end}}
+{{define "permissionArtifact"}}<span><i class="ph ph-app-window"></i>{{msg "templates.agentPermission.artifact"}}</span>{{end}}
+{{define "permissionArrow"}}<svg viewBox="0 0 40 24" focusable="false">
+  {{if .}}<path d="M2 7H37M32 2L37 7L32 12M38 17H3M8 12L3 17L8 22"/>
+  {{else}}<path d="M2 12H37M31 6L37 12L31 18"/>{{end}}
+</svg>{{end}}

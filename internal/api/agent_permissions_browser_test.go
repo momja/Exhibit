@@ -75,7 +75,7 @@ func TestModifyPermissionBrowser(t *testing.T) {
 			document.querySelector('#modify-conversation-status').scrollWidth <= document.querySelector('#modify-conversation-status').clientWidth`)
 		// The floating preview must step aside for the disclosure itself,
 		// even when the buttons were never obstructed.
-		wait(`[...document.querySelectorAll('form[data-permission] :is(.question-heading, h3, p:not(:empty))')].every(el => {
+		wait(`[...document.querySelectorAll('form[data-permission] :is(h3, p:not(:empty))')].every(el => {
 			const box = el.getBoundingClientRect();
 			return box.top >= 0 && box.bottom <= innerHeight &&
 				[box.left + 2, box.right - 2].every(x => el.contains(document.elementFromPoint(x, box.top + box.height/2)));
@@ -87,6 +87,43 @@ func TestModifyPermissionBrowser(t *testing.T) {
 					el.contains(document.elementFromPoint(box.x + box.width/2, box.y + box.height/2));
 			})`)
 	}
+	help := func(kind string, width int64, escape bool) {
+		t.Helper()
+		const trigger = "form[data-permission] .help-tip-btn"
+		page.run(chromedp.Focus(chromedp.CSS(trigger)), chromedp.KeyEvent(kb.Enter))
+		wait(`(() => {
+			const tip = document.getElementById("modify-permission-help");
+			return tip?.open && tip.matches(":modal") && !tip.closest("#modify-conversation") &&
+				document.activeElement === tip.querySelector("h2") && tip.querySelectorAll("button").length === 1 &&
+				tip.querySelector(".help-tip-points dd").innerText.trim() &&
+				tip.scrollWidth <= tip.clientWidth && tip.scrollHeight <= tip.clientHeight;
+		})()`)
+		if kind != "sharing" {
+			wait(`document.querySelectorAll("#modify-permission-help .permission-flow span").length >= 2`)
+		}
+		if kind == "clipboard" && width == narrow {
+			// Exercise the real htmx replacement while help is open. Closing
+			// should put focus on the new info button, never on Allow.
+			page.run(chromedp.Evaluate[chromedp.Void](`(() => {
+				const card = document.querySelector('[data-interaction-id][data-pending=true]');
+				window.previousCard = card;
+				document.dispatchEvent(new CustomEvent('exhibit:agent-event', {detail:{
+					sessionId:card.dataset.sessionId, event:{type:'exhibit_interaction', requestId:card.dataset.interactionId}
+				}}));
+			})()`))
+			wait(`!window.previousCard.isConnected && document.querySelector('#modify-permission-help[open] h2') === document.activeElement`)
+		}
+		stable()
+		page.capture("permission-help-"+kind, width)
+		if escape {
+			page.run(chromedp.KeyEvent(kb.Escape))
+		} else {
+			page.run(chromedp.Click(chromedp.CSS("#modify-permission-help [data-modal-dismiss]")))
+		}
+		wait(`!document.getElementById('modify-permission-help') &&
+			document.activeElement.matches('form[data-permission] .help-tip-btn') &&
+			document.activeElement.closest('[data-pending=true]') !== null`)
+	}
 	outcome := func(kind, state string) {
 		t.Helper()
 		wait(fmt.Sprintf(`document.querySelector('[data-interaction-state="%s"] [data-permission="%s"] [role=status]') &&
@@ -96,13 +133,16 @@ func TestModifyPermissionBrowser(t *testing.T) {
 
 	send("Let me copy the shopping list.", "clipboard")
 	controls()
+	wait(`!document.querySelector('[data-permission-check].is-done')?.getClientRects().length`)
 	page.capture("permission-request", narrow)
+	help("clipboard", narrow, true)
 	for _, width := range []int64{390, 1280} {
 		page.viewport(width)
 		page.run(chromedp.EmulateViewport(width, 844))
 		stable()
 		controls()
 		page.capture("permission-request", width)
+		help("clipboard", width, false)
 	}
 	page.run(chromedp.EmulateViewport(narrow, 640))
 	stable()
@@ -120,18 +160,22 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	send("Use the camera to scan a recipe.", "camera")
 	controls()
 	page.capture("permission-camera", narrow)
+	help("camera", narrow, false)
 	page.run(chromedp.Click(chromedp.CSS(`form[data-permission] button[value="decline"]`)))
 	outcome("camera", "cancelled")
 	page.capture("permission-declined", narrow)
 	send("Look up recipes by ingredient.", "site")
 	controls()
 	page.capture("permission-site", narrow)
+	help("site", narrow, true)
 	page.run(chromedp.Click(chromedp.CSS("#modify-stop")))
 	outcome("site", "expired")
 	page.capture("permission-cancelled", narrow)
 
 	send("Review sharing for my recipes.", "sharing")
 	controls()
+	page.capture("permission-handoff", narrow)
+	help("sharing", narrow, false)
 	page.run(chromedp.Click(chromedp.CSS(`[data-action="agent-permission#share"]`)))
 	wait(`document.querySelector('#share-panel')?.open && !!document.querySelector('form[data-permission="sharing"]')`)
 	stable()
@@ -167,6 +211,7 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	stable()
 	controls()
 	page.capture("permission-refreshed", narrow)
+	help("downloads", narrow, true)
 	other, err := ro.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, other.LinksApproved)

@@ -109,6 +109,14 @@ records the save. If the browser loses the reply, the session stream can
 restore the saved card and update the preview without submitting the
 decision again. Opening a past conversation does not replay approvals.
 
+Each pending request shows the exact permission and what allowing it does.
+The info button opens a [help tip](../internal/api/templates/permissionhelp.tmpl)
+with the agent’s reason, the checked version and, for an approval, a diagram
+of where data goes. Opening or dismissing help never answers the request.
+For a site, the card checks both the destination policy and the owner’s
+existing server permission. Adding a site is artifact-wide. Each viewer’s
+consent to server requests remains independent.
+
 A permission alone never reloads the preview. Server
 requests check consent live. After allowing a site, save any unfinished
 edits and use **Reload artifact** to apply the updated document policy.

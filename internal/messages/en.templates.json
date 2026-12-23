@@ -439,10 +439,6 @@
     "message": "Permission request",
     "description": "Accessible name of a permission card in the Modify conversation."
   },
-  "templates.agentPermission.version": {
-    "message": "Version {version}",
-    "description": "Beside the heading of a Modify permission request. {version} is the saved artifact version that was checked."
-  },
   "templates.agentPermission.links": {
     "message": "This artifact can open links to any site in new tabs without asking again. Change access in Edit → Permissions.",
     "description": "Owner warning before allowing external links in Modify. Edit and Permissions are control names."
@@ -451,40 +447,64 @@
     "message": "In a new tab, this artifact can ask your browser for access. Exhibit remembers your approval. Change access in Edit → Permissions.",
     "description": "The heading names the camera, microphone or location. Only the browser can grant access on a device."
   },
-  "templates.agentPermission.site": {
-    "message": "Exhibit remembers this site. Change access in Edit → Permissions.",
-    "description": "The site named above is added to the artifact’s approved sites. Edit and Permissions are control names."
-  },
   "templates.agentPermission.reload": {
     "message": "Reload to use the newly allowed site. Save your work first. Unsaved changes will be lost.",
     "description": "Banner after an owner allows one network site in Modify. Reloading replaces the running artifact and can discard unfinished edits."
   },
-  "templates.agentPermission.relay": {
-    "message": "This applies to your account. Change access in Connections → Advanced.",
-    "description": "An approval for server requests applies to this viewer only. Connections and Advanced are controls."
+  "templates.agentPermission.clipboardScope": {
+    "message": "Always let this artifact read and write your clipboard?",
+    "description": "Shown before allowing the artifact to read and replace clipboard text."
+  },
+  "templates.agentPermission.downloadScope": {
+    "message": "Save files to your device without asking again?",
+    "description": "Shown before allowing repeated downloads from this artifact."
+  },
+  "templates.agentPermission.linksScope": {
+    "message": "Open links to any site in new tabs without asking again?",
+    "description": "Shown before allowing this artifact to open external links."
+  },
+  "templates.agentPermission.deviceScope": {
+    "message": "Let this artifact ask your browser for access in its own tab?",
+    "description": "The heading names the camera, microphone or location. The browser also controls access."
+  },
+  "templates.agentPermission.siteScope": {
+    "message": "Send data to this site and load content from it?",
+    "description": "The exact site is the heading of this permission request."
+  },
+  "templates.agentPermission.siteRelay": {
+    "message": "Allow server requests to this site? They can change or delete data.",
+    "description": "Any site already covers direct access. The owner has allowed server requests, so approval enables them for this site."
+  },
+  "templates.agentPermission.relayScope": {
+    "message": "Send requests to approved sites through Exhibit? They can change or delete data.",
+    "description": "Warning before the owner lets this artifact send server requests on their behalf."
   },
   "templates.agentPermission.shared": {
-    "message": "This permission applies to everyone who uses the shared artifact.",
+    "message": "Applies to everyone who uses this artifact.",
     "description": "Warns the owner that all viewers will see the new artifact permission. Browser device controls are still separate."
   },
+  "templates.agentPermission.ownAccount": {
+    "message": "Only for your account.",
+    "description": "Server requests and AI calls require separate consent for each viewer of a shared artifact."
+  },
   "templates.agentPermission.review": {
-    "message": "Use the owner controls to review this request. Continuing here makes no changes.",
+    "message": "Make any changes in Review access, then continue.",
     "description": "The person can open specialized settings or a separate approval dialog. Continuing alone grants nothing."
   },
   "templates.agentPermission.changed": {
-    "message": "The artifact or its access changed. Continue without granting permission.",
+    "message": "Access or content changed. Continue without granting access.",
     "description": "An obsolete request can be dismissed, with no permission change."
   },
   "templates.agentPermission.alreadyAllowed": {
-    "message": "This artifact already has permission.",
+    "message": "Already allowed.",
     "description": "Another page approved this permission while a Modify request was open."
   },
   "templates.agentPermission.saved": {
-    "message": "Your decision was saved. Continue to send the result to the agent.",
+    "message": "Decision saved. Continue to notify the agent.",
     "description": "A permission change succeeded but the agent has not received its result. Continuing never repeats the decision."
   },
   "templates.agentPermission.declined": {
-    "message": "Declined. No access granted.",
+    "message": "Declined",
     "description": "A permission request was declined in the Modify conversation."
   },
   "templates.agentPermission.withdrawn": {
@@ -492,7 +512,7 @@
     "description": "The owner revoked a saved permission before Exhibit could deliver the approval to the agent."
   },
   "templates.agentPermission.continued": {
-    "message": "Continued without granting access here.",
+    "message": "Continued",
     "description": "Result of continuing past a handoff to separate owner controls. Those controls can change access independently."
   },
   "templates.agentPermission.stoppedAfterSave": {
@@ -500,8 +520,140 @@
     "description": "Stopping an agent request after a permission was saved did not undo the decision. The owner may have since changed the permission elsewhere."
   },
   "templates.agentPermission.cancelled": {
-    "message": "Permission request cancelled.",
+    "message": "Cancelled",
     "description": "In Modify the conversation stopped, or an unanswered permission request expired."
+  },
+  "templates.agentPermission.suggestion": {
+    "message": "From the agent · Version {version}",
+    "description": "Labels the agent’s explanation, separate from Exhibit’s permission terms. {version} is the checked artifact version."
+  },
+  "templates.agentPermission.change": {
+    "message": "Approval applies across devices. Change it in Edit → Permissions.",
+    "description": "Closing note in a help tip about granting persistent artifact access. Edit and Permissions are control names."
+  },
+  "templates.agentPermission.relay": {
+    "message": "This applies to your account. Change access in Connections → Advanced.",
+    "description": "An approval for server requests applies to this viewer only. Connections and Advanced are controls."
+  },
+  "templates.agentPermission.aboutClipboard": {
+    "message": "Clipboard access",
+    "description": "Accessible info button label and heading for help with reading and writing clipboard text."
+  },
+  "templates.agentPermission.clipboardHelp": {
+    "message": "The artifact can read text you copied in other apps and replace it with new text.",
+    "description": "Explanation beside a diagram of reading and writing clipboard text."
+  },
+  "templates.agentPermission.aboutDownloads": {
+    "message": "File downloads",
+    "description": "Accessible info button label and heading for help with saving files from the artifact."
+  },
+  "templates.agentPermission.downloadHelp": {
+    "message": "The artifact can save files to your device. It can’t read your other files.",
+    "description": "Explanation beside a diagram of saving files from the artifact."
+  },
+  "templates.agentPermission.aboutLinks": {
+    "message": "External links",
+    "description": "Accessible info button label and heading for help with external links."
+  },
+  "templates.agentPermission.linksHelp": {
+    "message": "A link opens a new tab. The artifact still needs separate access to load data from that site.",
+    "description": "Explanation beside a diagram of external links."
+  },
+  "templates.agentPermission.aboutDevice": {
+    "message": "Device access",
+    "description": "Accessible info button label and heading for help with camera, microphone or location access."
+  },
+  "templates.agentPermission.deviceHelp": {
+    "message": "Only a separate tab can use this feature. Your browser controls access on each device.",
+    "description": "Explanation beside a diagram of camera, microphone or location access."
+  },
+  "templates.agentPermission.aboutSite": {
+    "message": "Site access",
+    "description": "Accessible info button label and heading for help with one site."
+  },
+  "templates.agentPermission.siteHelp": {
+    "message": "This adds only the site shown. It doesn’t approve server requests.",
+    "description": "Explanation beside a diagram of one site."
+  },
+  "templates.agentPermission.aboutRelay": {
+    "message": "Server requests",
+    "description": "Accessible info button label and heading for help with server requests on approved sites."
+  },
+  "templates.agentPermission.relayHelp": {
+    "message": "Exhibit can contact only sites you explicitly approve, even when Any site is on.",
+    "description": "Explanation beside a diagram of server requests on approved sites."
+  },
+  "templates.agentPermission.aboutAI": {
+    "message": "AI access",
+    "description": "Accessible info button label and heading for help with AI calls and billing."
+  },
+  "templates.agentPermission.aiHelp": {
+    "message": "The AI provider processes data sent by the artifact. Other viewers decide and pay separately.",
+    "description": "Explanation beside a diagram of AI calls and billing."
+  },
+  "templates.agentPermission.aboutReview": {
+    "message": "About this request",
+    "description": "Accessible info button label and heading for help with opening separate owner controls."
+  },
+  "templates.agentPermission.reviewHelp": {
+    "message": "Continue returns to the conversation without granting access.",
+    "description": "Explanation beside a diagram of opening separate owner controls."
+  },
+  "templates.agentPermission.browser": {
+    "message": "Browser",
+    "description": "Short diagram label for the browser controlling access."
+  },
+  "templates.agentPermission.exhibit": {
+    "message": "Exhibit",
+    "description": "Short diagram label for the Exhibit server."
+  },
+  "templates.agentPermission.files": {
+    "message": "Files",
+    "description": "Short diagram label for downloaded files."
+  },
+  "templates.agentPermission.tab": {
+    "message": "New tab",
+    "description": "Short diagram label for the tab that opens an external link."
+  },
+  "templates.agentPermission.oneSite": {
+    "message": "This site",
+    "description": "Short diagram label for one named destination."
+  },
+  "templates.agentPermission.sites": {
+    "message": "Sites",
+    "description": "Short diagram label for only the sites the owner allowed."
+  },
+  "templates.agentPermission.provider": {
+    "message": "AI provider",
+    "description": "Short diagram label for the service that handles the AI request."
+  },
+  "templates.agentPermission.artifact": {
+    "message": "Artifact",
+    "description": "Short diagram label for the artifact asking for access."
+  },
+  "templates.agentPermission.siteEligible": {
+    "message": "Add this site for server requests? They stay off for you until you allow them.",
+    "description": "Any site already covers direct access. This site becomes eligible, but the owner has yet to allow server requests."
+  },
+  "templates.agentPermission.siteBoth": {
+    "message": "Send data to this site and load content from it? Server requests can also change or delete data there.",
+    "description": "Approving an exact site enables direct access and the owner’s existing server permission for this destination."
+  },
+  "templates.agentPermission.siteRelayHelp": {
+    "message": "The artifact can contact this site directly. You’ve allowed server requests, so Exhibit can contact it too.",
+    "description": "The owner has separately approved server requests. Adding a site makes them possible at that destination."
+  },
+  "templates.agentPermission.ownSharedData": {
+    "message": "Only for your account. Others can see saved results.",
+    "description": "The current viewer alone grants access. Other people using the artifact may see the results because it shares saved data."
+  },
+  "templates.agentPermission.share": {
+    "message": "Make any changes in Share, then continue.",
+    "description": "Share opens the owner controls. Continue alone never changes sharing."
+  },
+  "templates.agentPermission.sharedSite": {
+    "message": "Site access is shared. Each person controls their own server requests.",
+    "description": "Approving a site adds it for the entire artifact. Each viewer’s own consent still governs requests through Exhibit."
   },
   "templates.agentAPIConnector.heading": {
     "message": "Review API connection",

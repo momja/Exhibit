@@ -184,6 +184,36 @@ func TestPiPermissionDecision(t *testing.T) {
 	require.NotContains(t, kept.SessionFile, answer["review"])
 }
 
+func TestPiPermissionSiteRechecksServerAccess(t *testing.T) {
+	h := newPiHarness(t)
+	ctx, ro := t.Context(), h.router
+	ro.cfg.Relay.Enabled = true
+	const site = "https://recipes.example.com"
+	id := createArtifact(t, ro, map[string]any{"title": "Recipe book", "body": "<h1>Recipes</h1>"})
+	turn := requestPermission(t, h, id, startSessionFor(t, ro, id), "Look up recipes by ingredient.")
+	// The same site approval acquires a second consequence when the owner
+	// enables server requests in another tab.
+	first := turn.decision(t, "allow")
+	require.NotContains(t, turn.card(t), "change or delete data")
+	db := ro.cfg.Store.(*store.SQLiteStore)
+	require.NoError(t, db.SetRelayGrant(ctx, defaultOwnerID, id, store.RelayGrant{Allowed: true}))
+	require.Contains(t, turn.card(t), "change or delete data")
+	second := turn.decision(t, "allow")
+	require.NotEqual(t, first["review"], second["review"])
+	require.Equal(t, http.StatusConflict, doJSON(t, ro, http.MethodPost, turn.path, first).Code)
+
+	// Destination policy is outside the database revision but still affects
+	// the disclosure. Changing it requires a fresh decision too.
+	ro.cfg.Relay.OperatorDenyOrigins = []string{site}
+	require.NotContains(t, turn.card(t), "change or delete data")
+	require.Equal(t, http.StatusConflict, doJSON(t, ro, http.MethodPost, turn.path, second).Code)
+	a, err := db.GetArtifact(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Empty(t, a.NetworkAllowlist)
+	require.Equal(t, http.StatusNoContent, doJSON(t, ro, http.MethodPost, turn.path, turn.decision(t, "decline")).Code)
+	turn.settle(t)
+}
+
 func TestPiPermissionRechecksOwnerRevisionAndSource(t *testing.T) {
 	h := newPiHarness(t)
 	ro := h.router
@@ -193,7 +223,7 @@ func TestPiPermissionRechecksOwnerRevisionAndSource(t *testing.T) {
 	turn := requestPermission(t, h, id, session, "Look up recipes by ingredient.")
 	const site = "https://recipes.example.com"
 	card := turn.card(t)
-	require.Contains(t, card, site)
+	require.Contains(t, strings.ReplaceAll(card, "<wbr>", ""), site)
 	answer := turn.decision(t, "allow")
 	require.NotEmpty(t, answer["review"])
 	for _, tc := range []struct {

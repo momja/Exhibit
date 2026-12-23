@@ -101,3 +101,8 @@ ph-caret-left
 ph-caret-up
 ph-sun
 ph-moon
+
+# Modify permission diagrams
+ph-app-window
+ph-browser
+ph-file-arrow-down

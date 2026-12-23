@@ -191,6 +191,7 @@ export function createTranscript({ messages }) {
     sealAssistant();
     const row = append('tool', label + '…');
     row.node.dataset.toolCallId = ev.toolCallId;
+    if (ev.toolName === 'get_permissions') row.node.dataset.permissionCheck = '';
     toolRows.set(ev.toolCallId, { ...row, label, done: false });
   }
 

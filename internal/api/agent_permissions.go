@@ -168,6 +168,12 @@ func (ro *Router) permissionSitePage(ctx context.Context, s *agent.Session, v *p
 	return nil
 }
 
+// The same destination rule governs the inventory and the owner's disclosure
+// before adding a new site. Viewer consent is checked separately.
+func (ro *Router) supportsRelaySite(site string, report permissionReport) bool {
+	return report.RelayEnabled && strings.HasPrefix(site, "https://") && !ro.relaySiteUnavailable(site)
+}
+
 func (ro *Router) permissionSite(site, decision string, report permissionReport) permissionSite {
 	if decision == "" {
 		decision = "undecided"
@@ -176,7 +182,7 @@ func (ro *Router) permissionSite(site, decision string, report permissionReport)
 	// approved HTTPS origin, viewer consent and the runtime egress checks.
 	allowed := decision == store.DecisionAllow
 	return permissionSite{Origin: site, Decision: decision, Direct: report.NetworkUnrestricted || allowed,
-		RelayEligible: allowed && report.RelayEnabled && strings.HasPrefix(site, "https://") && !ro.relaySiteUnavailable(site)}
+		RelayEligible: allowed && ro.supportsRelaySite(site, report)}
 }
 
 // Manifest reads may involve remote blob storage. Only inventory and the
@@ -296,7 +302,7 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 		// Under Any site, only an explicit relay destination may remain.
 		status := report.Permissions["site"].Status
 		if a.NetworkUnrestricted && (status == "ask" || status == "review") &&
-			(!report.RelayEnabled || !strings.HasPrefix(site, "https://") || ro.relaySiteUnavailable(site)) {
+			!ro.supportsRelaySite(site, report) {
 			report.Permissions["site"] = permissionDecision{Status: "covered"}
 		}
 	}
