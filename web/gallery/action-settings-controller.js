@@ -111,19 +111,21 @@ export default class extends Controller {
   // abort it, release the freeze and offer Retry, instead of holding
   // the page until the request eventually gives up.
   armRefreshTimer() {
-    this.disarmRefreshTimer();
+    this.disarmRefreshTimer(true);
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
-      try { this.refreshAbort?.(); } catch { /* the timeout path below still applies */ }
+      const abort = this.refreshAbort;
+      this.refreshAbort = null;
+      try { abort?.(); } catch { /* the timeout path below still applies */ }
       endPolicyRefresh();
       this.onRefreshFailed();
     }, 10000);
   }
 
-  disarmRefreshTimer() {
+  disarmRefreshTimer(keepAbort = false) {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
-    this.refreshAbort = null;
+    if (!keepAbort) this.refreshAbort = null;
   }
 
   clearUnsavedEditsNotice() {

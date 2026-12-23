@@ -614,7 +614,10 @@ async function reconcileUnknownSave({ forDiscard = false } = {}) {
     const eq = (a, b) => sameFieldValue(field.draftKey, a, b);
     const outcome = reconcileUnknown({ base: field.base, submitted: field.submitted, server }, eq);
     if (outcome === 'landed') {
-      anyLanded = true;
+      // An untouched field trivially "lands" (base == submitted ==
+      // server): only a changed field landing counts as the lost
+      // write having taken effect.
+      if (!eq(field.base, field.submitted)) anyLanded = true;
       if (forDiscard) adopt(field.draftKey, field.submitted);
     } else if (outcome === 'conflict' && !eq(field.base, field.submitted)) {
       if (!conflict) conflict = { area: field.area, draftKey: field.draftKey };

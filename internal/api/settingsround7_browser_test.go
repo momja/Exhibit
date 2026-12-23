@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -195,6 +196,44 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		require.True(t, page.evalBool(`!!document.querySelector('[data-unsaved-changes-target="showIssue"]:not([hidden])')`), "the report waits behind Show, not over the typist")
 		require.NoError(t, chromedp.Do(tab, chromedp.Sleep(350*time.Millisecond)))
 		require.Equal(t, 1, writeCount(page, "/api/artifacts/", "PATCH"))
+	})
+
+	t.Run("Actions Retry by script click while typing in Title", func(t *testing.T) {
+		for _, width := range []int{320, 1280} {
+			t.Run(fmt.Sprint(width), func(t *testing.T) {
+				r, _ := newScopedTestRouter(t)
+				id := hostedTracker(t, r)
+				tab, appURL := round4Tab(t, r)
+				page := round4Page{t, tab}
+				height := 640
+				if width == 1280 {
+					height = 800
+				}
+				require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(int64(width), int64(height)), chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#actions-panel")))
+				page.wait(`!!document.querySelector('#actions-panel input[name="modify"]')`)
+				page.eval(`document.querySelector('#actions-panel input[name="modify"]').click()`)
+				// An ordinary refresh failure (no approval confirmation in
+				// flight): a title save whose policy refresh answers 503.
+				installGate(page, "edit-actions", "GET", "hold503")
+				page.eval(`(() => { const t = document.getElementById('title'); t.value = 'Refresh me'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+				require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
+				page.wait(`window.__gated === true`)
+				page.eval(`window.__releaseGate()`)
+				page.wait(`!document.querySelector('[data-action-settings-target="retry"]').hidden`)
+				wantSection := "actions-panel"
+				if width == 320 {
+					goIndex(page)
+					wantSection = ""
+				}
+				focusTitle(page)
+				page.eval(`window.__gateSub = '__never__'`)
+				// Safari shape: the tap starts the re-read but focus never leaves
+				// the field being typed in. Completion must not take it.
+				page.eval(`document.querySelector('[data-action-settings-target="retry"]').click()`)
+				page.wait(`document.querySelector('[data-action-settings-target="retry"]').hidden && document.querySelector('#actions-panel input[name="modify"]').checked`)
+				finishTyping(t, page, wantSection)
+			})
+		}
 	})
 
 	t.Run("network review arrival", func(t *testing.T) {
