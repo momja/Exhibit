@@ -54,9 +54,9 @@ export default class UnsavedChangesController extends Controller {
     this.saveMessageTextTarget.textContent = !saving && shown ? shown : '';
     this.saveMessageTarget.hidden = saving || !shown;
     // A freeze's running message is progress, not a warning: the busy
-    // hourglass replaces the warning triangle while it speaks.
+    // timer replaces the warning triangle while it speaks.
     const icon = this.saveMessageTarget.querySelector('i');
-    if (icon) { icon.classList.toggle('ph-warning', !frozen); icon.classList.toggle('ph-hourglass', !!frozen); }
+    if (icon) { icon.classList.toggle('ph-warning', !frozen); icon.classList.toggle('ph-timer', !!frozen); }
     this.measureSaveMessage();
   }
 
