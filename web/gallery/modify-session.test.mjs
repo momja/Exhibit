@@ -796,9 +796,18 @@ test('closing the page releases the session and stops reconnecting', async () =>
 
 // --- private saved data (Exh-uf6a) ------------------------------------------
 
-// What modify-privacy.js gives the session: what the person means a message
-// to run under, and the two ways it hears what the server holds the
-// conversation to.
+test('an unavailable preview is not shown as a successful check', async () => {
+  const h = await harness();
+  await h.session.submit(draft('check my preview'));
+  h.echo('check my preview');
+  h.emit({ type: 'tool_execution_start', toolCallId: 'read', toolName: 'get_diagnostics', args: {} });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'read', isError: false,
+    result: { details: { exhibit: 'diagnostics_unavailable' } } });
+  assert.equal(h.messages().at(-1).textContent, 'Couldn’t reach the live preview');
+  assert.equal(h.messages().at(-1).classList.contains('is-done'), false);
+  h.dispose();
+});
+
 test('only the page with a matching active turn answers a preview query, with privacy checked again after reading', async () => {
   const pending = deferred();
   const privacy = privacyStub(false);
@@ -859,6 +868,9 @@ test('a tab whose identical prompt was refused does not send its own preview', a
   h.dispose();
 });
 
+// What modify-privacy.js gives the session: what the person means a message
+// to run under, and the two ways it hears what the server holds the
+// conversation to.
 function privacyStub(intended) {
   const calls = [];
   const stub = {

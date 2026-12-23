@@ -140,8 +140,9 @@ type Manager struct {
 	sessions       map[string]*Session
 	processOwners  map[int64]int
 	processCount   int
-	starting       map[string]bool // conversation identities reserved before loading history
-	startingThemes map[string]bool // artifacts whose theme update is starting
+	starting       map[string]bool   // conversation identities reserved before loading history
+	startingThemes map[string]bool   // artifacts whose theme update is starting
+	previewPeriods map[string]string // continuity of the artifact's privacy default
 }
 
 // New materializes the extension and its relative imports
@@ -755,6 +756,7 @@ func (m *Manager) reserveProcess(ctx context.Context, ownerID int64) (func(), er
 // whose owner just changed its saved-data default (Exh-uf6a).
 func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, artifactDefault func() (bool, error)) {
 	m.mu.Lock()
+	delete(m.previewPeriods, artifactID)
 	var affected []*Session
 	for _, s := range m.sessions {
 		if s.OwnerID == ownerID && s.ArtifactID() == artifactID {

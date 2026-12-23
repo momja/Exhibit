@@ -8,6 +8,24 @@ import (
 	"github.com/google/uuid"
 )
 
+// PreviewPeriod lets an owner page recognize an uninterrupted privacy
+// setting before a conversation exists. A change in another tab invalidates
+// the marker even when the default changes back. Losing a marker on restart
+// or eviction simply discards the older errors. No reports are cached here.
+func (m *Manager) PreviewPeriod(artifactID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if period := m.previewPeriods[artifactID]; period != "" {
+		return period
+	}
+	if m.previewPeriods == nil || len(m.previewPeriods) >= 4096 {
+		m.previewPeriods = make(map[string]string)
+	}
+	period := uuid.NewString()
+	m.previewPeriods[artifactID] = period
+	return period
+}
+
 // PreviewDiagnostics is a snapshot of the document the person is using.
 // Only fixed categories and bounded numbers cross the frame boundary.
 // Error text, stack traces and URLs can all contain private values.

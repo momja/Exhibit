@@ -780,10 +780,11 @@ Each session spawns a [Pi](https://github.com/badlogic/pi-mono) sidecar
 (`pi --mode rpc`) whose only tools call back into this API, so agent output
 enters the library through the same ingest path (scan + explicit allowlist
 approval) as everything else. The sidecar authenticates with a **per-session
-credential scoped to one artifact**, not the service token: it may
-`POST /api/artifacts` until it binds, then `GET`/`PATCH` that artifact and
-`GET`/`PUT`/`DELETE` its `state` and `widget` sub-resources — one entry per
-tool it has — and every other route answers 403. Its owner comes from the
+credential scoped to one artifact**. It may `POST /api/artifacts` until
+it binds, then `GET`/`PATCH` that artifact and access the specific
+sub-resources its tools need. Only a browser Modify process may read
+`agent-diagnostics`, and only with Private off. See the
+[agent route policy](security.md#51-pi-a-per-session-credential-scoped-to-one-artifact) for scope. Its owner comes from the
 same credential, so the owner-scoped store calls bound it to one tenant on top
 of that. `snippets` entries are element descriptors
 captured inside the artifact — untrusted text the model reads as the result of
@@ -848,8 +849,10 @@ Only the owner page driving the turn answers. It sends
 the pending `request_id` and a nullable `preview`. A snapshot contains
 `version`, `width`, `height`, optional `truncated` and up to 20 `events`.
 Each event has a fixed `kind` and `detail`, `count`, `age_ms` and optional
-positive `line` and `column`. A valid answer returns 204. A late or duplicate
-answer returns 404.
+`line` and `column` (zero means unknown). A valid answer returns 204. A late
+or duplicate answer returns 404. The opaque `preview_period` on a browser
+Modify session start lets the page check whether the artifact privacy
+default has changed since that page was drawn.
 
 ## Artifact AI (experimental, Exh-zue3)
 

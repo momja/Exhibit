@@ -1389,14 +1389,15 @@ download bridge is UX and the sandbox is the wall (§4).
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/state` | only the session's own artifact |
   | `GET` / `PUT` / `DELETE /api/artifacts/{id}/widget` | only the session's own artifact |
   | `GET /api/artifacts/{id}/assets` | metadata for the session's own artifact |
+  | `GET /api/artifacts/{id}/agent-diagnostics` | only the live browser Modify process for this artifact, with Private off |
   | `GET` / `POST /api/artifacts/{id}/actions` | the app must approve Modify to execute an agent action |
 
   Background widget credentials have a separate allowlist. They can inspect
   their own scope, read the bound artifact, state, widget and asset metadata,
   and save the widget with `PUT`. They cannot use the action routes, even when
   the owner has approved Modify. Hosted agents cannot write raw saved data.
-  When the owner keeps the artifact's saved data private, the state and action
-  rows are refused to every agent credential (§5.7).
+  When the owner keeps the artifact's saved data private, the state, action
+  and preview diagnostics routes are refused to every agent credential (§5.7).
 
   The sub-resources support the state and widget tools and source reads
   (av-lvi1, av-fafu, av-20fk) — one allowlist entry per shipped tool, named
@@ -1778,7 +1779,11 @@ process stream ID. The frame gets only the public artifact ID and a reply
 port. The host rebuilds the report from enumerated categories and numbers.
 The API accepts only that bounded shape and rechecks privacy before returning
 it. A change cancels the outstanding read, and the page excludes failures
-recorded before sharing resumed. As with other artifact output, the model
+recorded before sharing resumed. To include startup failures the owner page
+must first match its privacy marker with the one returned at session start.
+Changing the default invalidates that marker even when no session is running.
+A restart or eviction from the bounded in-memory map also discards that
+earlier history. As with other artifact output, the model
 must treat even permitted reports as untrusted data.
 
 Neither control is reachable by an agent:

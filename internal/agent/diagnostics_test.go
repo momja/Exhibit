@@ -3,11 +3,38 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestPreviewPeriodExpiresOnDefaultChange(t *testing.T) {
+	var m Manager
+	period := m.PreviewPeriod("a")
+	require.NotEmpty(t, period)
+	m.ArtifactStatePrivateChanged(1, "b", nil)
+	require.Equal(t, period, m.PreviewPeriod("a"))
+	m.ArtifactStatePrivateChanged(1, "a", nil)
+	require.NotEqual(t, period, m.PreviewPeriod("a"))
+	var restarted Manager
+	require.NotEqual(t, m.PreviewPeriod("a"), restarted.PreviewPeriod("a"))
+}
+
+// The gallery tests use the same fixture to check the browser's projection.
+func TestPreviewDiagnosticsCategories(t *testing.T) {
+	data, err := os.ReadFile("testdata/preview-diagnostics.json")
+	require.NoError(t, err)
+	var categories map[string][]string
+	require.NoError(t, json.Unmarshal(data, &categories))
+	for kind, details := range categories {
+		for _, detail := range details {
+			event := PreviewDiagnostic{Kind: kind, Detail: detail, Count: 1}
+			require.True(t, event.validCategory(), "%s / %s", kind, detail)
+		}
+	}
+}
 
 func TestDiagnosticsReadLifetime(t *testing.T) {
 	for _, how := range []string{"cancel", "stop", "default changed", "process exit"} {

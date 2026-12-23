@@ -196,6 +196,11 @@ export function createTranscript({ messages }) {
     const row = toolRows.get(ev.toolCallId);
     if (!row || row.done) return;
     row.done = true;
+    if (ev.result?.details?.exhibit === 'diagnostics_unavailable') {
+      row.content.textContent = msg('modify.conversation.diagnosticsUnavailable');
+      anchor = row.id;
+      return;
+    }
     row.node.classList.add(ev.isError ? 'is-failed' : 'is-done');
     row.content.textContent = row.label;
     anchor = row.id;

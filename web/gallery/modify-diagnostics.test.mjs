@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { diagnosticsTime, readPreviewDiagnostics } from './modify-diagnostics.js';
 
@@ -28,9 +29,7 @@ test('only public routing goes to the frame and only fixed categories and number
     { at, kind: 'resource', detail: 'script', url: secret, line: -23, column: secret },
     { at, kind: 'unhandledrejection', detail: secret, stack: secret },
     { at, kind: 'policy', detail: 'connect-src', source: secret },
-    { at, kind: 'resource', detail: secret },
-    { at, kind: secret, detail: secret },
-    { at: Number.MAX_SAFE_INTEGER, kind: 'error', detail: 'Error' }
+    { at, kind: 'resource', detail: secret }
   ] });
   const { channel, preview: report } = await readPreviewDiagnostics(frame, 'art', at - 1);
   assert.deepEqual(frame.sent, { message: { __avDiagnostics: true, artifactId: 'art' }, target: '*' });
@@ -43,6 +42,15 @@ test('only public routing goes to the frame and only fixed categories and number
     ['resource', 'other', 0, 0, 1]
   ]);
   assert.ok(report.events.every(e => e.age_ms >= 100));
+});
+
+test('the host preserves each category in the shared API contract', async () => {
+  const contract = new URL('../../internal/agent/testdata/preview-diagnostics.json', import.meta.url);
+  for (const [kind, details] of Object.entries(JSON.parse(readFileSync(contract, 'utf8')))) {
+    const events = details.map(detail => ({ at: diagnosticsTime(), kind, detail }));
+    const { preview: report } = await readPreviewDiagnostics(preview({ events }), 'art', 0);
+    assert.deepEqual(report.events.map(e => e.detail), details);
+  }
 });
 
 test('the frame cannot send more than the last 20 failures', async () => {
@@ -59,7 +67,9 @@ test('a replaced document, invalid report or different viewer is never reported 
     null, preview({ events: [] }, f => { f.isConnected = false; }),
     preview({ events: [] }, f => { f.dataset.artifactChannel = 'another'; }),
     preview({ events: [] }, f => f.dispatchEvent(new Event('load'))),
-    preview({ events: [], channel: 'other' }), preview({ events: null }), preview({ events: [], version: 0 })
+    preview({ events: [], channel: 'other' }), preview({ events: null }), preview({ events: [], version: 0 }),
+    preview({ events: [null] }), preview({ events: [{ at: 12, kind: 'unknown' }] }),
+    preview({ events: [{ at: Number.MAX_SAFE_INTEGER, kind: 'error', detail: 'Error' }] })
   ]) {
     const result = await readPreviewDiagnostics(frame, 'art', 0);
     assert.equal(result?.preview ?? null, null);

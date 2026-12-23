@@ -33,10 +33,12 @@ function snapshot(frame, data, since) {
   const now = diagnosticsTime();
   const events = [];
   for (const event of data.events.slice(-20)) {
-    if (!Number.isSafeInteger(event?.at) || event.at <= since || event.at > now) continue;
+    if (!Number.isSafeInteger(event?.at) || event.at <= 0) return null;
+    if (event.at <= since) continue;
+    if (event.at > now) return null;
     const { kind } = event;
     const detail = category(kind, event.detail);
-    if (!detail) continue;
+    if (!detail) return null;
     const line = coordinate(event.line);
     const column = coordinate(event.column);
     const age = Math.min(0xffffffff, now - event.at);

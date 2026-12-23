@@ -16,29 +16,36 @@ func (ro *Router) agentDiagnostics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialCannotAccessRoute"))
 		return
 	}
-	snapshot, requestedAt := s.RequestDiagnostics(r.Context())
-	// A tab can take seconds to answer. Check ownership and privacy again,
-	// and discard a reply that crossed a change in either direction.
-	a, err := ro.cfg.Store.GetArtifact(r.Context(), s.OwnerID, s.ArtifactID())
-	if err != nil {
-		serverError(w, r, "read preview version and privacy", err)
+	snapshot, requestedRevision := s.RequestDiagnostics(r.Context())
+	if r.Context().Err() != nil {
 		return
 	}
-	if a == nil {
+	// A tab can take seconds to answer. Check ownership and privacy again,
+	// and discard a reply that crossed a change in either direction.
+	head, err := ro.cfg.Store.HeadVersionSeq(r.Context(), s.OwnerID, s.ArtifactID())
+	if err != nil {
+		serverError(w, r, "read preview version", err)
+		return
+	}
+	if head == 0 {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.artifactNotFound"))
 		return
 	}
-	private, revision, _ := s.StatePrivate(func() (bool, error) { return a.AgentStatePrivate, nil })
+	private, revision, err := ro.sessionPrivacy(r.Context(), s)
+	if err != nil {
+		serverError(w, r, "read agent saved-data privacy", err)
+		return
+	}
 	if private {
 		writeAgentStatePrivate(w, r)
 		return
 	}
-	if snapshot == nil || revision != requestedAt {
+	if snapshot == nil || revision != requestedRevision {
 		writeJSON(w, http.StatusOK, map[string]bool{"available": false})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"available": true, "current": a.VersionSeq == snapshot.Version, "preview": snapshot,
+		"available": true, "current": head == snapshot.Version, "preview": snapshot,
 	})
 }
 

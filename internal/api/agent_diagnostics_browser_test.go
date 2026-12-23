@@ -8,6 +8,8 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/momja/Exhibit/internal/chromium"
+	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -114,4 +116,57 @@ if (saved) {
 	answered("The preview reported no recent errors.")
 	b.check(`diagnosticPosts.length === 2 && JSON.parse(diagnosticPosts[1]).preview.events.length === 0`)
 	require.NotContains(t, strings.Join(h.llm.messagesInRole("tool"), ""), privateSecret)
+}
+
+// Use can outlive several changes to the default before there is a Pi
+// session to hear about them. Keep the first tab and its original frame
+// alive while a second tab changes the setting in both directions.
+func TestDiagnosticsBeforeFirstModifyBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	const body = `<!doctype html><html><title>Budget</title><script>
+addEventListener('message', ({data}) => {
+  if (data === 'calculate') {
+    parent.postMessage('calculated', '*');
+    throw new URIError('private error');
+  }
+});
+</script></head><body>Budget</body></html>`
+	id := createArtifact(t, ro, map[string]any{"title": "Budget", "body": body})
+	app := serveInferenceBrowser(t, ro, 0)
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	settings := modalBrowser{t, browserTab(t, browser)}
+	page := modalBrowser{t, browserTab(t, browser)}
+	url := app.URL + "/artifacts/" + id
+	settings.run(chromedp.Navigate(url + "/edit"))
+	page.run(chromedp.Navigate(url))
+	page.wait(`!!document.querySelector('#modify-mode[data-intent="use"][data-private="false"]')`)
+	change := func(private bool) {
+		t.Helper()
+		status, err := chromedp.Run(settings.ctx, chromedp.Evaluate[int](`fetch('/api/artifacts/`+id+`', {
+			method:'PATCH', headers:{'Content-Type':'application/json'},
+			body: JSON.stringify({agent_state_private: `+strconv.FormatBool(private)+`})
+		}).then(r => r.status)`, chromedp.EvalAwaitPromise))
+		require.NoError(t, err)
+		require.Equal(t, 200, status)
+	}
+	change(true)
+	page.eval(`window.calculated = false;
+		window.addEventListener('message', e => { if (e.data === 'calculated') window.calculated = true; });
+		document.querySelector('#live-artifact-frame').contentWindow.postMessage('calculate', '*')`)
+	page.wait(`window.calculated`)
+	change(false)
+	page.run(chromedp.Click(chromedp.CSS("#modify-enter")))
+	page.wait(`document.querySelector('#modify-mode').dataset.intent === 'modify'`)
+	page.run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Check preview diagnostics"),
+		chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`new URLSearchParams(location.search).has('saved_session')`)
+	session, err := chromedp.Run(page.ctx, chromedp.Evaluate[string](`new URLSearchParams(location.search).get('saved_session')`))
+	require.NoError(t, err)
+	defer closeAndWait(t, ro, session)
+	require.Eventually(t, func() bool {
+		tools := h.llm.messagesInRole("tool")
+		return len(tools) > 0 && strings.Contains(tools[len(tools)-1], `"events":[]`)
+	}, 20*time.Second, 50*time.Millisecond, "the first read excludes failures from the earlier private interval")
 }

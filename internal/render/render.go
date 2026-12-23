@@ -3051,8 +3051,8 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 }
 
 // prependToHead inserts markup as the first thing inside the document's
-// <head>: just past its start tag, attributes and all, when there is one, else
-// before </head>, else at the very top of the document.
+// <head>. When its start tag is omitted, stay ahead of the first script
+// in the implicit head, falling back to </head> or the start of the document.
 func prependToHead(body, markup string) string {
 	if at, ok := headContentStart(body); ok {
 		return body[:at] + "\n" + markup + body[at:]
@@ -3068,8 +3068,8 @@ func prependToHead(body, markup string) string {
 	return markup + "\n" + body
 }
 
-// headContentStart returns the offset just past the document's <head> start
-// tag. It reads the document with a real tokenizer, so <head lang="en"> is a
+// headContentStart returns the insertion point in an explicit or implicit
+// head. It reads the document with a real tokenizer, so <head lang="en"> is a
 // head, a quoted ">" in an attribute does not end the tag early, and a <head>
 // inside a comment, or a <header>, is not one. A head start tag after the body
 // has begun is ignored by browsers, and so is ignored here.
@@ -3088,6 +3088,8 @@ func headContentStart(body string) (int, bool) {
 		switch name, _ := z.TagName(); string(name) {
 		case "head":
 			return offset, true
+		case "script":
+			return offset - len(z.Raw()), true
 		case "body":
 			return 0, false
 		}

@@ -599,6 +599,10 @@
     "message": "Checking preview errors",
     "description": "Status in live Modify chat while the agent checks the open artifact for recent errors."
   },
+  "modify.conversation.diagnosticsUnavailable": {
+    "message": "Couldn’t reach the live preview",
+    "description": "Neutral status in Modify when the agent received no error report because the live preview could not answer."
+  },
   "modify.conversation.diagnosticsPrivate": {
     "message": "Private mode kept the agent from reading preview errors.",
     "description": "Notice in Modify chat after the agent tried to read the artifact's preview diagnostics while Private was on."

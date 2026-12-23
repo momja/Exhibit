@@ -49,10 +49,11 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   const about = find('modify-private-about');
   const dialog = find('modify-private-dialog');
   const artifactDefault = root?.dataset?.modifyPrivate === 'true';
+  let previewPeriod = root?.dataset?.previewPeriod;
   let enabled = artifactDefault;
   // Include startup errors on the first ordinary visit. After a private,
   // uncertain or different conversation, only later failures can be shared.
-  let diagnosticsStart = artifactDefault ? null : 0;
+  let diagnosticsStart = artifactDefault || !previewPeriod ? null : 0;
   let revision = -1;
   let busy = false;
   let held = false;
@@ -122,7 +123,14 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     }
   }
 
-  function show(value, at) {
+  function show(value, at, period) {
+    // A page can be open in Use long before it starts Modify. A session
+    // revision alone cannot reveal changes in another tab during that time.
+    if (period && period !== previewPeriod) {
+      diagnosticsStart = null;
+      previewPeriod = period;
+    }
+    if (revision < 0 && !period) diagnosticsStart = null;
     if (doubted) {
       if (Number.isInteger(at)) revision = Math.max(revision, at);
       return false;

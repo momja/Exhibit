@@ -720,8 +720,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // What a start, a ticket, a refused prompt or the stream says the
   // conversation is held to. While a change's outcome is in doubt it may
   // predate that change, so it only shows the server can be reached: ask again.
-  function reportPrivacy({ private_state: value, privacy_revision: at }) {
-    if (privacy?.show(value, at) === false) void resolvePrivacyDoubt();
+  function reportPrivacy({ private_state: value, privacy_revision: at, preview_period: period }) {
+    if (privacy?.show(value, at, period) === false) void resolvePrivacyDoubt();
   }
 
   // A press made while this asks leaves the question behind, and its own

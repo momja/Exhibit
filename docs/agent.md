@@ -685,7 +685,9 @@ that sent the current message for a snapshot. Only an owner’s live preview
 keeps a window of up to 20 recent script errors, unhandled promise rejections,
 failed resource loads and content policy violations. It starts before the
 artifact’s scripts, so a failure on first load can still be diagnosed.
-Closing or reloading the frame discards that window. There is no polling.
+Closing or reloading the frame discards that window. A page includes
+pre-conversation failures only when it can confirm that the privacy default
+was unchanged since it opened. There is no polling.
 
 The result names the preview version, whether it is current, the frame size,
 and failure categories with counts, ages and approximate inline source
