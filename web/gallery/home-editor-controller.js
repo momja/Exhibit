@@ -58,6 +58,7 @@ export default class extends Controller {
       // This page's own save changed the source under the widget: re-read
       // the widget once as part of that save (the shared session waits on
       // idle() before reporting), whether or not this section was ever
+      // opened and whether or not newer typing is sitting here.
 
       if (this.base && this.base.source_revision === document.getElementById('body')?.dataset.revision) return;
       this.scheduleReadback();
@@ -83,6 +84,7 @@ export default class extends Controller {
     // Opening the section to show a save error must not refresh it away:
     // the failed result sits beside Save, and a reload would replace it
     // with checking/preview status. The flag is set by every save that
+    // hands an outcome to the shared session and consumed here once.
 
     if (this.suppressNextOpen) { this.suppressNextOpen = false; return; }
     if (!this.busy) this.refresh();
@@ -121,6 +123,7 @@ export default class extends Controller {
     // An open comparison is outstanding work until the owner chooses,
     // and text matching the old base but not a lost save's submitted
     // body is still unsaved: the server may be holding the submitted
+    // body. Neither may read clean.
 
     return !!this.base && (!!this.newer || this.sourceTarget.value !== this.base.body ||
       this.confirmTarget.checked || this.recoveryWrites.isDirty('body', this.sourceTarget.value));
@@ -138,6 +141,7 @@ export default class extends Controller {
     // No widget and no draft yet: three choices until one is picked. From a
     // layout, only the picker, its preview and Save show (the JSON stays
     // closed); from Write JSON the editor leads. A saved widget, a draft
+    // carried over, or a conflict to resolve shows the preview-first editor.
 
     const mode = this.base?.body || this.newer ? 'editor'
       : this.mode === 'layout' || this.mode === 'json' || this.mode === 'choices' ? this.mode
@@ -276,6 +280,7 @@ export default class extends Controller {
   // timeoutMs bounds one read the caller cannot wait on forever
   // (the read-back after a source save, like Actions' policy
   // refresh): expiry aborts the fetch and surfaces as the same
+  // unreachable failure a dropped connection would.
 
   async request(path, options = {}, timeoutMs = 0) {
     const { signal, ...rest } = options;
@@ -325,6 +330,8 @@ export default class extends Controller {
   // Every operation reports on its own line, beside its own trigger:
   // load failures in the load notice, check failures by Check (with the
   // parser's detail by the editor for validation responses only), save
+  // failures by Save, generation failures in the generation group, and
+  // nothing is mirrored into another operation's status.
 
   reportError(error, kind) {
     if (this.validating) {
@@ -371,6 +378,8 @@ export default class extends Controller {
   // The plain reason a failed save reports, captured when it fails:
   // a validation refusal points at Definition JSON (with the server's
   // detail beside the editor), anything else surfaces the server's
+  // own reason, and a network failure the shared unreachable sentence
+  // (request() already rewrites fetch rejections to it).
 
   saveFailureFor(error) {
     const saveFocus = () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null });
@@ -546,6 +555,7 @@ export default class extends Controller {
     // Same path as load(): a draft present and the WIDGET revision or
     // body moved means someone else saved over us — compare, never
     // rebase the draft onto their widget. Only a source-only change
+    // keeps the draft and asks for the tick.
 
     const widgetMoved = !this.base || this.base.home_widget_revision !== current.home_widget_revision ||
       (this.base.body || '') !== (current.body || '');
@@ -686,6 +696,9 @@ export default class extends Controller {
     // What the draft still needs decides where keeping it lands:
     // text that differs from the server is edited in the definition
     // (open, editor showing — never the choices, which would hide
+    // both the draft and the tick the next Save asks for); text that
+    // already matches the server is missing only the confirmation,
+    // so the checkbox itself takes focus.
 
     const onlyConfirmation = this.sourceTarget.value === (this.newer.body || '');
     this.adopt(this.newer, true);
@@ -785,12 +798,14 @@ export default class extends Controller {
     // The shared header Save passes { shared: true }; this section's
     // own button passes its click event. Only the latter writes the
     // local line beside Save — the session composes the header report
+    // from the plain reason returned either way.
 
     const local = !origin?.shared;
     this.saveLocal = local;
     // Every refusal is an outcome the shared session can report and
     // focus; the same words also sit beside Save for the local button.
     // suppressNextOpen keeps the session's section-opening from
+    // refreshing the result away (see open()).
 
     const landOutcome = outcome => {
       const focused = outcome.focus();
@@ -900,6 +915,8 @@ export default class extends Controller {
     // Newer typing during the save is not a failure: the submitted
     // text saved, the newer text stays an unsaved draft, and Save
     // continues with the other sections instead of stopping. Focus
+    // recovery is for this section's own button only; under a shared
+    // save the session alone moves focus.
 
     if (local && this.dirty()) recoverFocus(this.sourceTarget, null, starter, this.saveStatusTarget);
     return true;
@@ -944,6 +961,7 @@ export default class extends Controller {
     // Pressed Check itself: its focus returns when the check settles. An
     // automatic check after a save carries the save's own starter (an
     // element) and has no right of its own to move focus; the Stimulus
+    // action passes its click event here instead, which is not one.
 
     const starterOverride = starterArg?.nodeType === 1 ? starterArg : undefined;
     if (!starterOverride && document.activeElement === this.previewTarget) this.focusAfterRun = this.previewTarget;
@@ -1039,6 +1057,7 @@ export default class extends Controller {
     // Stop has hidden itself and Generate holds its final enabled state:
     // put focus on the visible Generate trigger (the other copy may
     // sit inside the hidden choices) — but only if focus is not with
+    // a person typing somewhere else (Stop was the starter here).
 
     const buttons = [...this.element.querySelectorAll('[data-home-editor-target="generate"]')];
     const trigger = buttons.find(button => !button.hidden && button.getClientRects?.().length) || buttons.find(button => !button.hidden);

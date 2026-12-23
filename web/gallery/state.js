@@ -124,6 +124,11 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // An entry is one (key, value) row's working state.
   //   value  — the parsed JSON value, or the raw string when it wasn't JSON
   //   json   — how to serialize it back: JSON.stringify vs verbatim
+  //   saved  — the serialization the server holds, or null for a key added
+  //            here; Save writes only where the current serialization differs,
+  //            so an untouched value is a true no-op even if the stored text
+  //            was formatted differently.
+  //   deleted — pending row removal, applied by Save, forgotten by Cancel
 
   function parseEntry(key, raw) {
     let value, json = true;
@@ -133,6 +138,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
       // Not JSON — a plain string, which includes any legacy empty-string
       // tombstones left by the early removeItem that wrote "" instead of
       // deleting (av-ms3r, since fixed). They are indistinguishable from an
+      // intentional "" and are shown as what they are: an empty text value
+      // the user can delete.
 
       value = raw;
       json = false;
@@ -149,6 +156,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // The name of one edit, kept across resends of that same edit and
   // renewed only when the submitted value changes — the identity the
   // server honours for a retried write (Exh-3qkq, as in detail.js), so
+  // a resend after a lost answer is not taken for a conflict.
 
   let writeSequence = 0;
   function newWriteName() {
@@ -184,6 +192,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // Unsettled writes are owned by the recovery module: it decides each
   // entry's lost PUT/DELETE against one bounded read and installs what
   // the read confirms into raw/saved before the next write. Settling
+  // also renews the entry's write identity, so no old receipt proves
+  // a later value.
 
   const writes = createWriteRecovery({
     read: () => readState(10000),
@@ -204,6 +214,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // Until one read decides an unsettled write, the entry is unsaved
   // work whenever the screen differs from EITHER its base or its
   // submitted value: putting the old text back (or undoing a lost
+  // delete) is not Saved while the server may hold the write.
 
   function unknownUnsaved(entry) {
     return writes.isDirty(entry.key, entry.deleted ? null : serialize(entry));
@@ -248,6 +259,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // Decide each unsettled write against ONE bounded read through the
   // recovery module, then let the ordinary save loop judge what is
   // still to send against the bases that read establishes. No lost
+  // write is ever resent: its receipt cannot say what the server
+  // holds now.
 
   async function reconcileUnknownWrites() {
     if (!writes.hasOutstanding()) return false;
@@ -330,6 +343,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // Whether a status is the routine dirty notice is stated by its
   // setter, never guessed back from its wording: phone CSS keeps the
   // routine notice live-only so the dirty bar stays one row, while real
+  // messages (errors, results) stay visible on a row of their own.
 
   function setStatus(text, routine = false) {
     statusEl.textContent = text;
@@ -400,6 +414,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // --- controls ---------------------------------------------------------
   // assign(v) hands a new primitive value to whatever holds this position;
   // restructure() re-renders the row after a change to the *shape* of a value
+  // (an item added, a property removed), which is also what keeps the inferred
+  // form model in step with the value it describes.
 
   function buildControl(value, node, depth, assign, restructure, label) {
     switch (node.kind) {
@@ -494,6 +510,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // A record's stable identity is the record object itself, never its
   // caption: two records can share a title, and two sibling collections
   // can hold records with the same title. The caption is only the
+  // accessible name, disambiguated by position when it collides.
 
   const recordIds = new WeakMap();
   let recordSequence = 0;
@@ -738,6 +755,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
       // The protection message appears once: beside the rows while
       // this section shows, in the header while it is hidden.
       // Protection supersedes any failed or pending saved-data write's
+      // report, so that issue is withdrawn rather than left to resurface
+      // when this notice goes.
 
       clearSaveIssue('state-panel');
       setStatus(msg('state.protectedDraft'));
@@ -784,6 +803,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
       // The confirmed server value is the row. A draft protection
       // stranded is still shown — as read-only text labelled not
       // saved, so the owner can copy what they typed before
+      // discarding it — never dressed as the saved value.
 
       const draftStranded = strandedDraft && !entry.deleted &&
         (entry.saved === null || serialize(entry) !== entry.saved);
@@ -834,6 +854,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
       // A key added in this session was never written, so dropping it needs
       // no server round-trip and leaves nothing to undo on Save. One whose
       // save answer was lost may well be on the server, though: removing its
+      // row stages a deletion instead, and the next Save checks and deletes
+      // the key if it landed.
 
       if (entry.saved === null && !writes.has(entry.key)) entries = entries.filter(e => e !== entry);
       else entry.deleted = true;
@@ -908,6 +930,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // A save re-renders every row from the working copy; that must not
   // collapse the record being worked in or jump the scroll position
   // the person saved from. Capture both, restore both (the same
+  // open-state bookkeeping an in-row rebuild already does).
 
   function captureOpenView() {
     const open = new Map();
@@ -976,6 +999,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
     // The index row's value: a count a person can read without opening
     // the section. Blank until the first load says what is there —
     // except protection, which is known the moment it arrives, loaded
+    // or not.
 
     if (protectedData()) { updateSettingsRow('state-panel', { value: msg('settingsNav.protected') }); return; }
     if (!loaded) { updateSettingsRow('state-panel', { value: '' }); return; }
@@ -997,6 +1021,8 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // Both delegate to state-api.js, the one definition of these URLs shared
   // with the storage-bridge listener in detail.js. State keys
   // are arbitrary artifact-chosen text, so the key travels as a query value
+  // rather than a path segment — see that file for why a key of ".." made
+  // this URL delete the artifact (av-hh1o).
 
   function stateURL() {
     return window.ExhibitState.url(ID);
@@ -1048,6 +1074,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
       // Decide unanswered writes from earlier attempts against one
       // read first (see reconcileUnknownWrites), then judge what is
       // still to send against the bases that read establishes. A
+      // third value throws the conflict before anything is written.
 
       const settled = await reconcileUnknownWrites();
       const doomed = entries.filter(e => e.deleted && e.saved !== null);
@@ -1107,6 +1134,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
         // Protection arrived over this write: never the conflict it
         // displaced, and shown once — in the header under a shared
         // Save (the outcome below), beside the rows under this
+        // section's own button.
 
         const message = msg('state.protectedDraft');
         if (!shared) setStatus(message);
@@ -1168,6 +1196,9 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
     // Erase is guarded by what this page last confirmed, exactly as
     // a save is: first decide any unanswered write by one read
     // (which only reads, and only when something is uncertain),
+    // then check the erase against the confirmed entries. A value
+    // another writer added or changed since then meets a 409
+    // below — never a silent erase of work this page never saw.
 
     try { await reconcileUnknownWrites(); } catch (err) {
       setStatus(err?.conflict ? msg('state.conflictErase') : msg('state.eraseFailed'));
@@ -1258,6 +1289,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // State is cold data no other part of the edit page needs, so it is fetched
   // the first time this section shows rather than inlined with the page.
   // The settings navigation announces each showing; the dataset check
+  // covers arriving on a #state-panel deep link before this script ran.
 
   document.body.addEventListener('exhibit:section-shown', event => {
     if (event.detail?.id === 'state-panel' && !loaded) loadState();

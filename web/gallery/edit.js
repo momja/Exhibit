@@ -190,7 +190,7 @@ netModeSelect.addEventListener('change', function(e) {
     return;
   }
   if (networkUnrestricted) return;
-// Hold the visible answer until the dialog says yes.
+  // Hold the visible answer until the dialog says yes.
   renderNetworkMode();
   netModeModal.show(netModeSelect);
 });
@@ -213,7 +213,7 @@ originLists.addEventListener('click', function(e) {
   const btn = e.target.closest('button[data-action]');
   if (!btn) return;
   const origin = btn.closest('.allowlist-row').dataset.origin;
-// Remember where focus belonged across the re-render swap.
+  // Remember where focus belonged across the re-render swap.
   if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove' || btn.dataset.action === 'forget') {
     const peers = [...document.querySelectorAll(`[data-action="${btn.dataset.action}"]`)];
     pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action, starter: btn };
@@ -229,7 +229,7 @@ originLists.addEventListener('click', function(e) {
 document.addEventListener('htmx:after:swap', function(e) {
   if (!pendingOriginFocus || !e.target.closest?.('#security-panel')) return;
   const peers = [...document.querySelectorAll(`[data-action="${pendingOriginFocus.kind}"]`)];
-// Act only once the clicked origin is gone from its peer list.
+  // Act only once the clicked origin is gone from its peer list.
   if (peers.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
   const next = peers[pendingOriginFocus.index] || peers[pendingOriginFocus.index - 1];
   const kind = pendingOriginFocus.kind;
@@ -288,7 +288,7 @@ function renderSecurityPanel() {
 
   let value;
   let attention = false;
-// Unrestricted beats awaiting sites; privacy leads the value.
+  // Unrestricted beats awaiting sites; privacy leads the value.
   const privatePrefix = agentStatePrivate ? msg('settingsNav.agentDataPrivate') + ' · ' : '';
   if (networkUnrestricted) {
     value = privatePrefix + msg('settingsNav.anySite');
@@ -329,8 +329,8 @@ function artifactDraft() {
 
 function artifactDirty() {
   const draft = artifactDraft();
-// Until an unsettled save is decided, a field differing from
-// either base or submitted is unsaved.
+  // Until an unsettled save is decided, a field differing from
+  // either base or submitted is unsaved.
   return artifactChanges(draft, savedArtifact).length > 0 ||
     ARTIFACT_FIELDS.some(field => artifactWrites.isDirty(field.key, draft[field.key])) ||
     pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck ||
@@ -343,7 +343,7 @@ function derivedListsDiffer(draft) {
 }
 
 function discardArtifact() {
-// Discard never writes and never reads (leave dialog only).
+  // Discard never writes and never reads (leave dialog only).
   artifactWrites.reset();
   touchedFields.clear();
   const draft = savedArtifact;
@@ -451,7 +451,7 @@ const artifactWrites = createWriteRecovery({
   adopt: (key, serverValue, { outcome, submitted, raw }) => {
     if (outcome !== 'landed') return;
     const field = artifactFieldByKey[key];
-// A landed touched grant is confirmed unless retouched meanwhile.
+    // A landed touched grant is confirmed unless retouched meanwhile.
     if (field.touched && artifactDraft()[field.key] === submitted) touchedFields.delete(field.key);
     savedArtifact[field.key] = field.key === 'body' ? normalizeBody(serverValue)
       : Array.isArray(serverValue) ? [...serverValue] : serverValue;
@@ -510,8 +510,8 @@ async function save(origin) {
   saveStarter = origin?.starter || null;
   const submittedAreas = artifactDirtyAreas();
   if (!document.getElementById('body').value.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
-// An unsettled PATCH is decided by one bounded read first, then
-// carried on as one ordinary save of what is on screen now.
+  // An unsettled PATCH is decided by one bounded read first, then
+  // carried on as one ordinary save of what is on screen now.
   let reconciled = null;
   if (artifactWrites.hasOutstanding() || pendingSiteCheck) {
     const hadRecords = artifactWrites.hasOutstanding();
@@ -553,7 +553,7 @@ async function save(origin) {
     for (const { field, value } of changes) artifactWrites.record(field.key, base[field.key], value);
   };
   if (Object.keys(payload).length === 0) {
-// Nothing left to send: finish through the same success path.
+    // Nothing left to send: finish through the same success path.
     const data = reconciled
       ? { artifact: reconciled.data, network_warnings: reconciled.warnings }
       : { artifact: { title: savedArtifact.title, network_allowlist: savedArtifact.allowlist, agent_state_private: savedArtifact.agentStatePrivate, source_revision: document.getElementById('body').dataset.revision } };
@@ -571,8 +571,8 @@ async function save(origin) {
     recordUnsettled();
     return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
-// An ok status naming no artifact (or, for a source save, no
-// source revision) is unreadable: unsettled, decided by the next read.
+  // An ok status naming no artifact (or, for a source save, no
+  // source revision) is unreadable: unsettled, decided by the next read.
   const classified = await readMutationResponse(resp, data =>
     data && typeof data === 'object' && data.artifact && typeof data.artifact === 'object' &&
     (!('body' in payload) || typeof data.artifact.source_revision === 'string'));
@@ -594,7 +594,7 @@ async function save(origin) {
     return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
   }
   if (classified.kind === 'refused') {
-// The session wraps the reason; the area follows the payload.
+    // The session wraps the reason; the area follows the payload.
     return failure(classified.reason || resp.statusText, area);
   }
   return applySavedArtifact(classified.data, payload, submitted, submittedTouches, reconciled);
@@ -605,11 +605,11 @@ async function save(origin) {
 async function applySavedArtifact(data, payload, submitted, submittedTouches, reconciled = null) {
   const savedRevision = data.artifact?.source_revision;
   if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
-// The confirmed snapshot adopts field by field; a field the
-// answer omits confirms nothing (keepBaseWhenAbsent excepted).
+  // The confirmed snapshot adopts field by field; a field the
+  // answer omits confirms nothing (keepBaseWhenAbsent excepted).
   const confirmed = { ...submitted };
   for (const field of ARTIFACT_FIELDS) {
-// The look stays the submitted snapshot (see theme refresh).
+    // The look stays the submitted snapshot (see theme refresh).
     if (field.key === 'artifactLook') continue;
     const value = data.artifact?.[field.wire];
     if (value !== undefined) confirmed[field.key] = Array.isArray(value) ? [...value] : value;
@@ -624,13 +624,13 @@ async function applySavedArtifact(data, payload, submitted, submittedTouches, re
     pendingSiteCheck = false;
   }
   const sourceChanged = !!reconciled?.bodyLanded || ('body' in payload && normalizeBody(submitted.body) !== normalizeBody(savedArtifact.body));
-// Only a source save may replace the pending warnings.
+  // Only a source save may replace the pending warnings.
   const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
   const savedTitle = confirmed.title;
   const privacyConfirmed = typeof data.artifact?.agent_state_private === 'boolean';
   savedArtifact = { ...confirmed, forgotten: [], ...originGroups(savedAllowlist, savedBlocks) };
-// Every permission not edited since this save began shows what the
-// server holds. An unconfirmed Agents row stays touched.
+  // Every permission not edited since this save began shows what the
+  // server holds. An unconfirmed Agents row stays touched.
   for (const { key, touched } of ARTIFACT_FIELDS) {
     if (!touched || touchedFields.get(key) !== submittedTouches.get(key)) continue;
     if (key === 'agentStatePrivate' && !privacyConfirmed) continue;
@@ -661,8 +661,8 @@ async function applySavedArtifact(data, payload, submitted, submittedTouches, re
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   if (sourceSave) pendingSourceWarnings = 'body' in payload ? (data.network_warnings || []) : (reconciled?.warnings || pendingSourceWarnings);
   document.body.dispatchEvent(new CustomEvent('exhibit:network-warnings-changed'));
-// Forgotten blocks are deleted after the PATCH; a failure is
-// reported, never swallowed.
+  // Forgotten blocks are deleted after the PATCH; a failure is
+  // reported, never swallowed.
   const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
   renderSecurityPanel();
   if (forgottenFailure) return failure(forgottenFailure, 'security-panel', undefined, true);
@@ -671,15 +671,15 @@ async function applySavedArtifact(data, payload, submitted, submittedTouches, re
     if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
   }
   if ('agent_state_private' in payload && !privacyConfirmed) {
-// Saved, but the answer does not confirm the Agents row: it
-// stays touched and dirty, reported standalone.
+    // Saved, but the answer does not confirm the Agents row: it
+    // stays touched and dirty, reported standalone.
     return failure(msg("edit.agentPrivacyUnconfirmed"), 'security-panel', undefined, true);
   }
   if (pendingSiteCheck) {
-// Source installed, site check outstanding: say so, stay dirty.
+    // Source installed, site check outstanding: say so, stay dirty.
     return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
   }
-// A changed footprint re-runs the explicit-approval review.
+  // A changed footprint re-runs the explicit-approval review.
   if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) {
     showApproval();
     editorChanged();
@@ -725,8 +725,8 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
 async function approveOrigins(event) {
   const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
-// Union with the server's current allowlist (read just before
-// writing); a failed read writes nothing.
+  // Union with the server's current allowlist (read just before
+  // writing); a failed read writes nothing.
   const status = document.getElementById('network-approval-status');
   const say = text => { if (status) status.textContent = text; };
   say(msg("edit.applying"));
@@ -783,7 +783,7 @@ function finishEdit(returnFocus = false, starter) {
 
 async function deleteArtifact() {
   if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
-// Beside the button only: the server's error wording, never raw JSON.
+  // Beside the button only: the server's error wording, never raw JSON.
   const local = document.getElementById('delete-status');
   const say = text => { if (local) local.textContent = text; };
   say(msg("edit.deleting"));
@@ -817,8 +817,8 @@ const widgetPanel = (function() {
     document.body.dispatchEvent(new CustomEvent('exhibit:widget-saved'));
   }
 
-// Unsettled glance writes share the recovery module; a missing
-// widget's 404 is a value, not a failure. Comparisons trim.
+  // Unsettled glance writes share the recovery module; a missing
+  // widget's 404 is a value, not a failure. Comparisons trim.
   const widgetWrites = createWriteRecovery({
     read: async (signal) => {
       const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/widget', { signal });
@@ -956,7 +956,7 @@ const widgetPanel = (function() {
     editorChanged();
   });
 
-// Generate with the agent: progress over the session SSE stream.
+  // Generate with the agent: progress over the session SSE stream.
   if (generateBtn && !generateBtn.disabled) {
     const GENERATE_TIMEOUT_MS = 180000;
 

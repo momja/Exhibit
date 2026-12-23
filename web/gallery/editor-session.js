@@ -75,8 +75,8 @@ export function announceEditorNotice(message, focusTarget, starter) {
   addReport(report);
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
   if (report.focusTarget && typeof queueMicrotask === 'function') {
-// A microtask, not a frame: it runs after the swap/navigation
-// cascade settles and cannot be starved by a backgrounded page.
+    // A microtask, not a frame: it runs after the swap/navigation
+    // cascade settles and cannot be starved by a backgrounded page.
     queueMicrotask(() => {
       if (!reports.includes(report)) return;
       const el = typeof report.focusTarget === 'function' ? report.focusTarget() : report.focusTarget;
@@ -248,9 +248,9 @@ let deferredFocus = false;
 export function saveEditorChanges(pressedButton) {
   if (saving) return saving;
   deferredFocus = false;
-// The press that started this save, captured at the press: every
-// completion may only take focus/section from it. Callers pass
-// their button: on Safari a tapped button never takes focus.
+  // The press that started this save, captured at the press: every
+  // completion may only take focus/section from it. Callers pass
+  // their button: on Safari a tapped button never takes focus.
   const starter = pressedButton ?? document.activeElement;
   // Locked by a running generation: refuse outright rather than saving
   // sections whose working copies the generation is about to replace.
@@ -297,8 +297,8 @@ export function saveEditorChanges(pressedButton) {
       if (outcome === true) continue;
       const failed = normalize(name, section, outcome);
       if (failed.pending) {
-// Failures outrank pendings; a pending review outranks pending
-// access choices. Keep attempting later sections either way.
+        // Failures outrank pendings; a pending review outranks pending
+        // access choices. Keep attempting later sections either way.
         if (!pending || (pending.kind !== 'review' && failed.kind === 'review')) pending = failed;
         continue;
       }
@@ -312,16 +312,16 @@ export function saveEditorChanges(pressedButton) {
     }
     const report = failure || pending;
     if (report) {
-// If focus moved off the starter, the report waits behind Show
-// instead of opening the failing section over the typist.
+      // If focus moved off the starter, the report waits behind Show
+      // instead of opening the failing section over the typist.
       const moved = !mayRecoverFocus(starter);
       addReport({ ...report, kind: 'issue', message: compose(report, savedLabels, savedAreas), deferredSection: moved });
       if (!moved) {
         const sectionId = sectionOf(report.area, report.name);
         if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
         else if (report.area === 'title') document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: null } }));
-// Focus deferred to the finally: measuring now would use the
-// header height before the report shows at its final height.
+        // Focus deferred to the finally: measuring now would use the
+        // header height before the report shows at its final height.
         deferredFocus = true;
       }
     }
@@ -329,12 +329,12 @@ export function saveEditorChanges(pressedButton) {
   }).finally(() => {
     saving = null;
     editorChanged();
-// With the leave dialog open, focus lands behind it; the dialog
-// closes first, then asks for this same focus.
+    // With the leave dialog open, focus lands behind it; the dialog
+    // closes first, then asks for this same focus.
     if (deferredFocus && !document.querySelector('dialog[open]')) focusIssue(issueReport());
     else if (!document.querySelector('dialog[open]') && document.activeElement === document.body) {
-// No report: land on the starter, else the showing heading or
-// the title field. recoverFocus still refuses a working typist.
+      // No report: land on the starter, else the showing heading or
+      // the title field. recoverFocus still refuses a working typist.
       const shown = document.body?.dataset?.currentSettingsSection;
       const heading = shown ? document.getElementById(shown)?.querySelector('h2') : null;
       recoverFocus(starter, heading || document.getElementById('title'), starter);
@@ -364,8 +364,8 @@ function normalize(name, section, outcome) {
 
 function compose(report, savedLabels, savedAreas = []) {
   const saved = savedLabels.length ? formatList(savedLabels) : '';
-// A standalone reason is already the whole sentence: no wrapper.
-// Only an opt-in reason is preceded by what did save.
+  // A standalone reason is already the whole sentence: no wrapper.
+  // Only an opt-in reason is preceded by what did save.
   if (report.standalone) {
     return saved && report.savedPrefix ? msg('editorSession.savedThenReason', { saved, reason: report.message }) : report.message;
   }

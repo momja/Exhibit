@@ -15,8 +15,8 @@ export async function withStateOperation(operation, recoverTo = null, shared = f
   if (busy) return;
   busy = true;
   const controls = document.getElementById('state-controls');
-// Disabling drops focus to <body>: remember the starter and
-// recover it (revealed) once controls hold their final state.
+  // Disabling drops focus to <body>: remember the starter and
+  // recover it (revealed) once controls hold their final state.
   const active = typeof controls?.contains === 'function' && controls.contains(document.activeElement) ? document.activeElement : null;
   if (controls) controls.disabled = true;
   currentOperation = (async () => operation())();
@@ -26,7 +26,7 @@ export async function withStateOperation(operation, recoverTo = null, shared = f
     if (controls) controls.disabled = false;
     busy = false;
     currentOperation = null;
-// During a shared save only the session moves focus.
+    // During a shared save only the session moves focus.
     if (!shared) {
       const status = document.getElementById('state-status');
       recoverFocus(recoverTo ?? active, status?.textContent ? status : document.getElementById('state-panel-title'), active ?? recoverTo);

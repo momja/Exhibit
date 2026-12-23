@@ -46,8 +46,8 @@ export default class SettingsNavigationController extends Controller {
     window.addEventListener('hashchange', () => this.syncFromURL(true), { signal });
     document.body.addEventListener('exhibit:show-section', event => {
       const id = event.detail?.id;
-// A failed Title save belongs to the index narrow (the field
-// lives there); wide, the index already sits beside the section.
+      // A failed Title save belongs to the index narrow (the field
+      // lives there); wide, the index already sits beside the section.
       if (id === null) {
         if (!this.wide.matches) this.showIndex();
         return;
@@ -65,15 +65,15 @@ export default class SettingsNavigationController extends Controller {
 
     this.element.classList.add('settings-nav-on');
     this.current = this.sectionFromURL();
-// A running theme update reopens on Appearance, not the default.
+    // A running theme update reopens on Appearance, not the default.
     if (!this.current && !location.hash.slice(1) && this.available.has('presentation-panel') &&
         this.element.querySelector('[data-theme-update-target="action"]')?.dataset.sessionId) {
       this.current = 'presentation-panel';
     }
-// This entry starts here: record that a section on it has no
-// index entry behind it (htmx history is off on this page).
+    // This entry starts here: record that a section on it has no
+    // index entry behind it (htmx history is off on this page).
     this.atIndexEntry = !this.current;
-// Record the validated return destination so reloads keep it.
+    // Record the validated return destination so reloads keep it.
     const entryURL = new URL(location.href);
     if (document.body.dataset.editorReturnUrl) entryURL.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
     history.replaceState({ exhibitSection: this.current, exhibitBehindIndex: false }, '', entryURL);
@@ -90,8 +90,8 @@ export default class SettingsNavigationController extends Controller {
     this.previousShown = null;
   }
 
-// Actions is available only with rendered content; returns
-// whether availability changed, so a vanished section falls back.
+  // Actions is available only with rendered content; returns
+  // whether availability changed, so a vanished section falls back.
   syncActionsVisibility() {
     if (!this.sectionIDs.has('actions-panel')) return false;
     const hasContent = !!document.querySelector('#actions-panel-body [data-action-status]');
@@ -124,8 +124,8 @@ export default class SettingsNavigationController extends Controller {
   }
 
   openSection(id, focus) {
-// Showing the effective section already showing pushes no entry:
-// a failed save jumping here would leave a phantom for Back.
+    // Showing the effective section already showing pushes no entry:
+    // a failed save jumping here would leave a phantom for Back.
     if (this.effective(this.current) === id && (this.current === id || !this.current)) {
       this.show(id, { focus });
       return;
@@ -153,8 +153,8 @@ export default class SettingsNavigationController extends Controller {
       history.back();
       return;
     }
-// No index behind this entry: replace it with the index, so
-// Settings never leaves the page.
+    // No index behind this entry: replace it with the index, so
+    // Settings never leaves the page.
     const url = new URL(location.href);
     url.hash = '';
     history.replaceState({ exhibitSection: null, exhibitBehindIndex: false }, '', url);
@@ -164,7 +164,7 @@ export default class SettingsNavigationController extends Controller {
   syncFromURL(refocus) {
     const next = this.sectionFromURL();
     const previous = this.current;
-// Back/Forward/pasted fragments land here; our pushState does not.
+    // Back/Forward/pasted fragments land here; our pushState does not.
     this.show(next, refocus ? (next ? { focus: true } : { focusRow: previous }) : {});
     if (next) this.alignSection();
   }
@@ -182,8 +182,8 @@ export default class SettingsNavigationController extends Controller {
     }
   }
 
-// Align explicitly: a native fragment jump measures before the
-// other sections hide.
+  // Align explicitly: a native fragment jump measures before the
+  // other sections hide.
   alignSection() {
     const shown = this.effective(this.current);
     const section = this.sections.find(candidate => candidate.id === shown);
@@ -194,7 +194,7 @@ export default class SettingsNavigationController extends Controller {
 
   apply() {
     const shown = this.effective(this.current);
-// A section that became unavailable falls back, fragment included.
+    // A section that became unavailable falls back, fragment included.
     if (this.current && !this.available.has(this.current)) {
       this.current = null;
       const effective = this.effective(null);
@@ -207,7 +207,7 @@ export default class SettingsNavigationController extends Controller {
     for (const section of this.sections) section.hidden = section.id !== shown;
     const index = this.indexTarget;
     if (index) index.hidden = !this.wide.matches && !!shown;
-// scrollHeight lies while the index hides: announce each reveal.
+    // scrollHeight lies while the index hides: announce each reveal.
     if (index && !index.hidden) index.dispatchEvent(new CustomEvent('exhibit:settings-index-shown', { bubbles: true }));
     for (const link of this.element.querySelectorAll('[data-settings-section]')) {
       if (link.dataset.settingsSection === shown) link.setAttribute('aria-current', 'true');
@@ -259,7 +259,7 @@ export default class SettingsNavigationController extends Controller {
     }
   }
 
-// Row values recomputed only from successful swaps (below).
+  // Row values recomputed only from successful swaps (below).
   syncRowValues(event) {
     // A failed swap (an error fragment swapped in place, or nothing
     // swapped) is not evidence the collection is empty: keep the

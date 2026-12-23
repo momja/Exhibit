@@ -34,8 +34,8 @@ function hasRects(el) {
 function usable(el) {
   if (!el || el.isConnected === false || typeof el.focus !== 'function' ||
       el.hidden || !hasRects(el)) return false;
-// :disabled covers a disabled fieldset natively; property fallback
-// where a DOM cannot answer matches().
+  // :disabled covers a disabled fieldset natively; property fallback
+  // where a DOM cannot answer matches().
   const disabled = typeof el.matches === 'function' ? el.matches(':disabled') : el.disabled;
   return !disabled;
 }
@@ -48,8 +48,8 @@ function landed(target) {
 
 function reveal(target, alsoVisible) {
   if (typeof target.getBoundingClientRect !== 'function' || typeof window === 'undefined' || typeof window.scrollBy !== 'function') return;
-// Measured after the header message settles: control plus companion
-// stay on screen together when they fit below the header.
+  // Measured after the header message settles: control plus companion
+  // stay on screen together when they fit below the header.
   const fits = !alsoVisible || combinedHeight(target, alsoVisible) <= window.innerHeight - headerOffset() - 16;
   scrollIntoView(target, alsoVisible);
   if (!fits) scrollIntoView(target, null);
@@ -70,7 +70,7 @@ function scrollIntoView(target, alsoVisible) {
     top = Math.min(top, other.top);
     bottom = Math.max(bottom, other.bottom);
   }
-// Taller than the viewport: align its top, where the caret starts.
+  // Taller than the viewport: align its top, where the caret starts.
   if (bottom - top > window.innerHeight - topLimit - 16) window.scrollBy(0, top - topLimit);
   else if (top < topLimit) window.scrollBy(0, top - topLimit);
   else if (bottom > window.innerHeight - 16) window.scrollBy(0, bottom - (window.innerHeight - 16));
@@ -103,8 +103,8 @@ function isTextEntry(el) {
 export function mayRecoverFocus(starter, target) {
   const active = document.activeElement;
   if (!active || active === document.body) return true;
-// Focus stranded on a no-longer-rendered element is nobody
-// working either: the browser drops it to <body> only lazily.
+  // Focus stranded on a no-longer-rendered element is nobody
+  // working either: the browser drops it to <body> only lazily.
   if (typeof active.getClientRects === 'function' && active.getClientRects().length === 0) return true;
   if (isTextEntry(active)) return target === active || (typeof target?.contains === 'function' && target.contains(active));
   if (starter) {

@@ -40,7 +40,7 @@ export default class extends Controller {
       save: origin => this.save(origin),
       discard: () => this.discardChoices()
     });
-// A refresh can remove the summary and the focused control.
+    // A refresh can remove the summary and the focused control.
     listen('htmx:before:swap', () => {
       const active = document.activeElement;
       if (active && this.element.contains(active)) this.starter = this.snapshotStarter(active);
@@ -57,7 +57,7 @@ export default class extends Controller {
       this.applyPending();
       this.announceDropped();
     });
-// Only a successful policy response may replace these controls.
+    // Only a successful policy response may replace these controls.
     listen('htmx:after:request', event => {
       const ctx = event.detail?.ctx;
       if ((ctx?.response?.status ?? 0) >= 400 && !ctx?.hx?.refresh) {
@@ -103,8 +103,8 @@ export default class extends Controller {
     this.unregister?.();
   }
 
-// One owned refresh lifecycle: identity, abort, timer, promise
-// and freeze belong to the current record alone.
+  // One owned refresh lifecycle: identity, abort, timer, promise
+  // and freeze belong to the current record alone.
   startRefresh(context = this.refreshContext) {
     const previous = this.refresh;
     let resolve;
@@ -146,8 +146,8 @@ export default class extends Controller {
     while (this.refresh) await this.refresh.promise;
   }
 
-// The one owned status line: recorded with its kind, so later
-// decisions branch on the kind, never on rendered text.
+  // The one owned status line: recorded with its kind, so later
+  // decisions branch on the kind, never on rendered text.
   setStatus(message, kind = 'failed') {
     this.status = message ? { kind, message } : null;
     if (this.hasStatusTarget) this.statusTarget.textContent = message || '';
@@ -210,8 +210,8 @@ export default class extends Controller {
           : this.element.closest?.('section')?.querySelector('h2') || null),
       });
     }
-// The generation is unknown until a re-read lands: no submission
-// from the stale one, but choices stay editable as pending.
+    // The generation is unknown until a re-read lands: no submission
+    // from the stale one, but choices stay editable as pending.
     this.setApplyButtonsDisabled(true);
     if (this.hasRetryTarget) {
       this.retryTarget.hidden = false;
@@ -257,13 +257,13 @@ export default class extends Controller {
     this.droppedDismiss?.();
   }
 
-// Three facts: server choices, pending by control, and any
-// unresolved submission (accepted or not) awaiting a re-read.
+  // Three facts: server choices, pending by control, and any
+  // unresolved submission (accepted or not) awaiting a re-read.
   isDirty() {
     return (this.pending?.size ?? 0) > 0 || !!(this.unresolved && !this.unresolved.accepted);
   }
 
-// Lazy: a summary target can connect before connect() runs.
+  // Lazy: a summary target can connect before connect() runs.
   pendingMap() {
     this.pending ??= new Map();
     this.serverChoices ??= new Map();
@@ -312,8 +312,8 @@ export default class extends Controller {
   }
 
   announceDropped(text = msg('actionSettings.choicesDropped')) {
-// Beside the heading where the choice vanished; the page-level
-// message carries it only when the section itself is gone.
+    // Beside the heading where the choice vanished; the page-level
+    // message carries it only when the section itself is gone.
     if (this.hasDroppedTarget) { this.droppedTarget.textContent = text; this.droppedTarget.hidden = false; return; }
     this.droppedDismiss = announceEditorNotice(text, () => {
       // Navigation has already fallen back from the vanished section:
@@ -335,8 +335,8 @@ export default class extends Controller {
     if (this.hasPendingTarget) this.pendingTarget.hidden = !pending;
     const row = document.querySelector('[data-settings-row="actions-panel"]');
     if (row) row.dataset.pending = this.isDirty() ? '1' : '0';
-// editorChanged lets the session drop a kept report when this
-// section goes clean, instead of reviving it on the next tick.
+    // editorChanged lets the session drop a kept report when this
+    // section goes clean, instead of reviving it on the next tick.
     editorChanged();
   }
 
@@ -364,8 +364,8 @@ export default class extends Controller {
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
     this.pendingMap();
-// The rendered controls are the base; each pending entry is
-// reapplied to its own control, settled or dropped with notice.
+    // The rendered controls are the base; each pending entry is
+    // reapplied to its own control, settled or dropped with notice.
     this.serverChoices = this.domChoices();
     const dropped = [];
     const codeDropped = [];
@@ -461,8 +461,8 @@ export default class extends Controller {
   }
 
   async update(suspend, pressedButton) {
-// Claimed synchronously, before the refresh wait: a second
-// press during that wait is ignored.
+    // Claimed synchronously, before the refresh wait: a second
+    // press during that wait is ignored.
     if (this.submitting) return;
     this.submitting = true;
     try { return await this.submit(suspend, pressedButton); }
@@ -481,8 +481,8 @@ export default class extends Controller {
     if (!this.hasSummaryTarget) return;
     const panel = this.element;
     const summary = this.summaryTarget;
-// Freeze until the following refresh lands: saved data must not
-// stay editable under an approval about to protect it.
+    // Freeze until the following refresh lands: saved data must not
+    // stay editable under an approval about to protect it.
     this.releasePendingLock();
     this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.applying') });
     this.starter = this.snapshotStarter(pressedButton ?? document.activeElement);
@@ -516,8 +516,8 @@ export default class extends Controller {
         const result = await response.json().catch(() => ({}));
         if (!summary.isConnected) return;
         if (response.status === 409) {
-// Stale generation: refresh with pending entries reapplied;
-// nothing more is submitted until the owner presses again.
+          // Stale generation: refresh with pending entries reapplied;
+          // nothing more is submitted until the owner presses again.
           this.unresolved = { controls: new Set(submittedPending), suspend, accepted: false };
           this.setStatus(msg('actionSettings.accessChangedElsewhere'), 'stale');
           this.startRefresh();
@@ -538,8 +538,8 @@ export default class extends Controller {
       }
       this.unresolved = { controls: new Set(submittedPending), suspend, accepted: true };
       if (!suspend) {
-// Submitted choices are the server's now: pending entries clear
-// against them, so a later untick stays unsaved.
+        // Submitted choices are the server's now: pending entries clear
+        // against them, so a later untick stays unsaved.
         this.serverChoices = new Map(submitted);
         this.pending.clear();
         this.syncPending();
@@ -560,8 +560,8 @@ export default class extends Controller {
       this.unresolved = { controls: new Set(submittedPending), suspend, accepted: false };
       this.setStatus(msg('actionSettings.unconfirmed'), 'unconfirmed');
     } finally {
-// A refusal changes nothing: controls come back. Accepted or
-// lost leaves apply disabled until a re-read lands.
+      // A refusal changes nothing: controls come back. Accepted or
+      // lost leaves apply disabled until a re-read lands.
       buttons.forEach(button => { button.disabled = false; });
       if (this.unresolved) this.setApplyButtonsDisabled(true);
       if (this.hasAccessTarget) this.accessTarget.disabled = false;
@@ -570,13 +570,13 @@ export default class extends Controller {
       }
       if (failed && summary.isConnected) {
         if (lost) {
-// Lost: offer the re-read Retry, never a re-PUT.
+          // Lost: offer the re-read Retry, never a re-PUT.
           if (this.hasRetryTarget) {
             this.retryTarget.hidden = false;
             this.landFocus(this.retryTarget, this.hasStatusTarget ? this.statusTarget : null, false);
           }
         } else {
-// On refusal, focus returns to the button that failed.
+          // On refusal, focus returns to the button that failed.
           this.landFocus(clicked, this.hasStatusTarget ? this.statusTarget : null);
         }
       }
