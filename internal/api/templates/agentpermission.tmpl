@@ -44,7 +44,7 @@
     <p class="interaction-status question-status" role="status" aria-live="polite"></p>
   </form>
   {{else}}
-  <div class="request-copy" data-permission="{{.Card.Kind}}">
+  <div class="request-copy" data-permission="{{.Card.Kind}}"{{if .DecisionCommitted}} data-decision-committed{{end}}>
     {{template "accessRequestIcon" .Card}}
     <div>
       <h3>{{template "accessRequestName" .Card}}</h3>

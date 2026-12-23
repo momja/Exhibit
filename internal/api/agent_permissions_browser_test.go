@@ -62,6 +62,8 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	const narrow = 320
 	page.run(chromedp.EmulateViewport(narrow, 640), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
 	wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	page.run(chromedp.Evaluate[chromedp.Void](`window.savedPermissions = [];
+		document.addEventListener('exhibit:permission-saved', event => savedPermissions.push(event.detail.permission))`))
 	send := func(prompt, kind string) {
 		t.Helper()
 		submitPermissionPrompt(page, prompt, kind)
@@ -106,9 +108,10 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	stable()
 	controls()
 	// Activation requires an explicit choice, including from the keyboard.
+	dropPermissionResponse(page)
 	page.run(chromedp.Focus(chromedp.CSS(`form[data-permission] button[value="allow"]`)), chromedp.KeyEvent(kb.Enter))
 	outcome("clipboard", "completed")
-	wait(`clipboardApproved === true && document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+	page.wait(`window.droppedPermissionResponse && clipboardApproved && document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
 	page.run(chromedp.Click(chromedp.CSS("#modify-grabber")))
 	wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation' && document.querySelector('.request-saved')?.innerText.includes('Allowed')`)
 	stable()
@@ -197,9 +200,30 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	require.Empty(t, a.NetworkAllowlist)
 	require.False(t, a.SharePublicLink)
 	require.Zero(t, a.ShareGrantCount)
+	saved, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`savedPermissions`))
+	require.NoError(t, err)
+	require.Equal(t, []string{"clipboard", "downloads"}, saved, "refresh each committed permission once, including after a lost response")
 	session, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('[data-interaction-id]').dataset.sessionId`))
 	require.NoError(t, err)
 	ro.cfg.Agent.Close(defaultOwnerID, session)
+}
+
+// The server commits, delivers to Pi and publishes the interaction event.
+// Lose only the browser's acknowledgment of the next successful owner reply.
+func dropPermissionResponse(page connectionBrowser) {
+	page.t.Helper()
+	page.run(chromedp.Evaluate[chromedp.Void](`(() => {
+		const fetch = window.apiFetch;
+		window.apiFetch = async (path, options) => {
+			const response = await fetch(path, options);
+			if (options?.method === 'POST' && path.includes('/interactions/') && response.status === 204) {
+				window.apiFetch = fetch;
+				window.droppedPermissionResponse = true;
+				throw new TypeError('Response lost');
+			}
+			return response;
+		};
+	})()`))
 }
 
 func submitPermissionPrompt(page connectionBrowser, prompt, kind string) {
@@ -335,7 +359,8 @@ func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
 				default: return;
 				}
 				event.ports[0].postMessage(draft.value);
-			})</script>`, upstream.URL+"/recipes"),
+			});
+			parent.postMessage('recipe-ready', '*')</script>`, upstream.URL+"/recipes"),
 	})
 	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, id, upstream.URL, store.DecisionAllow, "test"))
 	app := serveInferenceBrowser(t, ro, 0)
@@ -343,8 +368,18 @@ func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
 	require.NoError(t, err)
 	ctx := browserTab(t, browser)
 	page := connectionBrowser{t, ctx}
+	// The lazy frame can become ready after Modify, including on a reload.
+	_, err = chromedp.Call(ctx, cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{
+		Source: `if (top === self) {
+			window.recipeLoads = 0;
+			addEventListener('message', event => {
+				if (event.data === 'recipe-ready' && event.source === document.getElementById('live-artifact-frame')?.contentWindow) recipeLoads++;
+			});
+		}`,
+	})
+	require.NoError(t, err)
 	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
-	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	page.wait(`window.recipeLoads === 1 && document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
 	approve := func(kind, prompt string) {
 		t.Helper()
 		submitPermissionPrompt(page, prompt, kind)
@@ -361,14 +396,15 @@ func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
 	page.wait(`document.querySelector('#site-reload-banner').hidden && !document.activeViewTransition`)
 	page.capture("permission-relay-draft", 390)
 
+	dropPermissionResponse(page)
 	approve("site", "Look up recipes by ingredient.")
-	page.wait(`!document.querySelector('#site-reload-banner').hidden`)
+	page.wait(`window.droppedPermissionResponse && !document.querySelector('#site-reload-banner').hidden`)
 	require.Equal(t, "Two lemons", permissionFixture(page, "read"))
 	page.wait(`!document.activeViewTransition && !document.getAnimations().some(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')`)
 	page.run(chromedp.Click(chromedp.CSS("#modify-dismiss")))
 	page.wait(`document.querySelector('#modify-notice').hidden && !document.querySelector('#site-reload-banner').hidden`)
 	page.capture("permission-site-draft", 390)
 	page.run(chromedp.Click(chromedp.CSS("#site-reload")))
-	page.wait(`document.querySelector('#site-reload-banner').hidden && !document.querySelector('#al-status').textContent`)
+	page.wait(`window.recipeLoads === 2 && document.querySelector('#site-reload-banner').hidden && !document.querySelector('#al-status').textContent`)
 	require.Empty(t, permissionFixture(page, "read"))
 }

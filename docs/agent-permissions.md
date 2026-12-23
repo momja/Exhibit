@@ -105,7 +105,11 @@ transaction as the single change. A conflict refreshes the card and requires
 a fresh decision. Stop retires pending requests. If delivery failed after
 commit, Continue rereads the saved result and never reapplies a revoked grant.
 Stopping after a save leaves the owner's decision in place and the card
-records the save. A permission alone never reloads the preview. Server
+records the save. If the browser loses the reply, the session stream can
+restore the saved card and update the preview without submitting the
+decision again. Opening a past conversation does not replay approvals.
+
+A permission alone never reloads the preview. Server
 requests check consent live. After allowing a site, save any unfinished
 edits and use **Reload artifact** to apply the updated document policy.
 If Modify edits the source and asks for permission in the same turn, the

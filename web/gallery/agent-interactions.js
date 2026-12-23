@@ -21,6 +21,22 @@ function interactionCard(requestId) {
   return document.getElementById('agent-interaction-' + requestId);
 }
 
+// An owner reply and its stream event can arrive in either order, or one
+// can be lost. Only the first transition to a saved result updates the
+// preview. Opening a past conversation must not replay old decisions.
+function notifySavedPermission(previous, current) {
+  if (!previous || current?.dataset.interactionKind !== 'permission' ||
+      previous.dataset.sessionId !== current.dataset.sessionId) return;
+  const selector = '[data-permission][data-decision-committed]';
+  const result = current.querySelector(selector);
+  if (!result || previous.querySelector(selector)) return;
+  // Stop can retire a waiter after the save. Reconciliation can instead
+  // report that the owner has since withdrawn the permission.
+  const state = current.dataset.interactionState;
+  const detail = { permission: result.dataset.permission, approved: state === 'completed' || state === 'expired' };
+  document.dispatchEvent(new CustomEvent('exhibit:permission-saved', { detail }));
+}
+
 function changeSession(sessionId) {
   if (sessionId === activeSessionId) return;
   const previous = activeSessionId;
@@ -81,6 +97,7 @@ export function refreshInteraction(sessionId, requestId, revision = 0) {
       failedLoads.delete(key);
       if (loadError) loadError.hidden = failedLoads.size === 0;
       const updated = interactionCard(requestId);
+      notifySavedPermission(existing, updated);
       if (!existing) updated?.scrollIntoView({ block: 'start' });
       // A recovery refresh may replace a still-pending private form. Keep
       // focus on its card unless the person moved to another part of the page.
