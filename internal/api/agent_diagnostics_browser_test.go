@@ -177,4 +177,9 @@ addEventListener('message', ({data}) => {
 		tools := h.llm.messagesInRole("tool")
 		return len(tools) > 0 && strings.Contains(tools[len(tools)-1], `"events":[]`)
 	}, 20*time.Second, 50*time.Millisecond, "the first read excludes failures from the earlier private interval")
+	// The model sees the tool result before Pi finishes the turn. Let the
+	// browser settle and verify the saved answer before closing the process.
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle'`)
+	kept := keptConversation(t, ro, id, session, 1)
+	require.Contains(t, kept.SessionFile, "The preview reported no recent errors.")
 }
