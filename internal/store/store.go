@@ -727,7 +727,7 @@ type BlobQueueStore interface {
 	// because the two halves of that race live in different packages: the
 	// drain is here, and writing an asset's bytes before referencing them is
 	// the API's ingest path. A caller holds it across [write bytes … commit
-	// the referencing row] and — since the database runs on one connection —
+	// the referencing row] and — since every write runs on one connection —
 	// never takes it while already inside a transaction.
 	//
 	// Only content-addressed ids can lose this race, since only they can be

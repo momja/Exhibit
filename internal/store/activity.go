@@ -11,7 +11,7 @@ type ArtifactActivity struct {
 }
 
 func (s *SQLiteStore) ListArtifactActivity(ctx context.Context, ownerID int64, limit, offset int) ([]ArtifactActivity, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.title, v.seq, v.origin, v.message, v.session_id, v.created_at,
+	rows, err := s.reads.QueryContext(ctx, `SELECT a.id, a.title, v.seq, v.origin, v.message, v.session_id, v.created_at,
         EXISTS (SELECT 1 FROM agent_transcripts t WHERE t.artifact_id = a.id AND t.session_id = v.session_id)
         FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
         WHERE a.owner_id = ? ORDER BY julianday(v.created_at) DESC, a.id DESC, v.seq DESC LIMIT ? OFFSET ?`, ownerID, limit, offset)

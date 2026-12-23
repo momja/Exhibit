@@ -28,7 +28,16 @@ var _ Store = (*SQLiteStore)(nil)
 var _ RenderStore = (*SQLiteStore)(nil)
 
 type SQLiteStore struct {
+	// db is the only writer. Its one connection serializes every write and
+	// transaction, and every read that decides a write.
 	db *sql.DB
+
+	// reads serves standalone reads on query-only connections. WAL lets them
+	// run beside each other and beside the writer, so a slow query does not
+	// hold up the rest. Each query sees every commit that finished before it
+	// started, which is what makes a revoked session or grant take effect at
+	// once.
+	reads *sql.DB
 
 	// Held across a blob write and the transaction that references it, and
 	// across the deletion queue's recheck-and-unlink, so the two cannot
@@ -42,6 +51,12 @@ type SQLiteStore struct {
 	stateChanged atomic.Pointer[StateChangeFunc]
 }
 
+// readConnections bounds concurrent reads. Reads are mostly CPU work on cached
+// pages, so more connections than cores add little. Check the pool's WaitCount
+// and WaitDuration before raising it.
+const readConnections = 4
+
+// OpenSQLite opens the store and applies pending migrations.
 func OpenSQLite(path string) (*SQLiteStore, error) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -57,7 +72,30 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
+	reads, err := openReads(path)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open sqlite reads: %w", err)
+	}
+	s.reads = reads
 	return s, nil
+}
+
+// openReads opens the read pool. The pragmas are in the connection string
+// because they apply per connection and the pool opens its own. query_only
+// turns a write sent here by mistake into an error.
+func openReads(path string) (*sql.DB, error) {
+	reads, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=query_only(1)")
+	if err != nil {
+		return nil, err
+	}
+	reads.SetMaxOpenConns(readConnections)
+	reads.SetMaxIdleConns(readConnections) // keep each connection's page cache
+	if err := reads.Ping(); err != nil {
+		reads.Close()
+		return nil, err
+	}
+	return reads, nil
 }
 
 func (s *SQLiteStore) migrate() error {
@@ -91,7 +129,11 @@ func (s *SQLiteStore) migrate() error {
 	return nil
 }
 
-func (s *SQLiteStore) Close() error { return s.db.Close() }
+// Close closes the writer last, so its final checkpoint is not held back by a
+// reader.
+func (s *SQLiteStore) Close() error {
+	return errors.Join(s.reads.Close(), s.db.Close())
+}
 
 // toStringSlice normalizes an allowlist value arriving from a JSON PATCH
 // body ([]interface{}) or from Go code ([]string).
@@ -287,7 +329,7 @@ func (s *SQLiteStore) GetArtifactReadableBy(ctx context.Context, viewerID Viewer
 }
 
 func (s *SQLiteStore) getArtifactWhere(ctx context.Context, query string, args ...any) (*Artifact, error) {
-	row := s.db.QueryRowContext(ctx, query, args...)
+	row := s.reads.QueryRowContext(ctx, query, args...)
 	a, err := scanArtifact(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -342,7 +384,7 @@ func hasIndexableChar(token string) bool {
 func (s *SQLiteStore) ListArtifacts(ctx context.Context, opts ListOptions) ([]*Artifact, error) {
 	query, args := listArtifactsQuery(opts)
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.reads.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -711,7 +753,7 @@ func listOriginDecisionsQuery() string {
 }
 
 func (s *SQLiteStore) ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.reads.QueryContext(ctx,
 		listOriginDecisionsQuery(), artifactID, ownerID)
 	if err != nil {
 		return nil, err
@@ -908,7 +950,7 @@ func (s *SQLiteStore) attachAllowlists(ctx context.Context, arts []*Artifact) er
 		args = append(args, a.ID)
 	}
 	args = append(args, DecisionAllow)
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.reads.QueryContext(ctx,
 		`SELECT artifact_id, origin FROM artifact_network_origins
 		  WHERE artifact_id IN (`+strings.Join(placeholders, ",")+`) AND decision=?
 		  ORDER BY origin`, args...)
@@ -1092,7 +1134,7 @@ func (s *SQLiteStore) CreateCollection(ctx context.Context, c *Collection) error
 }
 
 func (s *SQLiteStore) ListCollections(ctx context.Context, ownerID int64) ([]*Collection, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, owner_id, name FROM collections WHERE owner_id=?", ownerID)
+	rows, err := s.reads.QueryContext(ctx, "SELECT id, owner_id, name FROM collections WHERE owner_id=?", ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -1195,7 +1237,7 @@ func (s *SQLiteStore) DeleteTag(ctx context.Context, ownerID int64, id string) e
 }
 
 func (s *SQLiteStore) ListTags(ctx context.Context, ownerID int64) ([]*Tag, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, owner_id, name, color FROM tags WHERE owner_id=?", ownerID)
+	rows, err := s.reads.QueryContext(ctx, "SELECT id, owner_id, name, color FROM tags WHERE owner_id=?", ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -1262,7 +1304,7 @@ func (s *SQLiteStore) attachTags(ctx context.Context, arts []*Artifact) error {
 		placeholders[i] = "?"
 		args[i] = a.ID
 	}
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.reads.QueryContext(ctx,
 		`SELECT at.artifact_id, t.id, t.owner_id, t.name, t.color
 		   FROM artifact_tags at JOIN tags t ON t.id = at.tag_id
 		  WHERE at.artifact_id IN (`+strings.Join(placeholders, ",")+`)
@@ -1293,7 +1335,7 @@ func getStateQuery() string {
 }
 
 func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.reads.QueryContext(ctx,
 		getStateQuery(),
 		artifactID, int64(userID), int64(ownerID))
 	if err != nil {
@@ -1349,6 +1391,9 @@ func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactI
 // the whole of what makes these a parallel path rather than a widening. An
 // artifact the viewer neither owns nor holds a grant on is ErrNotFound, which
 // is what a nonexistent id answers too.
+//
+// The writes below use it, so it asks the writer. Reads call
+// resolveStateTarget on the read pool.
 func (s *SQLiteStore) stateTarget(ctx context.Context, viewerID ViewerID, artifactID string) (OwnerID, ViewerID, error) {
 	return resolveStateTarget(ctx, s.db, viewerID, artifactID)
 }
@@ -1371,7 +1416,7 @@ func resolveStateTarget(ctx context.Context, q rowQueryer, viewerID ViewerID, ar
 // reach reads empty rather than erroring, matching GetState's answer for
 // another owner's id: absence and inaccessibility must look the same.
 func (s *SQLiteStore) GetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (map[string]string, error) {
-	owner, principal, err := s.stateTarget(ctx, viewerID, artifactID)
+	owner, principal, err := resolveStateTarget(ctx, s.reads, viewerID, artifactID)
 	if errors.Is(err, ErrNotFound) {
 		return map[string]string{}, nil
 	}
@@ -1617,7 +1662,7 @@ func (s *SQLiteStore) ArtifactIDForShareLinkReadableBy(ctx context.Context, view
 }
 
 func (s *SQLiteStore) getShareWhere(ctx context.Context, query string, args ...any) (*Share, error) {
-	row := s.db.QueryRowContext(ctx, query, args...)
+	row := s.reads.QueryRowContext(ctx, query, args...)
 	var sh Share
 	err := row.Scan(&sh.ID, &sh.ArtifactID)
 	if err == sql.ErrNoRows {

@@ -44,6 +44,13 @@ to avoid revealing existence. Use separate viewer queries for grants (§7).
 Keep `Unscoped` reads inside the renderer, where the token, share link or
 asset ID supplies authority.
 
+The store has two connection pools. `db` is one connection for every write
+and transaction, and for any read that decides a write inside the store.
+`reads` is a small query-only pool for standalone reads, so a slow listing
+does not hold up a session check, render or save. A read there sees every
+commit that finished before it started. Put a new read on `reads` when a page,
+render or poll waits on it.
+
 FTS5 indexes title, visible source text and tags. Update the search text
 with each source change. Store one decision per artifact and normalized
 origin. Only approved origins enter the default CSP. Blocks silence prompts.

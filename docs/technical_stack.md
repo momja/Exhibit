@@ -117,7 +117,8 @@ running the real-Pi compatibility suites.
 ## 12. Deployment
 
 The operator terminates TLS and routes distinct `APP_ORIGIN` and
-`RENDER_ORIGIN` hostnames. Preserve a single SQLite writer. Litestream
+`RENDER_ORIGIN` hostnames. Preserve a single SQLite writer; only [reads run
+concurrently](architecture.md#33-store-interface). Litestream
 provides optional asynchronous backup. See [deployment](deployment.md)
 §§5–7 for proxy, backup and blob setup.
 

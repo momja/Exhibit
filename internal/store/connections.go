@@ -86,7 +86,7 @@ type ConnectionDataPolicy struct {
 // separately by the caller, as for ListConnectionGrants; public renders may
 // need an owner's shared policy without an authenticated viewer account.
 func (s *SQLiteStore) ListConnectionDataPolicies(ctx context.Context, viewerID int64, artifactID string) ([]ConnectionDataPolicy, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.artifact_id,p.connection_id,p.viewer_id,p.origins_json,0
+	rows, err := s.reads.QueryContext(ctx, `SELECT p.artifact_id,p.connection_id,p.viewer_id,p.origins_json,0
  FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
  WHERE p.artifact_id=? AND (p.viewer_id=? OR a.share_state_mode='shared')
  ORDER BY p.viewer_id,p.connection_id`, artifactID, viewerID)
@@ -112,7 +112,18 @@ func (s *SQLiteStore) ListConnectionDataPolicies(ctx context.Context, viewerID i
 // RetainSharedConnectionDataPolicies preserves provenance for the owner of
 // shared state and for the authenticated viewer receiving it. Copies outlive
 // sharing modes and account grants; they confer no credential access.
+//
+// Reads of saved data call this every time, and most artifacts have nothing to
+// retain, so it asks the read pool first. Only shared state with an existing
+// policy needs the writer.
 func (s *SQLiteStore) RetainSharedConnectionDataPolicies(ctx context.Context, viewerID int64, artifactID string) error {
+	var retains bool
+	err := s.reads.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1
+ FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
+ WHERE p.artifact_id=? AND a.share_state_mode='shared')`, artifactID).Scan(&retains)
+	if err != nil || !retains {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
