@@ -12,7 +12,19 @@ export default class extends Controller {
     this.element.addEventListener('change', () => this.syncPending());
     // The dropped-choices notice belongs to the refresh that dropped
     // them: the next navigation or edit withdraws it.
-    this.onSectionShown = () => { this.clearDroppedNotice(); this.clearUnsavedEditsNotice(); };
+    // Only a genuinely different section withdraws the dropped
+    // notice: the navigation re-showing the section already up
+    // (around the very swap that dropped the choices) must not.
+    this.lastShownSection = document.body.dataset?.currentSettingsSection || null;
+    this.onSectionShown = event => {
+      const id = event.detail?.id || null;
+      const changed = !id || id !== this.lastShownSection;
+      this.lastShownSection = id;
+      if (changed) this.clearDroppedNotice();
+      this.clearUnsavedEditsNotice();
+    };
+    this.onIndexShown = () => { this.lastShownSection = null; };
+    document.body.addEventListener('exhibit:settings-index-shown', this.onIndexShown);
     this.onEditorChanged = () => this.clearUnsavedEditsNotice();
     document.body.addEventListener('exhibit:editor-changed', this.onEditorChanged);
     document.body.addEventListener('exhibit:section-shown', this.onSectionShown);
@@ -89,6 +101,7 @@ export default class extends Controller {
 
   disconnect() {
     if (this.onSectionShown) document.body.removeEventListener('exhibit:section-shown', this.onSectionShown);
+    if (this.onIndexShown) document.body.removeEventListener('exhibit:settings-index-shown', this.onIndexShown);
     if (this.onEditorChanged) document.body.removeEventListener('exhibit:editor-changed', this.onEditorChanged);
     this.disarmRefreshTimer();
     this.unregister?.();

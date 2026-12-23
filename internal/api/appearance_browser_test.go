@@ -259,7 +259,7 @@ func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("#artifact-themes input[value=nightshade]")))
 	b.wait(`!document.querySelector('[data-save-editor]').disabled`)
 	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
-	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade' && document.querySelector('[data-save-editor]').disabled`)
+	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade' && document.querySelector('[data-save-editor]').disabled && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 	b.run(chromedp.Reload())
 	b.wait(`document.querySelector('#actions-panel #action-protected') && document.querySelector('#artifact-themes input[value=nightshade]:checked')`)
 	after, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)

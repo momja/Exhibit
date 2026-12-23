@@ -78,7 +78,17 @@ export function editorSaveStatus() {
 if (typeof document !== 'undefined' && document.body?.addEventListener) {
   const withdrawNotice = () => { if (freezeLocks === 0) clearEditorNotice(); };
   document.body.addEventListener('input', withdrawNotice, true);
-  document.body.addEventListener('exhibit:section-shown', withdrawNotice);
+  // A re-show of the section already showing (the navigation falling
+  // back around a swap cascade that just announced a notice) is not
+  // the owner navigating away: only a different section withdraws.
+  let lastShownSection = document.body.dataset?.currentSettingsSection || null;
+  document.body.addEventListener('exhibit:settings-index-shown', () => { lastShownSection = null; });
+  document.body.addEventListener('exhibit:section-shown', event => {
+    const id = event.detail?.id || null;
+    const changed = !id || id !== lastShownSection;
+    lastShownSection = id;
+    if (changed) withdrawNotice();
+  });
 }
 
 // Withdraw a page-level notice (optionally only the one carrying this
