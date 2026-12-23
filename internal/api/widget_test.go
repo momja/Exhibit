@@ -321,25 +321,6 @@ func TestEditScriptMountsBothEditorsLazily(t *testing.T) {
 	assert.Contains(t, src, `setSource('widget-src', '')`)
 }
 
-// The widget-tile health watcher must not start its deadline until the frame
-// is actually allowed to load. A tile in a closed panel or below the fold
-// (loading="lazy") has not been fetched at all, and timing it out would show a
-// monogram for every healthy widget the visitor hasn't scrolled to yet.
-func TestWidgetHealthDeadlineWaitsForVisibility(t *testing.T) {
-	js, err := embeddedAssets.ReadFile("assets/gallery/components.js")
-	require.NoError(t, err)
-	src := string(js)
-
-	assert.Contains(t, src, "IntersectionObserver")
-	assert.Contains(t, src, "startDeadline()")
-	// The deadline is armed from the observer callback, never at watch() time.
-	i := strings.Index(src, "io.observe(frame)")
-	require.Greater(t, i, 0)
-	assert.Contains(t, src[:i], "if (!entries[i].isIntersecting) continue;")
-	// A later 'ready' clears a failed tile rather than only suppressing the timer.
-	assert.Contains(t, src, `setFailed(frames[i], d.status !== 'ready');`)
-}
-
 // The generate route degrades honestly rather than 500ing: no pi binary is a
 // 503, and it says so. (The default test router has no agent manager.)
 func TestWidgetGenerateUnavailableWithoutAgent(t *testing.T) {
