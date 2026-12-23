@@ -1,47 +1,42 @@
 package api
 
 import (
+	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The permissions row value, most important first: open access, then
 // awaiting sites, then whatever is actually allowed, and "Asks first" only
-// when nothing at all is allowed.
+// when nothing at all is allowed. The cases live in one shared table
+// (testdata/permissions-cases.json) that the page script's mirror test
+// (edit.permissions.test.mjs) also reads, so the server-rendered value
+// and the live draft value cannot drift into different answers.
 func TestPermissionsValueComposesAllowedEverything(t *testing.T) {
-	loc := messages.EnglishUS
-	cases := []struct {
-		name                    string
-		unrestricted            bool
-		sites, awaiting, others int
-		ai                      bool
-		private                 bool
-		value                   string
-		attention               bool
-	}{
-		{"nothing allowed asks first", false, 0, 0, 0, false, false, "Asks first", false},
-		{"only AI", false, 0, 0, 0, true, false, "AI", false},
-		{"only downloads", false, 0, 0, 1, false, false, "1 feature", false},
-		{"two other features", false, 0, 0, 2, false, false, "2 features", false},
-		{"sites only", false, 2, 0, 0, false, false, "2 sites", false},
-		{"sites and AI", false, 1, 0, 0, true, false, "1 site · AI", false},
-		{"sites AI and a feature", false, 2, 0, 1, true, false, "2 sites · AI · 1 feature", false},
-		{"no sites but AI and features", false, 0, 0, 3, true, false, "AI · 3 features", false},
-		{"awaiting wins over everything", false, 1, 2, 1, true, false, "2 sites to review", true},
-		{"any site wins over allowed", true, 1, 0, 1, true, false, "Any site", true},
-		{"any site wins over awaiting sites", true, 1, 2, 1, true, false, "Any site", true},
-		{"private data names itself alone", false, 0, 0, 0, false, true, "Private", false},
-		{"private data joins allowed things", false, 1, 0, 0, true, true, "Private · 1 site · AI", false},
-		{"private data stays truthful under attention", true, 1, 2, 1, true, true, "Private · Any site", true},
-		{"private data leads sites to review", false, 1, 1, 0, false, true, "Private · 1 site to review", true},
+	data, err := os.ReadFile("testdata/permissions-cases.json")
+	require.NoError(t, err)
+	var cases []struct {
+		Name         string   `json:"name"`
+		Unrestricted bool     `json:"unrestricted"`
+		Sites        int      `json:"sites"`
+		Awaiting     int      `json:"awaiting"`
+		Features     []string `json:"features"`
+		AI           bool     `json:"ai"`
+		Private      bool     `json:"private"`
+		Value        string   `json:"value"`
+		Attention    bool     `json:"attention"`
 	}
+	require.NoError(t, json.Unmarshal(data, &cases))
+	require.NotEmpty(t, cases)
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			value, attention := permissionsValue(loc, tc.unrestricted, tc.sites, tc.awaiting, tc.others, tc.ai, tc.private)
-			assert.Equal(t, tc.value, value)
-			assert.Equal(t, tc.attention, attention)
+		t.Run(tc.Name, func(t *testing.T) {
+			value, attention := permissionsValue(messages.EnglishUS, tc.Unrestricted, tc.Sites, tc.Awaiting, len(tc.Features), tc.AI, tc.Private)
+			assert.Equal(t, tc.Value, value)
+			assert.Equal(t, tc.Attention, attention)
 		})
 	}
 }

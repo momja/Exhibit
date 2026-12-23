@@ -48,6 +48,8 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"editor-session.test.mjs",
 		"unknown-outcome.test.mjs",
 		"edit.network.test.mjs",
+		"edit.permissions.test.mjs",
+		"focus-reveal.test.mjs",
 		"edit.versions.test.mjs",
 		"state-export.test.mjs",
 		"assets-export.test.mjs",
