@@ -694,13 +694,17 @@ was unchanged since it opened. There is no polling.
 
 The result names the preview version, whether it is current, the frame size,
 and failure categories with counts, ages and approximate inline source
-locations where available. The browser omits exception messages, console
-output, URLs, stacks and page content. An empty list means no recent failures
-were reported. An unavailable preview or a stale version cannot confirm a fix.
+locations where available. A script between two HTML rewrites can lose
+its location when the renderer cannot map it back to the saved source.
+The browser omits exception messages, console output, URLs, stacks and page
+content. An empty list means no recent failures were reported. An unavailable
+preview or a stale version cannot confirm a fix.
 
-Private mode blocks the read. When sharing resumes, the page excludes events
-from before it resumed. Results already read can remain in conversation
-history. See [the API](api.md#live-preview-diagnostics-exh-nyjz).
+Private mode blocks the read. When the owner changes the artifact’s privacy
+default, diagnostics pause until the save finishes and all live conversations
+have been notified. When sharing resumes, the page excludes earlier events.
+Results already read can remain in conversation history.
+See [the API](api.md#live-preview-diagnostics-exh-nyjz).
 
 To exercise this locally with the scripted model, open a failing artifact in
 Modify and send “Check preview diagnostics”. Turn Private on and repeat.

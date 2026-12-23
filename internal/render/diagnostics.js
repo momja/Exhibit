@@ -15,10 +15,20 @@
     try { return errors.get(Object.getPrototypeOf(value)) || 'unknown'; }
     catch { return 'unknown'; }
   }
+  function sourceLine(line) {
+    line -= config.offset;
+    for (const change of config.rewrites) {
+      if (!change || line < change.first) continue;
+      if (line <= change.last) return 0;
+      line -= change.delta;
+    }
+    return line;
+  }
   function record(kind, detail, file, line, column) {
     const entry = { kind, detail, at: Math.floor(origin + now()) };
-    if (file === document.URL && line > config.offset) {
-      entry.line = line - config.offset;
+    const source = file === document.URL ? sourceLine(line) : 0;
+    if (source > 0) {
+      entry.line = source;
       entry.column = column;
     }
     if (events.length === 20) droppedAt = events.shift().at;

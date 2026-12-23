@@ -740,9 +740,11 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	origins.Allowed = allowed
 
 	body := string(bodyBytes)
+	var iconChange *lineChange
 	if !widget {
-		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
+		body, iconChange = injectFavicon(body, artifacticon.DataURI(a.Tags))
 	}
+	withIcon := body
 	// The portable design system (mct-4egj): one opt-in stylesheet for
 	// documents carrying the exhibit-ui-v1 class, resolved from the
 	// artifact's override and its owner's library default. Unmarked
@@ -773,9 +775,10 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
 	preview := previewDocument{channel: artifactChannel, version: a.VersionSeq}
 	if ownerView && !widget && !versionView && !doc.publicShare {
-		preview.extraLines = strings.Count(body, "\n") - bytes.Count(bodyBytes, []byte{'\n'})
+		// Map back to the saved source in reverse order of application.
+		preview.rewrites = [2]*lineChange{themeLineChange(withIcon, body), iconChange}
 		if relay {
-			preview.extraLines += 1 + strings.Count(relayJS, "\n")
+			preview.extraLines = 1 + strings.Count(relayJS, "\n")
 		}
 	}
 	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, actionBridge, preview)

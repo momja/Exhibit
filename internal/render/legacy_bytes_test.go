@@ -60,7 +60,8 @@ import (
 // when a document starts (Exh-3qkq), and nothing else.
 //
 // Only the owner's live artifact gained preview diagnostics (Exh-nyjz).
-// Its new listener uses the same viewer channel as the existing bridge.
+// Its new listener uses the same viewer channel as the existing bridge
+// and discounts only the edits before an inline failure.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -76,7 +77,7 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "1c213c69608a571fc9b7cc9e0c31be3dacd8f165154883cc9a0e8d278c4d05ad",
+		"artifact-and-direct-open": "9eff22eaac1a2bd0ec3eb84e451fc0fa0451b5bb8b3a641f42db9ffdc54fe3f7",
 		"widget":                   "173f81d4e9d926bbe5146ffe1b0b1b24afce51794817f7424a097e0e7c89d9fc",
 		"share-widget":             "c7d0f348cbe0b2a71d4cf0186fdfe82118808b649cc6c6ac4776a53c6e517c34",
 		"share":                    "0bee6fa6c589ec2873baaad62e38a5f2ea014f189340218b54e7b625123ea2cc",
