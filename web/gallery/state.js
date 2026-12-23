@@ -25,7 +25,7 @@
 
 import { apiFetch } from './api-module.js';
 import { waitForStateOperation, withStateOperation } from './state-operations.js';
-import { announceEditorNotice, clearEditorNotice, clearSaveIssue, registerEditorSection, editorChanged, waitForPolicyRefresh } from './editor-session.js';
+import { announceEditorNotice, clearSaveIssue, registerEditorSection, editorChanged, waitForSectionIdle } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 import { createWriteRecovery } from './unknown-outcome.js';
@@ -376,7 +376,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
   // Protection arrived (from elsewhere) while a draft exists: the
   // draft stays in the working copy until Discard, but it can no
   // longer be saved, and the rows show the confirmed server values.
-  let strandedDraft = false;
+  let strandedDraft = false, protectedDismiss = null;
 
   function syncSaveBar() {
     syncAddKeyControls();
@@ -750,10 +750,10 @@ import { createWriteRecovery } from './unknown-outcome.js';
       // Protection supersedes any failed or pending saved-data write's
       // report, so that issue is withdrawn rather than left to resurface
       // when this notice goes.
-      clearSaveIssue('state');
+      clearSaveIssue('state-panel');
       setStatus(msg('state.protectedDraft'));
       const sectionVisible = typeof panel.getClientRects !== 'function' || panel.getClientRects().length > 0;
-      if (became && !sectionVisible) announceEditorNotice(msg('state.protectedDraft'));
+      if (became && !sectionVisible) protectedDismiss = announceEditorNotice(msg('state.protectedDraft'));
     }
   });
 
@@ -1116,7 +1116,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
       // A policy refresh still in flight may be about to say this data
       // is protected: wait for it (bounded) before reporting a bare
       // conflict the protection message would then contradict.
-      await waitForPolicyRefresh();
+      await waitForSectionIdle('actions-panel');
       renderPreservingView();
       if (strandedDraft || protectedData()) {
         strandedDraft = stateDirty() || strandedDraft;
@@ -1152,15 +1152,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
   async function cancelEdits() {
     if (!writes.hasOutstanding()) { cancelEditsNow(); return; }
     setStatus(msg('state.checkingSaved'));
-    // Hold the whole panel while the read runs (the operation wrapper
-    // already holds the controls and the header Save's place in line).
-    panel.inert = true;
-    let result;
-    try {
-      result = await writes.read();
-    } finally {
-      panel.inert = false;
-    }
+    const result = await writes.read();
     if (!result.raw) {
       setStatus(msg('state.discardCheckFailed'));
       return;
@@ -1178,7 +1170,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
     writes.reset();
     // Discarding the protected draft withdraws the protection notice
     // everywhere, header included.
-    clearEditorNotice(msg('state.protectedDraft'));
+    protectedDismiss?.();
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus(msg('state.editsDiscarded'));
@@ -1290,7 +1282,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
   });
   if (document.body.dataset.currentSettingsSection === 'state-panel' ||
       (!document.body.dataset.currentSettingsSection && location.hash === '#state-panel')) loadState();
-  registerEditorSection('state', {
+  registerEditorSection('state-panel', {
     isDirty: stateDirty,
     save: origin => withStateOperation(() => saveState(origin), null, !!origin?.shared),
     idle: () => waitForStateOperation(),

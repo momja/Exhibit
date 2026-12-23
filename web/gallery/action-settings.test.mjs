@@ -39,7 +39,7 @@ async function setup(apiFetch) {
   Object.defineProperty(controller, 'element', { value: element });
   Object.assign(controller, {
     summaryTarget: summary, statusTarget: status, pendingTarget: pending, accessTarget: access, droppedTarget: dropped, retryTarget: retry,
-    hasStatusTarget: true, hasPendingTarget: true, hasAccessTarget: true, hasDroppedTarget: true, hasRetryTarget: true,
+    hasSummaryTarget: true, hasStatusTarget: true, hasPendingTarget: true, hasAccessTarget: true, hasDroppedTarget: true, hasRetryTarget: true,
   });
   controller.connect();
   controller.summaryTargetConnected(summary);
@@ -125,15 +125,15 @@ test('own-button sections are asked last, whatever the registration order', asyn
   // The controller's own registration is replaced here by a plain section
   // that refuses like Approve does; the state-like section must still run.
   session.registerEditorSection('actions-panel', {
-    saveLast: true, isDirty: () => true, label: 'Actions',
+    isDirty: () => true, label: 'Actions',
     save: () => { calls.push('actions'); return { pending: true, message: 'Apply access changes in Actions.', focus: () => null }; },
   });
-  session.registerEditorSection('state', {
+  session.registerEditorSection('state-panel', {
     isDirty: () => true,
-    save: () => { calls.push('state'); return true; },
+    save: () => { calls.push('state-panel'); return true; },
   });
   assert.equal(await session.saveEditorChanges(), false);
-  assert.deepEqual(calls, ['state', 'actions'], 'others save first, then it stops at Actions');
+  assert.deepEqual(calls, ['state-panel', 'actions'], 'others save first, then it stops at Actions');
 });
 
 test('choices for grants that no longer exist are dropped once, not left pending forever', async () => {
@@ -232,7 +232,7 @@ test('after an accepted approval a lost revocation survives the failed refresh a
   controller.syncPending();
   await controller.update(false);
   assert.equal(controller.serverChoices.get('modify'), true, 'the submitted choices are confirmed at once');
-  controller.onRefreshFailed();
+  controller.failRefresh(controller.refresh);
   assert.equal(retry.hidden, false, 'Retry is offered');
   assert.equal(status.textContent, 'Actions approved. Select Retry to update this section.');
   // Untick while the refresh is still outstanding: unsaved work now.
@@ -307,4 +307,52 @@ test('after a lost approval response that never landed, re-reading restores the 
   controller.summaryTargetConnected(summary);
   assert.equal(modify.checked, false);
   assert.equal(pending.hidden, true, 'no phantom pending choice remains');
+});
+
+test('a 503 approval answer is unresolved like a lost one, never a clean refusal', async () => {
+  const apiFetch = async () => ({ ok: false, status: 503, json: async () => ({ error: 'Service Unavailable' }) });
+  const { controller, modify, pending, retry, status, session } = await setup(apiFetch);
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  assert.match(status.textContent, /confirm your access changes/, 'the 503 is reported as unconfirmed');
+  assert.equal(retry.hidden, false, 'Retry offers a re-read');
+  assert.equal(controller.isDirty(), true, 'the submission is unresolved');
+  // Unticking afterwards stays pending: against the pre-submission
+  // base it would read clean while the server may hold Modify on.
+  modify.checked = false;
+  controller.syncPending();
+  assert.equal(pending.hidden, false);
+  assert.equal(session.hasEditorChanges(), true, 'the header must not say Saved');
+});
+
+test('an approval waits for an outstanding refresh instead of racing it', async () => {
+  let calls = 0;
+  const apiFetch = async () => { calls++; return { ok: true, json: async () => ({}) }; };
+  const { controller, modify } = await setup(apiFetch);
+  modify.checked = true;
+  controller.syncPending();
+  controller.startRefresh();
+  const submitting = controller.update(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 0, 'no PUT while the refresh is in flight');
+  controller.finishRefresh(controller.refresh);
+  await submitting;
+  assert.equal(calls, 1, 'the PUT follows the settled refresh');
+});
+
+test('a refresh landing the wanted choices makes the shared Save clean, not pending', async () => {
+  const { controller, modify, summary, session } = await setup();
+  modify.checked = true;
+  controller.syncPending();
+  controller.startRefresh();
+  let settledSave = false;
+  const saving = session.saveEditorChanges().then(value => { settledSave = true; return value; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(settledSave, false, 'the shared Save waits on the section idle');
+  // The refresh lands holding the wanted choice already: the tick
+  // settles against it instead of reporting pending access.
+  controller.summaryTargetConnected(summary);
+  assert.equal(await saving, true);
+  assert.equal(session.editorSaveStatus().issue, '', 'no pending-access reminder for a clean section');
 });

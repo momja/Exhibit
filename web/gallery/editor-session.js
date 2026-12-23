@@ -1,88 +1,80 @@
-// Sections own their working copies and persistence. Navigation asks
-// this one interface whether leaving is safe, without knowing how each
-// section saves.
+// Sections own their working copies; this session only coordinates:
+// which sections have work, what operation is running, what the
+// header shows, and where Show reveals it. save() returns true, or
+// one outcome { message, focus?, area?, pending?, standalone?,
+// savedPrefix?, kind? } captured when it fails — never read back
+// from a shared element afterwards. pending reports outstanding work
+// (a review, unapplied choices) without stopping later sections; a
+// pending review outranks pending choices. idle(), when offered,
+// settles in-flight work before the section is asked to save.
 //
-// A section's save() returns its own outcome, captured at the moment it
-// fails — never a message the session reads back out of a shared element
-// afterwards (which by then may hold another section's words):
-//
-//   true                                   saved
-//   { message, focus?, area? }             a genuine failure; Save stops
-//   { pending: true, message, focus? }     saved as far as it can go but
-//                                          something is still outstanding
-//                                          (a network review, unapplied
-//                                          access choices): blocks leaving
-//                                          like a failure, but everything
-//                                          else is still attempted, and a
-//                                          pending review is reported
-//                                          before pending access choices
-//   false                                  legacy spelling of a failure
-//                                          with no reason of its own
-//
-// `focus` is a function returning the element to land on (a heading, or
-// the bad control), or { el, also } to reveal a message with it. `area`
-// names the index row the failure belongs to when it is not the whole
-// section (the artifact section spans several rows). A section may
-// also offer `idle()`: a promise for an operation it already has in
-// flight (a preview check, a local Save data). Header Save waits for
-// it before asking the section to save, so an in-flight operation is
-// never misreported as a failed save.
-//
-// save() is called with { shared: true } by the session; a section's
-// own button calls it without that. A failure's plain reason is
-// returned either way, but only the section's own button writes it
-// beside its controls — under a shared Save the header carries the
-// one report and the local line stays empty.
-//
-// The session keeps the one outstanding report — { section, message } —
-// until that section is saved, corrected back to clean, or discarded,
-// and composes the header wording from it plus whatever earlier sections
-// this run did save. There is at most one issue and one notice, and the
-// header shows whichever arrived most recently (a freeze message outranks
-// both): a restore failure after an older save issue is the one shown,
-// and the older issue returns when the notice is withdrawn. An issue is
-// withdrawn when its section stops being dirty or its cause is resolved
-// (clearSaveIssue with the section's name); a notice is withdrawn on the
-// next edit anywhere or navigation. Sections keep their own local lines
-// beside their controls, and nothing mirrors the header's message into
-// the footer.
+// At most two reports are kept, oldest first: one issue (a section's
+// failure, withdrawn when its section is clean or named to
+// clearSaveIssue) and one notice (page-level, withdrawn on the next
+// edit or navigation). announce* returns a dismiss handle for its
+// own report. The header shows the newest (a freeze outranks both),
+// and Show belongs only to the displayed report.
 import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 import { formatList, msg } from './messages.js';
 
 const sections = new Map();
 let saving = null;
-let issue = null; // { name, message, pending, focus, seq }
-let notice = null; // { message, focusTarget, seq } page-level live message, no section owns it
-let messageSeq = 0;
+let reports = []; // { kind: 'issue' | 'notice', message, ... }, oldest first
 let saveLocks = 0;
 let freezeLocks = 0;
 let freezeMessage = null;
+let freezeDismiss = null;
 
-// Registration names that are not themselves index fragments.
-const AREA_ALIASES = { state: 'state-panel' };
+const issueReport = () => reports.find(report => report.kind === 'issue');
+const noticeReport = () => reports.find(report => report.kind === 'notice');
+
+function addReport(report) {
+  reports = reports.filter(candidate => candidate.kind !== report.kind);
+  reports.push(report);
+}
+
+const dismissFor = report => () => {
+  if (withdrawReport(report)) document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+};
+
+function withdrawReport(report) {
+  const index = reports.indexOf(report);
+  if (index < 0) return false;
+  reports.splice(index, 1);
+  return true;
+}
 
 export function editorSaveStatus() {
-  // One priority, decided here: while the page is frozen the freeze's
-  // running message speaks (it is progress, not a warning), over any
-  // older kept report. Otherwise the most recent of the kept issue and
-  // the page-level notice speaks; the older one returns when the shown
-  // one is withdrawn.
-  const latest = issue && notice ? (issue.seq > notice.seq ? issue : notice) : issue || notice;
-  const shown = freezeLocks > 0 && freezeMessage ? freezeMessage : latest?.message || '';
-  return { saving: !!saving, issue: issue?.message || '', notice: notice?.message || '', shown, locked: saveLocks > 0, frozen: freezeLocks > 0, pending: !!issue?.pending, showIssue: !!issue?.deferredSection };
+  const issue = issueReport();
+  const shown = reports[reports.length - 1];
+  const frozen = freezeLocks > 0 && !!freezeMessage;
+  return {
+    saving: !!saving,
+    issue: issue?.message || '',
+    notice: noticeReport()?.message || '',
+    shown: frozen ? freezeMessage : shown?.message || '',
+    locked: saveLocks > 0,
+    frozen: freezeLocks > 0,
+    pending: !!issue?.pending,
+    showIssue: !frozen && shown === issue && !!issue?.deferredSection,
+  };
 }
 
 // A notice belongs to the operation that produced it: the next edit
 // anywhere or the next navigation withdraws it. The freeze's running
 // message is not a notice for this purpose (the freeze owns it).
 if (typeof document !== 'undefined' && document.body?.addEventListener) {
-  const withdrawNotice = () => { if (freezeLocks === 0) clearEditorNotice(); };
+  const withdrawNotice = () => {
+    const notice = noticeReport();
+    if (freezeLocks === 0 && notice && withdrawReport(notice)) {
+      document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+    }
+  };
   document.body.addEventListener('input', withdrawNotice, true);
-  // A re-show of the section already showing (the navigation falling
-  // back around a swap cascade that just announced a notice) is not
-  // the owner navigating away: only a different section withdraws.
+  // Only showing a different section withdraws: a re-show of the
+  // section already showing (index first, then the section) is the
+  // navigation falling back around a swap, not the owner leaving.
   let lastShownSection = document.body.dataset?.currentSettingsSection || null;
-  document.body.addEventListener('exhibit:settings-index-shown', () => { lastShownSection = null; });
   document.body.addEventListener('exhibit:section-shown', event => {
     const id = event.detail?.id || null;
     const changed = !id || id !== lastShownSection;
@@ -91,37 +83,29 @@ if (typeof document !== 'undefined' && document.body?.addEventListener) {
   });
 }
 
-// Withdraw a page-level notice (optionally only the one carrying this
-// exact text, so a newer notice is never cleared by an older one's
-// cleanup).
-export function clearEditorNotice(message) {
-  if (notice && (!message || notice.message === message)) {
-    notice = null;
-    document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
-  }
-}
-
 // A page-level result no single section can show beside its controls
 // (the Actions section itself vanished under the notice): the header's
 // live message carries it, and focus lands where the user actually is.
 export function announceEditorNotice(message, focusTarget, starter) {
-  notice = { message, focusTarget: focusTarget || null, seq: ++messageSeq };
+  const report = { kind: 'notice', message, focusTarget: focusTarget || null };
+  addReport(report);
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
-  if (notice.focusTarget && typeof queueMicrotask === 'function') {
+  if (report.focusTarget && typeof queueMicrotask === 'function') {
     // A microtask, not a frame: it runs once the current swap/navigation
     // cascade has settled (so a target function sees the final section),
     // and it cannot be starved the way a backgrounded page's animation
     // frame can — a notice whose focus waits for a frame that never
     // comes strands the keyboard on <body>.
     queueMicrotask(() => {
-      if (!notice || notice.message !== message) return;
-      const el = typeof notice.focusTarget === 'function' ? notice.focusTarget() : notice.focusTarget;
+      if (!reports.includes(report)) return;
+      const el = typeof report.focusTarget === 'function' ? report.focusTarget() : report.focusTarget;
       // A notice arrives after a swap or a timer: it may only take focus
       // back for the control that started its operation, never from a
       // person working elsewhere by the time it lands.
       if (el) recoverFocus(el, null, starter ?? el);
     });
   }
+  return dismissFor(report);
 }
 
 // The one operation lock, in two strengths. Every holder stops Save
@@ -147,7 +131,7 @@ export function lockEditorSave(options) {
       freezeMessage = freeze;
       const main = document.querySelector?.('main');
       if (main) main.inert = true;
-      announceEditorNotice(freeze);
+      freezeDismiss = announceEditorNotice(freeze);
     }
     freezeLocks++;
   }
@@ -162,7 +146,7 @@ export function lockEditorSave(options) {
       if (freezeLocks === 0) {
         const main = document.querySelector?.('main');
         if (main) main.inert = false;
-        if (notice?.message === freezeMessage) notice = null;
+        freezeDismiss?.();
         freezeMessage = null;
       }
     }
@@ -177,9 +161,10 @@ export function lockEditorSave(options) {
 // Screen check passed, a conflict was kept or taken from the server), so
 // the header must stop demanding the fix it describes.
 export function clearSaveIssue(name) {
+  const issue = issueReport();
   if (!issue) return;
   if (name ? issue.name === name : issue.pending) {
-    issue = null;
+    withdrawReport(issue);
     document.body?.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
   }
 }
@@ -189,13 +174,16 @@ export function clearSaveIssue(name) {
 // owner withdraws it by name (clearSaveIssue) when the re-read lands.
 // `sticky` keeps a clean section from auto-withdrawing it.
 export function announceEditorIssue({ name, message, area, focus }) {
-  issue = { name, pending: false, message, focus: focus || null, area,
-    sectionId: sectionOf(area, name), seq: ++messageSeq, deferredSection: true, sticky: true };
+  const report = { kind: 'issue', name, pending: false, message, focus: focus || null, area,
+    sectionId: sectionOf(area, name), deferredSection: true, sticky: true };
+  addReport(report);
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  return dismissFor(report);
 }
 
 export function editorChanged() {
-  if (issue && !issue.sticky && !sections.get(issue.name)?.isDirty()) issue = null;
+  const issue = issueReport();
+  if (issue && !issue.sticky && !sections.get(issue.name)?.isDirty()) withdrawReport(issue);
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
 }
 
@@ -224,38 +212,21 @@ export function waitForEditorSave() {
   return saving;
 }
 
-// A policy refresh in flight, named by the Actions panel: a saved-data
-// write that conflicts while one is pending waits (bounded) for it
-// before reporting, so protection is part of the answer instead of a
-// contradictory second message. The refresh's own 10s timeout bounds
-// the wait from the other side.
-let policyRefresh = null;
-
-export function beginPolicyRefresh() {
-  if (!policyRefresh) {
-    let resolve;
-    const promise = new Promise(r => { resolve = r; });
-    policyRefresh = { promise, resolve };
-  }
-  return policyRefresh.promise;
-}
-
-export function endPolicyRefresh() {
-  policyRefresh?.resolve();
-  policyRefresh = null;
-}
-
-export function waitForPolicyRefresh(timeoutMs = 10000) {
-  if (!policyRefresh) return Promise.resolve(false);
+// Wait (bounded) for a section's in-flight operation: a saved-data
+// write that conflicts while an Actions refresh is pending waits for
+// it, so protection is part of the answer instead of a second message.
+export function waitForSectionIdle(name, timeoutMs = 10000) {
+  let wait;
+  try { wait = sections.get(name)?.idle?.(); } catch { return Promise.resolve(false); }
+  if (!wait) return Promise.resolve(false);
   return Promise.race([
-    policyRefresh.promise.then(() => true),
+    Promise.resolve(wait).then(() => true),
     new Promise(resolve => setTimeout(() => resolve(false), timeoutMs)),
   ]);
 }
 
 export function discardEditorChanges() {
-  issue = null;
-  notice = null;
+  reports.length = 0;
   for (const section of sections.values()) section.discard();
   editorChanged();
 }
@@ -263,7 +234,7 @@ export function discardEditorChanges() {
 function areasOf(name, section) {
   if (!section.isDirty()) return [];
   if (section.dirtyAreas) return section.dirtyAreas();
-  return [AREA_ALIASES[name] || name];
+  return [name];
 }
 
 function labelOf(area, section) {
@@ -279,16 +250,15 @@ function sectionOf(area, name) {
   return area;
 }
 
-function focusIssue(failed) {
-  // The issue this landing was deferred for may have been withdrawn
-  // while the save settled (its section went clean): there is
-  // nothing left to focus, and no exception for the caller.
-  if (!failed) return;
-  const target = typeof failed.focus === 'function' ? failed.focus() : null;
+function focusIssue(report) {
+  // The report may have been withdrawn while the save settled (its
+  // section went clean): nothing left to focus, and no exception.
+  if (!report) return;
+  const target = typeof report.focus === 'function' ? report.focus() : null;
   const el = target && typeof target === 'object' && 'el' in target ? target.el : target;
   if (el && focusAndReveal(el, target?.also)) return;
-  const heading = failed.sectionId
-    ? document.getElementById(failed.sectionId)?.querySelector('h2') : null;
+  const heading = report.sectionId
+    ? document.getElementById(report.sectionId)?.querySelector('h2') : null;
   if (heading) focusAndReveal(heading);
 }
 
@@ -297,6 +267,7 @@ function focusIssue(failed) {
 // and leave — there, focusing early would land behind the modal, and
 // closing must not hand focus back to the link that opened it.
 export function focusEditorIssue() {
+  const issue = issueReport();
   if (issue) focusIssue(issue);
 }
 
@@ -304,7 +275,10 @@ export function focusEditorIssue() {
 // was working elsewhere, so opening its section and focusing its target
 // happens only now, as this direct press's own response.
 export function showEditorIssue() {
-  if (!issue) return;
+  // Show belongs to the displayed report: a newer notice above the
+  // issue leaves it hidden, with nothing to show.
+  const issue = reports[reports.length - 1];
+  if (!issue || issue.kind !== 'issue') return;
   const sectionId = issue.sectionId;
   issue.deferredSection = false;
   if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
@@ -330,23 +304,19 @@ export function saveEditorChanges(pressedButton) {
   // Locked by a running generation: refuse outright rather than saving
   // sections whose working copies the generation is about to replace.
   if (saveLocks > 0) return Promise.resolve(false);
-  issue = null;
-  notice = null;
+  // A fresh Save spends the old notice and a non-sticky issue; a
+  // sticky issue (a failed Actions refresh) lasts until its owner
+  // withdraws it, not until the next Save.
+  for (const report of [...reports]) {
+    if (report.kind === 'notice' || !report.sticky) withdrawReport(report);
+  }
   saving = Promise.resolve().then(async () => {
-    // Ordinary sections run in the order the old page saved in —
-    // Home Screen, then the artifact document, then saved data —
-    // stated here rather than inherited from script load order, so
-    // stop-at-first-failure means the same thing on every load. The
-    // Home Screen widget validates against the source revision it was
-    // loaded with, so saving the artifact first would bump that
-    // revision and make the page conflict with its own save. Own-button
-    // sections (Access choices, applied by their own button) run after
-    // all of those: their save() cannot apply anything, so asked first
-    // it would stop the header Save from saving everything else — and
-    // its own button then refuses because the others are unsaved.
-    const ORDER = ['home-screen', 'artifact', 'state'];
-    const rank = ([name, section]) => section.saveLast ? 2 : ORDER.indexOf(name) >= 0 ? 0 : 1;
-    const ordered = [...sections.entries()].sort((a, b) => rank(a) - rank(b) || ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+    // One explicit order — Home before the artifact it validates
+    // against, saved data after, own-button Actions last — so
+    // stop-at-first-failure means the same on every load.
+    const SAVE_ORDER = ['home-screen', 'artifact', 'state-panel', 'actions-panel'];
+    const rank = name => { const index = SAVE_ORDER.indexOf(name); return index >= 0 ? index : SAVE_ORDER.length; };
+    const ordered = [...sections.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
     const savedLabels = [];
     const savedAreas = [];
     let failure = null;
@@ -386,14 +356,8 @@ export function saveEditorChanges(pressedButton) {
       failure = failed;
       break; // A genuine failure stops the run: nothing is written after it.
     }
-    // A section that saved may have started a read-back as part of this
-    // same save (Home Screen re-reads its widget after the source it
-    // validated against changed): the save does not report until that
-    // settles, so its outcome is one report, not a Saved followed by a
-    // second message. The read-back belongs to the artifact save that
-    // caused it even when Home Screen itself was clean or never
-    // opened, so every section's in-flight work settles here — before
-    // the header speaks and before Save and leave departs.
+    // In-flight work a save started (a Home read-back) settles
+    // before the header speaks, so the outcome is one report.
     for (const section of sections.values()) {
       try { await section.idle?.(); } catch { /* the read-back reports beside its section */ }
     }
@@ -404,7 +368,7 @@ export function saveEditorChanges(pressedButton) {
       // the report waits in the header behind its Show button instead of
       // opening the failing section under the person typing.
       const moved = !mayRecoverFocus(starter);
-      issue = { ...report, message: compose(report, savedLabels, savedAreas), seq: ++messageSeq, deferredSection: moved };
+      addReport({ ...report, kind: 'issue', message: compose(report, savedLabels, savedAreas), deferredSection: moved });
       if (!moved) {
         const sectionId = sectionOf(report.area, report.name);
         if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
@@ -423,7 +387,7 @@ export function saveEditorChanges(pressedButton) {
     // The header now shows the report at its final height. With the
     // leave dialog open the focus call would land behind it instead;
     // the dialog closes first and then asks for this same focus.
-    if (deferredFocus && !document.querySelector('dialog[open]')) focusIssue(issue);
+    if (deferredFocus && !document.querySelector('dialog[open]')) focusIssue(issueReport());
     else if (!document.querySelector('dialog[open]') && document.activeElement === document.body) {
       // No report took focus and the starter is gone/<body> holds it
       // (disabled or replaced as the save settled, with edits maybe
@@ -448,13 +412,13 @@ function normalize(name, section, outcome) {
   return {
     name,
     pending: !!outcome.pending,
-    kind: outcome.kind || (section.saveLast ? 'actions' : null),
+    kind: outcome.kind || (name === 'actions-panel' ? 'actions' : null),
     message: outcome.message || msg('editorSession.unsavedAttention'),
     focus: outcome.focus || null,
     standalone: !!outcome.standalone,
     savedPrefix: !!outcome.savedPrefix,
     area,
-    sectionId: sectionOf(area, name) || (AREA_ALIASES[name] && document.getElementById(AREA_ALIASES[name]) ? AREA_ALIASES[name] : null),
+    sectionId: sectionOf(area, name),
   };
 }
 

@@ -1,6 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch } from './api-module.js';
-import { announceEditorNotice, clearEditorNotice, clearSaveIssue, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { announceEditorNotice, clearSaveIssue, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 import { modalFor } from './modal.js';
 import { drawPreview, drawAccess } from './home-preview.js';
@@ -351,17 +351,6 @@ export default class extends Controller {
       }
       return;
     }
-    if (kind === 'save') {
-      // The plain reason (or the Definition pointer for a validation
-      // refusal) is this save's outcome; the local line beside Save
-      // carries it only when Save itself was pressed — under the
-      // shared header Save the header shows the one report. Either
-      // way a failed save ends any preview verdict still on screen.
-      const failure = this.saveFailureFor(error);
-      this.statusTarget.textContent = '';
-      this.setSaveStatus(this.saveLocal ? failure.local : '');
-      return;
-    }
     if (kind === 'delete') {
       this.deleteIssueTarget.textContent = error.message;
       return;
@@ -524,8 +513,7 @@ export default class extends Controller {
     // the row left exactly as it was.
     const failedRead = () => {
       const text = msg('home.editor.checkWidgetFailed');
-      this.widgetNotice = text;
-      announceEditorNotice(text);
+      this.widgetNotice = announceEditorNotice(text);
     };
     let current;
     const settled = await this.settleOutstanding();
@@ -569,8 +557,7 @@ export default class extends Controller {
     } else if (current.body && !current.compatible) {
       const text = msg('home.editor.sourceSavedConfirm');
       this.statusTarget.textContent = text;
-      this.widgetNotice = text;
-      announceEditorNotice(text);
+      this.widgetNotice = announceEditorNotice(text);
     }
   }
 
@@ -584,11 +571,8 @@ export default class extends Controller {
     try {
       const settled = await this.settleOutstanding();
       if (settled.status !== 'none') {
-        if (settled.status === 'conflict') {
-          if (this.dirty()) return this.compareNewer(settled.data);
-          throw new Error(msg('home.editor.requestFailed'));
-        }
-        if (settled.status === 'read-failed') throw new Error(msg('home.editor.requestFailed'));
+        if (settled.status === 'conflict' && this.dirty()) return this.compareNewer(settled.data);
+        if (settled.status === 'read-failed' || settled.status === 'conflict') throw new Error(msg('home.editor.requestFailed'));
         if (settled.status === 'signed-out') throw new Error(msg('editorSession.signedOut'));
         // A landed read already adopted its representation (keeping
         // any newer typing as the draft); anything else adopts here.
@@ -636,10 +620,7 @@ export default class extends Controller {
     this.setHomeRow(current);
     // The compatibility notice dies with its cause: once the widget is
     // compatible (or gone), the header stops demanding confirmation.
-    if ((current.compatible || !current.body) && this.widgetNotice) {
-      clearEditorNotice(this.widgetNotice);
-      this.widgetNotice = null;
-    }
+    if ((current.compatible || !current.body)) this.widgetNotice?.();
     // With no agent available the server's own explanation stands;
     // only swap between the two allowance notes when generation runs.
     if (this.hasGenerationNoteTarget && this.generateValue) {
@@ -784,6 +765,7 @@ export default class extends Controller {
   // The one conflict outcome: the comparison panel shows what changed
   // and focus lands on keeping the draft, with its difference.
   changedOutcome() {
+    this.suppressNextOpen = true;
     return {
       message: msg('home.editor.changedSinceStarted'),
       standalone: true,
@@ -792,24 +774,6 @@ export default class extends Controller {
         also: this.hasDifferenceTarget ? this.differenceTarget : null,
       }),
     };
-  }
-
-  focusOutcome(outcome, starter) {
-    const focused = outcome.focus();
-    recoverFocus(focused?.el || focused, null, starter, focused?.also);
-  }
-
-  // A failed PUT's outcome, captured here: the local line beside Save
-  // for the section's own button, and its focus recovery (the run
-  // disabled Save mid-flight, dropping focus to <body>).
-  failureOutcome(error, local, starter) {
-    this.suppressNextOpen = true;
-    const failure = this.saveFailureFor(error);
-    this.statusTarget.textContent = '';
-    this.setSaveStatus(local ? failure.local : '');
-    const outcome = { message: failure.message, standalone: !!failure.standalone, focus: failure.focus };
-    if (local) this.focusOutcome(outcome, starter);
-    return outcome;
   }
 
   async save(origin) {
@@ -847,7 +811,6 @@ export default class extends Controller {
       if (settled.status === 'signed-out') { outcome = refused(msg('editorSession.signedOut'), this.saveTarget, true); return; }
       if (settled.status === 'conflict') {
         this.compareNewer(settled.data);
-        this.suppressNextOpen = true;
         outcome = this.changedOutcome();
         return;
       }
@@ -908,14 +871,20 @@ export default class extends Controller {
           }
           if (decided.status === 'conflict' || (decided.data && this.base && revisionsDiffer(this.base, decided.data))) {
             this.compareNewer(decided.data);
-            this.suppressNextOpen = true;
             outcome = this.changedOutcome();
             this.setSaveStatus(local ? outcome.message : '');
-            if (local) this.focusOutcome(outcome, starter);
+            if (local) { const focused = outcome.focus(); recoverFocus(focused?.el || focused, null, starter, focused?.also); }
             return;
           }
         }
-        outcome = this.failureOutcome(error, local, starter);
+        // A failed PUT's outcome, captured here; the local line and
+        // focus recovery are for this section's own button only.
+        this.suppressNextOpen = true;
+        const failure = this.saveFailureFor(error);
+        this.statusTarget.textContent = '';
+        this.setSaveStatus(local ? failure.local : '');
+        outcome = { message: failure.message || msg('home.editor.saveFailed'), standalone: !!failure.standalone, focus: failure.focus };
+        if (local) { const focused = outcome.focus(); recoverFocus(focused?.el || focused, null, starter, focused?.also); }
       }
     }, 'save', starter?.nodeType === 1 ? starter : undefined);
     if (outcome !== null) return outcome;

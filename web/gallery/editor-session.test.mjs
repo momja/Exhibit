@@ -29,9 +29,9 @@ test('Save stops at the first genuine failure and writes nothing after it', asyn
   const calls = [];
   // Registered in the opposite order on purpose: the sequence is the
   // session's, not the scripts' load order.
-  section(session, 'state', {
+  section(session, 'state-panel', {
     label: 'Saved data',
-    save: () => { calls.push('state'); return true; },
+    save: () => { calls.push('state-panel'); return true; },
   });
   section(session, 'artifact', {
     label: 'Artifact source',
@@ -49,7 +49,7 @@ test('a successful earlier section is named in the failure report', async () => 
     label: 'Title',
     save: () => { artifactState.dirty = false; return true; },
   });
-  section(session, 'state', {
+  section(session, 'state-panel', {
     label: 'Saved data',
     save: () => ({ message: "Couldn't save the key. Try again.", focus: () => page.byId('state-panel-title') }),
   });
@@ -61,7 +61,7 @@ test('a successful earlier section is named in the failure report', async () => 
 test('the kept issue clears when its section no longer has changes', async () => {
   const { session } = await setup();
   const failing = { dirty: true };
-  session.registerEditorSection('state', {
+  session.registerEditorSection('state-panel', {
     label: 'Saved data', isDirty: () => failing.dirty,
     save: () => ({ message: 'nope', focus: () => null }), discard: () => { failing.dirty = false; },
   });
@@ -75,20 +75,20 @@ test('the kept issue clears when its section no longer has changes', async () =>
 test('the save lock is enforced inside the shared Save, so neither entry point bypasses it', async () => {
   const { session } = await setup();
   const calls = [];
-  const st = section(session, 'state', { label: 'Saved data', save: () => { calls.push('state'); st.dirty = false; return true; } });
+  const st = section(session, 'state-panel', { label: 'Saved data', save: () => { calls.push('state-panel'); st.dirty = false; return true; } });
   const unlock = session.lockEditorSave();
   assert.equal(await session.saveEditorChanges(), false, 'a locked Save refuses instead of running sections under a generation');
   assert.deepEqual(calls, []);
   unlock();
   assert.equal(await session.saveEditorChanges(), true);
-  assert.deepEqual(calls, ['state']);
+  assert.deepEqual(calls, ['state-panel']);
 });
 
 test('own-button sections are asked last, and a pending network review is reported before them', async () => {
   const { session } = await setup();
   const calls = [];
   section(session, 'actions-panel', {
-    label: 'Actions', saveLast: true,
+    label: 'Actions',
     save: () => { calls.push('actions'); return { pending: true, message: 'Apply access changes in Actions.', focus: () => null }; },
   });
   section(session, 'artifact', {
@@ -108,7 +108,7 @@ test('Save runs home-screen, artifact, state, then own-button sections last', as
   // (controllers first, then edit.js, then state.js). Saving the
   // artifact before the Home Screen widget would bump the source
   // revision the widget save expects and conflict with our own save.
-  for (const [name, extra] of [['state', {}], ['artifact', {}], ['home-screen', {}], ['actions-panel', { saveLast: true }]]) {
+  for (const [name, extra] of [['state-panel', {}], ['artifact', {}], ['home-screen', {}], ['actions-panel', {}]]) {
     const st = section(session, name, {
       label: name, ...extra,
       save: () => { calls.push(name); st.dirty = false; return true; },
@@ -116,14 +116,14 @@ test('Save runs home-screen, artifact, state, then own-button sections last', as
     st.dirty = true;
   }
   assert.equal(await session.saveEditorChanges(), true);
-  assert.deepEqual(calls, ['home-screen', 'artifact', 'state', 'actions-panel']);
+  assert.deepEqual(calls, ['home-screen', 'artifact', 'state-panel', 'actions-panel']);
 });
 
 test('Save waits for a section operation already in flight instead of reporting it failed', async () => {
   const { session } = await setup();
   let idleDone = false;
   const calls = [];
-  const st = section(session, 'state', {
+  const st = section(session, 'state-panel', {
     label: 'Saved data',
     idle: async () => { await new Promise(resolve => setTimeout(resolve, 20)); idleDone = true; },
     save: () => { calls.push(idleDone); st.dirty = false; return true; },
@@ -137,7 +137,7 @@ test('a page-level notice shows beside the save report and clears on the next Sa
   assert.equal(typeof session.announceEditorNotice, 'function');
   session.announceEditorNotice('Your unapplied access choices were removed because the actions changed.');
   assert.equal(session.editorSaveStatus().notice, 'Your unapplied access choices were removed because the actions changed.');
-  const st = section(session, 'state', { label: 'Saved data', save: () => true });
+  const st = section(session, 'state-panel', { label: 'Saved data', save: () => true });
   st.dirty = false;
   await session.saveEditorChanges();
   assert.equal(session.editorSaveStatus().notice, '', 'a fresh Save clears the old notice');
@@ -167,7 +167,7 @@ test('pending access choices are reported only once everything else saved', asyn
     save: () => { title.dirty = false; return true; }, discard: () => {},
   });
   section(session, 'actions-panel', {
-    label: 'Actions', saveLast: true,
+    label: 'Actions',
     save: () => ({ pending: true, message: 'Apply access changes in Actions.', focus: () => null }),
   });
   assert.equal(await session.saveEditorChanges(), false);
@@ -176,7 +176,7 @@ test('pending access choices are reported only once everything else saved', asyn
 
 test('while frozen, the freeze message outranks an older issue and the issue returns after', async () => {
   const { session } = await setup();
-  section(session, 'state', {
+  section(session, 'state-panel', {
     label: 'Saved data',
     save: () => ({ message: 'key "note" was refused. Try again.', focus: () => null }),
   });
@@ -200,15 +200,15 @@ test('a standalone failure reason is reported whole, with no section wrapper', a
 
 test('the most recent of issue and notice is shown; withdrawing it returns the older', async () => {
   const { session, page } = await setup();
-  section(session, 'state', {
+  section(session, 'state-panel', {
     label: 'Saved data',
     save: () => ({ message: 'key "note" was refused. Try again.', focus: () => null }),
   });
   assert.equal(await session.saveEditorChanges(), false);
   assert.match(session.editorSaveStatus().shown, /key "note" was refused/);
-  session.announceEditorNotice('Restore failed.');
+  const dismiss = session.announceEditorNotice('Restore failed.');
   assert.equal(session.editorSaveStatus().shown, 'Restore failed.', 'a newer notice outranks the older issue');
-  session.clearEditorNotice('Restore failed.');
+  dismiss();
   assert.match(session.editorSaveStatus().shown, /key "note" was refused/, 'the older issue returns when the notice is withdrawn');
   void page;
 });
@@ -232,7 +232,7 @@ test('a named clear withdraws only that section\'s issue', async () => {
   });
   assert.equal(await session.saveEditorChanges(), false);
   assert.notEqual(session.editorSaveStatus().issue, '');
-  session.clearSaveIssue('state');
+  session.clearSaveIssue('state-panel');
   assert.notEqual(session.editorSaveStatus().issue, '', 'another section\'s clear leaves the issue');
   session.clearSaveIssue('home-screen');
   assert.equal(session.editorSaveStatus().issue, '', 'its own clear (a passed check, a kept draft) withdraws it');
@@ -257,4 +257,41 @@ test('a failure completing while the owner works elsewhere keeps focus and secti
   assert.deepEqual(shown, ['home-screen'], 'Show opens the section as its own press');
   assert.equal(page.byId('home-definition').focused, true, 'and lands on the failing control');
   assert.equal(session.editorSaveStatus().showIssue, false);
+});
+
+test('Show belongs to the displayed report: a newer notice hides it until dismissed', async () => {
+  const { session, page, shown } = await setup();
+  const starter = page.byId('save-button');
+  starter.focus();
+  section(session, 'home-screen', {
+    label: 'Home Screen',
+    save: () => {
+      page.byId('title').focus();
+      return { message: 'Refused.', focus: () => page.byId('home-definition') };
+    },
+  });
+  assert.equal(await session.saveEditorChanges(), false);
+  assert.equal(session.editorSaveStatus().showIssue, true, 'the deferred issue waits behind Show');
+  const dismiss = session.announceEditorNotice('A later notice.');
+  assert.equal(session.editorSaveStatus().shown, 'A later notice.');
+  assert.equal(session.editorSaveStatus().showIssue, false, 'Show no longer belongs to the hidden issue');
+  session.showEditorIssue();
+  assert.deepEqual(shown, [], 'Show does not reveal the older failure under the notice');
+  dismiss();
+  assert.equal(session.editorSaveStatus().showIssue, true, 'dismissing the notice returns Show to the issue');
+  session.showEditorIssue();
+  assert.deepEqual(shown, ['home-screen']);
+});
+
+test('a sticky issue lasts until its owner withdraws it, not until the next Save', async () => {
+  const { session } = await setup();
+  const dismiss = session.announceEditorIssue({
+    name: 'actions-refresh', message: 'Could not refresh Actions.', area: 'actions-panel', focus: () => null,
+  });
+  const st = section(session, 'state-panel', { label: 'Saved data', save: () => true });
+  st.dirty = false;
+  assert.equal(await session.saveEditorChanges(), true);
+  assert.equal(session.editorSaveStatus().issue, 'Could not refresh Actions.', 'a later Save does not spend a sticky issue');
+  dismiss();
+  assert.equal(session.editorSaveStatus().issue, '', 'its owner withdraws it when the re-read lands');
 });

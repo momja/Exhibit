@@ -45,7 +45,6 @@ export default class UnsavedChangesController extends Controller {
     const button = this.saveButtonTarget;
     button.classList.toggle('btn-sec', !dirty);
     button.disabled = saving || locked || !dirty;
-    this.measureSaveMessage();
     button.setAttribute('aria-busy', String(saving));
     // The session decides which one message shows (its `shown`):
     // the freeze's running message over an older issue, then the
