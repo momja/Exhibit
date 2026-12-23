@@ -378,7 +378,9 @@ func TestActionsApprovalLostRevocationBrowser(t *testing.T) {
 	require.NotEmpty(t, policy.Approval)
 }
 
-// A lost approval response offers the re-read Retry, never a re-PUT.
+// A lost approval response (a real commit whose answer is dropped)
+// offers the re-read Retry, never a re-PUT: the server really holds
+// the ticked choice, and the re-read settles against it.
 func TestActionsLostApprovalResponseBrowser(t *testing.T) {
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
@@ -387,21 +389,25 @@ func TestActionsLostApprovalResponseBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900), chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#actions-panel")))
 	page.wait(`!!document.querySelector('#actions-panel input[name="modify"]')`)
 	page.eval(`document.querySelector('#actions-panel input[name="modify"]').click()`)
-	installGate(page, "/actions/approval", "PUT", "holdAbort")
+	installDropAfterCommit(page, "/actions/approval", "PUT")
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#save"]`))))
-	page.wait(`window.__gated === true`)
-	page.eval(`window.__releaseGate()`)
-	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes("Couldn't confirm your access changes. Select Retry")`)
+	page.wait(`window.__dropped === 1 && document.querySelector('[data-action-settings-target="status"]').textContent.includes("Couldn't confirm your access changes. Select Retry")`)
+	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.True(t, policy.Modify, "the approval really committed before its answer was dropped")
 	require.True(t, page.evalBool(`!document.querySelector('[data-action-settings-target="retry"]').hidden`), "Retry is offered")
 	require.True(t, page.evalBool(`document.querySelector('[data-action="action-settings#save"]').disabled`), "apply stays disabled until the re-read")
-	// Retry re-reads (the gate only holds the approval PUT): the ticked
-	// choice comes back from the server as approved, with no second PUT.
-	page.eval(`window.__gateSub = 'nothing-matches'`)
-	tab2 := tab
-	_ = tab2
+	// Retry re-reads only: the ticked choice settles against the
+	// server's landed state, with no second PUT (the approval
+	// generation the server holds is the one the re-read shows).
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#retryRefresh"]`))))
-	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent === ''`)
-	require.Equal(t, 1, writeCount(page, "/actions/approval", "PUT"), "only the lost PUT ever reached the server")
+	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent === '' &&
+		document.querySelector('#actions-panel input[name="modify"]').checked &&
+		document.querySelector('[data-action-settings-target="pending"]').hidden`)
+	generation, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.querySelector('[data-action-settings-target="summary"]').dataset.approval`))
+	require.NoError(t, err)
+	require.True(t, page.evalBool(`window.__dropped === 1`), "only the lost PUT was ever dropped; no re-PUT")
+	require.Equal(t, policy.Approval, generation, "the re-read shows the landed generation")
 }
 
 // Rule 3: the Home Screen row is the server fact on first paint, after a
