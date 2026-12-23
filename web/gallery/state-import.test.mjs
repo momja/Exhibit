@@ -395,3 +395,57 @@ test('adding a record focuses the new record in its own collection, not a siblin
   assert.ok(card, 'focus is inside a record');
   assert.notEqual(card.dataset.recordTitle, 'B', 'the sibling collection did not steal the new record');
 });
+
+function deleteButtonFor(page, key) {
+  let found = null;
+  const walk = node => {
+    for (const child of node.children || []) {
+      if (child.getAttribute?.('aria-label') === 'Delete key ' + key) found = child;
+      walk(child);
+    }
+  };
+  walk(page.byId('state-rows'));
+  return found;
+}
+
+test('deleting a newly added key drops it without a server round-trip', async () => {
+  const calls = [];
+  const page = await inspector(async (url, options = {}) => {
+    calls.push(options.method);
+    if (options.method === 'GET') return Response.json({});
+    return new Response(null, { status: 204 });
+  }, true);
+  await page.add('fresh');
+  const del = deleteButtonFor(page, 'fresh');
+  assert.ok(del, 'the new key offers Delete');
+  await del.click();
+  assert.equal(page.byId('state-rows').children.some(row => row.dataset.key === 'fresh'), false,
+    'a key that was never written is dropped outright, with nothing to undo');
+  assert.deepEqual(calls, ['GET'], 'no deletion was sent for a key the server never held');
+});
+
+test('a landed deletion followed by a failed write renders and saves again', async () => {
+  const data = { gone: '"g"' };
+  let puts = 0;
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({ ...data });
+    if (options.method === 'DELETE') { delete data.gone; return new Response(null, { status: 204 }); }
+    const { key, value } = JSON.parse(options.body);
+    if (++puts === 1) return Response.json({ error: 'down' }, { status: 503 });
+    data[key] = value;
+    return new Response(null, { status: 204 });
+  }, true);
+  await page.add('fresh');
+  const del = deleteButtonFor(page, 'gone');
+  assert.ok(del, 'the saved key offers Delete');
+  await del.click();
+  await page.byId('state-save').click();
+  assert.equal(data.gone, undefined, 'the deletion landed');
+  assert.equal(data.fresh, undefined, 'the failed write did not land');
+  assert.match(page.byId('state-status').textContent, /Couldn't save "fresh"/,
+    'the remaining draft renders and its failure is named');
+  await page.byId('state-save').click();
+  assert.match(page.byId('state-status').textContent, /Saved/);
+  assert.equal(data.fresh, '', 'the retry writes the surviving draft');
+  assert.deepEqual(page.byId('state-rows').children.map(row => row.dataset.key), ['fresh']);
+});

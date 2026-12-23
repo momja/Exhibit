@@ -93,6 +93,7 @@ export function createWriteRecovery({ read, decode, adopt = () => {}, equals = (
       records.set(key, { base: copy(base), submitted: copy(submitted) });
     },
     reset() { records.clear(); },
+    has(key) { return records.has(key); },
     hasOutstanding() { return records.size > 0; },
     // Unsaved while the value differs from base OR submitted: putting
     // the old text back is not Saved while the server may hold the
