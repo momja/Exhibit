@@ -193,13 +193,22 @@ export default class extends Controller {
       this.clearRefreshReport();
       return;
     }
-    const message = context === 'approved' ? msg('actionSettings.refreshFailedApproved')
+    // Retry is offered only where a Retry control exists; without one
+    // (the disabled-section partial) the outcome is said plainly.
+    const message = !this.hasRetryTarget
+      ? (context === 'approved' ? msg('actionSettings.approved')
+        : context === 'paused' ? msg('actionSettings.paused')
+        : context === 'saved' ? msg('actionSettings.accessSaved')
+        : msg('actionSettings.refreshFailedNoRetry'))
+      : context === 'approved' ? msg('actionSettings.refreshFailedApproved')
       : context === 'paused' ? msg('actionSettings.refreshFailedPaused')
       : context === 'saved' ? msg('actionSettings.refreshFailedSaved')
       : msg('actionSettings.refreshFailed');
-    // A confirmation showing when the refresh fails is remembered:
-    // the landed re-read shows it again (see summaryTargetConnected).
-    if (this.status?.kind === 'confirmation') this.refreshConfirmation = this.status.message;
+    // A confirmation showing when the refresh fails is remembered with
+    // the refresh it belonged to: only that refresh's landing (see
+    // summaryTargetConnected) may show it again.
+    if (this.status?.kind === 'confirmation')
+      this.refreshConfirmation = { message: this.status.message, status: this.confirmationStatus, context };
     this.refreshIssue = message;
     this.refreshInHeader = false;
     this.refreshDismiss?.();
@@ -372,19 +381,31 @@ export default class extends Controller {
     this.summarySource = summary.dataset?.source;
     const codeChanged = previousSource !== undefined && previousSource !== this.summarySource;
     const refreshIssueMessage = this.refreshIssue;
+    const refreshInHeader = this.refreshInHeader;
+    const landedContext = this.refreshContext;
     this.refreshContext = null;
-    this.refreshIssue = null;
     this.unresolved = null;
     this.finishRefresh(this.refresh);
-    this.refreshDismiss?.();
-    this.refreshDismiss = null;
-    clearSaveIssue('actions-refresh');
+    this.clearRefreshReport();
     // The same failure may be filed under this section's name when a
     // shared Save reported it (refreshInHeader): a landed re-read
     // spends either filing, by name, never by comparing its text.
-    if (refreshIssueMessage && this.refreshInHeader) clearSaveIssue('actions-panel');
-    this.refreshInHeader = false;
-    const confirmation = this.status?.kind === 'confirmation' ? this.status.message : this.refreshConfirmation;
+    if (refreshIssueMessage && refreshInHeader) clearSaveIssue('actions-panel');
+    // A confirmation belongs to the refresh of its own submission
+    // only: another refresh landing, or one showing the opposite
+    // state, must not resurrect it under the wrong summary.
+    let confirmation = null;
+    let confirmationStatus = null;
+    if (this.status?.kind === 'confirmation' &&
+        (this.confirmationContext === undefined || this.confirmationContext === landedContext)) {
+      confirmation = this.status.message;
+      confirmationStatus = this.confirmationStatus;
+    } else if (this.refreshConfirmation && this.refreshConfirmation.context === landedContext) {
+      confirmation = this.refreshConfirmation.message;
+      confirmationStatus = this.refreshConfirmation.status;
+    }
+    if (confirmation && confirmationStatus && summary.dataset?.actionStatus &&
+        summary.dataset.actionStatus !== confirmationStatus) confirmation = null;
     this.refreshConfirmation = null;
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
@@ -552,7 +573,7 @@ export default class extends Controller {
           // answer, never a definite refusal the page then calls clean.
           lost = true;
           this.unresolved = { controls: new Set(submittedPending), suspend, accepted: false };
-          this.setStatus(msg('actionSettings.unconfirmed'), 'unconfirmed');
+          this.setStatus(this.hasRetryTarget ? msg('actionSettings.unconfirmed') : msg('actionSettings.unconfirmedNoRetry'), 'unconfirmed');
         } else {
           this.setStatus(response.status === 401
             ? msg('editorSession.signedOut')
@@ -569,12 +590,15 @@ export default class extends Controller {
         this.pending.clear();
         this.syncPending();
       }
+      this.confirmationStatus = suspend ? 'paused' : 'approved';
+      this.confirmationContext = suspend ? 'paused' : wasStatus === 'approved' ? 'saved' : 'approved';
+      this.refreshConfirmation = null;
       this.setStatus(suspend ? msg('actionSettings.paused')
         : wasStatus === 'approved' ? msg('actionSettings.accessSaved') : msg('actionSettings.approved'), 'confirmation');
       this.showAcceptedStatus(suspend ? 'paused' : 'approved');
       this.applyPending();
       if (!suspend) document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
-      this.startRefresh(suspend ? 'paused' : wasStatus === 'approved' ? 'saved' : 'approved');
+      this.startRefresh(this.confirmationContext);
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
@@ -583,7 +607,7 @@ export default class extends Controller {
       // The answer never arrived: unresolved until a re-read decides
       // (for a Pause too, though it ticked no controls).
       this.unresolved = { controls: new Set(submittedPending), suspend, accepted: false };
-      this.setStatus(msg('actionSettings.unconfirmed'), 'unconfirmed');
+      this.setStatus(this.hasRetryTarget ? msg('actionSettings.unconfirmed') : msg('actionSettings.unconfirmedNoRetry'), 'unconfirmed');
     } finally {
       // A refusal changes nothing: controls come back. Accepted or
       // lost leaves apply disabled until a re-read lands.

@@ -231,6 +231,55 @@ test('a grant dropped while Actions is showing is said beside the heading only',
   assert.equal(session.editorSaveStatus().notice, '', 'no header copy duplicates the visible notice');
 });
 
+test('a failed refresh of a section with no Retry control never offers one', async () => {
+  const { controller, status } = await setup();
+  controller.hasRetryTarget = false;
+  controller.setStatus('Actions approved.', 'confirmation');
+  controller.onRefreshFailed('approved');
+  assert.equal(status.textContent, 'Actions approved.', 'the outcome is said without inventing a Retry');
+  controller.onRefreshFailed(null);
+  assert.equal(status.textContent, "Couldn't refresh Actions. Your choices are safe.");
+});
+
+test('a lost submission answer with no Retry control does not offer one', async () => {
+  const apiFetch = async () => { throw new TypeError('Failed to fetch'); };
+  const env = await setup(apiFetch);
+  const { controller, modify, status } = env;
+  controller.hasRetryTarget = false;
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  assert.equal(status.textContent, "Couldn't confirm your access changes.");
+});
+
+test('an approval confirmation is not restored under a paused summary by another refresh', async () => {
+  const apiFetch = async () => ({ ok: true, json: async () => ({}) });
+  const env = await setup(apiFetch);
+  const { controller, modify, summary, status } = env;
+  modify.checked = true;
+  controller.syncPending();
+  await controller.update(false);
+  controller.failRefresh(controller.refresh);
+  assert.equal(status.textContent, 'Actions approved. Select Retry to update this section.');
+  // A refresh that is not this submission's retry lands showing Paused
+  // (paused elsewhere meanwhile): the approval words must not sit under it.
+  controller.refreshContext = null;
+  summary.dataset.actionStatus = 'paused';
+  controller.summaryTargetConnected(summary);
+  assert.equal(controller.status, null, 'the spent confirmation is not restored');
+  status.textContent = '';
+  // The submission's own retry landing on an approved summary does restore it.
+  const env2 = await setup(apiFetch);
+  modify.checked = true;
+  env2.controller.syncPending();
+  await env2.controller.update(false);
+  env2.controller.failRefresh(env2.controller.refresh);
+  env2.controller.retryRefresh();
+  env2.summary.dataset.actionStatus = 'approved';
+  env2.controller.summaryTargetConnected(env2.summary);
+  assert.equal(env2.status.textContent, 'Actions approved.');
+});
+
 test('a new pending tick clears the previous approval confirmation', async () => {
   const { controller, grants, status } = await setup();
   controller.setStatus('Actions approved.', 'confirmation');

@@ -2761,6 +2761,10 @@
     "message": "Actions paused.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Confirmation after the owner paused all of the tool’s actions."
   },
+  "actionSettings.refreshFailedNoRetry": {
+    "message": "Couldn't refresh Actions. Your choices are safe.",
+    "description": "On the artifact settings page in the Actions section, when re-reading the access choices failed and the section offers no Retry button (for example the server-disabled partial), so nothing may promise one."
+  },
   "actionSettings.refreshFailed": {
     "message": "Couldn't refresh Actions. Your choices are safe. Select Retry.",
     "description": "On the artifact settings page in the Actions section, when re-reading the access choices failed and nothing was applied or lost."
@@ -2784,6 +2788,10 @@
   "actionSettings.saveFailed": {
     "message": "Couldn't save permissions.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Error when the server refused the change without giving a reason."
+  },
+  "actionSettings.unconfirmedNoRetry": {
+    "message": "Couldn't confirm your access changes.",
+    "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions the tool may run. Error when the connection failed, the change may or may not have been saved, and the section offers no Retry button to check."
   },
   "actionSettings.unconfirmed": {
     "message": "Couldn't confirm your access changes. Select Retry to check what was saved.",
