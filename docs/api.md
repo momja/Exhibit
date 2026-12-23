@@ -579,9 +579,10 @@ Owner clients can still revoke access with an empty list.
 
 `GET /api/artifacts/:id/agent-permissions` requires the exact live browser
 Modify credential for the existing artifact. Supply one optional `origin`
-or `offset`. The private, uncached response lists up to 32 approved origins
-and current setup requests, stored consent, effective limitations and
-available manual reviews. It includes the saved source revision and version
+or use `after` with the previous page's `next_after` origin. The private,
+uncached response lists up to 32 sites from the approved origins and
+current setup requests. It also reports stored consent, effective
+limitations and available manual reviews. It includes the saved source revision and version
 for the extension's preflight. The extension omits them from model results.
 Other grants, including an initially unbound Pi that later saved an artifact,
 receive 403. There is no corresponding agent write route.

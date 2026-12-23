@@ -50,8 +50,9 @@ for the remaining runtime requirements.
 
 ## Tool and owner contracts
 
-- `get_permissions()` reads at most 32 sites. Pass `offset` from
-  `next_offset` to continue, or `origin` alone to check one destination.
+- `get_permissions()` returns at most 32 sites. Use the returned
+  `next_after` as `after` to continue from the last listed origin, or pass
+  `origin` alone to check one destination.
   An origin is an exact HTTPS origin or an allowed HTTP loopback origin.
   Credentials, paths, queries, fragments and wildcards are rejected. Malformed
   or oversized legacy entries can set `omitted`. The list excludes historical
@@ -66,9 +67,13 @@ for the remaining runtime requirements.
   and data involved. The agent never supplies an approval, artifact ID,
   callback, account, setting value or navigation URL. A target with status
   `ask` can produce one owner decision. An item already covered by Review
-  access goes back to the existing review. A status of `review` and all
+  access goes back to the existing review. Under Any site, a scanned site
+  already has direct access. Modify can still ask for an explicit grant for
+  server requests to an eligible site. A status of `review` and all
   entries in `reviews` only offer navigation. **Continue** makes no changes
   and returns no claim of approval. Recheck after the person returns.
+  The App actions handoff appears only if the current program declares
+  actions that can be approved for agents.
 - The model receives a bounded permission summary or a status. No saved
   values, state keys, account records, service credentials, payer identity,
   request activity, private review identifiers or browser channels travel
@@ -92,6 +97,10 @@ billing disclosure. The store rereads the protected snapshot in the same
 transaction as the single change. A conflict refreshes the card and requires
 a fresh decision. Stop retires pending requests. If delivery failed after
 commit, Continue rereads the saved result and never reapplies a revoked grant.
+Stopping after a save leaves the owner's decision in place and the card
+records the save. A permission alone never reloads the preview. Server
+requests check consent live. After allowing a site, save any unfinished
+edits and use **Reload artifact** to apply the updated document policy.
 
 ## Compatibility
 

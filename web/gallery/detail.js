@@ -978,14 +978,26 @@ function triggerDownload(dl) {
   setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
 }
 
+// Site policy is part of the rendered document. Give the owner time to
+// finish editing before replacing it. Relay and AI check consent live.
+const siteReload = document.getElementById('site-reload-banner');
+if (siteReload) {
+  document.getElementById('site-reload').addEventListener('click', () => reloadArtifact());
+  document.getElementById('site-reload-dismiss').addEventListener('click', () => { siteReload.hidden = true; });
+  document.addEventListener('exhibit:preview-replacing', () => { siteReload.hidden = true; });
+}
+
 // A Modify decision can arrive after another tab changed access. Read the
 // owner's current flags before the next bridge call. A chat event or a frame
 // message alone can never enable a browser operation.
 document.addEventListener('exhibit:permission-saved', async event => {
   const permission = event.detail.permission;
   document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
-  if (permission === 'ai') return;
-  if (permission === 'site' || permission === 'relay') return reloadArtifact();
+  if (permission === 'ai' || permission === 'relay') return;
+  if (permission === 'site') {
+    if (siteReload && event.detail.approved) siteReload.hidden = false;
+    return;
+  }
   const frame = liveArtifactFrame();
   const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID), { cache: 'no-store' }).catch(() => null);
   const current = response?.ok && await response.json().catch(() => null);

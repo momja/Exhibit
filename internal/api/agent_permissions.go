@@ -2,11 +2,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
+	"github.com/momja/Exhibit/internal/actions"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/inference"
 	"github.com/momja/Exhibit/internal/messages"
@@ -36,7 +37,7 @@ type permissionReport struct {
 	Reviews             []string                      `json:"reviews"`
 	NetworkUnrestricted bool                          `json:"network_unrestricted"`
 	Sites               []permissionSite              `json:"sites"`
-	NextOffset          int                           `json:"next_offset,omitempty"`
+	NextAfter           string                        `json:"next_after,omitempty"`
 	Omitted             bool                          `json:"omitted,omitempty"`
 	DirectOpen          bool                          `json:"direct_open"`
 	AIAvailable         bool                          `json:"ai_available"`
@@ -71,27 +72,30 @@ type permissionAssessment struct {
 
 // An exact origin lookup is independent of paging. Do not log or echo
 // malformed input, which may include a URL with embedded credentials.
-func permissionQuery(raw string) (string, int, bool) {
+func permissionQuery(raw string) (site, after string, ok bool) {
 	if raw == "" {
-		return "", 0, true
+		return "", "", true
 	}
 	if len(raw) > 3*store.MaxPermissionOriginBytes+len("origin=") {
-		return "", 0, false
+		return "", "", false
 	}
 	q, err := url.ParseQuery(raw)
 	if err != nil || len(q) != 1 {
-		return "", 0, false
+		return "", "", false
 	}
-	if len(q["origin"]) == 1 {
-		value := q.Get("origin")
-		site, err := origin.NormalizeOrigin(value)
-		return site, 0, err == nil && len(value) <= store.MaxPermissionOriginBytes && !strings.Contains(value, "#")
+	key := "origin"
+	if q.Has("after") {
+		key = "after"
 	}
-	if len(q["offset"]) == 1 {
-		n, err := strconv.ParseUint(q.Get("offset"), 10, 31)
-		return "", int(n), err == nil
+	value := q.Get(key)
+	if len(q[key]) != 1 || len(value) > store.MaxPermissionOriginBytes || strings.Contains(value, "#") {
+		return "", "", false
 	}
-	return "", 0, false
+	normalized, err := origin.NormalizeOrigin(value)
+	if key == "after" {
+		return "", normalized, err == nil
+	}
+	return normalized, "", err == nil
 }
 
 func (ro *Router) agentPermissions(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +106,9 @@ func (ro *Router) agentPermissions(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.middleware.agentCredentialCannotAccessRoute"))
 		return
 	}
-	site, offset, ok := permissionQuery(r.URL.RawQuery)
+	site, after, ok := permissionQuery(r.URL.RawQuery)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "Supply one exact origin or a nonnegative site offset.")
+		writeError(w, http.StatusBadRequest, "Supply one exact origin or the previous page’s last origin.")
 		return
 	}
 	assessment, err := ro.assessPermissions(ctx, s, site, "")
@@ -114,14 +118,14 @@ func (ro *Router) agentPermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	report := assessment.permissionReport
 	if site == "" {
-		rows, err := ro.cfg.Store.PermissionSites(ctx, s.OwnerID, s.ArtifactID(), offset)
+		rows, err := ro.cfg.Store.PermissionSites(ctx, s.OwnerID, s.ArtifactID(), after)
 		if err != nil {
 			writeArtifactError(w, r, "read permission sites", err)
 			return
 		}
-		if len(rows) > store.PermissionPageSize {
+		more := len(rows) > store.PermissionPageSize
+		if more {
 			rows = rows[:store.PermissionPageSize]
-			report.NextOffset = offset + len(rows)
 		}
 		for _, row := range rows {
 			normalized, err := origin.NormalizeOrigin(row.Origin)
@@ -130,6 +134,10 @@ func (ro *Router) agentPermissions(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			report.Sites = append(report.Sites, ro.permissionSite(row.Origin, row.Decision, report))
+		}
+		if more && len(report.Sites) > 0 {
+			// Only an origin already visible on this page can be a cursor.
+			report.NextAfter = report.Sites[len(report.Sites)-1].Origin
 		}
 	}
 	writeJSON(w, http.StatusOK, report)
@@ -182,10 +190,28 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 	case private:
 		report.ActionPolicy, report.ModifyActions, report.StateWrite = "private", "private", "private"
 	case ro.cfg.Actions != nil:
-		report.Reviews = append(report.Reviews, "actions")
-		report.ModifyActions, report.StateWrite = "review", "unavailable"
-		if state.ModifyActions {
-			report.ModifyActions, report.StateWrite = "approved", "actions"
+		report.StateWrite = "unavailable"
+		hasActions, err := s.HasAgentActions(a.SourceRevision, func() (bool, error) {
+			blob, err := ro.cfg.Blob.Get(ctx, a.SourceBlobID)
+			if err != nil {
+				return false, err
+			}
+			defer blob.Close()
+			manifest, err := actions.Read(blob)
+			if errors.Is(err, actions.ErrInvalid) {
+				return false, nil
+			}
+			return manifest.HasAgentActions(), err
+		})
+		if err != nil {
+			return nil, err
+		}
+		if hasActions {
+			report.Reviews = append(report.Reviews, "actions")
+			report.ModifyActions = "review"
+			if state.ModifyActions {
+				report.ModifyActions, report.StateWrite = "approved", "actions"
+			}
 		}
 	case state.ActionPolicy != "none":
 		report.StateWrite = "unavailable"
@@ -224,8 +250,16 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 		}
 		eligible := site != canonicalOrigin(ro.cfg.RenderOrigin) && site != canonicalOrigin(ro.cfg.AppOrigin)
 		add("site", state.SiteDecision == store.DecisionAllow, eligible, decision)
-		if report.Permissions["site"].Status == "ask" && a.NetworkUnrestricted && (!report.RelayEnabled || !strings.HasPrefix(site, "https://") || ro.relaySiteUnavailable(site)) {
-			report.Permissions["site"] = permissionDecision{Status: "covered"}
+		// Review access already shows scanned sites as Allowed under Any
+		// site. Only a separate, explicit relay destination may remain.
+		// Respect declines, deferrals and withdrawals in either mode.
+		status := report.Permissions["site"].Status
+		if a.NetworkUnrestricted && (status == "ask" || status == "review") {
+			status = "covered"
+			if report.RelayEnabled && strings.HasPrefix(site, "https://") && !ro.relaySiteUnavailable(site) {
+				status = "ask"
+			}
+			report.Permissions["site"] = permissionDecision{Status: status}
 		}
 	}
 	return &permissionAssessment{permissionReport: report, state: state, ai: ai, privacyRevision: privacyRevision}, nil

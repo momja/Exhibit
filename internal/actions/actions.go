@@ -24,6 +24,18 @@ type Manifest struct {
 	Program     string                `json:"-"`
 }
 
+// HasAgentActions is also the condition for offering Modify approval in Edit.
+func (m *Manifest) HasAgentActions() bool {
+	if m != nil {
+		for _, action := range m.Actions {
+			if action.Agents {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 type Definition struct {
 	Description string `json:"description"`
 	Parameters  Schema `json:"parameters"`

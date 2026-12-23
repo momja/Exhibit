@@ -49,12 +49,12 @@ function project(report: any) {
 		action_policy: ["none", "paused", "stale", "approved", "private"].includes(report.action_policy) ? report.action_policy : "unavailable",
 		modify_actions: ["approved", "review", "private"].includes(report.modify_actions) ? report.modify_actions : "unavailable",
 		state_write: ["legacy", "actions", "private"].includes(report.state_write) ? report.state_write : "unavailable",
-		...(Number.isSafeInteger(report.next_offset) && report.next_offset > 0 ? { next_offset: report.next_offset } : {}),
+		...(validOrigin(report.next_after) && sites.at(-1)?.origin === report.next_after ? { next_after: report.next_after } : {}),
 		...(report.omitted === true ? { omitted: true } : {}),
 	};
 }
 
-function outcome(status: string) {
+function outcome(status: string, permission?: string) {
 	const text = status === "approved"
 		? "Exhibit confirmed this permission. Other approvals and browser limits still apply. Recheck get_permissions before relying on access."
 		: status === "covered"
@@ -62,14 +62,16 @@ function outcome(status: string) {
 		: status === "reviewed"
 		? "The person continued. Opening owner settings or continuing does not grant permission. Recheck before use and do not repeat the request."
 		: "No access confirmed (" + status + "). Respect the decision. Do not retry, switch destinations, or ask in chat. Offer a fallback without this access.";
-	return { content: [{ type: "text" as const, text }], details: { exhibit: "permission_result", status } };
+	const reload = status === "approved" && permission === "site"
+		? " The current preview keeps running. The owner can save unfinished edits and reload to apply site access." : "";
+	return { content: [{ type: "text" as const, text: text + reload }], details: { exhibit: "permission_result", status } };
 }
 
 export function registerPermissions(pi: ExtensionAPI, api: Read, artifact: () => string) {
-	async function inspect(origin: string | undefined, offset: number | undefined, signal?: AbortSignal) {
-		if (origin !== undefined && (!validOrigin(origin) || offset !== undefined)) throw new Error("Supply one exact origin without credentials, path, query or fragment.");
-		if (offset !== undefined && (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483647)) throw new Error("Use the next_offset from get_permissions.");
-		const query = origin ? "?origin=" + encodeURIComponent(origin) : offset === undefined ? "" : "?offset=" + offset;
+	async function inspect(origin: string | undefined, after: string | undefined, signal?: AbortSignal) {
+		if (origin !== undefined && (!validOrigin(origin) || after !== undefined)) throw new Error("Supply one exact origin without credentials, path, query or fragment.");
+		if (after !== undefined && !validOrigin(after)) throw new Error("Use next_after from get_permissions.");
+		const query = origin ? "?origin=" + encodeURIComponent(origin) : after ? "?after=" + encodeURIComponent(after) : "";
 		try {
 			const report = await api("GET", "/api/artifacts/" + encodeURIComponent(artifact()) + "/agent-permissions" + query, undefined, signal);
 			if (report?.permissions && Array.isArray(report.sites)) return report;
@@ -81,13 +83,13 @@ export function registerPermissions(pi: ExtensionAPI, api: Read, artifact: () =>
 		name: "get_permissions",
 		label: "Check artifact permissions",
 		exposure: "model-only",
-		description: "Inspect this artifact’s permissions, approved sites and configured requests. Use origin for an exact decision or offset for the next page. No saved data, accounts, runtime violations or credentials.",
+		description: "Inspect this artifact’s permissions, approved sites and configured requests. Use origin for an exact decision or after for the next page. No saved data, accounts, runtime violations or credentials.",
 		parameters: Type.Object({
 			origin: originParameter,
-			offset: Type.Optional(Type.Integer({ minimum: 0, description: "next_offset from a previous page. Omit when checking one origin." })),
+			after: Type.Optional(Type.String({ maxLength: 320, description: "next_after from the previous page. Omit when checking one origin." })),
 		}, { additionalProperties: false }),
-		async execute(_id, { origin, offset }, signal) {
-			const report = project(await inspect(origin, offset, signal));
+		async execute(_id, { origin, after }, signal) {
+			const report = project(await inspect(origin, after, signal));
 			return {
 				content: [{ type: "text", text: "Current artifact permissions. approved is stored consent, status is current availability. " +
 					"Review only opens owner controls. Sites list approvals and current setup requests. Check each exact site. Server requests need relay consent and an eligible explicit site even under Any site. " +
@@ -135,7 +137,7 @@ export function registerPermissions(pi: ExtensionAPI, api: Read, artifact: () =>
 				}), { signal });
 				if (!signal?.aborted && reply) {
 					const result = JSON.parse(reply)?.status;
-					if ((result === "approved" && status === "ask") || ["reviewed", "declined", "withdrawn"].includes(result)) return outcome(result);
+					if ((result === "approved" && status === "ask") || ["reviewed", "declined", "withdrawn"].includes(result)) return outcome(result, permission);
 				}
 			} catch { /* A closed dialog or malformed reply is never consent. */ }
 			return outcome("cancelled");

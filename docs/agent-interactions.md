@@ -64,9 +64,11 @@ it observes through the same common seam. `RespondInteraction` and
 ## Committed domain decisions
 
 A successful local domain decision returns a completion with `committed=true`.
-The live interaction records `DeliveryPending=true` and increments its revision
-before attempting delivery. No intermediate SSE is emitted while the original
-POST is in flight. Successful delivery clears the flag, settles the waiter and
+The live interaction records the commit separately from delivery and sets
+`DeliveryPending=true` before attempting delivery. It increments its revision
+at that point. Stopping delivery preserves the record of the saved decision.
+No intermediate delivery notification is sent while the original POST is
+in flight. Successful delivery clears the flag, settles the waiter and
 increments the revision again. Failed delivery publishes the pending flag and
 revision, and returns `ErrInteractionDeliveryPending` without raw pipe details.
 No reply value, callback or private input is cached for retry.

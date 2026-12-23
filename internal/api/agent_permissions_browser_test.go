@@ -16,6 +16,8 @@ import (
 
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // Drive a real Modify turn through the shipped page and Pi. The provider
@@ -62,20 +64,13 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
 	send := func(prompt, kind string) {
 		t.Helper()
-		page.run(chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`(() => {
-			const open = document.querySelector('#modify-mode').dataset.surface === 'conversation';
-			const field = document.querySelector(open ? '#modify-reply-text' : '#modify-request');
-			field.value = %q;
-			field.dispatchEvent(new Event('input', { bubbles:true }));
-			if (open) document.querySelector('#modify-reply').requestSubmit();
-			else document.querySelector('#modify-send').click();
-		})()`, prompt)))
-		wait(fmt.Sprintf(`document.querySelector('#modify-mode').dataset.surface === 'conversation' &&
-			document.querySelector('form[data-permission="%s"]')?.closest('[data-interaction-id]') === document.activeElement`, kind))
+		submitPermissionPrompt(page, prompt, kind)
 		stable()
 	}
 	controls := func() {
 		t.Helper()
+		wait(`document.querySelector('#modify-conversation-status').textContent === 'Review' &&
+			document.querySelector('#modify-conversation-status').scrollWidth <= document.querySelector('#modify-conversation-status').clientWidth`)
 		// The floating preview must step aside for the disclosure itself,
 		// even when the buttons were never obstructed.
 		wait(`[...document.querySelectorAll('form[data-permission] :is(.question-heading, h3, p:not(:empty))')].every(el => {
@@ -187,4 +182,82 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	session, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('[data-interaction-id]').dataset.sessionId`))
 	require.NoError(t, err)
 	ro.cfg.Agent.Close(defaultOwnerID, session)
+}
+
+func submitPermissionPrompt(page connectionBrowser, prompt, kind string) {
+	page.t.Helper()
+	page.run(chromedp.Evaluate[chromedp.Void](fmt.Sprintf(`(() => {
+			const open = document.querySelector('#modify-mode').dataset.surface === 'conversation';
+			const field = document.querySelector(open ? '#modify-reply-text' : '#modify-request');
+			field.value = %q;
+			field.dispatchEvent(new Event('input', { bubbles:true }));
+			if (open) document.querySelector('#modify-reply').requestSubmit();
+			else document.querySelector('#modify-send').click();
+		})()`, prompt)))
+	// Modify takes focus as it opens the card. Wait for that handoff
+	// before interacting with a control from the keyboard.
+	page.run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`document.querySelector('#modify-mode').dataset.surface === 'conversation' &&
+			document.querySelector('form[data-permission="%s"]')?.closest('[data-interaction-id]') === document.activeElement`, kind), chromedp.WithPollingTimeout(35*time.Second)))
+}
+
+// A permission changes policy, not the user's draft. Exercise an actual
+// request through the still-running frame and a local TLS fixture.
+func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, "Fresh basil")
+	}))
+	t.Cleanup(upstream.Close)
+	ro.cfg.Relay = RelayConfig{Enabled: true, GateFactory: egress.NewForTests}
+	id := createArtifact(t, ro, map[string]any{
+		"title": "Recipe notes",
+		"body": fmt.Sprintf(`<!doctype html><title>Recipe notes</title>
+			<style>body{padding:7rem 1rem;background:#fff7e8;color:#34452b;font:18px system-ui}input{display:block;padding:8px;font:inherit}</style>
+			<h1>Recipe notes</h1><label>My shopping list<input id="draft"></label><p id="ingredient"></p>
+			<script>function search() {
+				fetch(%q).then(r => r.text()).then(t => document.getElementById("ingredient").textContent = t)
+			}</script>`, upstream.URL+"/recipes"),
+	})
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, id, upstream.URL, store.DecisionAllow, "test"))
+	app := serveInferenceBrowser(t, ro, 0)
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx := browserTab(t, browser)
+	page := connectionBrowser{t, ctx}
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	inFrame := func(js string) {
+		t.Helper()
+		frames, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSS("#live-artifact-frame"), chromedp.AtLeast(1)))
+		require.NoError(t, err)
+		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js,
+			chromedp.WithPollingInFrame(frames[0]), chromedp.WithPollingTimeout(15*time.Second))), js)
+	}
+	approve := func(kind, prompt string) {
+		t.Helper()
+		submitPermissionPrompt(page, prompt, kind)
+		allow := fmt.Sprintf(`form[data-permission="%s"] button[value="allow"]`, kind)
+		page.run(chromedp.Focus(chromedp.CSS(allow)), chromedp.KeyEvent(kb.Enter))
+		page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' &&
+			document.querySelector('#modify-mode').dataset.surface === 'artifact' &&
+			document.querySelector('#modify-status').textContent === 'Permission saved'`)
+	}
+	inFrame(`document.querySelector('#draft') && (document.querySelector('#draft').value = 'Two lemons')`)
+	approve("relay", "Use server requests for recipe search.")
+	inFrame(`document.querySelector('#draft')?.value === 'Two lemons' && (search(), true)`)
+	inFrame(`document.querySelector('#ingredient')?.textContent === 'Fresh basil'`)
+	page.wait(`document.querySelector('#site-reload-banner').hidden && !document.activeViewTransition`)
+	page.capture("permission-relay-draft", 390)
+
+	approve("site", "Look up recipes by ingredient.")
+	page.wait(`!document.querySelector('#site-reload-banner').hidden`)
+	inFrame(`document.querySelector('#draft')?.value === 'Two lemons'`)
+	page.wait(`!document.activeViewTransition && !document.getAnimations().some(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-dismiss")))
+	page.wait(`document.querySelector('#modify-notice').hidden && !document.querySelector('#site-reload-banner').hidden`)
+	page.capture("permission-site-draft", 390)
+	page.run(chromedp.Click(chromedp.CSS("#site-reload")))
+	page.wait(`document.querySelector('#site-reload-banner').hidden && !document.querySelector('#al-status').textContent`)
+	inFrame(`document.querySelector('#draft')?.value === ''`)
 }

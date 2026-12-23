@@ -58,9 +58,7 @@ func (ro *Router) settingsForActions(r *http.Request, a *store.Artifact, source 
 	if m == nil || !view.Enabled {
 		return view, nil
 	}
-	for _, d := range m.Actions {
-		view.HasAgentActions = view.HasAgentActions || d.Agents
-	}
+	view.HasAgentActions = m.HasAgentActions()
 	if view.HasAgentActions {
 		view.Modify = view.Active && policy.Modify
 		grants, err := ro.cfg.Store.ListAgentGrants(r.Context(), owner)

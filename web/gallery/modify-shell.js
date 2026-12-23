@@ -1614,7 +1614,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The conversation's header shows what the agent is doing, for the eye. The
   // notice stays the one live region, even where the phone sheet covers it.
   function conversationStatusFor(phase, stageLabel) {
-    if (phase === 'asking') return msg("modify.shell.answerNeeded");
+    if (phase === 'asking') return stageLabel || msg("modify.shell.answerNeeded");
     if (phase === 'sending') return msg("modify.sending");
     if (phase === 'working') return stageLabel || msg("modify.working");
     return '';

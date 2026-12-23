@@ -50,6 +50,7 @@
       <h3>{{template "accessRequestName" .Card}}</h3>
       <p class="interaction-status" role="status">
         {{if and .DecisionCommitted (eq .State "completed")}}<span class="request-saved"><i class="ph ph-check-circle" aria-hidden="true"></i>{{msg "templates.accessReview.saved"}}</span>
+        {{else if and .DecisionCommitted (eq .State "expired")}}{{msg "templates.agentPermission.stoppedAfterSave"}}
         {{else if .DecisionCommitted}}{{msg "templates.agentPermission.withdrawn"}}
         {{else if eq .State "cancelled"}}{{msg "templates.agentPermission.declined"}}
         {{else if eq .State "completed"}}{{msg "templates.agentPermission.continued"}}

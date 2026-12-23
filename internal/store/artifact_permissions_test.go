@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -118,7 +119,7 @@ func BenchmarkArtifactPermissions(b *testing.B) {
 						b.Fatal(err)
 					}
 					if mode == "page" {
-						if _, err := s.PermissionSites(ctx, 1, "app", 0); err != nil {
+						if _, err := s.PermissionSites(ctx, 1, "app", ""); err != nil {
 							b.Fatal(err)
 						}
 					}
@@ -146,23 +147,108 @@ func TestPermissionReviewBindsDeclarationAndPreservesOtherSites(t *testing.T) {
 	p, err = s.ArtifactPermissions(ctx, 1, id, site, "site")
 	require.NoError(t, err)
 	require.NoError(t, s.ApprovePermission(ctx, 1, id, "site", site, p.Revision))
-	decisions, err := s.PermissionSites(ctx, 1, id, 0)
+	decisions, err := s.PermissionSites(ctx, 1, id, "")
 	require.NoError(t, err)
 	require.Len(t, decisions, PermissionPageSize+1)
 	require.Equal(t, DecisionAllow, decisions[0].Decision)
-	next, err := s.PermissionSites(ctx, 1, id, PermissionPageSize)
+	after := decisions[PermissionPageSize-1].Origin
+	next, err := s.PermissionSites(ctx, 1, id, after)
 	require.NoError(t, err)
 	require.Len(t, next, 5)
 	require.Equal(t, decisions[PermissionPageSize], next[0])
 	require.Equal(t, PermissionSite{Origin: "https://example.test"}, next[3])
 	require.Equal(t, PermissionSite{Origin: site, Decision: DecisionAllow}, next[4])
+	// Insertion before a page boundary must not duplicate or skip the
+	// next origin. Only later decisions can affect the next page.
+	require.NoError(t, s.SetOriginDecision(ctx, 1, id, "https://00-a.example", DecisionAllow, "user"))
+	reloaded, err := s.PermissionSites(ctx, 1, id, after)
+	require.NoError(t, err)
+	require.Equal(t, next, reloaded)
 	// Approval must not duplicate the entry also declared by the source.
 	require.NoError(t, s.SetOriginDecision(ctx, 1, id, "https://example.test", DecisionAllow, "user"))
-	next, err = s.PermissionSites(ctx, 1, id, PermissionPageSize)
+	next, err = s.PermissionSites(ctx, 1, id, after)
 	require.NoError(t, err)
 	require.Len(t, next, 5)
 	require.Equal(t, PermissionSite{Origin: "https://example.test", Decision: DecisionAllow}, next[3])
-	foreign, err := s.PermissionSites(ctx, 2, id, 0)
+	foreign, err := s.PermissionSites(ctx, 2, id, "")
 	require.NoError(t, err)
 	require.Empty(t, foreign)
+}
+
+// A large current setup can include sites already approved. Exercise
+// deduplication on later pages as well as the first result.
+func BenchmarkPermissionSites(b *testing.B) {
+	for _, count := range []int{100, 1000, 10000} {
+		s, err := OpenSQLite(filepath.Join(b.TempDir(), "sites.db"))
+		require.NoError(b, err)
+		b.Cleanup(func() { s.Close() })
+		ctx := b.Context()
+		sites := make([]string, count)
+		for i := range sites {
+			sites[i] = fmt.Sprintf("https://%05d.example", i)
+		}
+		require.NoError(b, s.PutArtifact(ctx, &Artifact{ID: "app", OwnerID: 1, Title: "App", SourceBlobID: "v1", Tier: Tier1, NetworkAllowlist: sites[:count/2]}))
+		rev := ContentRevision("v1")
+		_, err = s.CommitVersion(ctx, 1, "app", VersionChange{CheckOnly: true, ExpectedSourceRevision: &rev,
+			Setup: &ArtifactSetup{Agent: "Library builder", Sites: sites}})
+		require.NoError(b, err)
+		for _, offset := range []int{0, count / 2} {
+			after := ""
+			if offset > 0 {
+				after = sites[offset-1]
+			}
+			b.Run(fmt.Sprintf("declared-%d/offset-%d", count, offset), func(b *testing.B) {
+				for b.Loop() {
+					got, err := s.PermissionSites(ctx, 1, "app", after)
+					if err != nil || len(got) != PermissionPageSize+1 || got[0].Origin != sites[offset] {
+						b.Fatalf("incorrect permission page: %v (%d entries)", err, len(got))
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestPermissionSitesFollowCurrentSetupAcrossUpgrade(t *testing.T) {
+	ctx := t.Context()
+	registerOriginNormalizationMigration()
+	path := newMigratedTo(t, 76)
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	old := &SQLiteStore{db: db}
+	const id = "app"
+	const site = "https://example.test"
+	require.NoError(t, old.PutArtifact(ctx, &Artifact{
+		ID: id, OwnerID: alice, Title: "Demo", SourceBlobID: "v1", Tier: Tier1, InitialSetup: setupFixture(),
+	}))
+	require.NoError(t, old.SetOriginDecision(ctx, alice, id, site, DecisionBlock, "user"))
+	require.NoError(t, db.Close())
+
+	s, err := OpenSQLite(path)
+	require.NoError(t, err)
+	defer s.Close()
+	check := func(expected ...PermissionSite) {
+		t.Helper()
+		sites, err := s.PermissionSites(ctx, alice, id, "")
+		require.NoError(t, err)
+		require.Equal(t, expected, sites)
+	}
+	check(PermissionSite{Origin: site, Decision: DecisionBlock})
+	rev := ContentRevision("v1")
+	const other = "https://new.example"
+	_, err = s.CommitVersion(ctx, alice, id, VersionChange{
+		CheckOnly: true, ExpectedSourceRevision: &rev,
+		Setup: &ArtifactSetup{Agent: "Builder", Sites: []string{other}},
+	})
+	require.NoError(t, err)
+	check(PermissionSite{Origin: other})
+	p, err := s.ArtifactPermissions(ctx, alice, id, site, "")
+	require.NoError(t, err)
+	require.Equal(t, DecisionBlock, p.SiteDecision, "replacing setup must not change stored decisions")
+	_, err = s.CommitVersion(ctx, alice, id, VersionChange{ExpectedSourceRevision: &rev, BodyBlobID: strPtr("v2")})
+	require.NoError(t, err)
+	check()
+	var rows int
+	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT count(*) FROM artifact_setup_sites").Scan(&rows))
+	require.Zero(t, rows, "retiring the declaration removes the projection")
 }

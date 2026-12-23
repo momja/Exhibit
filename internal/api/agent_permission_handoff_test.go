@@ -147,7 +147,71 @@ func TestPiPermissionKeepsExistingReviewAndDenial(t *testing.T) {
 	require.Equal(t, "deferred", v.Permissions["ai"].Status)
 	require.False(t, v.Permissions["site"].Approved)
 	require.False(t, v.Permissions["ai"].Approved)
-	rows, err := ro.cfg.Store.PermissionSites(ctx, defaultOwnerID, id, 0)
+	rows, err := ro.cfg.Store.PermissionSites(ctx, defaultOwnerID, id, "")
 	require.NoError(t, err)
 	require.Equal(t, []store.PermissionSite{{Origin: "https://another.example"}}, rows)
+}
+
+func TestPiPermissionActionsRequireAnAgentAction(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	id := hostedTracker(t, ro)
+	s := ro.cfg.Agent.Get(defaultOwnerID, startSessionFor(t, ro, id))
+	assess := func() *permissionAssessment {
+		p, err := ro.assessPermissions(t.Context(), s, "", "")
+		require.NoError(t, err)
+		return p
+	}
+	p := assess()
+	require.Contains(t, p.Reviews, "actions")
+	tracker := runTrackerSource(t)
+	for _, source := range []string{
+		"<h1>Recipe book</h1>",
+		strings.ReplaceAll(tracker, `"agents": true`, `"agents": false`),
+	} {
+		w := doJSON(t, ro, http.MethodPatch, "/api/artifacts/"+id, map[string]any{
+			"expected_source_revision": p.SourceRevision, "body": source,
+		})
+		require.Equal(t, http.StatusOK, w.Code)
+		p = assess()
+		require.NotContains(t, p.Reviews, "actions")
+		require.Equal(t, "unavailable", p.ModifyActions)
+		require.Equal(t, "unavailable", p.StateWrite)
+	}
+}
+
+func TestPiPermissionAnySiteWithSetup(t *testing.T) {
+	h := newPiHarness(t)
+	ro, ctx := h.router, t.Context()
+	const site = "https://recipes.example.com"
+	id := createArtifact(t, ro, map[string]any{"title": "Recipe book", "body": "<h1>Recipes</h1>"})
+	a, err := ro.cfg.Store.GetArtifact(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	_, err = ro.cfg.Store.CommitVersion(ctx, defaultOwnerID, id, store.VersionChange{
+		CheckOnly: true, ExpectedSourceRevision: &a.SourceRevision,
+		Setup: &store.ArtifactSetup{Agent: "Library builder", Sites: []string{site}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(ctx, defaultOwnerID, id, map[string]any{"network_unrestricted": true}))
+	session := startSessionFor(t, ro, id)
+	s := ro.cfg.Agent.Get(defaultOwnerID, session)
+	check := func(status string) {
+		t.Helper()
+		p, err := ro.assessPermissions(ctx, s, site, "")
+		require.NoError(t, err)
+		require.True(t, p.Sites[0].Direct)
+		require.False(t, p.Sites[0].RelayEligible)
+		require.Equal(t, status, p.Permissions["site"].Status)
+	}
+	check("covered")
+	ro.cfg.Relay.Enabled = true
+	check("ask")
+	turn := requestPermission(t, h, id, session, "Look up recipes by ingredient.")
+	defer turn.unsubscribe()
+	body := turn.card(t)
+	require.Contains(t, body, `value="allow"`)
+	require.NotContains(t, body, "?review_access=")
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, site, store.DecisionBlock, "user"))
+	check("denied")
+	require.NotContains(t, turn.card(t), `value="allow"`)
 }

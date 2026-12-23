@@ -100,20 +100,24 @@ type PermissionSite struct {
 // Never enumerate runtime observations or a history of declined destinations.
 // A block is visible only on a current request or an exact lookup. Bound each
 // value even if a legacy row is malformed, retaining its slot for paging.
-func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id string, offset int) ([]PermissionSite, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT CASE WHEN length(CAST(origin AS BLOB))<=?3 THEN origin ELSE '' END, decision
-		FROM (
-			SELECT o.origin,o.decision FROM artifact_network_origins o
+func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id, after string) ([]PermissionSite, error) {
+	// Merge the two ordered sets before looking up decisions. The join runs
+	// only for this page, including when many declared sites are approved.
+	rows, err := s.db.QueryContext(ctx, `WITH page AS (
+			SELECT o.origin FROM artifact_network_origins o
 			JOIN artifacts a ON a.id=o.artifact_id
-			WHERE a.id=?1 AND a.owner_id=?2 AND o.decision='allow'
+			WHERE a.id=?1 AND a.owner_id=?2 AND o.decision='allow' AND o.origin>?5
 			UNION
-			SELECT j.value,COALESCE(o.decision,'') FROM artifacts a
-			JOIN artifact_setups s ON s.artifact_id=a.id AND s.source_blob_id=a.source_blob_id
-			JOIN json_each(s.declaration,'$.sites') j
-			LEFT JOIN artifact_network_origins o ON o.artifact_id=a.id AND o.origin=j.value
-			WHERE a.id=?1 AND a.owner_id=?2 AND j.type='text'
-			ORDER BY 1 LIMIT ?4 OFFSET ?5
-		)`, id, ownerID, MaxPermissionOriginBytes, PermissionPageSize+1, offset)
+			SELECT p.origin FROM artifact_setup_sites p
+			JOIN artifact_setups s ON s.artifact_id=p.artifact_id
+			JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
+			WHERE a.id=?1 AND a.owner_id=?2 AND p.origin>?5
+			ORDER BY 1 LIMIT ?4
+		)
+		SELECT CASE WHEN length(CAST(page.origin AS BLOB))<=?3 THEN page.origin ELSE '' END,
+			COALESCE(o.decision,'')
+		FROM page LEFT JOIN artifact_network_origins o ON o.artifact_id=?1 AND o.origin=page.origin
+		ORDER BY page.origin`, id, ownerID, MaxPermissionOriginBytes, PermissionPageSize+1, after)
 	if err != nil {
 		return nil, err
 	}

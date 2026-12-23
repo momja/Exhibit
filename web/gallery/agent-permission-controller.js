@@ -15,7 +15,10 @@ export default class extends Controller {
     const channel = document.getElementById('live-artifact-frame')?.dataset.artifactChannel;
     const sent = await respondToInteraction(sessionId, interactionId, { action, review, channel });
     if (sent && (action === 'allow' || action === 'reconcile')) {
-      document.dispatchEvent(new CustomEvent('exhibit:permission-saved', { detail: { permission } }));
+      // Continuing after a delivery failure may instead confirm withdrawal.
+      const card = document.getElementById('agent-interaction-' + interactionId);
+      const approved = card?.dataset.interactionState === 'completed';
+      document.dispatchEvent(new CustomEvent('exhibit:permission-saved', { detail: { permission, approved } }));
     }
   }
 }

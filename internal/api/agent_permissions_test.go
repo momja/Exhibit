@@ -44,8 +44,8 @@ func TestAgentPermissionRoutes(t *testing.T) {
 
 func TestAgentPermissionQuery(t *testing.T) {
 	for _, invalid := range []string{
-		"other=x", "offset=-1", "offset=2147483648", "offset=1&offset=1", "origin=", "origin=%zz",
-		"origin=https://example.test&origin=https://elsewhere.test", "origin=https://example.test&offset=0",
+		"other=x", "offset=1", "after=bad", "after=https://example.test&after=https://example.test", "origin=", "origin=%zz",
+		"origin=https://example.test&origin=https://elsewhere.test", "origin=https://example.test&after=https://example.test",
 		"origin=http://example.test", "origin=https://*.example.test", "origin=https://user:pass@example.test",
 		"origin=https://example.test/path", "origin=https://example.test%3F", "origin=https://example.test%23",
 		"origin=https://" + strings.Repeat("x", store.MaxPermissionOriginBytes), strings.Repeat("x", 2000),
@@ -53,14 +53,14 @@ func TestAgentPermissionQuery(t *testing.T) {
 		_, _, ok := permissionQuery(invalid)
 		require.False(t, ok, invalid)
 	}
-	site, offset, ok := permissionQuery("origin=https%3A%2F%2FEXAMPLE.test.%3A443%2F")
+	site, after, ok := permissionQuery("origin=https%3A%2F%2FEXAMPLE.test.%3A443%2F")
 	require.True(t, ok)
 	require.Equal(t, "https://example.test", site)
-	require.Zero(t, offset)
-	site, offset, ok = permissionQuery("offset=32")
+	require.Empty(t, after)
+	site, after, ok = permissionQuery("after=https%3A%2F%2Fexample.test")
 	require.True(t, ok)
 	require.Empty(t, site)
-	require.Equal(t, 32, offset)
+	require.Equal(t, "https://example.test", after)
 }
 
 type permissionTurn struct {
@@ -260,8 +260,22 @@ func TestPiPermissionRechecksOwnerRevisionAndSource(t *testing.T) {
 	require.Empty(t, a.NetworkAllowlist)
 }
 
-func TestPiPermissionReconcileAfterRevocation(t *testing.T) {
-	h := newPiHarness(t)
+func TestPiPermissionStopAfterSave(t *testing.T) {
+	turn, _ := savedPermissionAwaitingDelivery(t, newPiHarness(t))
+	defer turn.unsubscribe()
+	s := turn.router.cfg.Agent.Get(defaultOwnerID, turn.session)
+	require.NoError(t, s.Abort(t.Context()))
+	a, err := turn.router.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, turn.artifact)
+	require.NoError(t, err)
+	require.True(t, a.DownloadsApproved)
+	body := turn.card(t)
+	require.Contains(t, body, "Permission was saved before the request stopped.")
+	require.NotContains(t, body, "Permission request cancelled")
+	require.NotContains(t, body, `value="reconcile"`)
+}
+
+func savedPermissionAwaitingDelivery(t *testing.T, h *piHarness) (permissionTurn, map[string]any) {
+	t.Helper()
 	ro := h.router
 	id := createArtifact(t, ro, map[string]any{"title": "Recipe book", "body": "<h1>Recipes</h1>"})
 	session := startSessionFor(t, ro, id)
@@ -284,6 +298,13 @@ func TestPiPermissionReconcileAfterRevocation(t *testing.T) {
 	require.ErrorIs(t, err, agent.ErrInteractionDeliveryPending)
 	require.Contains(t, turn.card(t), `value="reconcile"`)
 	require.NotContains(t, turn.card(t), `value="allow"`)
+	return turn, original
+}
+
+func TestPiPermissionReconcileAfterRevocation(t *testing.T) {
+	h := newPiHarness(t)
+	turn, original := savedPermissionAwaitingDelivery(t, h)
+	ro, id := turn.router, turn.artifact
 	w := doJSON(t, ro, http.MethodPatch, "/api/artifacts/"+id, map[string]any{"downloads_approved": false})
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, http.StatusConflict, doJSON(t, ro, http.MethodPost, turn.path, original).Code)
@@ -347,7 +368,7 @@ func TestPiPermissionInventoryPrivate(t *testing.T) {
 		require.NotContains(t, result, forbidden)
 	}
 	for _, want := range []string{
-		`"next_offset":32`, `"network_unrestricted":true`, `"shared_data":true`, `"share_attribution":"hide"`,
+		`"next_after":"https://site31.example"`, `"network_unrestricted":true`, `"shared_data":true`, `"share_attribution":"hide"`,
 		`"private_state":true`, `"agent_state_private":true`, `"state_write":"private"`, `"action_policy":"private"`,
 		`"direct_open":false`, `"camera":{"approved":true,"status":"unavailable"}`, `"connections_linked":true`,
 		`"scheduled_refresh":true`, `"ai_pending":true`, `"ai_available":false`,

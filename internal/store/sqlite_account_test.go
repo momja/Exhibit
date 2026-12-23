@@ -59,6 +59,7 @@ const (
 )
 
 var accountTables = map[string]accountTable{
+	"artifact_setup_sites":     {reachCascade, "declared sites belong to the current artifact setup", "SELECT COUNT(*) FROM artifact_setup_sites WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_setups":          {reachCascade, "current declaration belongs to the artifact", "SELECT COUNT(*) FROM artifact_setups WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_setup_decisions": {reachCascade, "owner review decisions belong to the artifact", "SELECT COUNT(*) FROM artifact_setup_decisions WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_action_policy":   {reachCascade, "cascades from the owner's artifact", "SELECT COUNT(*) FROM artifact_action_policy WHERE artifact_id = '" + deletedArtifact + "'"},
@@ -289,7 +290,7 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, s.PutArtifact(ctx, &Artifact{
 		ID: deletedArtifact, OwnerID: member.ID, Title: "membersearchtoken tracker",
 		SourceBlobID: "member-body", WidgetBlobID: "member-widget", Tier: Tier1,
-		InitialSetup: &ArtifactSetup{Agent: "Builder", AI: &SetupAI{Reason: "Summarize."}},
+		InitialSetup: &ArtifactSetup{Agent: "Builder", AI: &SetupAI{Reason: "Summarize."}, Sites: []string{"https://example.test"}},
 	}))
 	setup, err := s.GetArtifactSetup(ctx, member.ID, deletedArtifact)
 	require.NoError(t, err)

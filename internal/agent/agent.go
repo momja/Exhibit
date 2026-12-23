@@ -940,6 +940,8 @@ type Session struct {
 	settledTranscript   TranscriptSnapshot
 	pending             map[string]chan rpcResponse
 	diagnostics         *diagnosticsRequest
+	agentActionsSource  string
+	hasAgentActions     bool
 	interactions        map[string]Interaction
 	decisionGate        chan struct{} // admission/commit gate; acquired with context
 	aborting            bool

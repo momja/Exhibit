@@ -306,6 +306,14 @@ test("a widget-only save needs no new document", async () => {
   assert.equal(byId("modify-status").textContent, "Change saved");
 });
 
+test("a saved permission has its own receipt and never offers version Undo or reload", async () => {
+  const { outcome, requests, byId } = await mount({ intent: "modify" });
+  await outcome.showResult(done({ artifactSaved: false, permissionSaved: true }));
+  assert.equal(byId("modify-status").textContent, "Permission saved");
+  assert.equal(byId("modify-undo").hidden, true);
+  assert.deepEqual(requests, []);
+});
+
 test("a turn that saved nothing says so, and goes away on its own", async () => {
   const { outcome, byId, clock } = await mount();
 

@@ -727,6 +727,10 @@
     "message": "Finished. Nothing was saved.",
     "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent finished without changing the tool."
   },
+  "modify.outcome.permissionSaved": {
+    "message": "Permission saved",
+    "description": "Modify outcome when the owner saved a permission during the turn and the agent made no change to the artifact itself."
+  },
   "modify.outcome.loadUpdate": {
     "message": "Load update",
     "description": "Modify mode, the outcome notice after the agent's turn. Button that reloads the preview with the change."
@@ -1052,6 +1056,10 @@
   "modify.session.youStoppedThisChange": {
     "message": "You stopped this change.",
     "description": "Modify mode, a notice or refusal in the conversation."
+  },
+  "modify.session.permissionReview": {
+    "message": "Review",
+    "description": "Short status in the Modify header while an artifact permission awaits the owner’s decision. Keep it brief for phone screens."
   },
   "modify.shell.answerNeeded": {
     "message": "Answer needed",

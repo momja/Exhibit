@@ -66,6 +66,27 @@ func (s *Session) receivePermission(line []byte) bool {
 	return true
 }
 
+// HasAgentActions remembers only whether this immutable source offers a
+// Modify checkbox. Paging through sites or refreshing a permission card
+// should not reread the whole document. Never cache the owner's decision.
+func (s *Session) HasAgentActions(source string, read func() (bool, error)) (bool, error) {
+	s.mu.Lock()
+	if source != "" && s.agentActionsSource == source {
+		has := s.hasAgentActions
+		s.mu.Unlock()
+		return has, nil
+	}
+	s.mu.Unlock()
+
+	has, err := read()
+	if err == nil {
+		s.mu.Lock()
+		s.agentActionsSource, s.hasAgentActions = source, has
+		s.mu.Unlock()
+	}
+	return has, err
+}
+
 // Called under mu. A parallel tool call or a change of wording cannot turn
 // one request into two or reopen a decision the owner declined.
 func (s *Session) permissionAlreadyAsked(request PermissionRequest) bool {

@@ -20,7 +20,7 @@ const report = {
 	state_write: sentinel,
 	source_revision: source,
 	version: 3,
-	next_offset: 32,
+	next_after: origin,
 	accounts: [sentinel],
 };
 
@@ -60,10 +60,10 @@ test("permissions are a bounded, allowlisted projection of the session artifact"
 	assert.deepEqual(data.permissions.clipboard, { approved: false, status: "ask" });
 	assert.equal(data.private_state, true);
 	assert.equal(data.modify_actions, "private");
-	assert.equal(data.next_offset, 32);
+	assert.equal(data.next_after, origin);
 	assert.deepEqual(data.reviews, ["sharing", "actions"]);
-	await inspect({ offset: data.next_offset });
-	assert.ok(paths[1].endsWith("?offset=32"));
+	await inspect({ after: data.next_after });
+	assert.ok(paths[1].endsWith("?after=https%3A%2F%2Fapi.example.com"));
 });
 
 test("a request only reads, then waits on the exact typed suggestion and projects just the decision", async () => {
@@ -71,6 +71,7 @@ test("a request only reads, then waits on the exact typed suggestion and project
 		const { paths, calls, ask } = setup();
 		const result = await ask({ permission: "site", origin: "https://API.EXAMPLE.COM/" }, JSON.stringify({ status, secret: sentinel }));
 		assert.equal(result.details.status, status);
+		assert.equal(result.content[0].text.includes("save unfinished edits and reload"), status === "approved");
 		assert.ok(!JSON.stringify(result).includes(sentinel));
 		assert.ok(!JSON.stringify(result).includes(source));
 		assert.equal(paths.length, 1);
@@ -109,7 +110,7 @@ test("invalid targets, unsafe reasons and API failures stay out of the dialog an
 	for (const bad of ["", "https://*.example.org", "https://name:key@example.com", origin + "/secret", origin + "#", origin + "?secret", "file:///"]) {
 		await assert.rejects(inspect({ origin: bad }), /exact origin/);
 	}
-	for (const args of [{ offset: -1 }, { offset: 1.5 }, { offset: 1, origin }]) await assert.rejects(inspect(args));
+	for (const args of [{ after: 1 }, { after: "https://site.test/private" }, { after: origin, origin }]) await assert.rejects(inspect(args));
 	for (const args of [{ permission: "site" }, { permission: "ai", origin }, { permission: "network_unrestricted" },
 		{ permission: "private_state" }, { permission: "clipboard", reason: "token=" + sentinel }, { permission: "site", origin, reason: "<script>" }]) {
 		await assert.rejects(ask(args), error => !error.message.includes(sentinel));

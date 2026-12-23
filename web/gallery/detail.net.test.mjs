@@ -465,3 +465,18 @@ test("a runtime decision belongs to the document that raised the prompt", async 
   await byId("net-once").click();
   assert.equal(byId("net-modal").open, false);
 });
+
+test("Modify leaves the live preview intact after consent, reconciliation and withdrawal", async () => {
+  const page = await loadDetail();
+  const original = page.frame.contentWindow;
+  for (const permission of ['site', 'relay', 'ai']) {
+    for (const approved of [true, false]) {
+      await page.document.dispatchEvent(new CustomEvent('exhibit:permission-saved', {
+        detail: { permission, approved }
+      }));
+      assert.equal(page.frame.contentWindow, original);
+    }
+  }
+  assert.equal(page.api.calls.length, 0, 'no preview or artifact fetch is necessary');
+  assert.equal(page.capabilitiesChanged.length, 6);
+});

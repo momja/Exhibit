@@ -573,7 +573,9 @@ Only blocking pending interactions pause the runaway-turn clock and suspend
 ordinary prompts. Idle-session expiration still applies while waiting.
 
 `exhibit_interaction` SSE events contain the request ID, kind, current state,
-revision, pending flag and blocking flag. `agent-interactions.js` fetches
+revision, pending flag and blocking flag. A permission decision sets
+`decisionCommitted` after a save so the turn can acknowledge it even when
+the agent made no artifact edit. `agent-interactions.js` fetches
 `GET /api/agent/sessions/:sessionID/interactions/:requestID`; Go renders the
 `agentInteraction` partial and htmx inserts or replaces that region. Replayed
 revisions preserve drafts; retired sessions abort requests and reject late

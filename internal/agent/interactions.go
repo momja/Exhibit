@@ -200,15 +200,19 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	}
 	if completion.committed && !redeliver {
 		s.mu.Lock()
-		interaction, err = s.currentInteractionLocked(id, revision, expectedKind)
-		if err == nil {
-			interaction.DeliveryPending = true
-			interaction.Revision++
-			revision = interaction.Revision
-			s.interactions[id] = interaction
-		}
+		// A saved decision outlives its waiter. Even if the tool ended during
+		// the commit, record the fact without reopening delivery or saving
+		// the private response.
+		_, err = s.currentInteractionLocked(id, revision, expectedKind)
+		interaction = s.interactions[id]
+		interaction.DecisionCommitted = true
+		interaction.DeliveryPending = err == nil
+		interaction.Revision++
+		revision = interaction.Revision
+		s.interactions[id] = interaction
 		s.mu.Unlock()
 		if err != nil {
+			s.interactionChanged(id)
 			return err
 		}
 	}
@@ -245,7 +249,6 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		interaction, err = s.currentInteractionLocked(id, revision, expectedKind)
 		if err == nil {
 			interaction.State = completion.state
-			interaction.DecisionCommitted = completion.committed
 			interaction.DeliveryPending = false
 			interaction.resolving = false
 			interaction.Revision++
@@ -371,11 +374,15 @@ func (s *Session) interactionChanged(id string) {
 	if !ok {
 		return
 	}
-	event, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"type": "exhibit_interaction", "requestId": id, "kind": interaction.Kind,
 		"state": interaction.State, "revision": interaction.Revision,
 		"blocking": interaction.Blocking, "pending": interaction.Pending(),
 		"deliveryPending": interaction.DeliveryPending,
-	})
+	}
+	if interaction.Kind == InteractionPermission && interaction.DecisionCommitted {
+		fields["decisionCommitted"] = true
+	}
+	event, _ := json.Marshal(fields)
 	s.broadcast(event)
 }

@@ -455,6 +455,10 @@
     "message": "Exhibit remembers this site. Change access in Edit → Permissions.",
     "description": "The site named above is added to the artifact’s approved sites. Edit and Permissions are control names."
   },
+  "templates.agentPermission.reload": {
+    "message": "Reload to use the newly allowed site. Save your work first. Unsaved changes will be lost.",
+    "description": "Banner after an owner allows one network site in Modify. Reloading replaces the running artifact and can discard unfinished edits."
+  },
   "templates.agentPermission.relay": {
     "message": "This applies to your account. Change access in Connections → Advanced.",
     "description": "An approval for server requests applies to this viewer only. Connections and Advanced are controls."
@@ -490,6 +494,10 @@
   "templates.agentPermission.continued": {
     "message": "Continued without granting access here.",
     "description": "Result of continuing past a handoff to separate owner controls. Those controls can change access independently."
+  },
+  "templates.agentPermission.stoppedAfterSave": {
+    "message": "Permission was saved before the request stopped.",
+    "description": "Stopping an agent request after a permission was saved did not undo the decision. The owner may have since changed the permission elsewhere."
   },
   "templates.agentPermission.cancelled": {
     "message": "Permission request cancelled.",

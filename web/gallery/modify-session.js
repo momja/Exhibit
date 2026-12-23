@@ -16,7 +16,7 @@
  * Two shapes leave this module:
  *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state
  *   onFinished({draftId, sessionId, startSeq, artifactSaved, widgetSaved, homeWidgetSaved,
- *               stateChanged, outcome, complete, anchor})     — E's outcome
+ *               stateChanged, permissionSaved, outcome, complete, anchor})     — E's outcome
  * and `submit(draft)` answers `{kind:"accepted"|"queued"|"held"|"rejected",
  * message?}`, which is how C knows whether to clear the submitted text.
  *
@@ -409,7 +409,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function publishRun() {
     if (disposed) return;
     if (ui.returnDraft) ui.returnDraft.hidden = !earlierReply || earlierReply.sessionId !== sessionId;
-    const label = stageLabel;
+    const reviewing = phase === 'asking' && pendingQuestions.values().next().value === 'permission';
+    const label = stageLabel || (reviewing ? msg('modify.session.permissionReview') : '');
     stageLabel = '';
     if (typeof onRun !== 'function') return;
     onRun({ phase, sessionId, queued: !!slot, pending: [...pendingQuestions.keys()],
@@ -817,6 +818,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       widgetSaved: run.widgetSaved,
       homeWidgetSaved: run.homeWidgetSaved,
       stateChanged: run.stateChanged,
+      permissionSaved: !!run.permissionSaved,
       outcome,
       complete,
       anchor: run.anchor || transcript.anchor()
@@ -1362,6 +1364,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         else if (observing && !historical) noteObservedSettle();
         break;
       case 'exhibit_interaction':
+        if (admitted?.echoMatched && ev.kind === 'permission' && ev.decisionCommitted &&
+            !ev.pending && ev.state !== 'cancelled') admitted.permissionSaved = true;
         handleInteraction(ev);
         break;
       case 'exhibit_artifact_saved':

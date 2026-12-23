@@ -19,6 +19,14 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
+// The enclosing object has already been parsed. Avoid decoding every
+// element of a large rejected list just to recognize the legacy empty array.
+func emptyJSONArray(raw json.RawMessage) bool {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	start, err := d.Token()
+	return err == nil && start == json.Delim('[') && !d.More()
+}
+
 // Agents can write source, and library credentials can also propose setup.
 // Authorize fields independently of the tools the model happened to see.
 func (ro *Router) decodeArtifactSave(w http.ResponseWriter, r *http.Request, dst any) (*store.ArtifactSetup, bool) {
@@ -59,9 +67,8 @@ func (ro *Router) decodeArtifactSave(w http.ResponseWriter, r *http.Request, dst
 		// Older Pi extensions explicitly sent [] on create. Never accept
 		// a populated list, alternate spelling or duplicate field.
 		raw, supplied := fields["network_allowlist"]
-		var empty []string
 		if !fields.only("title", "body", "network_allowlist") ||
-			(supplied && (json.Unmarshal(raw, &empty) != nil || empty == nil || len(empty) != 0)) ||
+			(supplied && !emptyJSONArray(raw)) ||
 			json.Unmarshal(data, dst) != nil {
 			writeError(w, http.StatusBadRequest, "Create an artifact with only title and body. Only the owner can change permissions.")
 			return nil, false
