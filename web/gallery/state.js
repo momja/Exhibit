@@ -1245,6 +1245,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   document.body.addEventListener('exhibit:state-imported', event => {
     // Replacement has committed. Discard the old draft even if the refresh
     // fails, so a later Save cannot restore keys from before the import.
+    writes.reset();
     entries = [];
     loaded = false;
     rowsEl.replaceChildren();

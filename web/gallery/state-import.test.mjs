@@ -424,6 +424,33 @@ test('deleting a newly added key drops it without a server round-trip', async ()
   assert.deepEqual(calls, ['GET'], 'no deletion was sent for a key the server never held');
 });
 
+test('a committed import resets recovery records from before the import', async () => {
+  let data = {};
+  let puts = 0;
+  const page = await inspector(async (url, options = {}) => {
+    if (url.endsWith('/import')) {
+      data = JSON.parse(await options.body.text());
+      return new Response(null, { status: 204 });
+    }
+    if (options.method === 'GET') return Response.json({ ...data });
+    const { key, value } = JSON.parse(options.body);
+    if (++puts === 1) return Response.json({ error: 'down' }, { status: 503 });
+    data[key] = value;
+    return new Response(null, { status: 204 });
+  }, true);
+  await page.add('k');
+  await page.byId('state-save').click();
+  assert.match(page.byId('state-status').textContent, /Couldn't save "k"/, 'the first write is unsettled');
+  page.byId('state-import-file').files = [new Blob([JSON.stringify({ k: '"imported"' })])];
+  await page.byId('state-import-file').dispatchEvent({ type: 'change' });
+  assert.deepEqual(page.byId('state-rows').children.map(row => row.dataset.key), ['k']);
+  await page.add('other');
+  await page.byId('state-save').click();
+  assert.match(page.byId('state-status').textContent, /Saved/, 'no pre-import record conflicts with the imported value');
+  assert.equal(data.k, '"imported"', 'the imported value stands');
+  assert.equal(data.other, '', 'the unrelated later key is written');
+});
+
 test('a landed deletion followed by a failed write renders and saves again', async () => {
   const data = { gone: '"g"' };
   let puts = 0;
