@@ -321,7 +321,8 @@ func TestDeviceLogsExcludeCredentialsAndIdentifiers(t *testing.T) {
 		})
 		for _, path := range []string{"/api/mobile/v1/bindings/private-value/operations/private-id", "/mobile/open/private-binding",
 			"/mobile/authorize", "/auth/login", "/api/devices/private-device",
-			"/api/artifacts/private-name/home-widget", "/api/mobile/v1/unknown/private-stuff"} {
+			"/api/artifacts/private-name/home-widget", "/api/artifacts/private-name/agent-permissions",
+			"/api/mobile/v1/unknown/private-stuff"} {
 			r := httptest.NewRequest("GET", path+"?next=private-query", nil)
 			r.Header.Set("X-Request-ID", "private-header")
 			r.RemoteAddr = "private-address"

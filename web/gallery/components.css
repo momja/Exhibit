@@ -597,6 +597,27 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
   .modal-dialog .modal-actions .btn,.modal-dialog .modal-check{min-height:44px}
 }
 
+/* Help tips (helptip.tmpl). A feature with colors of its own sets the four
+ * properties on its tip's id. */
+.help-tip{--help-tip-emblem:var(--color-info-tint);--help-tip-emblem-ink:var(--color-info-ink);--help-tip-points:var(--color-ground);--help-tip-points-ink:var(--color-ink-soft)}
+.modal-dialog.help-tip h2{display:flex;align-items:center;gap:10px}
+/* Focus starts on the heading for reading, not for pressing. */
+.modal-dialog.help-tip h2:focus-visible{outline:none}
+.help-tip-emblem{display:grid;flex:0 0 auto;place-items:center;width:36px;height:36px;border-radius:var(--radius-pill);background:var(--help-tip-emblem);color:var(--help-tip-emblem-ink);font-size:1.25rem}
+.help-tip-points{margin:16px 0;padding:14px;border-radius:var(--radius-lg);background:var(--help-tip-points);color:var(--help-tip-points-ink);font-size:.8125rem;line-height:1.5}
+.help-tip-points dt{display:flex;align-items:center;gap:8px;font-weight:600}
+.help-tip-points dt .ph{font-size:1rem}
+.help-tip-points dd{margin:0 0 12px 24px}
+.help-tip-points dd:last-child{margin-bottom:0}
+/* A quiet glyph in a thumb-sized target. */
+.help-tip-btn{display:inline-grid;flex:0 0 auto;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:var(--radius-pill);background:none;color:var(--color-muted);font-size:1.125rem;cursor:pointer}
+.help-tip-btn:hover{color:var(--color-ink)}
+/* In an open panel it ends the header row. It follows the summary rather than
+ * sitting in it, where a press would also have to not close the panel. */
+.details-panel:has(>.help-tip-btn){position:relative}
+.details-panel:has(>.help-tip-btn)>summary{padding-right:44px}
+.details-panel>.help-tip-btn{position:absolute;top:0;right:-12px}
+
 .relay-consent { position:fixed; inset:0; margin:auto; width:min(32rem,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; padding:1.75rem; color:var(--color-ink); background:var(--color-panel); border:1px solid var(--color-border); border-radius:18px; box-shadow:0 20px 80px #0004; }
 .relay-consent::backdrop { background:var(--overlay); backdrop-filter:blur(3px); }
 .relay-consent h2 { margin:.6rem 0 1rem; font-size:1.35rem; }

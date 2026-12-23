@@ -1,5 +1,8 @@
 import { modalFor } from './modal.js';
 
+// Compare privacy changes and preview errors on the same monotonic clock.
+import { diagnosticsTime } from './modify-diagnostics.js';
+
 /* Private mode in Modify (Exh-uf6a).
  *
  * The pill's Private toggle keeps the artifact's saved data from the agent for
@@ -48,7 +51,12 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   const about = find('modify-private-about');
   const dialog = find('modify-private-dialog');
   const artifactDefault = root?.dataset?.modifyPrivate === 'true';
+  let previewPeriod = root?.dataset?.previewPeriod;
+  let preparationId;
   let enabled = artifactDefault;
+  // Include startup errors on the first ordinary visit. After a private,
+  // uncertain or different conversation, only later failures can be shared.
+  let diagnosticsStart = artifactDefault || !previewPeriod ? null : 0;
   let revision = -1;
   let busy = false;
   let held = false;
@@ -62,6 +70,8 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   function render() {
     if (disposed) return;
     const known = !held && !doubted;
+    if (!known || busy || enabled) diagnosticsStart = null;
+    else diagnosticsStart ??= diagnosticsTime();
     const shown = known && enabled;
     button?.setAttribute?.('aria-pressed', known ? String(enabled) : 'mixed');
     button?.setAttribute?.('aria-busy', String(busy || held));
@@ -116,7 +126,16 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     }
   }
 
-  function show(value, at) {
+  function show(value, at, prepared) {
+    // An unused preparation can expire. Revisions belong to one process,
+    // whereas the proof of uninterrupted sharing belongs to the preview.
+    if (prepared && prepared.id !== preparationId) {
+      preparationId = prepared.id;
+      revision = -1;
+      if (!prepared.period || prepared.period !== previewPeriod) diagnosticsStart = null;
+      previewPeriod = prepared.period;
+    }
+    if (revision < 0 && !prepared) diagnosticsStart = null;
     if (doubted) {
       if (Number.isInteger(at)) revision = Math.max(revision, at);
       return false;
@@ -127,6 +146,9 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   function settle(value, at) {
     if (disposed || typeof value !== 'boolean' || !Number.isInteger(at) || at < revision) return;
+    // Overlapping changes in another tab can both report the final default.
+    // Even consecutive shared revisions may span a private interval.
+    if (at > revision && at > 0) diagnosticsStart = null;
     enabled = value;
     revision = at;
     held = false;
@@ -136,11 +158,13 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
 
   function adopt(value, at) {
     press++;
+    preparationId = undefined;
     busy = false;
     target = undefined;
     held = false;
     doubted = false;
     enabled = artifactDefault;
+    diagnosticsStart = null;
     revision = -1;
     show(value, at);
     render();
@@ -155,6 +179,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     get busy() { return busy; },
     get doubted() { return doubted; },
     get intended() { return busy ? target : doubted || enabled; },
+    diagnosticsSince(at) { return !disposed && revision >= 0 && at === revision ? diagnosticsStart : null; },
     show,
     settle,
     adopt,

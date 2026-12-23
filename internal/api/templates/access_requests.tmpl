@@ -16,14 +16,10 @@
     {{end}}
     {{if .Key}}data-kind="{{.Kind}}" data-key="{{.Key}}" data-status="{{.Status}}"{{if .New}} data-new{{end}}{{if .Unanswered}} data-unanswered{{end}}{{if .Origin}} data-origin="{{.Origin}}"{{end}}{{end}}>
     <div class="request-copy">
-      {{if eq .Kind "connection"}}{{template "connectionIcon" .Icon}}
-      {{else}}<i class="ph {{if eq .Kind "site"}}ph-globe{{else if eq .Kind "relay"}}ph-hard-drives{{else}}ph-sparkle{{end}}" aria-hidden="true"></i>{{end}}
+      {{template "accessRequestIcon" .}}
       <div>
         <h3 id="{{$label}}" tabindex="-1"{{if or .UnseenID .Suggestion}} data-connections-target="suggestion"{{end}}>
-          {{if eq .Kind "connection"}}<bdi>{{$service}}</bdi>
-          {{else if eq .Kind "site"}}<bdi dir="ltr">{{.Origin}}</bdi>
-          {{else if eq .Kind "relay"}}{{msg "templates.accessReview.server"}}
-          {{else}}{{msg "templates.accessReview.ai"}}{{end}}
+          {{template "accessRequestName" .}}
           {{if .Optional}}<small>{{msg "templates.accessReview.optional"}}</small>{{end}}
         </h3>
         {{if ne .Status "approved"}}
@@ -48,6 +44,26 @@
 {{end}}
 {{end}}
 
+{{define "accessRequestIcon"}}{{if eq .Kind "connection"}}{{template "connectionIcon" .Icon}}
+  {{else}}<i class="ph {{if eq .Kind "site"}}ph-globe{{else if eq .Kind "relay"}}ph-hard-drives{{else if eq .Kind "ai"}}ph-sparkle{{else if eq .Kind "downloads"}}ph-download-simple{{else if eq .Kind "clipboard"}}ph-clipboard{{else if eq .Kind "links"}}ph-arrow-square-out{{else if eq .Kind "camera"}}ph-camera{{else if eq .Kind "microphone"}}ph-microphone{{else if eq .Kind "geolocation"}}ph-map-pin{{else}}ph-shield-check{{end}}" aria-hidden="true"></i>{{end}}{{end}}
+
+{{define "accessRequestName"}}
+  {{if eq .Kind "connection"}}<bdi>{{or .Name (msg "templates.accessReview.connection")}}</bdi>
+  {{else if eq .Kind "site"}}<bdi dir="ltr">{{.Origin}}</bdi>
+  {{else if eq .Kind "relay"}}{{msg "templates.accessReview.server"}}
+  {{else if eq .Kind "ai"}}{{msg "templates.accessReview.ai"}}
+  {{else if eq .Kind "downloads"}}{{msg "templates.edit.downloads"}}
+  {{else if eq .Kind "clipboard"}}{{msg "templates.edit.clipboard"}}
+  {{else if eq .Kind "links"}}{{msg "templates.edit.externalLinks"}}
+  {{else if eq .Kind "camera"}}{{msg "templates.edit.camera"}}
+  {{else if eq .Kind "microphone"}}{{msg "templates.edit.microphone"}}
+  {{else if eq .Kind "geolocation"}}{{msg "templates.edit.location"}}
+  {{else if eq .Kind "connections"}}{{msg "templates.common.connections"}}
+  {{else if eq .Kind "sharing"}}{{msg "templates.partials.sharing"}}
+  {{else if eq .Kind "schedules"}}{{msg "templates.connections.keepFresh"}}
+  {{else if eq .Kind "actions"}}{{msg "templates.actionSettings.title"}}{{end}}
+{{end}}
+
 {{define "requestDetails"}}
   {{if eq .Status "unavailable"}}
     <p>{{msg "templates.accessReview.unavailable"}} {{if .NoKey}}<a href="/settings#agent">{{msg "templates.inference.addKey"}}</a>{{end}}</p>
@@ -57,7 +73,11 @@
     {{else if .Accounts}}<p><bdi>{{(index .Accounts 0).Name}}</bdi></p>{{end}}
   {{else if eq .Kind "site"}}<p>{{if .Services}}{{msgHTML "templates.accessReview.serviceSite" "services" (tag "bdi" .Services)}}{{else}}{{msg "templates.accessReview.site"}}{{end}}</p>
   {{else if eq .Kind "relay"}}<p>{{msg "templates.accessReview.serverNote"}}</p>
-  {{else}}<p>{{if eq .Payer "own_key"}}{{msg "templates.accessReview.aiOwnKey"}}{{else}}{{msg "templates.accessReview.aiAllowance"}}{{end}}</p>
+  {{else if eq .Kind "downloads"}}<p>{{msg "templates.detail.downloadsCopy"}}</p>
+  {{else if eq .Kind "clipboard"}}<p>{{msg "templates.detail.clipboardCopy"}}</p>
+  {{else if eq .Kind "links"}}<p>{{msg "templates.agentPermission.links"}}</p>
+  {{else if eq .Kind "camera" "microphone" "geolocation"}}<p>{{msg "templates.agentPermission.device"}}</p>
+  {{else if eq .Kind "ai"}}<p>{{if eq .Payer "own_key"}}{{msg "templates.accessReview.aiOwnKey"}}{{else}}{{msg "templates.accessReview.aiAllowance"}}{{end}}</p>
     {{if .AIShared}}<p>{{msg "templates.accessReview.aiShared"}}</p>{{end}}
   {{end}}
 {{end}}

@@ -79,7 +79,68 @@ test("Forget deletes the decision through the per-origin route", async () => {
     `/api/artifacts/${ID}/origins?origin=${encodeURIComponent(BLOCKED)}`);
 });
 
-for (const [selectID, field] of [['link-select', 'links_approved'], ['cam-select', 'camera_approved'], ['mic-select', 'microphone_approved'], ['geo-select', 'geolocation_approved']]) {
+const approvals = [
+  ['dl-select', 'downloads_approved'], ['clip-select', 'clipboard_approved'], ['link-select', 'links_approved'],
+  ['cam-select', 'camera_approved'], ['mic-select', 'microphone_approved'], ['geo-select', 'geolocation_approved'],
+  ['ai-select', 'inference_approved'],
+];
+
+test('an unrelated save preserves and displays newer approvals from Modify', async () => {
+  const site = 'https://approved.example.com';
+  const granted = Object.fromEntries(approvals.map(([, field]) => [field, true]));
+  const page = await loadEdit({blocked: [], responses: [
+    {ok: true, json: async () => ({artifact: {...granted, network_allowlist: [site]}})},
+    {ok: true, json: async () => ({artifact: {downloads_approved: false, network_allowlist: []}})},
+  ]});
+  page.byId('title').value = 'New title';
+  assert.equal(await page.context.saveEditorChanges(), true);
+  const first = JSON.parse(page.api.calls[0].body);
+  assert.equal('network_allowlist' in first, false);
+  for (const [id, field] of approvals) {
+    assert.equal(field in first, false, field);
+    assert.equal(page.byId(id).checked, true, field);
+  }
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [site]);
+  assert.equal(page.context.artifactDirty(), false);
+
+  // A deliberate revocation is still a decision, including the last site.
+  await page.byId('dl-select').dispatchEvent({type: 'change', target: {checked: false}});
+  await page.clickRow('remove', site);
+  assert.equal(await page.context.saveEditorChanges(), true);
+  const next = JSON.parse(page.api.calls[1].body);
+  assert.equal(next.downloads_approved, false);
+  assert.equal('clipboard_approved' in next, false);
+  assert.deepEqual(next.network_allowlist, []);
+});
+
+test('a save refreshes untouched grants without losing later local choices', async () => {
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  const page = await loadEdit({blocked: [], responses: [response]});
+  page.byId('body').value += '<p>New text</p>';
+  const saving = page.context.saveEditorChanges();
+  await new Promise(resolve => setImmediate(resolve));
+  for (const checked of [true, false]) {
+    await page.byId('clip-select').dispatchEvent({type: 'change', target: {checked}});
+  }
+  page.byId('al-add-input').value = 'https://draft.example';
+  await page.byId('al-add-btn').click();
+  finish({ok: true, json: async () => ({artifact: {
+    source_revision: 'r2',
+    clipboard_approved: true, downloads_approved: true, network_allowlist: ['https://approved.example'],
+  }})});
+  assert.equal(await saving, false);
+  assert.equal(page.byId('dl-select').checked, true);
+  assert.equal(page.byId('clip-select').checked, false);
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://approved.example', 'https://draft.example']);
+  assert.equal(page.context.artifactDirty(), true);
+  page.context.discardArtifact();
+  assert.equal(page.byId('clip-select').checked, true);
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://approved.example']);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+for (const [selectID, field] of approvals) {
   test(`Save persists an explicit ${field} revocation after toggling back`, async () => {
     const page = await loadEdit({blocked: []});
     for (const value of [true, false]) {
@@ -165,6 +226,56 @@ test('origin button changes immediately update the saved status', async () => {
   assert.equal(page.api.calls.length, 0, 'button changes are still local until Save');
 });
 
+for (const [failure, landed] of [['timeout', true], ['timeout', false], ['disconnect', true], ['disconnect', false]]) {
+  test(`a site removed during a save survives a ${failure} (${landed ? 'landed' : 'lost'}) and retry`, async () => {
+    const site = 'https://draft.example';
+    let fail;
+    const pending = new Promise((resolve, reject) => {
+      fail = () => failure === 'timeout'
+        ? resolve({ok: false, status: 504, json: async () => ({})})
+        : reject(new Error('Lost response'));
+    });
+    const saved = {ok: true, json: async () => ({artifact: {network_allowlist: []}})};
+    // Save reads the server before it writes again.
+    const held = {ok: true, status: 200, json: async () => ({network_allowlist: landed ? [site] : []})};
+    const page = await loadEdit({blocked: [], responses: [pending, held, saved, saved]});
+    page.byId('al-add-input').value = site;
+    await page.byId('al-add-btn').click();
+    const saving = page.context.saveEditorChanges();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(JSON.parse(page.api.calls[0].body).network_allowlist, [site]);
+
+    await page.clickRow('remove', site);
+    fail();
+    assert.equal(await saving, false);
+    assert.equal(page.context.artifactDirty(), true, 'the lost save may have granted this site');
+    page.byId('title').value = 'New title';
+    assert.equal(await page.context.saveEditorChanges(), true);
+    const retried = JSON.parse(page.api.calls[2].body);
+    assert.deepEqual(retried.network_allowlist, landed ? [] : undefined, 'only a site the server holds needs removing');
+    assert.equal(page.context.artifactDirty(), false);
+    page.byId('title').value = 'Another title';
+    assert.equal(await page.context.saveEditorChanges(), true);
+    assert.equal('network_allowlist' in JSON.parse(page.api.calls[3].body), false);
+  });
+}
+
+test('a rejected site edit does not overwrite newer approvals on a later title save', async () => {
+  const page = await loadEdit({blocked: [], responses: [
+    {ok: false, status: 400, json: async () => ({error: 'Invalid origin'})},
+    {ok: true, json: async () => ({artifact: {network_allowlist: ['https://approved.example']}})},
+  ]});
+  page.byId('al-add-input').value = 'bad site';
+  await page.byId('al-add-btn').click();
+  assert.equal(await page.context.saveEditorChanges(), false);
+  await page.clickRow('remove', 'bad site');
+  assert.equal(page.context.artifactDirty(), false);
+  page.byId('title').value = 'New title';
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal('network_allowlist' in JSON.parse(page.api.calls[1].body), false);
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://approved.example']);
+});
+
 test('a permission edit made while source saves remains unsaved', async () => {
   let finish;
   const response = new Promise(resolve => {finish = resolve;});
@@ -176,8 +287,7 @@ test('a permission edit made while source saves remains unsaved', async () => {
   await page.byId('al-add-btn').click();
   finish({ok: true, json: async () => ({})});
   assert.equal(await saving, false);
-  assert.equal("network_allowlist" in JSON.parse(page.api.calls[0].body), false,
-    "the unchanged allowlist is not sent (round 9: only changed fields ship)");
+  assert.equal('network_allowlist' in JSON.parse(page.api.calls[0].body), false);
   assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://later.example.com']);
   assert.equal(page.context.artifactDirty(), true);
 });

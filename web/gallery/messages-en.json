@@ -541,6 +541,14 @@
     "message": "Changed the artifact’s saved data.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent changed the tool's saved data."
   },
+  "modify.conversation.checkingPermissions": {
+    "message": "Checking permissions",
+    "description": "Status while the Modify agent checks this artifact’s current permissions."
+  },
+  "modify.conversation.requestingPermission": {
+    "message": "Requesting permission",
+    "description": "Status while the Modify agent asks the owner to review a permission."
+  },
   "modify.conversation.checkingConnections": {
     "message": "Checking connected accounts",
     "description": "Status line in the agent conversation while the agent uses a tool. The agent is looking at which accounts on other services are connected."
@@ -596,6 +604,18 @@
   "modify.conversation.readingSavedData": {
     "message": "Reading saved data",
     "description": "Status line in the agent conversation while the agent uses a tool."
+  },
+  "modify.conversation.readingDiagnostics": {
+    "message": "Checking preview errors",
+    "description": "Status in live Modify chat while the agent checks the open artifact for recent errors."
+  },
+  "modify.conversation.diagnosticsUnavailable": {
+    "message": "Couldn’t reach the live preview",
+    "description": "Neutral status in Modify when the agent received no error report because the live preview could not answer."
+  },
+  "modify.conversation.diagnosticsPrivate": {
+    "message": "Private mode kept the agent from reading preview errors.",
+    "description": "Notice in Modify chat after the agent tried to read the artifact's preview diagnostics while Private was on."
   },
   "modify.conversation.readingSelection": {
     "message": "Reading selection",
@@ -708,6 +728,10 @@
   "modify.outcome.finishedWithoutASave": {
     "message": "Finished. Nothing was saved.",
     "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent finished without changing the tool."
+  },
+  "modify.outcome.permissionSaved": {
+    "message": "Permission saved",
+    "description": "Modify outcome when the owner saved a permission during the turn and the agent made no change to the artifact itself."
   },
   "modify.outcome.loadUpdate": {
     "message": "Load update",
@@ -1034,6 +1058,10 @@
   "modify.session.youStoppedThisChange": {
     "message": "You stopped this change.",
     "description": "Modify mode, a notice or refusal in the conversation."
+  },
+  "modify.session.permissionReview": {
+    "message": "Review",
+    "description": "Short status in the Modify header while an artifact permission awaits the owner’s decision. Keep it brief for phone screens."
   },
   "modify.shell.answerNeeded": {
     "message": "Answer needed",

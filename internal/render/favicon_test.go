@@ -23,13 +23,30 @@ func TestArtifactFavicon(t *testing.T) {
 	require.Contains(t, serve(t, rd, "icon"), `href="`+artifacticon.DataURI(nil)+`"`)
 }
 
+func TestFaviconRemovalsOnlyShiftLaterScripts(t *testing.T) {
+	const source = `<head><script>early()</script>
+<link rel="icon"
+      href="one">
+<script>middle()</script>
+<link
+ rel="icon"
+ href="two">
+<script>late()</script></head>`
+	page, change := injectFavicon(source, "data:,")
+	require.Equal(t, &lineChange{First: 2, Last: 4, Delta: -3}, change)
+	prefix, _, found := strings.Cut(page, "late()")
+	require.True(t, found)
+	require.Equal(t, 8, 1+strings.Count(prefix, "\n")-change.Delta)
+}
+
 func TestInjectFaviconPreservesArtifact(t *testing.T) {
 	for _, body := range []string{
 		`<!doctype html><HTML><HEAD lang="en"><title>Tool</title></HEAD><body>hi</body></HTML>`,
 		`<p>fragment</p>`,
 		`<head><script>const example = '<link rel="icon" href="keep">';</script><link rel="icon" href="remove"><link rel="stylesheet" href="keep.css"></head>`,
 	} {
-		out := injectFavicon(body, "test-icon")
+		out, change := injectFavicon(body, "test-icon")
+		require.Nil(t, change)
 		require.Equal(t, 1, strings.Count(out, `href="test-icon"`))
 		require.NotContains(t, out, `href="remove"`)
 		if strings.Contains(body, "<script>") {

@@ -189,6 +189,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/"},
 	{route: "/api/artifacts/{artifactID}/"},
 	{route: "/api/artifacts/{artifactID}/actions"},
+	{route: "/api/artifacts/{artifactID}/agent-diagnostics"},
 	{route: "/api/artifacts/{artifactID}/state"},
 	// The change notice an open page listens on (Exh-1axc): a read-only stream.
 	{route: "/api/artifacts/{artifactID}/state/events"},
@@ -197,6 +198,8 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/{artifactID}/setup"},
 	{route: "/api/artifacts/{artifactID}/connections"},
 	{route: "/api/artifacts/{artifactID}/agent-connections"},
+	// Inspection never presents, consumes or approves a request.
+	{route: "/api/artifacts/{artifactID}/agent-permissions"},
 	{route: "/api/artifacts/{artifactID}/relay-bundle"},
 	{route: "/api/artifacts/{artifactID}/relay-grant"},
 	{route: "/api/artifacts/{artifactID}/inference"},

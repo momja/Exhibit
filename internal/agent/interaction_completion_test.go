@@ -149,6 +149,8 @@ func TestLocalInteractionWorkDoesNotHoldSessionMutexOrSurviveToolEnd(t *testing.
 	assert.Empty(t, input.String())
 	snapshot, _ := s.Interaction("decision-1")
 	assert.Equal(t, InteractionExpired, snapshot.State)
+	assert.True(t, snapshot.DecisionCommitted, "record that the decision persisted without reviving its waiter")
+	assert.False(t, snapshot.DeliveryPending)
 }
 
 func TestServerDrivenQuestionCompletionUsesTheSameSeam(t *testing.T) {

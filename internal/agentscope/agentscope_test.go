@@ -53,6 +53,26 @@ func TestBindArtifactOnlyNarrows(t *testing.T) {
 	g.BindArtifact("first")
 	g.BindArtifact("second")
 	assert.Equal(t, "first", g.Scope().ArtifactID)
+	assert.False(t, g.Scope().Modify, "creating an artifact cannot add browser tools")
+}
+
+func TestOnlyBrowserEditsHaveModifyTools(t *testing.T) {
+	reg := NewRegistry()
+	for _, tc := range []struct {
+		document, device string
+		modify           bool
+	}{
+		{"", "", true},
+		{Gallery, "", false},
+		{Home, "", false},
+		{ThemeSource, "", false},
+		{"", "native", false},
+	} {
+		g, err := reg.IssueSession(1, "artifact-a", "session", tc.document, tc.device)
+		require.NoError(t, err)
+		assert.Equal(t, tc.modify, g.Scope().Modify, tc)
+	}
+	assert.False(t, Persisted(1, "external", "client").Scope().Modify)
 }
 
 // A grant issued for an artifact is already bound and cannot be rebound.

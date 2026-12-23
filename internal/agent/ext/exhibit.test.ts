@@ -5,9 +5,9 @@
  *
  * exhibit.ts imports bare `typebox`, which pi provides at runtime. Under
  * plain node that resolves to ext/testdata/modpath/typebox (a minimal test
- * double — schemas are opaque descriptors, enough for registration), wired
- * via NODE_PATH by ext_test.go. Run directly with e.g.
- *   NODE_PATH=./testdata/modpath node --test exhibit.test.ts
+ * double — schemas are opaque descriptors, enough for registration). Run
+ * with the same resolve hook that ext_test.go uses.
+ *   node --test --import ./testdata/register-hooks.mjs exhibit.test.ts
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -32,6 +32,73 @@ before(async () => {
 });
 
 after(() => rmSync(scratch, { recursive: true, force: true }));
+
+describe("live preview diagnostics", () => {
+	it("is available only in browser Modify and reads only the bound artifact", async () => {
+		const ordinary = makePi();
+		exhibitMod.default(ordinary);
+		assert.equal(ordinary.tools.has("get_diagnostics"), false);
+		const modify = makePi();
+		process.env.EXHIBIT_MODIFY = "1";
+		try {
+			exhibitMod.default(modify);
+		} finally {
+			delete process.env.EXHIBIT_MODIFY;
+		}
+		const tool = modify.tools.get("get_diagnostics");
+		assert.equal(tool.exposure, "model-only");
+		const read = async (body, status = 200) => {
+			let result;
+			await withFetch(async (url, opts) => {
+				assert.equal(url, "http://exhibit.test/api/artifacts/artifact-1/agent-diagnostics");
+				assert.equal(opts.method, "GET");
+				assert.equal(opts.body, undefined);
+				return { ok: status === 200, status, text: async () => JSON.stringify(body) };
+			}, async () => { result = await tool.execute("check", { id: "other" }); });
+			return result;
+		};
+		const preview = { version: 7, width: 800, height: 600, events: [] };
+		const clean = await read({ available: true, current: true, preview });
+		assert.deepEqual(clean.details, { exhibit: "diagnostics_read", count: 0 });
+		assert.match(clean.content[0].text, /matches the current version/);
+		const stale = await read({ available: true, current: false, preview });
+		assert.match(stale.content[0].text, /older version/);
+		const missing = await read({ available: false });
+		assert.equal(missing.details.exhibit, "diagnostics_unavailable");
+		const blocked = await read({ code: "agent_state_private" }, 403);
+		assert.equal(blocked.isError, true);
+		assert.equal(blocked.details.exhibit, "state_private");
+		assert.match(blocked.content[0].text, /Private mode blocks preview diagnostics/);
+	});
+});
+
+it("only an existing browser Modify session has the preview and permission tools", async () => {
+	const check = (mod, present) => {
+		const pi = makePi();
+		mod.default(pi);
+		for (const name of ["get_diagnostics", "get_permissions", "request_permission"]) {
+			assert.equal(pi.tools.has(name), present, name);
+		}
+	};
+	try {
+		delete process.env.EXHIBIT_MODIFY;
+		check(exhibitMod, false);
+		process.env.EXHIBIT_MODIFY = "1";
+		check(exhibitMod, true);
+		for (const mode of ["EXHIBIT_THEME_UPDATE", "EXHIBIT_WIDGET_ONLY"]) {
+			process.env[mode] = "1";
+			check(exhibitMod, false);
+			delete process.env[mode];
+		}
+		delete process.env.EXHIBIT_ARTIFACT_ID;
+		check(await import("./exhibit.ts?permission-unbound=1"), false);
+	} finally {
+		delete process.env.EXHIBIT_MODIFY;
+		delete process.env.EXHIBIT_THEME_UPDATE;
+		delete process.env.EXHIBIT_WIDGET_ONLY;
+		process.env.EXHIBIT_ARTIFACT_ID = "artifact-1";
+	}
+});
 
 describe("versioned source reuse", () => {
 	it("preserves the advanced widget cache when compaction reprojects source", async () => {

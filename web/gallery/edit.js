@@ -49,12 +49,13 @@ mountEditorWhenOpen('widget-panel', 'widget-src');
 
 // Security panel: edits mutate working copies only; Save PATCHes.
 
-// Touched-only grants: another tab may change them while this page
-// is open, so only a select the user touched ships.
-const touchedFields = new Set();
-// The Agents row ships while touched: a lost answer may have
-// changed it already, so its edits are counted (see save()).
-let agentStatePrivateEdits = 0;
+// Grants can change while this page is open (a preview, Modify or another
+// tab), so only a control the owner touched ships. Each touch gets a new
+// number: toggling back during a save is still a later decision.
+const touchedFields = new Map();
+let touches = 0;
+function touch(key) { touchedFields.set(key, ++touches); }
+
 let themeChoices = document.getElementById('artifact-themes');
 let artifactLook = themeChoices?.dataset.look || '';
 let libraryLook = themeChoices?.dataset.libraryLook || 'folio';
@@ -116,57 +117,48 @@ themeControls.addEventListener('htmx:after:swap', () => {
   editorChanged();
 });
 
-const aiSelect = document.getElementById('ai-select');
-if (aiSelect) aiSelect.checked = inferenceApproved;
-aiSelect?.addEventListener('change', function(e) {
-  inferenceApproved = e.target.checked;
-  touchedFields.add('inferenceApproved');
-  renderSecurityPanel();
-});
-
-document.getElementById('dl-select').checked = downloadsApproved;
-document.getElementById('clip-select').checked = clipboardApproved;
-document.getElementById('link-select').checked = linksApproved;
-document.getElementById('cam-select').checked = cameraApproved;
-document.getElementById('mic-select').checked = microphoneApproved;
-document.getElementById('geo-select').checked = geolocationApproved;
+// The first-use permission switches. AI renders only where it is offered.
+const features = [
+  { key: 'downloadsApproved', id: 'dl-select', value: downloadsApproved },
+  { key: 'clipboardApproved', id: 'clip-select', value: clipboardApproved },
+  { key: 'linksApproved', id: 'link-select', value: linksApproved },
+  { key: 'cameraApproved', id: 'cam-select', value: cameraApproved },
+  { key: 'microphoneApproved', id: 'mic-select', value: microphoneApproved },
+  { key: 'geolocationApproved', id: 'geo-select', value: geolocationApproved },
+  { key: 'inferenceApproved', id: 'ai-select', value: inferenceApproved },
+];
+for (const feature of features) {
+  const control = document.getElementById(feature.id);
+  if (control) control.checked = feature.value;
+  control?.addEventListener('change', event => {
+    feature.value = event.target.checked;
+    touch(feature.key);
+    renderSecurityPanel();
+  });
+}
 
 const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {
   agentStatePrivate = e.target.value === 'true';
-  touchedFields.add('agentStatePrivate');
-  agentStatePrivateEdits++;
+  touch('agentStatePrivate');
   renderSecurityPanel();
 });
-document.getElementById('dl-select').addEventListener('change', function(e) {
-  downloadsApproved = e.target.checked;
-  renderSecurityPanel();
-});
-document.getElementById('clip-select').addEventListener('change', function(e) {
-  clipboardApproved = e.target.checked;
-  renderSecurityPanel();
-});
-document.getElementById('link-select').addEventListener('change', function(e) {
-  linksApproved = e.target.checked;
-  touchedFields.add('linksApproved');
-  renderSecurityPanel();
-});
-document.getElementById('cam-select').addEventListener('change', function(e) {
-  cameraApproved = e.target.checked;
-  touchedFields.add('cameraApproved');
-  renderSecurityPanel();
-});
-document.getElementById('mic-select').addEventListener('change', function(e) {
-  microphoneApproved = e.target.checked;
-  touchedFields.add('microphoneApproved');
-  renderSecurityPanel();
-});
-document.getElementById('geo-select').addEventListener('change', function(e) {
-  geolocationApproved = e.target.checked;
-  touchedFields.add('geolocationApproved');
-  renderSecurityPanel();
-});
+// Show the server's (or the saved) choice in a control nobody is editing.
+function showTouchedField(key, value) {
+  if (key === 'networkUnrestricted') {
+    networkUnrestricted = value;
+    renderNetworkMode();
+  } else if (key === 'agentStatePrivate') {
+    agentStatePrivate = value;
+    if (agentStateSelect) agentStateSelect.value = String(value);
+  } else {
+    const feature = features.find(candidate => candidate.key === key);
+    feature.value = value;
+    const control = document.getElementById(feature.id);
+    if (control) control.checked = value;
+  }
+}
 
 // "Any site" opens a confirmation dialog first; the select stays
 // put until the owner confirms. Narrowing needs none.
@@ -178,7 +170,7 @@ const netModeModal = netModeDialog && modalFor(netModeDialog);
 
 function setNetworkUnrestricted(value) {
   networkUnrestricted = value;
-  touchedFields.add('networkUnrestricted');
+  touch('networkUnrestricted');
   renderNetworkMode();
   renderSecurityPanel();
 }
@@ -308,8 +300,8 @@ function renderSecurityPanel() {
     const parts = [];
     if (agentStatePrivate) parts.push(msg('settingsNav.agentDataPrivate'));
     if (allowlist.length > 0) parts.push(msg('settingsNav.site', { count: allowlist.length }));
-    if (inferenceApproved) parts.push(msg('settingsNav.aiToken'));
-    const others = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved].filter(Boolean).length;
+    if (features.some(feature => feature.key === 'inferenceApproved' && feature.value)) parts.push(msg('settingsNav.aiToken'));
+    const others = features.filter(feature => feature.key !== 'inferenceApproved' && feature.value).length;
     if (others > 0) parts.push(msg('settingsNav.featureCount', { count: others }));
     value = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
   }
@@ -329,7 +321,7 @@ function artifactDraft() {
     title: document.getElementById('title').value,
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
-    downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved,
+    ...Object.fromEntries(features.map(feature => [feature.key, feature.value])),
     networkUnrestricted, agentStatePrivate,
     artifactLook
   };
@@ -358,20 +350,9 @@ function discardArtifact() {
   document.getElementById('title').value = draft.title;
   setSource('body', draft.body);
   allowlist = [...draft.allowlist]; unapproved = [...draft.unapproved]; blocked = [...draft.blocked]; forgotten = [...draft.forgotten];
-  downloadsApproved = draft.downloadsApproved; clipboardApproved = draft.clipboardApproved;
-  linksApproved = draft.linksApproved; cameraApproved = draft.cameraApproved;
-  microphoneApproved = draft.microphoneApproved; geolocationApproved = draft.geolocationApproved;
-  inferenceApproved = draft.inferenceApproved;
-  networkUnrestricted = draft.networkUnrestricted;
-  agentStatePrivate = draft.agentStatePrivate;
-  if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
+  for (const field of ARTIFACT_FIELDS) if (field.touched) showTouchedField(field.key, draft[field.key]);
   artifactLook = draft.artifactLook || '';
-  renderNetworkMode();
   renderPresentationPanel();
-  if (aiSelect) aiSelect.checked = inferenceApproved;
-  for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
-    document.getElementById(id).checked = value;
-  }
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   pendingSiteCheck = false;
@@ -395,8 +376,8 @@ const ARTIFACT_FIELDS = [
   { key: 'title', wire: 'title', area: 'title', equals: (a, b) => String(a ?? '').trim() === String(b ?? '').trim() },
   { key: 'body', wire: 'body', area: 'source-panel' },
   { key: 'allowlist', wire: 'network_allowlist', area: 'security-panel' },
-  { key: 'downloadsApproved', wire: 'downloads_approved', area: 'security-panel' },
-  { key: 'clipboardApproved', wire: 'clipboard_approved', area: 'security-panel' },
+  { key: 'downloadsApproved', wire: 'downloads_approved', area: 'security-panel', touched: true },
+  { key: 'clipboardApproved', wire: 'clipboard_approved', area: 'security-panel', touched: true },
   { key: 'linksApproved', wire: 'links_approved', area: 'security-panel', touched: true },
   { key: 'cameraApproved', wire: 'camera_approved', area: 'security-panel', touched: true },
   { key: 'microphoneApproved', wire: 'microphone_approved', area: 'security-panel', touched: true },
@@ -560,7 +541,7 @@ async function save(origin) {
     }
   }
   const submitted = artifactDraft();
-  const submittedPrivacyEdits = agentStatePrivateEdits;
+  const submittedTouches = new Map(touchedFields);
   const base = savedArtifact;
   const changes = artifactChanges(submitted, base);
   const payload = {};
@@ -575,7 +556,7 @@ async function save(origin) {
     const data = reconciled
       ? { artifact: reconciled.data, network_warnings: reconciled.warnings }
       : { artifact: { title: savedArtifact.title, network_allowlist: savedArtifact.allowlist, agent_state_private: savedArtifact.agentStatePrivate, source_revision: document.getElementById('body').dataset.revision } };
-    return applySavedArtifact(data, payload, submitted, submittedPrivacyEdits, reconciled);
+    return applySavedArtifact(data, payload, submitted, submittedTouches, reconciled);
   }
   document.getElementById('scan-result').style.display = 'none';
   document.getElementById('source-network-warnings').hidden = false;
@@ -614,12 +595,12 @@ async function save(origin) {
 // The session wraps the reason; the area follows the payload.
     return failure(classified.reason || resp.statusText, area);
   }
-  return applySavedArtifact(classified.data, payload, submitted, submittedPrivacyEdits, reconciled);
+  return applySavedArtifact(classified.data, payload, submitted, submittedTouches, reconciled);
 }
 
 // The one success path: PATCH answers and reconciled reads
 // land here identically (review, theme, title, events).
-async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdits, reconciled = null) {
+async function applySavedArtifact(data, payload, submitted, submittedTouches, reconciled = null) {
   const savedRevision = data.artifact?.source_revision;
   if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
 // The confirmed snapshot adopts field by field; a field the
@@ -635,6 +616,7 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   const savedAllowlist = confirmed.allowlist;
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
+  else if (!('network_allowlist' in payload)) applySavedAllowlist(submitted.allowlist, savedAllowlist);
   if (Array.isArray(data.network_footprint) && ('body' in payload || data.footprint_changed)) {
     sourceFootprint = data.network_footprint;
     pendingSiteCheck = false;
@@ -643,23 +625,19 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
 // Only a source save may replace the pending warnings.
   const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
   const savedTitle = confirmed.title;
-// Privacy row: adopt what the server holds unless retouched.
-  const heldPrivate = data.artifact?.agent_state_private;
-  const privacyConfirmed = typeof heldPrivate === 'boolean';
+  const privacyConfirmed = typeof data.artifact?.agent_state_private === 'boolean';
   savedArtifact = { ...confirmed, forgotten: [], ...originGroups(savedAllowlist, savedBlocks) };
-  if (privacyConfirmed && agentStatePrivateEdits === submittedPrivacyEdits) {
-    agentStatePrivate = heldPrivate;
-    touchedFields.delete('agentStatePrivate');
-    if (agentStateSelect) agentStateSelect.value = String(heldPrivate);
+// Every permission not edited since this save began shows what the
+// server holds. An unconfirmed Agents row stays touched.
+  for (const { key, touched } of ARTIFACT_FIELDS) {
+    if (!touched || touchedFields.get(key) !== submittedTouches.get(key)) continue;
+    if (key === 'agentStatePrivate' && !privacyConfirmed) continue;
+    touchedFields.delete(key);
+    showTouchedField(key, confirmed[key]);
   }
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
   document.title = msg("edit.title", { title: savedTitle });
-  const now = artifactDraft();
-  for (const field of ARTIFACT_FIELDS) {
-    if (field.touched && field.key !== 'agentStatePrivate' && now[field.key] === submitted[field.key])
-      touchedFields.delete(field.key);
-  }
   if (themeChoices && data.library_look) {
     libraryLook = data.library_look;
     document.getElementById('library-theme-name').textContent = themeName(libraryLook);

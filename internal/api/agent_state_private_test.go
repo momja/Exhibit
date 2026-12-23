@@ -122,6 +122,7 @@ func TestPrivateArtifactKeepsSavedDataFromEveryAgent(t *testing.T) {
 	assertStatePrivateRefusal(t, doWithToken(t, r, "PUT", state, pi.Token(), map[string]any{"key": "secret", "value": "x"}), "pi PUT state")
 	assertStatePrivateRefusal(t, doWithToken(t, r, "DELETE", state+"?key=secret", pi.Token(), nil), "pi DELETE key")
 	assertStatePrivateRefusal(t, doWithToken(t, r, "DELETE", state, pi.Token(), nil), "pi DELETE all")
+	assertStatePrivateRefusal(t, doWithToken(t, r, "GET", "/api/artifacts/"+id+"/agent-diagnostics", pi.Token(), nil), "pi preview diagnostics")
 	for name, token := range map[string]string{"pi": pi.Token(), "library": library.Token} {
 		assertStatePrivateRefusal(t, doWithToken(t, r, "GET", actions, token, nil), name+" GET actions")
 		assertStatePrivateRefusal(t, doWithToken(t, r, "POST", actions, token, map[string]any{"name": "reset"}), name+" POST actions")
@@ -170,17 +171,19 @@ func TestAgentCredentialCannotChangeConversationPrivacy(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 }
 
-func TestSavedDataRouteNamesStateAndActionsOnly(t *testing.T) {
+func TestSavedDataRouteNamesPrivateResourcesOnly(t *testing.T) {
 	for path, want := range map[string]string{
-		"/api/artifacts/a1/state":       "a1",
-		"/api/artifacts/a1/actions":     "a1",
-		"/api/artifacts/a%2D1/state":    "a-1",
-		"/api/artifacts/a1/state/extra": "",
-		"/api/artifacts/a1":             "",
-		"/api/artifacts/a1/widget":      "",
-		"/api/artifacts/a1/stateful":    "",
-		"/api/artifactsx/a1/state":      "",
-		"/api/agent/credential":         "",
+		"/api/artifacts/a1/state":                   "a1",
+		"/api/artifacts/a1/actions":                 "a1",
+		"/api/artifacts/a1/agent-diagnostics":       "a1",
+		"/api/artifacts/a1/agent-diagnostics/extra": "",
+		"/api/artifacts/a%2D1/state":                "a-1",
+		"/api/artifacts/a1/state/extra":             "",
+		"/api/artifacts/a1":                         "",
+		"/api/artifacts/a1/widget":                  "",
+		"/api/artifacts/a1/stateful":                "",
+		"/api/artifactsx/a1/state":                  "",
+		"/api/agent/credential":                     "",
 	} {
 		got, ok := savedDataRoute(path)
 		assert.Equal(t, want != "", ok, path)

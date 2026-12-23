@@ -39,6 +39,15 @@ domain result can use cancelled UI state while leaving protocol `cancelled=false
 so Pi receives the explicit safe status. It must reject a pending domain result.
 The foundation does not define this constructor or implement a connector kind.
 
+The [Modify permission adapter](agent-permissions.md) holds a typed
+suggestion on the live interaction. It never serializes that structure into
+the event stream. The owner card resolves its labels, status, warnings and
+navigation from trusted server data. `PermissionDeclined` and
+`PermissionReviewed` report outcomes without changing access. Only
+`PermissionSaved` marks a committed decision. If delivery fails, explicit
+redelivery reads current consent and can return `withdrawn`. It cannot
+repeat the grant.
+
 ## Effect-free questions
 
 `RespondQuestions` validates the submitted `QuestionAction` and prepares a safe
@@ -55,9 +64,11 @@ it observes through the same common seam. `RespondInteraction` and
 ## Committed domain decisions
 
 A successful local domain decision returns a completion with `committed=true`.
-The live interaction records `DeliveryPending=true` and increments its revision
-before attempting delivery. No intermediate SSE is emitted while the original
-POST is in flight. Successful delivery clears the flag, settles the waiter and
+The live interaction records the commit separately from delivery and sets
+`DeliveryPending=true` before attempting delivery. It increments its revision
+at that point. Stopping delivery preserves the record of the saved decision.
+No intermediate delivery notification is sent while the original POST is
+in flight. Successful delivery clears the flag, settles the waiter and
 increments the revision again. Failed delivery publishes the pending flag and
 revision, and returns `ErrInteractionDeliveryPending` without raw pipe details.
 No reply value, callback or private input is cached for retry.

@@ -22,14 +22,13 @@ import (
 // because none of them has Modify UI, an owner's authenticated host, or a head
 // sequence to mark against.
 
-// modifyMessages are the names the host module and this script must agree on.
-// The host sends the first three, the frame replies with the last three; a typo
-// on either side is a mark that silently never resolves.
+// These mark and diagnostic messages belong only to owner previews.
 var modifyMessages = []string{
 	"modify-query",
 	"modify-highlight",
 	"modify-result",
 	"modify-detached",
+	"__avDiagnostics",
 }
 
 func TestModifyCaptureGateOwnsPreviewOnly(t *testing.T) {
@@ -65,7 +64,7 @@ func TestModifyCaptureGateOwnsPreviewOnly(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := injectPreambleWithHostMode("<head></head>", "abc", "https://app.test", nil, originPolicy{},
-				tc.widget, tc.anon, tc.version, !tc.grantee, nil, tc.noHost, tc.share, "", "", 4)
+				tc.widget, tc.anon, tc.version, !tc.grantee, nil, tc.noHost, tc.share, "", previewDocument{version: 4})
 			for _, name := range modifyMessages {
 				if strings.Contains(doc, name) {
 					t.Fatalf("a %s render must not carry %q", tc.name, name)

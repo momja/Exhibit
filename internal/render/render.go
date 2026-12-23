@@ -4,6 +4,7 @@
 package render
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"encoding/json"
@@ -739,9 +740,11 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	origins.Allowed = allowed
 
 	body := string(bodyBytes)
+	var iconChange *lineChange
 	if !widget {
-		body = injectFavicon(body, artifacticon.DataURI(a.Tags))
+		body, iconChange = injectFavicon(body, artifacticon.DataURI(a.Tags))
 	}
+	withIcon := body
 	// The portable design system (mct-4egj): one opt-in stylesheet for
 	// documents carrying the exhibit-ui-v1 class, resolved from the
 	// artifact's override and its owner's library default. Unmarked
@@ -769,8 +772,17 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 		strings.Contains(body, "exhibit-actions") && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID) {
 		actionBridge = strings.Replace(actionBridgeScript, "%SHARED_STATE%", strconv.FormatBool(a.ShareStateMode == store.ShareStateShared), 1)
 	}
-	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, actionBridge, artifactChannel, a.VersionSeq)
-	if rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == "" {
+	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
+	preview := previewDocument{channel: artifactChannel, version: a.VersionSeq}
+	if ownerView && !widget && !versionView && !doc.publicShare {
+		// Map back to the saved source in reverse order of application.
+		preview.rewrites = [2]*lineChange{themeLineChange(withIcon, body), iconChange}
+		if relay {
+			preview.extraLines = 1 + strings.Count(relayJS, "\n")
+		}
+	}
+	out := injectPreambleWithHostMode(body, a.ID, rd.cfg.AppOrigin, state, origins, widget, viewer.Anonymous, versionView, ownerView, manifest, doc.attribution, doc.publicShare, actionBridge, preview)
+	if relay {
 		out = injectRelay(out, rd.cfg.AppOrigin, a.ID, allowed)
 	}
 	if doc.headMeta != "" && !doc.attribution {
@@ -2947,10 +2959,10 @@ const widgetHealthScript = `<script>
 // requests at all. It also leaves out the bridges and the element picker, and
 // native unsupported APIs reject under browser policy instead of awaiting a
 // reply.
-func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, actionBridge, artifactChannel string, versionSeq ...int) string {
+func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, actionBridge string, preview previewDocument) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {
-		channel, _ := json.Marshal(artifactChannel)
+		channel, _ := json.Marshal(preview.channel)
 		bridges += strings.Replace(aiBridgeScript, "%ARTIFACT_CHANNEL%", string(channel), 1)
 		if !versionView {
 			bridges += previewReadyScript
@@ -2999,10 +3011,8 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	if widget {
 		bridges = ""
 	}
-	version := 0
-	if len(versionSeq) > 0 {
-		version = versionSeq[0]
-	}
+	version := preview.version
+	capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
 	// The unavailable window.exhibit.ai stand-in goes in every render, before
 	// the bridges, which replace it where a host can serve calls (Exh-zue3).
 	shim := fmt.Sprintf(shimTemplate, artifactID, version, appOrigin, widget, anonymous, versionView, allowedJSON, blockedJSON, stateJSON, standin.Script, bridges)
@@ -3023,7 +3033,6 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 		// but no Modify), an anonymous visitor, a widget and a version view all
 		// have no Modify UI and no head sequence to mark against, so they carry
 		// the picker without the capture branch.
-		capture := !noHost && !publicShare && !widget && !anonymous && !versionView && ownerView
 		shim += "\n" + snippetScript(appOrigin, capture, version)
 	}
 
@@ -3037,50 +3046,49 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	// *authority* — the capability bridges — and resolving an artifact's own
 	// payload grants none.
 	shim += "\n" + assetManifestScript(assetManifest)
+	if capture {
+		shim += preview.diagnosticsScript(appOrigin, artifactID, shim)
+	}
 
 	return prependToHead(body, shim)
 }
 
-// prependToHead inserts markup as the first thing inside the document's
-// <head>: just past its start tag, attributes and all, when there is one, else
-// before </head>, else at the very top of the document.
+// prependToHead inserts markup as the first thing in the document's head,
+// even when the author omitted its opening tag.
 func prependToHead(body, markup string) string {
-	if at, ok := headContentStart(body); ok {
+	if at := headContentStart(body); at > 0 {
 		return body[:at] + "\n" + markup + body[at:]
 	}
-
-	// Try to inject before </head>
-	idx := strings.Index(strings.ToLower(body), "</head>")
-	if idx >= 0 {
-		return body[:idx] + markup + "\n" + body[idx:]
-	}
-
-	// Fallback: prepend
 	return markup + "\n" + body
 }
 
-// headContentStart returns the offset just past the document's <head> start
-// tag. It reads the document with a real tokenizer, so <head lang="en"> is a
-// head, a quoted ">" in an attribute does not end the tag early, and a <head>
-// inside a comment, or a <header>, is not one. A head start tag after the body
-// has begun is ignored by browsers, and so is ignored here.
-func headContentStart(body string) (int, bool) {
-	z := html.NewTokenizer(strings.NewReader(body))
-	offset := 0
+// Only walk the document prefix. The first content after the doctype and
+// optional html tag starts an implicit head if there is no explicit one.
+// Searching any further risks injecting inside a template or the body.
+func headContentStart(body string) int {
+	input := strings.TrimPrefix(body, "\uFEFF")
+	z := html.NewTokenizer(strings.NewReader(input))
+	offset := len(body) - len(input)
 	for {
 		tt := z.Next()
-		if tt == html.ErrorToken {
-			return 0, false
+		size := len(z.Raw())
+		switch tt {
+		case html.DoctypeToken, html.CommentToken:
+		case html.TextToken:
+			if len(bytes.Trim(z.Raw(), " \t\r\n\f")) != 0 {
+				return offset
+			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			switch name, _ := z.TagName(); string(name) {
+			case "html":
+			case "head":
+				return offset + size
+			default:
+				return offset
+			}
+		default:
+			return offset
 		}
-		offset += len(z.Raw())
-		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
-			continue
-		}
-		switch name, _ := z.TagName(); string(name) {
-		case "head":
-			return offset, true
-		case "body":
-			return 0, false
-		}
+		offset += size
 	}
 }

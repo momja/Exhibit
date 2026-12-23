@@ -27,6 +27,7 @@ func TestArtifactPreviewRenewsSourcePolicy(t *testing.T) {
 			type preview struct {
 				URL            string
 				Policy         string
+				Approvals      map[string]bool
 				SourceRevision string `json:"source_revision"`
 				VersionSeq     int    `json:"version_seq"`
 			}
@@ -46,8 +47,13 @@ func TestArtifactPreviewRenewsSourcePolicy(t *testing.T) {
 				return p
 			}
 			before := refresh()
-			patchArtifact(t, ro, id, map[string]any{"body": "<h1>The new version</h1>"})
+			assert.False(t, before.Approvals["clipboard_approved"])
+			patchArtifact(t, ro, id, map[string]any{"body": "<h1>The new version</h1>", "clipboard_approved": true})
 			after := refresh()
+			assert.Equal(t, map[string]bool{
+				"clipboard_approved": true, "downloads_approved": false, "links_approved": false,
+				"camera_approved": false, "microphone_approved": false, "geolocation_approved": false,
+			}, after.Approvals)
 			a, err := ro.cfg.Store.GetArtifact(t.Context(), 1, id)
 			require.NoError(t, err)
 			assert.Equal(t, store.ContentRevision(a.SourceBlobID), after.SourceRevision)
@@ -95,6 +101,7 @@ func TestArtifactPreviewRequiresCurrentViewerAndAccess(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, get(channel, "", "null").Code)
 	w := get(channel, "same-origin", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), `"approvals"`, "the owner’s decisions stay on the owner page")
 	var p struct{ URL string }
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &p))
 	u, err := url.Parse(p.URL)

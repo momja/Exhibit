@@ -489,7 +489,9 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // Empty space, the column's own padding and its wrappers do not count. A
   // branch that lies wholly above or below the box is skipped unread, so a
   // long conversation costs the few messages near the picture, not all of it.
-  const READABLE_OR_PRESSABLE = 'button, a[href], input, select, textarea, img, svg, canvas, video, [role="button"]';
+  // Keep a permission disclosure together, including the space between
+  // the version, warning and controls when a revised card replaces it.
+  const READABLE_OR_PRESSABLE = 'button, a[href], input, select, textarea, img, svg, canvas, video, [role="button"], form[data-permission]';
   function contentUnder(box) {
     const scroller = elements.transcript;
     const view = scroller?.getBoundingClientRect?.();
@@ -1612,7 +1614,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
   // The conversation's header shows what the agent is doing, for the eye. The
   // notice stays the one live region, even where the phone sheet covers it.
   function conversationStatusFor(phase, stageLabel) {
-    if (phase === 'asking') return msg("modify.shell.answerNeeded");
+    if (phase === 'asking') return stageLabel || msg("modify.shell.answerNeeded");
     if (phase === 'sending') return msg("modify.sending");
     if (phase === 'working') return stageLabel || msg("modify.working");
     return '';

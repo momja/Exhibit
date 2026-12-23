@@ -199,6 +199,14 @@ func decide(messages []chatMessage) turnPlan {
 		}
 	}
 	last := messages[len(messages)-1]
+	// The same scripted read works with or without preloaded source.
+	if strings.Contains(systemText, "get_diagnostics()") && strings.EqualFold(strings.TrimSpace(lastUserText), "Check preview diagnostics") {
+		if last.Role == "tool" && toolNameFor(messages, last.ToolCallID) == "get_diagnostics" {
+			result, _ := textOf(last.Content)
+			return turnPlan{kind: "text", text: describeDiagnostics(result)}
+		}
+		return turnPlan{kind: "tool", toolName: "get_diagnostics"}
+	}
 	// Exercise the background theme action with the same targeted edit tool as a real model.
 	if strings.Contains(systemText, "This background session adds portable theme support") {
 		if last.Role != "tool" {
@@ -212,7 +220,20 @@ func decide(messages []chatMessage) turnPlan {
 	if last.Role == "tool" {
 		name := toolNameFor(messages, last.ToolCallID)
 		result, _ := textOf(last.Content)
+		if plan, ok := permissionEditDemo(lastUserText, name); ok {
+			return plan
+		}
 		switch name {
+		case "get_permissions":
+			if request := permissionDemo(lastUserText); request != nil {
+				return turnPlan{kind: "tool", toolName: "request_permission", toolArgs: request}
+			}
+			return turnPlan{kind: "text", text: "I checked this artifact’s permissions."}
+		case "request_permission":
+			if strings.Contains(result, "Exhibit confirmed this permission") {
+				return turnPlan{kind: "text", text: "Permission saved. You can change it in the artifact’s settings."}
+			}
+			return turnPlan{kind: "text", text: "I’ll leave that feature off."}
 		case "propose_api_connector":
 			return turnPlan{kind: "text", text: "Connection decision received. The app stays disconnected until artifact access is approved."}
 		case "ask_user":
@@ -307,9 +328,42 @@ func decide(messages []chatMessage) turnPlan {
 	}
 }
 
+// Give the browser demo a visible answer derived from the actual tool result.
+func describeDiagnostics(result string) string {
+	if strings.Contains(result, "Private mode blocks") {
+		return "Private mode is on. I can still review the code."
+	}
+	var report struct {
+		Events []struct {
+			Detail string `json:"detail"`
+			Line   int    `json:"line"`
+		} `json:"events"`
+	}
+	_, data, ok := strings.Cut(result, "\n\n")
+	if !ok || json.Unmarshal([]byte(data), &report) != nil {
+		return "The live preview didn’t respond."
+	}
+	for _, event := range report.Events {
+		if event.Line > 0 {
+			return fmt.Sprintf("The preview reported a **%s** near line **%d**.", event.Detail, event.Line)
+		}
+	}
+	if len(report.Events) > 0 {
+		return "The preview reported an error without a source location."
+	}
+	return "The preview reported no recent errors."
+}
+
 // Explicit triggers keep question demos and integration tests deterministic,
 // whether source preparation precedes the first model request or not.
 func questionPlan(userText string) (turnPlan, bool) {
+	if req := permissionDemo(userText); req != nil || strings.TrimSpace(userText) == "Check artifact permissions" {
+		query := map[string]any{}
+		if req["origin"] != nil {
+			query["origin"] = req["origin"]
+		}
+		return turnPlan{kind: "tool", toolName: "get_permissions", toolArgs: query}, true
+	}
 	if strings.Contains(userText, "mock-propose-api-connector") {
 		return turnPlan{kind: "tool", toolName: "propose_api_connector", toolArgs: map[string]any{"name": "Weather API", "origin": "https://api.weather.example.com", "auth": "api-key", "header": "X-API-Key", "reason": "Show the weather for your chosen city."}}, true
 	}

@@ -570,9 +570,32 @@ verbatim into a CSP header. On `DELETE` it travels as a query parameter rather
 than a path segment, because an origin is arbitrary caller-supplied text and a
 path segment is resolved by the URL parser before the request is sent.
 
-Pi credentials and library grants cannot reach these origin-decision routes.
-Pi’s artifact PATCH still accepts `network_allowlist`. The core refuses it for
-library grants on both create and PATCH. See **Agent grants and MCP** above.
+Pi credentials and library grants cannot reach these origin-decision routes
+or set `network_allowlist` on PATCH. Only the original empty array is
+accepted on a Pi create. Library grants must omit the field entirely.
+Owner clients can still revoke access with an empty list.
+
+## Modify permission checks
+
+`GET /api/artifacts/:id/agent-permissions` requires the exact live browser
+Modify credential for the existing artifact. Supply one optional `origin`
+or pass a recent `next_page` as `page` in the same session. The private,
+uncached response lists up to 32 sites from the approved origins and
+current setup requests. It also reports stored consent, effective
+limitations and available manual reviews. It includes the saved source revision and version
+for the extension's preflight. The extension omits them from model results.
+Other grants, including an initially unbound Pi that later saved an artifact,
+receive 403. There is no corresponding agent write route.
+
+The owner reads and answers a `permission` card at
+`/api/agent/sessions/:sessionID/interactions/:requestID`. POST accepts
+`revision`, `channel`, `action` and `review`. Only `allow` with a matching
+server-rendered review digest can approve the displayed target. A changed
+disclosure returns 409 with `permission_changed`. The client refreshes the
+card without repeating the submission. Actions `decline` and `continue`
+make no changes. After a committed decision and failed delivery, `reconcile`
+checks the current result without writing it again. See the
+[permission inventory and Pi field compatibility](agent-permissions.md).
 
 ## Approved app actions
 
@@ -632,8 +655,9 @@ artifact's saved data from agents by default. It is a strict boolean, answered
 `network_unrestricted`. The artifact JSON reports it.
 
 While it applies — the default, or a Modify conversation's own choice —
-every agent credential gets 403 on `/api/artifacts/:id/state` and
-`/api/artifacts/:id/actions`, whatever the method. A credential whose scope
+every agent credential gets 403 on `/api/artifacts/:id/state`,
+`/api/artifacts/:id/actions` and `/api/artifacts/:id/agent-diagnostics`,
+whatever the method. A credential whose scope
 already excludes the route (a background job, say) keeps getting that plain
 403; one that could otherwise reach it gets:
 
@@ -779,10 +803,14 @@ Each session spawns a [Pi](https://github.com/badlogic/pi-mono) sidecar
 (`pi --mode rpc`) whose only tools call back into this API, so agent output
 enters the library through the same ingest path (scan + explicit allowlist
 approval) as everything else. The sidecar authenticates with a **per-session
-credential scoped to one artifact**, not the service token: it may
-`POST /api/artifacts` until it binds, then `GET`/`PATCH` that artifact and
-`GET`/`PUT`/`DELETE` its `state` and `widget` sub-resources — one entry per
-tool it has — and every other route answers 403. Its owner comes from the
+credential scoped to one artifact**. It may `POST /api/artifacts` until
+it binds, then `GET`/`PATCH` that artifact and access the specific
+sub-resources its tools need. Only a browser Modify process can read
+[`agent-permissions`](#modify-permission-checks) and
+[`agent-diagnostics`](#live-preview-diagnostics-exh-nyjz). Diagnostics
+also require Private to be off. Routes outside the
+[agent route policy](security.md#51-pi-a-per-session-credential-scoped-to-one-artifact)
+return 403. Its owner comes from the
 same credential, so the owner-scoped store calls bound it to one tenant on top
 of that. `snippets` entries are element descriptors
 captured inside the artifact — untrusted text the model reads as the result of
@@ -829,6 +857,31 @@ when the owner changes the artifact's default and the conversation follows it.
 Every stream opens with that event, without an `id:`, read after the stream
 subscribed, so a page that missed events starts from the current value. A client shows the report
 with the highest revision, so answers and events can arrive in any order. See **Private saved data** under State.
+
+### Live preview diagnostics (Exh-nyjz)
+
+`GET /api/artifacts/:id/agent-diagnostics` requires the exact live browser
+Modify grant for this artifact. During a turn it emits
+`exhibit_diagnostics_requested` with `request_id` and `privacy_revision`
+on the conversation stream. One request can wait at a time, for up to four
+seconds. A missing reply, competing read or absent preview yields
+`{"available":false}`. This also applies while a save of the artifact’s
+privacy default is pending, even if overlapping saves already restored the
+original value. A valid report yields `available: true`, `current` (whether
+the preview version matches the head), and `preview` as below. Private mode
+returns the saved-data refusal before a request or after a privacy change.
+
+Only the owner page driving the turn answers. It sends
+`POST /api/agent/sessions/:id/diagnostics?stream_id=…` with the viewer’s
+`X-Exhibit-State-Channel` and a JSON body of at most 8 KiB. The body carries
+the pending `request_id` and a nullable `preview`. A snapshot contains
+`version`, `width`, `height`, optional `truncated` and up to 20 `events`.
+Each event has a fixed `kind` and `detail`, `count`, `age_ms` and optional
+`line` and `column` (zero means unknown). A valid answer returns 204. A late
+or duplicate answer returns 404. The opaque `preview_period` on a browser
+Modify session start lets the page check whether the artifact privacy
+default has changed since that page was drawn. An empty or missing period
+excludes events from before the conversation.
 
 ## Artifact AI (experimental, Exh-zue3)
 
@@ -1058,8 +1111,11 @@ relay is disabled. It sends its viewer-bound `X-Exhibit-State-Channel` to
 `{url, policy, source_revision, version_seq, theme, chrome_light, chrome_dark}`
 with `Cache-Control: no-store`. The viewer applies the resolved toolbar theme
 and browser colors once the new document confirms its version.
-An owner’s response also includes `setup_id` when the artifact has an
-active declaration. Only the signed URL goes into the sandbox. Changing
+The owner’s response also includes `approvals` for downloads, clipboard,
+links, camera, microphone and location from the same artifact revision.
+The host updates those flags after removing the old frame and before
+loading the replacement. An active declaration adds `setup_id` for the
+owner. Only the signed URL goes into the sandbox. Changing
 the private document path or replacing or retiring a declaration requires
 a fresh visit. Exhibit offers a new tab so the current one keeps its work.
 

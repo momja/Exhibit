@@ -172,6 +172,16 @@ func newAccessReview(a *store.Artifact, setup *store.ArtifactSetup) *accessRevie
 	}
 }
 
+// Review access and Modify must agree on which destinations a service
+// requires. Reusing an alias cannot substitute another name or destination.
+func (ro *Router) setupProvider(providers requestProviders, req store.SetupConnection) agentConnectionProvider {
+	p := providers.find(req.Provider)
+	if !p.Enabled || req.Fingerprint == "" || req.Fingerprint != ro.cfg.Connections.RequestFingerprint(p.ID) {
+		return agentConnectionProvider{ID: req.Provider}
+	}
+	return p
+}
+
 func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *store.ArtifactSetup, access linkedAccess, providers requestProviders) (*accessReview, error) {
 	if a.ID != setup.ArtifactID || store.ContentRevision(a.SourceBlobID) != setup.SourceRevision {
 		return nil, store.ErrSetupConflict
@@ -185,11 +195,7 @@ func (ro *Router) assessSetup(ctx context.Context, a *store.Artifact, setup *sto
 	}
 	hasService, optionalRelay := false, true
 	for _, req := range setup.Connections {
-		p := providers.find(req.Provider)
-		if !p.Enabled || setup.RequestedConnection(setup.ID, p.ID, ro.cfg.Connections.RequestFingerprint(p.ID)) == nil {
-			// Reusing an alias must not substitute another name or destination.
-			p = agentConnectionProvider{ID: req.Provider}
-		}
+		p := ro.setupProvider(providers, req)
 		item := p.request(req.Reason, access.grants)
 		item.Key = "connection:" + req.Provider + ":" + req.Fingerprint
 		item.Optional = req.Optional

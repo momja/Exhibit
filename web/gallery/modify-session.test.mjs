@@ -11,6 +11,8 @@ import { webcrypto } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { loadPageScript } from './testdom.mjs';
+import { connectModifyPrivacy } from './modify-privacy.js';
+import { diagnosticsTime } from './modify-diagnostics.js';
 
 const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
 
@@ -192,6 +194,7 @@ async function harness(options = {}) {
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
     privacy: options.privacy,
+    readDiagnostics: options.readDiagnostics,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
@@ -266,6 +269,37 @@ const imageData = bytes => 'A'.repeat(Math.ceil(bytes / 3) * 4);
 const MIB = 1024 * 1024;
 
 // --- one startup, one prompt in flight -------------------------------------
+
+for (const [period, initialRevision] of [['', 0], [undefined, 0], ['later', 0], ['initial', 0], ['initial', 1], ['', 1]]) {
+  const label = period === undefined ? 'missing' : period || 'empty';
+  test(`after an unused session expires, check the replacement (${label} period, revision ${initialRevision} → 0)`, async t => {
+    const root = { dataset: { previewPeriod: 'initial' }, querySelector: () => ({}) };
+    const privacy = connectModifyPrivacy({ root });
+    t.after(() => privacy.dispose());
+    const time = t.mock.method(performance, 'now', () => 100);
+    let starts = 0;
+    const h = await harness({ privacy, responses: {
+      create: () => json(201, {
+        id: 'session-' + ++starts, artifact_id: 'art-1', sse_ticket: 'ticket-' + starts,
+        private_state: false, privacy_revision: starts === 1 ? initialRevision : 0,
+        preview_period: starts === 1 ? 'initial' : period
+      })
+    } });
+    t.after(() => h.dispose());
+    assert.equal(await h.session.prepare(), true);
+    const first = initialRevision === 0 ? 0 : diagnosticsTime();
+    assert.equal(privacy.diagnosticsSince(initialRevision), first);
+    await h.ticks.advance(90_001);
+    time.mock.mockImplementation(() => 100_000);
+    await h.session.submit(draft('debug'));
+    assert.equal(starts, 2);
+    const cutoff = period === 'initial' ? first : diagnosticsTime();
+    assert.equal(privacy.diagnosticsSince(0), cutoff);
+    time.mock.mockImplementation(() => 101_000);
+    h.emit({ type: 'exhibit_privacy', private_state: false, privacy_revision: 0 });
+    assert.equal(privacy.diagnosticsSince(0), cutoff, 'an ordinary stream report keeps the cutoff');
+  });
+}
 
 test('Modify prepares one session and Send claims it instead of starting another', async () => {
   const h = await harness();
@@ -794,6 +828,100 @@ test('closing the page releases the session and stops reconnecting', async () =>
 });
 
 // --- private saved data (Exh-uf6a) ------------------------------------------
+
+test('an unavailable preview is not shown as a successful check', async () => {
+  const h = await harness();
+  await h.session.submit(draft('check my preview'));
+  h.echo('check my preview');
+  h.emit({ type: 'tool_execution_start', toolCallId: 'read', toolName: 'get_diagnostics', args: {} });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'read', isError: false,
+    result: { details: { exhibit: 'diagnostics_unavailable' } } });
+  assert.equal(h.messages().at(-1).textContent, 'Couldn’t reach the live preview');
+  assert.equal(h.messages().at(-1).classList.contains('is-done'), false);
+  h.dispose();
+});
+
+test('a repeated tool ID belongs to the new turn, including a Private refusal', async () => {
+  const h = await harness();
+  const start = { type: 'tool_execution_start', toolCallId: 'read', toolName: 'get_diagnostics', args: {} };
+  for (const outcome of ['diagnostics_read', 'diagnostics_unavailable', 'state_private']) {
+    await h.session.submit(draft(outcome));
+    h.emit({ type: 'agent_start' });
+    h.echo(outcome);
+    h.emit(start);
+    h.emit(start); // replayed within this turn
+    h.emit({ ...start, type: 'tool_execution_end', isError: outcome === 'state_private',
+      result: { details: { exhibit: outcome } } });
+    h.emit({ type: 'agent_settled', ok: true });
+  }
+  const rows = h.messages().filter(row => row.classList.contains('modify-message-tool'));
+  assert.equal(rows.length, 3);
+  assert.ok(rows[0].classList.contains('is-done'));
+  assert.equal(rows[1].textContent, 'Couldn’t reach the live preview');
+  assert.ok(rows[2].classList.contains('is-failed'));
+  assert.ok(h.messages().some(row => row.textContent.includes('Private mode kept the agent from reading preview errors')));
+  h.dispose();
+});
+
+test('only the page with a matching active turn answers a preview query, with privacy checked again after reading', async () => {
+  const pending = deferred();
+  const privacy = privacyStub(false);
+  privacy.diagnosticsSince = at => !privacy.enabled && at === 0 ? 123 : null;
+  const reads = [];
+  const response = { channel: 'viewer', preview: { version: 7, events: [] } };
+  const h = await harness({ privacy, readDiagnostics(since) {
+    reads.push(since);
+    return reads.length === 1 ? response : pending.promise;
+  }, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1',
+      stream_id: 'stream-1', private_state: false, privacy_revision: 0 })
+  } });
+  const request = id => h.emit({ type: 'exhibit_diagnostics_requested', request_id: id, privacy_revision: 0 });
+  await h.session.submit(draft('debug'));
+  request('early');
+  assert.deepEqual(reads, []);
+  h.echo('debug');
+  request('active');
+  await h.settle();
+  assert.deepEqual(h.api.bodies('/diagnostics'), [{ request_id: 'active', preview: response.preview }]);
+  assert.equal(h.api.posts('/diagnostics')[0].query, 'stream_id=stream-1');
+  assert.equal(h.api.promptBodies()[0].preview, undefined);
+  request('pending');
+  await h.settle();
+  h.emit({ type: 'exhibit_privacy', private_state: true, privacy_revision: 1 });
+  pending.resolve(response);
+  request('private');
+  await h.settle();
+  h.emit({ type: 'agent_settled', ok: true });
+  privacy.enabled = false;
+  request('late');
+  await h.settle();
+  assert.deepEqual(reads, [123, 123]);
+  assert.equal(h.api.posts('/diagnostics').length, 1);
+  h.dispose();
+});
+
+test('a tab whose identical prompt was refused does not send its own preview', async () => {
+  const privacy = privacyStub(false);
+  privacy.diagnosticsSince = () => 0;
+  const admission = deferred();
+  let reads = 0;
+  const h = await harness({ privacy, readDiagnostics() { reads++; }, responses: {
+    create: () => json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1',
+      stream_id: 'stream-1', private_state: false, privacy_revision: 0 }),
+    prompt: () => admission.promise
+  } });
+  const send = h.session.submit(draft('same prompt'));
+  await h.settle();
+  h.echo('same prompt');
+  h.emit({ type: 'exhibit_diagnostics_requested', request_id: 'other-tab', privacy_revision: 0 });
+  await h.settle();
+  admission.resolve(json(409));
+  await send;
+  await h.settle();
+  assert.equal(reads, 0);
+  h.dispose();
+});
 
 // What modify-privacy.js gives the session: what the person means a message
 // to run under, and the two ways it hears what the server holds the

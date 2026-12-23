@@ -41,6 +41,7 @@ async function loadDetail({ readOnly = false, responses = [], headline = "", pro
     linksApproved: false,
     cameraApproved: false,
     microphoneApproved: false,
+    geolocationApproved: false,
     apiFetch: api.apiFetch,
     apiStateFetch: api.apiStateFetch,
     // The runtime prompt fires exhibit:capabilities-changed on Allow so htmx
@@ -464,4 +465,85 @@ test("a runtime decision belongs to the document that raised the prompt", async 
   assert.deepEqual(capabilitiesChanged, []);
   await byId("net-once").click();
   assert.equal(byId("net-modal").open, false);
+});
+
+for (const source of ["Modify", "first use"]) {
+  test(`a slow permission read cannot undo a later approval from ${source}`, async () => {
+    const first = Promise.withResolvers();
+    const snapshot = clipboard => ({ ok: true, json: async () => ({
+      source_revision: "same", downloads_approved: true, clipboard_approved: clipboard
+    }) });
+    const responses = [first.promise];
+    if (source === "first use") responses.push({ ok: true });
+    responses.push(snapshot(true));
+    const page = await loadDetail({ responses });
+    page.frame.dataset.sourceRevision = "same";
+    page.frame.isConnected = true;
+    const saved = permission => page.document.dispatchEvent(new CustomEvent("exhibit:permission-saved", {
+      detail: { permission, approved: true }
+    }));
+    const earlier = saved("downloads");
+    if (source === "Modify") {
+      await saved("clipboard");
+    } else {
+      page.context.navigator = { clipboard: { writeText: async () => {} } };
+      await page.postFromFrame({ __avClipboard: true, artifactId: ID, id: "copy", op: "write", text: "fixture" });
+      await page.byId("clip-allow").click();
+    }
+    assert.equal(page.context.clipboardApproved, true);
+    first.resolve(snapshot(false));
+    await earlier;
+    assert.equal(page.context.downloadsApproved, true);
+    assert.equal(page.context.clipboardApproved, true);
+  });
+}
+
+test("the owner’s browser permissions change only when the matching preview replaces the old one", async () => {
+  const approvals = {
+    downloads_approved: true, clipboard_approved: true, links_approved: true,
+    camera_approved: true, microphone_approved: true, geolocation_approved: true
+  };
+  const page = await loadDetail({ responses: [{
+    ok: true, json: async () => ({ ...approvals, source_revision: "new-source" })
+  }] });
+  const { preview } = mockPreview(page);
+  const { document, context } = page;
+  const check = expected => {
+    for (const field of Object.keys(approvals)) {
+      assert.equal(context[field.replace("_approved", "Approved")], expected, field);
+    }
+  };
+  const refresh = async () => {
+    const request = { kind: "source" };
+    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: request });
+    return request.response;
+  };
+  await document.dispatchEvent(new CustomEvent("exhibit:permission-saved", { detail: { permission: "clipboard" } }));
+  check(false);
+  preview.approvals = approvals;
+  const url = preview.url;
+  preview.url = "https://another.test/preview";
+  assert.equal(await refresh(), "new-tab-required");
+  check(false);
+  preview.url = url;
+  assert.equal(await refresh(), "requested");
+  check(true);
+  preview.approvals = Object.fromEntries(Object.keys(approvals).map(field => [field, false]));
+  assert.equal(await refresh(), "requested");
+  check(false);
+});
+
+test("Modify leaves the live preview intact after consent, reconciliation and withdrawal", async () => {
+  const page = await loadDetail();
+  const original = page.frame.contentWindow;
+  for (const permission of ['site', 'relay', 'ai']) {
+    for (const approved of [true, false]) {
+      await page.document.dispatchEvent(new CustomEvent('exhibit:permission-saved', {
+        detail: { permission, approved }
+      }));
+      assert.equal(page.frame.contentWindow, original);
+    }
+  }
+  assert.equal(page.api.calls.length, 0, 'no preview or artifact fetch is necessary');
+  assert.equal(page.capabilitiesChanged.length, 6);
 });

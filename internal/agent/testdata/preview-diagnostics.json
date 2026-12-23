@@ -1,0 +1,5 @@
+{
+  "error": ["Error", "TypeError", "ReferenceError", "SyntaxError", "RangeError", "URIError", "EvalError", "AggregateError", "DOMException", "unknown"],
+  "unhandledrejection": ["Error", "TypeError", "ReferenceError", "SyntaxError", "RangeError", "URIError", "EvalError", "AggregateError", "DOMException", "unknown"],
+  "resource": ["script", "link", "img", "video", "audio", "source", "track", "iframe", "other"]
+}

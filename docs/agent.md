@@ -30,13 +30,26 @@ The single write path is preserved: the agent's only tools are
 or legacy `set_state` / `delete_state` for stored state
 (av-lvi1), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
 (av-fafu), plus `get_selection` for the elements the user picked in the preview,
-`get_current_time` for the person's local date and time (Exh-yv8y), and
+`get_diagnostics` for recent failures in a live Modify preview,
+`get_current_time` for the person's local date and time (Exh-yv8y),
+`get_permissions` and `request_permission` in browser Modify, and
 `ask_user` for questions in the chat —
 all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
 materialized to the data dir at startup). Artifact tools call back into the
 Exhibit HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
 **never** auto-approved — the chat UI tells the user when a saved artifact has
 a network footprint awaiting approval.
+
+### Checking and requesting permissions
+
+On an existing artifact in browser Modify, `get_permissions()` checks
+consent, current availability and owner settings. Pass one exact `origin`
+for a site decision. `request_permission` suggests one necessary permission
+through the trusted owner card. It can also lead back to Review access,
+Connections, scheduled refresh, Share or App actions. Opening settings and
+continuing never authorize anything. Both tools are model-only and cannot
+be called by a codemode script. See the [permission inventory](agent-permissions.md)
+for automatic checks, owner decisions, private mode and compatibility.
 
 ### Computation (Exh-9sy8)
 
@@ -373,8 +386,9 @@ grant to call [named actions](hosted-actions.md) on an approved app. An
 artifact whose saved data is [private](#private-saved-data-exh-uf6a) refuses
 `get_state` and both action tools. Action commits do not create versions. Artifact deletion, version
 history, restore and sharing stay with the owner. Tags, collections and
-asset upload are outside the tool surface. Pi’s `get_selection`,
-`ask_user` and `request_connection` are specific to the built-in agent.
+asset upload are outside the tool surface. Pi’s `get_selection`, `get_diagnostics`,
+`get_permissions`, `request_permission`, `ask_user` and `request_connection`
+are specific to the built-in agent.
 External agents declare their access requests when saving the artifact. See [the API](api.md) and [security §5.5](security.md#55-external-agents-the-owners-signed-in-device).
 
 ## Conversation rendering
@@ -413,7 +427,9 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
 - **No tool takes an artifact id.** `create_artifact(title, body)`,
   `write_artifact(body[, title])`, `edit_artifact(edits)`, `get_artifact()`, `get_state()`,
   `set_widget(body)`, `edit_widget(edits)`,
-  `get_widget()`, `get_selection()`, `get_current_time()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
+  `get_widget()`, `get_selection()`, `get_diagnostics()`, `get_permissions()`,
+  `request_permission(permission, reason[, origin])`, `get_current_time()`,
+  `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
   different target. The [state tools](#artifact-state-av-lvi1) use the same
   binding. This matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
@@ -435,10 +451,12 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   (pure, node-tested); wiring: `ext/exhibit.ts`.
 - **The API refuses anything outside the scope.** The sidecar authenticates
   with a per-session credential (`internal/agentscope`) that resolves to
-  (owner, artifact), not the service token. `authMiddleware` allows exactly
+  (owner, artifact), not the service token. The [route allowlist](security.md#51-pi-a-per-session-credential-scoped-to-one-artifact) includes
   `POST /api/artifacts` while unbound, plus `GET`/`PATCH` on the session's own
   artifact and the `state`, `widget` and `actions` sub-resources of that artifact,
   asset metadata reads, and `GET /api/agent/credential` to describe its scope.
+  Only a live browser Modify session can read `agent-permissions` or
+  `agent-diagnostics`. The latter also requires Private to be off.
   [Hosted actions](hosted-actions.md) require owner approval for Modify.
   Background widget generation has a narrower credential. It can read the
   artifact, state, widget and asset metadata and can only save the widget.
@@ -555,7 +573,9 @@ Only blocking pending interactions pause the runaway-turn clock and suspend
 ordinary prompts. Idle-session expiration still applies while waiting.
 
 `exhibit_interaction` SSE events contain the request ID, kind, current state,
-revision, pending flag and blocking flag. `agent-interactions.js` fetches
+revision, pending flag and blocking flag. A permission decision sets
+`decisionCommitted` after a save so the turn can acknowledge it even when
+the agent made no artifact edit. `agent-interactions.js` fetches
 `GET /api/agent/sessions/:sessionID/interactions/:requestID`; Go renders the
 `agentInteraction` partial and htmx inserts or replaces that region. Replayed
 revisions preserve drafts; retired sessions abort requests and reject late
@@ -565,7 +585,7 @@ controller, registered in `web/gallery/controllers.js`.
 On the artifact page (Modify), any pending blocking interaction is the run's
 asking phase: the conversation opens if it was closed, and the card is answered
 in place. The reply box can answer a question set (the `message` action), but
-never an API connector approval, because free text is not an approval.
+cannot approve an API connector or an artifact permission.
 
 Actions POST to the same interaction URL with the reviewed `revision` and a
 kind-specific `action`. Missing revisions and incompatible actions are rejected;
@@ -677,12 +697,48 @@ the same htmx fragment swap `exhibit_artifact_saved` drives (below): state is
 inlined into the document at render time, so the pane would otherwise stay
 stale after an edit.
 
+### Live preview diagnostics (Exh-nyjz)
+
+When someone reports a problem in Modify, `get_diagnostics()` asks the page
+that sent the current message for a snapshot. It is model-only, so the check
+appears as its own tool call and cannot run inside a `codemode` script.
+Only an owner’s live preview keeps a window of up to 20 recent script errors,
+unhandled promise rejections and failed resource loads. Network policy
+violation reports stay local. Capture starts before the artifact’s scripts,
+so a failure on first load can still be diagnosed. Closing or reloading
+the frame discards that window. A page includes
+pre-conversation failures only when it can confirm that the privacy default
+was unchanged since it opened. There is no polling.
+
+The result names the preview version, whether it is current, the frame size,
+and failure categories with counts, ages and approximate inline source
+locations where available. A script between two HTML rewrites can lose
+its location when the renderer cannot map it back to the saved source.
+The browser omits exception messages, console output, URLs, stacks and page
+content. An empty list means no recent failures were reported. An unavailable
+preview or a stale version cannot confirm a fix.
+
+Private mode blocks the read. When the owner changes the artifact’s privacy
+default, diagnostics pause until the save finishes and all live conversations
+have been notified. When sharing resumes, the page excludes earlier events.
+Results already read can remain in conversation history.
+See [the API](api.md#live-preview-diagnostics-exh-nyjz).
+
+To exercise this locally with the scripted model, open a failing artifact in
+Modify and send “Check preview diagnostics”. Turn Private on and repeat.
+The browser test checks the model inputs and can save review screenshots.
+
+```sh
+EXHIBIT_REVIEW_DIR=/tmp/exhibit-review/diagnostics \
+  go test ./internal/api -run '^TestModifyDiagnosticsBrowser$' -count=1
+```
+
 ### Private saved data (Exh-uf6a)
 
 The owner can keep an artifact's saved data from agents. While it is private,
-every agent credential is refused `/api/artifacts/:id/state` and
-`/api/artifacts/:id/actions`: no read, write, delete, action list or action
-call. Source, widget and versions are unaffected, so an agent can still change
+every agent credential is refused `/api/artifacts/:id/state`,
+`/api/artifacts/:id/actions` and `/api/artifacts/:id/agent-diagnostics`.
+Source, widget and versions are unaffected, so an agent can still change
 the code. The artifact itself and the owner's own pages still read and write
 their data as before.
 
@@ -858,6 +914,7 @@ session needs:
 | `EXHIBIT_TOKEN` | the session's **scoped** credential — not the service token |
 | `EXHIBIT_ARTIFACT_ID` | the session's artifact (empty in create mode) |
 | `EXHIBIT_SELECTION_FILE` | where `get_selection` reads the elements the user picked |
+| `EXHIBIT_MODIFY` | `1` only for browser conversations started on an existing artifact |
 | `EXHIBIT_TIME_ZONE_FILE` | where `get_current_time` reads the IANA time zone the person's browser last reported |
 | `EXHIBIT_SESSION_ID` | this session's id |
 | `EXHIBIT_MAX_BODY_BYTES` | the API's request body limit (`MAX_REQUEST_BODY_BYTES`). Every tool's write checks against it before sending, so an oversized write fails with a message the model can act on instead of an upload the API refuses (av-ombn) |
@@ -1665,6 +1722,6 @@ render-surface capability any embedding host can drive, not agent code).
   already kept survive, and can be continued from History).
 - The snippet rasterizer is best-effort (bounded at 300 nodes / 2000px,
   degrades to descriptor-only on failure).
-- No runtime allowlist-approval prompt in the conversation. The artifact page
-  hosts that prompt for the artifact's owner; the conversation shows the
-  informational network warnings and the account requests instead.
+- The artifact page keeps runtime network violations local. The separate
+  Modify permission tool can ask about an exact site required by a feature.
+  It never receives the runtime violation feed.

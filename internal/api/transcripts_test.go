@@ -166,6 +166,23 @@ func TestHistoryFragmentMarksAConversationTheArtifactHasMovedPast(t *testing.T) 
 	assert.NotContains(t, frag, "Based on v1 · current")
 }
 
+func TestTranscriptFragmentDistinguishesUnavailableDiagnostics(t *testing.T) {
+	r, id := newConversationFixture(t)
+	// Providers can reuse a call ID. Each row keeps its own outcome.
+	const read = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"d","name":"get_diagnostics"}]}}` + "\n"
+	const file = read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","details":{"exhibit":"diagnostics_unavailable","unknown":"SECRET"}}}
+` + read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","details":{"exhibit":"diagnostics_read"}}}
+` + read + `{"type":"message","message":{"role":"toolResult","toolCallId":"d","isError":true,"details":{"exhibit":"state_private"}}}`
+	keepConversation(t, r, id, "checks", "Check preview errors", file)
+	frag := getPage(t, r, "/partials/agent-transcript?artifact="+id+"&session=checks")
+	assert.Contains(t, frag, `<div class="tool-chip"><i class="ph ph-info" aria-hidden="true"></i> Couldn’t reach the live preview</div>`)
+	assert.Contains(t, frag, "Checked for preview errors")
+	assert.Contains(t, frag, "Private mode blocked the preview check")
+	assert.Equal(t, 1, strings.Count(frag, `class="tool-chip done"`))
+	assert.Equal(t, 1, strings.Count(frag, `class="tool-chip fail"`))
+	assert.NotContains(t, frag, "SECRET")
+}
+
 func TestTranscriptFragmentShowsTheConversationReadOnly(t *testing.T) {
 	r, id := newConversationFixture(t)
 
@@ -174,7 +191,7 @@ func TestTranscriptFragmentShowsTheConversationReadOnly(t *testing.T) {
 	assert.Contains(t, frag, `<h2 class="history-title">make the button green</h2>`)
 	// The same bubbles and chips the live chat draws.
 	assert.Contains(t, frag, `<div class="msg user">make the button &lt;b&gt;green&lt;/b&gt;</div>`)
-	assert.Contains(t, frag, `<div class="tool-chip done"><i class="ph ph-check-circle"></i> Reading artifact source</div>`)
+	assert.Contains(t, frag, `<div class="tool-chip done"><i class="ph ph-check-circle" aria-hidden="true"></i> Reading artifact source</div>`)
 	assert.Contains(t, frag, "<div class=\"msg assistant\" data-message-content><div data-message-source=\"Done.\"><p>Done.</p>\n</div></div>")
 	assert.Equal(t, 1, strings.Count(frag, `data-message-action="copy"`), "only agent text receives an action row")
 	assert.Contains(t, frag, `aria-label="Message actions"`)

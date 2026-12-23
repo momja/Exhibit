@@ -1,0 +1,26 @@
+{{/* Help tips (Exh-esty). docs/ui-components.md says when to use one.
+
+     A tip explains and decides nothing: it has one button, which closes it, and
+     whatever opened it has already happened or is still the person's to do. */}}
+
+{{/* Data: helpTipView, built with the helpTip function. Render it outside any
+     region htmx swaps, so a refresh never closes it. Focus opens on the
+     heading, so a short screen starts at the top. */}}
+{{define "helpTip"}}<dialog id="{{.ID}}" class="modal-dialog help-tip" aria-labelledby="{{.ID}}-title" data-controller="modal">
+  <h2 id="{{.ID}}-title" tabindex="-1" autofocus><i class="ph {{.Icon}} help-tip-emblem" aria-hidden="true"></i>{{.Title}}</h2>
+  <p>{{.Intro}}</p>
+  <dl class="help-tip-points">
+    {{range .Points}}<dt><i class="ph {{.Icon}}" aria-hidden="true"></i>{{.Title}}</dt>
+    <dd>{{.Copy}}</dd>
+    {{end}}
+  </dl>
+  {{with .Note}}<p>{{.}}</p>{{end}}
+  <div class="modal-actions">
+    <span class="spacer"></span>
+    <button type="button" class="btn" data-modal-dismiss>{{msg "templates.helpTip.done"}}</button>
+  </div>
+</dialog>{{end}}
+
+{{/* Data: helpTipButtonView, built with the helpTipButton function. It may sit
+     inside a swapped region: it finds its tip by id when pressed. */}}
+{{define "helpTipButton"}}<button type="button" class="help-tip-btn" aria-haspopup="dialog" aria-label="{{.Label}}" title="{{.Label}}" data-controller="help-tip" data-action="help-tip#show" data-help-tip-dialog-value="{{.TipID}}"><i class="ph ph-info" aria-hidden="true"></i></button>{{end}}

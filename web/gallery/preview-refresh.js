@@ -8,13 +8,13 @@ import { applyPageTheme } from './page-theme.js';
 const REFRESH_TIMEOUT_MS = 10000;
 let activeRefresh = null;
 
-export function refreshPreview(frame, artifactId, canReplace) {
+export function refreshPreview(frame, artifactId, canReplace, applyApprovals) {
   const channel = frame?.dataset.artifactChannel;
   if (!channel || !frame.isConnected) return Promise.resolve('ignored');
   // A save can race a state banner or network approval. Both notices should
   // reflect the newest load, even if the first fetch finishes out of order.
   const request = { controller: new AbortController() };
-  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace).then(answer => {
+  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace, applyApprovals).then(answer => {
     if (activeRefresh === request) activeRefresh = null;
     return request.replacement ?? answer;
   });
@@ -26,7 +26,7 @@ export function refreshPreview(frame, artifactId, canReplace) {
   return result;
 }
 
-async function loadPreview(frame, artifactId, channel, controller, canReplace) {
+async function loadPreview(frame, artifactId, channel, controller, canReplace, applyApprovals) {
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
@@ -59,6 +59,9 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace) {
     frame.remove();
     document.body.dataset.relayHostPolicyValue = preview.policy;
     frame.dataset.sourceRevision = preview.source_revision;
+    // The old document has retired. Apply owner decisions before the new
+    // one can send its first bridge request.
+    if (preview.approvals) applyApprovals?.(preview.approvals);
     if (held) delete frame.dataset.reviewSrc;
     if (frame.dataset.relaySrc || (held && document.body.dataset.relayHostFrameSelectorValue)) {
       frame.dataset.relaySrc = next.href;

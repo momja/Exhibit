@@ -84,8 +84,9 @@ test("confirming marks the draft and Save ships network_unrestricted", async () 
   assert.equal(await page.context.saveEditorChanges(), true);
   const [patch] = patches(page.api);
   assert.equal(patch.network_unrestricted, true);
-  assert.equal("network_allowlist" in patch, false,
-    "the unchanged allowlist is not sent (round 9: only changed fields ship); the server keeps it for when approval is turned back on");
+  assert.equal("network_allowlist" in patch, false, "changing modes must not overwrite newer site approvals");
+  assert.deepEqual(Array.from(page.context.allowlist), ["https://cdn.example.com"],
+    "the allowlist is kept for when approval is turned back on");
   assert.equal(page.context.artifactDirty(), false);
 });
 

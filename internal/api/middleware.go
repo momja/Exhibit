@@ -268,10 +268,7 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 			return
 		}
 		if private {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": messages.Text(requestLocale(r), "server.api.middleware.agentStatePrivate"),
-				"code":  agentStatePrivateCode,
-			})
+			writeAgentStatePrivate(w, r)
 			return
 		}
 	}
@@ -286,18 +283,24 @@ func (ro *Router) serveAgentGrant(w http.ResponseWriter, r *http.Request, g *age
 // artifact's saved data, so they can say so instead of reporting a fault.
 const agentStatePrivateCode = "agent_state_private"
 
+func writeAgentStatePrivate(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusForbidden, map[string]string{
+		"error": messages.Text(requestLocale(r), "server.api.middleware.agentStatePrivate"),
+		"code":  agentStatePrivateCode,
+	})
+}
+
 // savedDataRoute names the artifact whose saved data a request reaches, for
-// the private-data check (Exh-uf6a). Both state and hosted actions count: an
-// action reads and writes the same rows, and its listing and receipts carry
-// their revision and results. Call it only after agentScopeAllows, which has
-// already refused every other shape of path.
+// the private-data check (Exh-uf6a). Actions operate on saved data and even
+// the presence of a runtime error can depend on it. Call only after
+// agentScopeAllows, which has already refused every other shape of path.
 func savedDataRoute(escapedPath string) (artifactID string, ok bool) {
 	rest, ok := artifactsSubPath(escapedPath)
 	if !ok {
 		return "", false
 	}
 	idSeg, sub, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/")
-	if sub != "state" && sub != "actions" {
+	if sub != "state" && sub != "actions" && sub != "agent-diagnostics" {
 		return "", false
 	}
 	id, err := url.PathUnescape(idSeg)
@@ -441,6 +444,11 @@ func agentScopeAllows(scope agentscope.Scope, method, escapedPath string) bool {
 	// path is something these tools don't call, so it is not theirs to reach.
 	if strings.Contains(sub, "/") {
 		return false
+	}
+	// Bound at issuance. A create session that later acquires an artifact
+	// has no Modify surface. No agent can reach the owner's reply route.
+	if sub == "agent-diagnostics" || sub == "agent-permissions" {
+		return scope.Modify && !scope.Library && scope.DeviceID == "" && method == http.MethodGet
 	}
 	allowed := agentSubResources
 	if scope.Library {

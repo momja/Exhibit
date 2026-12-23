@@ -148,7 +148,7 @@ func PrivateRoute(r *http.Request) string {
 	path := r.URL.Path
 	private := strings.HasPrefix(path, "/api/mobile/") || strings.HasPrefix(path, "/mobile/") ||
 		strings.HasPrefix(path, "/api/devices") || strings.HasPrefix(path, "/auth/") ||
-		(strings.HasPrefix(path, "/api/artifacts/") && strings.Contains(path, "/home-widget"))
+		(strings.HasPrefix(path, "/api/artifacts/") && (strings.Contains(path, "/home-widget") || strings.HasSuffix(path, "/agent-permissions")))
 	if !private {
 		return ""
 	}

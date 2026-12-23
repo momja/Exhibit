@@ -691,7 +691,7 @@ function refreshArtifact(offer) {
     (offer ? offer === stateReloadOffer && !pendingStateDocumentCheck : !stateWriteBlocked);
   if (stateRefusalUnplaced) checkStateDocument();
   else if (!canReplace()) return Promise.resolve('failed');
-  return refreshPreview(liveArtifactFrame(), ID, canReplace);
+  return refreshPreview(liveArtifactFrame(), ID, canReplace, applyBrowserApprovals);
 }
 
 // The state banner, network approvals and URL imports use the same refresh
@@ -978,6 +978,53 @@ function triggerDownload(dl) {
   setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
 }
 
+// Site policy is part of the rendered document. Give the owner time to
+// finish editing before replacing it. Relay and AI check consent live.
+const siteReload = document.getElementById('site-reload-banner');
+if (siteReload) {
+  document.getElementById('site-reload').addEventListener('click', () => reloadArtifact());
+  document.getElementById('site-reload-dismiss').addEventListener('click', () => { siteReload.hidden = true; });
+  document.addEventListener('exhibit:preview-replacing', () => { siteReload.hidden = true; });
+}
+
+// A Modify decision can arrive after another tab changed access. Read the
+// owner's current flags before the next bridge call. A chat event or a frame
+// message alone can never enable a browser operation.
+document.addEventListener('exhibit:permission-saved', event => {
+  const permission = event.detail.permission;
+  document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
+  if (permission === 'ai' || permission === 'relay') return;
+  if (permission === 'site') {
+    if (siteReload && event.detail.approved) siteReload.hidden = false;
+    return;
+  }
+  return refreshBrowserApprovals();
+});
+
+// Successive decisions can share a document. Only the latest read may
+// replace the host's flags, even if an older response finishes last.
+let pendingApprovalRead = null;
+async function refreshBrowserApprovals() {
+  const request = { frame: liveArtifactFrame(), generation: previewGeneration };
+  pendingApprovalRead = request;
+  const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID), { cache: 'no-store' }).catch(() => null);
+  const current = response?.ok && await response.json().catch(() => null);
+  if (pendingApprovalRead !== request) return;
+  pendingApprovalRead = null;
+  if (!current || !request.frame?.isConnected || !currentPreviewRequest(request)) return;
+  if (request.frame.dataset.sourceRevision !== current.source_revision) return;
+  applyBrowserApprovals(current);
+}
+
+function applyBrowserApprovals(current) {
+  downloadsApproved = current.downloads_approved === true;
+  clipboardApproved = current.clipboard_approved === true;
+  linksApproved = current.links_approved === true;
+  cameraApproved = current.camera_approved === true;
+  microphoneApproved = current.microphone_approved === true;
+  geolocationApproved = current.geolocation_approved === true;
+}
+
 // Shared capability-bridge approval: persists a first-use grant server-side
 // via PATCH (the single write path). Downloads and clipboard both ride this.
 // The viewer never surfaces a revoke control (that's now Edit-page-only,
@@ -998,6 +1045,8 @@ async function setCapabilityApproved(field, approved, failureMessage, stillPendi
     if (promptStatus) promptStatus.textContent = message;
     return false;
   }
+  // A Modify read already in flight cannot confirm this first-use grant.
+  if (pendingApprovalRead && currentPreviewRequest(pendingApprovalRead)) refreshBrowserApprovals();
   return true;
 }
 

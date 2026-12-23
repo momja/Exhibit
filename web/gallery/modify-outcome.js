@@ -368,9 +368,13 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // is still a fact when the stream was incomplete, which is why the two are
   // separate questions.
   function outcomeNotice(result, complete) {
-    const saved = anySaved(result);
+    // A permission persists independently of artifact versions. Acknowledge
+    // it here, without offering version Undo or refreshing the document.
+    const changed = anySaved(result);
+    const saved = changed || result.permissionSaved === true;
     if (result.outcome === 'done' && complete) {
-      return { text: saved ? CHANGE_SAVED : NOTHING_SAVED, tone: 'success', dismissAfter: SUCCESS_NOTICE_MS };
+      const text = changed ? CHANGE_SAVED : saved ? msg("modify.outcome.permissionSaved") : NOTHING_SAVED;
+      return { text, tone: 'success', dismissAfter: SUCCESS_NOTICE_MS };
     }
     if (result.outcome === 'stopped') {
       return saved

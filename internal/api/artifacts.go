@@ -789,6 +789,10 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	delete(updates, "expected_source_revision")
+	if _, changing := updates["agent_state_private"]; changing && ro.cfg.Agent != nil {
+		resume := ro.cfg.Agent.PauseDiagnostics(id)
+		defer resume()
+	}
 	// The AI bridge answers one first-use prompt. Keep it separate from a
 	// settings save, which can deliberately replace earlier decisions.
 	runtimeAI := r.Header.Get(inferenceChannelHeader) != "" && updates["inference_approved"] == true

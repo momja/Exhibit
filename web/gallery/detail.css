@@ -21,6 +21,7 @@ iframe{width:100%;height:100%;border:none;display:block}
 .pip-notices{position:fixed;left:50%;top:0;translate:-50% 0;z-index:25;width:min(664px,100vw);max-height:100dvh;padding:12px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;pointer-events:none}
 .pip-notices:has(>.banner:not([hidden]),>.pip-status:not(:empty)){pointer-events:auto}
 .pip-notices>*{pointer-events:auto}
+#site-reload-banner button{min-width:44px;min-height:44px;justify-content:center}
 .pip-status{padding:8px 14px;font-size:13px;border-radius:var(--radius-lg);background:var(--color-panel);color:var(--color-ink-soft);
   border:1px solid var(--color-hairline-strong);box-shadow:0 6px 20px rgba(0,0,0,.16);overflow-wrap:anywhere}
 /* An empty status stays in the accessibility tree, out of sight and out of the

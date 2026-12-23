@@ -150,6 +150,18 @@ func (s *SQLiteStore) GetArtifactSetup(ctx context.Context, ownerID int64, artif
 	return getArtifactSetupTx(ctx, s.db, ownerID, artifactID)
 }
 
+// Review access and Modify bind owner decisions to the same destinations,
+// accounts, audience and AI/relay consent. Keep this data inside the store.
+const artifactAccessSQL = `json_array(a.inference_approved,a.network_unrestricted,a.share_state_mode,
+			EXISTS (SELECT 1 FROM share_links WHERE artifact_id=a.id),
+			(SELECT json_group_array(recipient_id ORDER BY recipient_id) FROM share_grants WHERE artifact_id=a.id),
+			(SELECT allowed FROM artifact_relay_grants WHERE artifact_id=a.id AND viewer_id=a.owner_id),
+			(SELECT json_group_array(json_array(origin,decision) ORDER BY origin)
+			 FROM artifact_network_origins WHERE artifact_id=a.id),
+			(SELECT json_group_array(json_array(g.connection_id,c.status,g.permitted_egress_json) ORDER BY g.connection_id)
+			 FROM artifact_connection_grants g JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id
+			 WHERE g.artifact_id=a.id AND g.viewer_id=a.owner_id))`
+
 // One read snapshot includes the owner's independent permission controls.
 // Changing any of them in another tab must invalidate a pending approval,
 // including when the source and the review's own decisions haven't changed.
@@ -159,15 +171,7 @@ func getArtifactSetupTx(ctx context.Context, q rowQueryer, ownerID int64, artifa
 	err := q.QueryRowContext(ctx, `SELECT s.id, s.artifact_id, s.source_blob_id, s.agent, s.updated, s.declaration,
 		(SELECT json_group_object(item,decision) FROM artifact_setup_decisions
 			WHERE artifact_id=a.id AND decision<>'requested'),
-		json_array(a.inference_approved,a.network_unrestricted,a.share_state_mode,
-			EXISTS (SELECT 1 FROM share_links WHERE artifact_id=a.id),
-			(SELECT json_group_array(recipient_id ORDER BY recipient_id) FROM share_grants WHERE artifact_id=a.id),
-			(SELECT allowed FROM artifact_relay_grants WHERE artifact_id=a.id AND viewer_id=a.owner_id),
-			(SELECT json_group_array(json_array(origin,decision) ORDER BY origin)
-			 FROM artifact_network_origins WHERE artifact_id=a.id),
-			(SELECT json_group_array(json_array(g.connection_id,c.status,g.permitted_egress_json) ORDER BY g.connection_id)
-			 FROM artifact_connection_grants g JOIN connections c ON c.id=g.connection_id AND c.owner_id=g.viewer_id
-			 WHERE g.artifact_id=a.id AND g.viewer_id=a.owner_id))
+		`+artifactAccessSQL+`
 		FROM artifact_setups s JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
 		WHERE a.id=? AND a.owner_id=?`, artifactID, ownerID).Scan(&setup.ID, &setup.ArtifactID,
 		&source, &setup.Agent, &setup.Updated, &declaration, &decisions, &access)

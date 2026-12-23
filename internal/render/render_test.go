@@ -992,7 +992,13 @@ func TestPrependToHeadOpensTheHead(t *testing.T) {
 		{"upper case", `<HTML><HEAD LANG=en><TITLE>t</TITLE>`, "<HTML><HEAD LANG=en>\nX<TITLE>t</TITLE>"},
 		{"quoted >", `<head data-x="a>b"><meta>`, "<head data-x=\"a>b\">\nX<meta>"},
 		{"commented head", `<!-- <head> --><head lang="en"><meta>`, "<!-- <head> --><head lang=\"en\">\nX<meta>"},
-		{"header is not head", `<title>t</title></head><body><header>h</header>`, "<title>t</title>X\n</head><body><header>h</header>"},
+		{"header is not head", `<title>t</title></head><body><header>h</header>`, "X\n<title>t</title></head><body><header>h</header>"},
+		{"implicit head script", `<!doctype html><title>t</title><script>throw 1</script></head>`, "<!doctype html>\nX<title>t</title><script>throw 1</script></head>"},
+		{"implicit body", `<title>t</title></head><main><script>{}</script></main>`, "X\n<title>t</title></head><main><script>{}</script></main>"},
+		{"implicit head and body", `<!doctype html><html><main><script>{}</script></main>`, "<!doctype html><html>\nX<main><script>{}</script></main>"},
+		{"plain text starts body", "Hello <head>later", "X\nHello <head>later"},
+		{"document prefix", "\uFEFF<!DOCTYPE html>\n<!-- </head> --><html>\t<head>", "\uFEFF<!DOCTYPE html>\n<!-- </head> --><html>\t<head>\nX"},
+		{"inert template", `<!doctype html><template><script type="application/json">{}</script></template></head>`, "<!doctype html>\nX<template><script type=\"application/json\">{}</script></template></head>"},
 		{"no head at all", `<body><header>h</header></body>`, "X\n<body><header>h</header></body>"},
 	} {
 		if got := prependToHead(tc.in, "X"); got != tc.want {
@@ -1578,5 +1584,9 @@ console.log(JSON.stringify({ listeners: Object.keys(listeners).length, posted: p
 // injectPreamble renders the preamble for an app-hosted frame whose viewer owns
 // the artifact.
 func injectPreamble(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, versionSeq ...int) string {
-	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", "", versionSeq...)
+	var preview previewDocument
+	if len(versionSeq) > 0 {
+		preview.version = versionSeq[0]
+	}
+	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", preview)
 }

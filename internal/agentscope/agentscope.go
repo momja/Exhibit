@@ -33,6 +33,9 @@ type Scope struct {
 	Document string
 	// DeviceID is present only on a session started from an enrolled app.
 	DeviceID string
+	// Modify is set at issue for browser conversations on an existing
+	// artifact. Binding a create session later cannot give it a live preview.
+	Modify bool
 }
 
 const (
@@ -184,6 +187,7 @@ func (r *Registry) IssueDocument(ownerID int64, artifactID, sessionID, document 
 
 func (r *Registry) IssueSession(ownerID int64, artifactID, sessionID, document, device string) (*Grant, error) {
 	scope := Scope{OwnerID: ownerID, ArtifactID: artifactID, Document: document, DeviceID: device}
+	scope.Modify = artifactID != "" && document == "" && device == ""
 	if !scope.ValidDocument() {
 		return nil, fmt.Errorf("invalid one-shot document scope")
 	}
