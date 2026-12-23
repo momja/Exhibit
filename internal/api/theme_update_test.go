@@ -188,6 +188,16 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 	b.run(chromedp.Navigate(app.URL + "/activity"))
 	b.run(chromedp.Navigate(settings))
 	b.wait(running("Still adding theme support"))
+	// Saving elsewhere redraws the controls without opening a second stream.
+	b.eval(`{
+		const connect = window.apiEventSource;
+		window.streams = 0;
+		window.apiEventSource = (...stream) => { window.streams++; return connect(...stream); };
+		window.drawn = document.querySelector('[data-theme-update-target=action]');
+		document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+	}`)
+	b.wait(`!drawn.isConnected && ` + running("Still adding theme support"))
+	b.check(`streams === 0`)
 	b.check(`!document.querySelector('#presentation-panel').innerText.includes('support themes yet')`)
 
 	finish()
@@ -215,6 +225,57 @@ func TestThemeUpdateReconnectBrowser(t *testing.T) {
 	require.Eventually(t, func() bool { return h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id) == nil }, 30*time.Second, 50*time.Millisecond)
 	b.eval(`home.append(root)`)
 	b.wait(`!document.querySelector('#theme-agent-hint').innerText.includes('Adding') && !document.querySelector('[data-theme-update-target=button]').disabled`)
+}
+
+// A connection that keeps dropping, or a server that cannot be reached, must
+// neither retry forever nor offer Update while the job may still be running.
+func TestThemeUpdateLostContactBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	_, finish := holdModel(t, h)
+	app := httptest.NewServer(h.router)
+	t.Cleanup(app.Close)
+	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<main>Notes</main>"})
+	require.Equal(t, http.StatusAccepted, doJSON(t, h.router, "POST", "/api/artifacts/"+id+"/themes/update", nil).Code)
+	settings := app.URL + "/artifacts/" + id + "/edit#presentation-panel"
+	stopped := `document.querySelector('[data-theme-update-target=status]')?.textContent.includes('Lost contact') &&
+		document.querySelector('[data-theme-update-target=button]').disabled &&
+		document.querySelector('[data-theme-update-target=progress]').hidden`
+	b := newModalBrowser(t, 390)
+	following := `document.querySelector('#theme-agent-hint')?.innerText.includes('You can leave')`
+
+	b.run(chromedp.Navigate(settings))
+	b.wait(following)
+	// Each stream delivers an event and then drops.
+	b.eval(`{
+		window.streams = 0;
+		window.apiEventSource = () => {
+			window.streams++;
+			const stream = { close() { clearTimeout(this.drop); } };
+			stream.drop = setTimeout(() => { stream.onmessage({ data: '{"type":"notice"}' }); stream.onerror(); }, 10);
+			return stream;
+		};
+		const root = document.querySelector('[data-controller=theme-update]');
+		const home = root.parentNode;
+		root.remove();
+		setTimeout(() => home.append(root), 50);
+	}`)
+	b.wait(stopped)
+	b.check(`streams === 4`)
+
+	b.run(chromedp.Navigate(app.URL + "/activity"))
+	b.run(chromedp.Navigate(settings))
+	b.wait(following)
+	// The stream drops while the settings page cannot be fetched either.
+	b.eval(`{
+		const root = document.querySelector('[data-controller=theme-update]');
+		const home = root.parentNode;
+		const request = window.fetch;
+		window.fetch = (...call) => String(call[0]?.url ?? call[0]).includes('/edit') ? Promise.reject(new TypeError('offline')) : request(...call);
+		root.remove();
+		setTimeout(() => home.append(root), 50);
+	}`)
+	b.wait(stopped)
+	finish()
 }
 
 // Other pages see the job as soon as its process starts, so the page that

@@ -2739,10 +2739,6 @@
     "message": "The agent finished but did not add theme support.",
     "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown when the agent finished but the tool still does not support themes."
   },
-  "themeUpdate.refreshFailed": {
-    "message": "Reload to check whether the artifact was updated.",
-    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Shown when the agent finished but the page could not check the result."
-  },
   "themeUpdate.unsavedEdits": {
     "message": "Save or discard your edits before running the agent.",
     "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update Artifact). Error when the code editor has unsaved changes."

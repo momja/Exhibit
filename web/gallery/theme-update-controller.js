@@ -4,10 +4,18 @@ import { hasEditorChanges } from './editor-session.js';
 import { msg } from './messages.js';
 
 const SLOW_AFTER = 180000;
+const MAX_RETRIES = 3;
+const STABLE_AFTER = 60000;
 
 export default class extends Controller {
   static targets = ['action', 'button', 'hint', 'progress', 'working', 'slow', 'leave', 'status', 'picker'];
   static values = { url: String };
+
+  initialize() {
+    // Names the run being followed, so late answers about another are dropped.
+    this.run = 0;
+    this.retries = 0;
+  }
 
   // The controls are redrawn whenever the source changes. Carry this page's
   // run onto the new markup, or pick up one the server says is running.
@@ -21,12 +29,20 @@ export default class extends Controller {
 
   connect() {
     // Put back in the page mid-run: the stream was closed, so ask the server.
-    if (this.running) this.awaitResult();
+    if (this.interrupted) this.awaitResult();
+    this.interrupted = false;
   }
 
   disconnect() {
+    this.interrupted = this.running;
+    this.release();
+  }
+
+  release() {
+    this.run++;
     this.events?.close();
     clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
   }
 
   editorChanged() {
@@ -44,27 +60,28 @@ export default class extends Controller {
       return;
     }
     this.waitingForSave = false;
-    this.reconnecting = false;
-    this.begin();
+    const run = this.begin();
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
+      if (run !== this.run) return;
       if (!response.ok) {
         if (response.status === 409) this.refreshControls();
         throw new Error(result.error || response.statusText);
       }
       this.watch(artifactJobURLs(result), result.sse_ticket);
     } catch (error) {
-      this.finish(error.message);
+      if (run === this.run) this.finish(error.message);
     }
   }
 
   // Follow a job this page did not start. Its stream replays what was missed.
   async follow({ sessionId, streamId, elapsed }) {
-    this.begin({ accepted: true, elapsed: Number(elapsed) });
+    const run = this.begin({ accepted: true, elapsed: Number(elapsed) });
     try {
       const job = artifactJobURLs({ session_id: sessionId, stream_id: streamId });
       const response = await apiFetch(job.ticket, { method: 'POST' });
+      if (run !== this.run) return;
       if (response.status === 404) {
         // It ended after the page was drawn. The saved document has the result.
         this.awaitResult();
@@ -72,17 +89,17 @@ export default class extends Controller {
       }
       if (!response.ok) throw new Error(response.statusText);
       const { sse_ticket: ticket } = await response.json();
-      this.watch(job, ticket);
+      if (run === this.run) this.watch(job, ticket);
     } catch {
-      this.stopWatching(msg('themeUpdate.lostContact'));
+      if (run === this.run) this.retry();
     }
   }
 
   begin({ accepted = false, elapsed = 0 } = {}) {
+    this.release();
     this.running = true;
     this.accepted = accepted;
     this.slow = elapsed >= SLOW_AFTER;
-    clearTimeout(this.timer);
     if (!this.slow) {
       this.timer = setTimeout(() => {
         this.slow = true;
@@ -91,6 +108,7 @@ export default class extends Controller {
     }
     this.statusTarget.textContent = '';
     this.showProgress();
+    return this.run;
   }
 
   showProgress() {
@@ -104,12 +122,11 @@ export default class extends Controller {
   }
 
   watch(job, ticket) {
-    if (!this.element.isConnected) return;
     this.accepted = true;
     if (this.hasActionTarget) this.showProgress();
+    const opened = Date.now();
     this.events = apiEventSource(job.events, ticket);
     this.events.onmessage = ({ data }) => {
-      this.reconnecting = false;
       const event = JSON.parse(data);
       if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
         this.complete(job);
@@ -118,19 +135,24 @@ export default class extends Controller {
         apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
       }
     };
-    this.events.onerror = () => this.reconnect();
+    this.events.onerror = () => {
+      this.events.close();
+      if (Date.now() - opened >= STABLE_AFTER) this.retries = 0;
+      this.retry();
+    };
   }
 
   // Another tab may have finished and closed the job, or the connection may
-  // have dropped. The server knows which. Ask once until events flow again.
-  reconnect() {
-    this.events.close();
-    if (this.reconnecting) {
+  // have dropped. The server knows which. Give up when it keeps failing, but
+  // leave the button disabled: the agent may still be working.
+  retry() {
+    this.awaitingResult = false;
+    if (this.retries === MAX_RETRIES) {
       this.stopWatching(msg('themeUpdate.lostContact'));
       return;
     }
-    this.reconnecting = true;
-    this.awaitResult();
+    this.retryTimer = setTimeout(() => this.awaitResult(), 500 * 2 ** this.retries);
+    this.retries++;
   }
 
   complete(job) {
@@ -153,7 +175,7 @@ export default class extends Controller {
   }
 
   refreshFailed() {
-    if (this.awaitingResult) this.finish(msg('themeUpdate.refreshFailed'));
+    if (this.awaitingResult) this.retry();
   }
 
   afterRefresh() {
@@ -184,10 +206,10 @@ export default class extends Controller {
   }
 
   stopWatching(message) {
+    this.release();
     this.running = false;
-    this.events?.close();
-    clearTimeout(this.timer);
-    if (!this.element.isConnected) return;
+    this.awaitingResult = false;
+    this.retries = 0;
     if (this.hasActionTarget) {
       this.progressTarget.hidden = true;
       this.hintTarget.hidden = false;
@@ -197,8 +219,6 @@ export default class extends Controller {
 
   finish(message) {
     this.stopWatching(message);
-    this.awaitingResult = false;
-    if (!this.element.isConnected) return;
     if (this.hasButtonTarget) this.buttonTarget.disabled = false;
   }
 }

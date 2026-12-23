@@ -437,6 +437,9 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
+	// Read before the source. A job that saves and settles in between is then
+	// still followed to its result, not missed beside an out-of-date page.
+	themeJob := ro.runningThemeUpdate(ownerID, id)
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "gallery edit lookup", err)
@@ -457,7 +460,6 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "gallery edit library look", err)
 		return
 	}
-	themeJob := ro.runningThemeUpdate(ownerID, id)
 	w.Header().Add("Vary", "HX-Target")
 	target := r.Header.Get("HX-Target")
 	if target == "div#theme-update-controls" || target == "theme-update-controls" {
