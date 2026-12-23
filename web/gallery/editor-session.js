@@ -214,6 +214,35 @@ export function waitForEditorSave() {
   return saving;
 }
 
+// A policy refresh in flight, named by the Actions panel: a saved-data
+// write that conflicts while one is pending waits (bounded) for it
+// before reporting, so protection is part of the answer instead of a
+// contradictory second message. The refresh's own 10s timeout bounds
+// the wait from the other side.
+let policyRefresh = null;
+
+export function beginPolicyRefresh() {
+  if (!policyRefresh) {
+    let resolve;
+    const promise = new Promise(r => { resolve = r; });
+    policyRefresh = { promise, resolve };
+  }
+  return policyRefresh.promise;
+}
+
+export function endPolicyRefresh() {
+  policyRefresh?.resolve();
+  policyRefresh = null;
+}
+
+export function waitForPolicyRefresh(timeoutMs = 10000) {
+  if (!policyRefresh) return Promise.resolve(false);
+  return Promise.race([
+    policyRefresh.promise.then(() => true),
+    new Promise(resolve => setTimeout(() => resolve(false), timeoutMs)),
+  ]);
+}
+
 export function discardEditorChanges() {
   issue = null;
   notice = null;

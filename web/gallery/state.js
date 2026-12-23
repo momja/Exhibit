@@ -25,7 +25,7 @@
 
 import { apiFetch } from './api-module.js';
 import { waitForStateOperation, withStateOperation } from './state-operations.js';
-import { announceEditorNotice, clearSaveIssue, registerEditorSection, editorChanged } from './editor-session.js';
+import { announceEditorNotice, clearEditorNotice, clearSaveIssue, registerEditorSection, editorChanged, waitForPolicyRefresh } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
@@ -148,6 +148,32 @@ import { msg } from './messages.js';
 
   function serialize(entry) {
     return entry.json ? JSON.stringify(entry.value) : String(entry.value);
+  }
+
+  // The name of one edit, kept across resends of that same edit and
+  // renewed only when the submitted value changes — the identity the
+  // server honours for a retried write (Exh-3qkq, as in detail.js), so
+  // a resend after a lost answer is not taken for a conflict.
+  let writeSequence = 0;
+  function newWriteName() {
+    if (globalThis.crypto?.getRandomValues) {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    }
+    return 'w' + Date.now().toString(36) + (++writeSequence).toString(36);
+  }
+
+  function writeNameFor(entry, submitted) {
+    if (entry.writeFor !== submitted) {
+      entry.writeFor = submitted;
+      entry.writeId = newWriteName();
+    }
+    return entry.writeId;
+  }
+
+  function signedOutError() {
+    const error = new Error(msg('editorSession.signedOut'));
+    error.standalone = true;
+    return error;
   }
 
   function isChanged(entry) {
@@ -949,15 +975,17 @@ import { msg } from './messages.js';
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
       for (const entry of doomed) {
-        const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw } });
+        const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '') });
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
+        if (resp.status === 401) throw signedOutError();
         if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
         entry.saved = null; // A later conflict must not repeat this deletion.
       }
       for (const entry of changed) {
         const value = serialize(entry);
-        const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null } });
+        const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null }, write: writeNameFor(entry, value) });
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
+        if (resp.status === 401) throw signedOutError();
         if (!resp.ok) {
           // A server failure names no refusal: retrying is the remedy.
           // A real refusal keeps the server's own reason.
@@ -969,18 +997,27 @@ import { msg } from './messages.js';
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
     } catch (err) {
+      // A policy refresh still in flight may be about to say this data
+      // is protected: wait for it (bounded) before reporting a bare
+      // conflict the protection message would then contradict.
+      await waitForPolicyRefresh();
       renderPreservingView();
-      if (strandedDraft) {
+      if (strandedDraft || protectedData()) {
+        strandedDraft = stateDirty() || strandedDraft;
         // Protection arrived over this write: one message everywhere,
         // never the conflict it displaced.
         const message = msg('state.protectedDraft');
         setStatus(message);
         return { message, standalone: true, focus: () => document.getElementById('state-panel-title') };
       }
-      const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
+      const unreachable = err instanceof TypeError;
+      const message = unreachable ? msg('editorSession.unreachableData') : err.message;
       if (!shared) setStatus('✗ ' + message);
       else setStatus('');
-      return { message };
+      // A reason that already names the thing ("Couldn't save "note"…",
+      // the signed-out sentence) is the whole report, not a clause.
+      const standalone = unreachable || !!err.standalone || message.startsWith("Couldn't save");
+      return standalone ? { message, standalone: true } : { message };
     }
     entries = entries.filter(e => !e.deleted);
     renderPreservingView();
@@ -993,6 +1030,9 @@ import { msg } from './messages.js';
   // added keys dropped, edited values back to stored.
   function cancelEdits() {
     strandedDraft = false;
+    // Discarding the protected draft withdraws the protection notice
+    // everywhere, header included.
+    clearEditorNotice(msg('state.protectedDraft'));
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus(msg('state.editsDiscarded'));
@@ -1096,7 +1136,7 @@ import { msg } from './messages.js';
       (!document.body.dataset.currentSettingsSection && location.hash === '#state-panel')) loadState();
   registerEditorSection('state', {
     isDirty: stateDirty,
-    save: origin => withStateOperation(() => saveState(origin)),
+    save: origin => withStateOperation(() => saveState(origin), null, !!origin?.shared),
     idle: () => waitForStateOperation(),
     discard: cancelEdits
   });

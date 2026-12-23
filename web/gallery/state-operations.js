@@ -12,7 +12,7 @@ export function waitForStateOperation() {
   return currentOperation || Promise.resolve();
 }
 
-export async function withStateOperation(operation, recoverTo = null) {
+export async function withStateOperation(operation, recoverTo = null, shared = false) {
   if (busy) return;
   busy = true;
   const controls = document.getElementById('state-controls');
@@ -31,8 +31,13 @@ export async function withStateOperation(operation, recoverTo = null) {
     if (controls) controls.disabled = false;
     busy = false;
     currentOperation = null;
-    const status = document.getElementById('state-status');
-    recoverFocus(recoverTo ?? active, status?.textContent ? status : document.getElementById('state-panel-title'), active ?? recoverTo);
+    // During a shared save only the session moves focus: recovering
+    // it here would be taken for someone working in Saved data and
+    // defer the session's own landing (Actions opening, say).
+    if (!shared) {
+      const status = document.getElementById('state-status');
+      recoverFocus(recoverTo ?? active, status?.textContent ? status : document.getElementById('state-panel-title'), active ?? recoverTo);
+    }
   }
 }
 

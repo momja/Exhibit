@@ -6,6 +6,7 @@ import { modalFor } from './modal.js';
 import { drawPreview, drawAccess } from './home-preview.js';
 import { generateHome } from './home-generation.js';
 import { msg } from './messages.js';
+import { reconcileUnknown } from './unknown-outcome.js';
 
 class SaveConflict extends Error {}
 
@@ -88,7 +89,11 @@ export default class extends Controller {
   }
 
   dirty() {
-    return !!this.base && (this.sourceTarget.value !== this.base.body || this.confirmTarget.checked);
+    // While a lost save's outcome is unknown, text that matches the
+    // old base but not the submitted body is still unsaved work: the
+    // server may be holding the submitted body.
+    return !!this.base && (this.sourceTarget.value !== this.base.body || this.confirmTarget.checked ||
+      (!!this.unknownHome && this.sourceTarget.value !== this.unknownHome.body));
   }
 
   update() {
@@ -192,6 +197,12 @@ export default class extends Controller {
   }
 
   confirmationChanged() {
+    // Ticking the confirmation withdraws the "confirm first" issue:
+    // its cause is gone.
+    if (this.confirmTarget.checked && this.confirmRefused) {
+      this.confirmRefused = false;
+      clearSaveIssue('home-screen');
+    }
     this.update();
     editorChanged();
   }
@@ -299,6 +310,14 @@ export default class extends Controller {
   // own reason, and a network failure the shared unreachable sentence
   // (request() already rewrites fetch rejections to it).
   saveFailureFor(error) {
+    if (error.status === 401) {
+      return {
+        message: msg('editorSession.signedOut'),
+        local: msg('editorSession.signedOut'),
+        standalone: true,
+        focus: () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null }),
+      };
+    }
     if (error.status === 400 || error.status === 422) {
       if (this.hasDefinitionIssueTarget) {
         this.definitionIssueTarget.textContent = error.message;
@@ -318,6 +337,7 @@ export default class extends Controller {
     return {
       message: error.message,
       local: msg('home.editor.saveFailedReason', { reason: error.message }),
+      network: !!error.network,
       focus: () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null }),
     };
   }
@@ -340,6 +360,7 @@ export default class extends Controller {
       if (error instanceof SaveConflict) {
         try {
           const current = await this.request(this.url);
+          if (this.unknownHome && this.reconcileHome(current) === 'landed') return false;
           if (this.base && revisionsDiffer(this.base, current)) {
             this.compareNewer(current);
             return false;
@@ -367,6 +388,20 @@ export default class extends Controller {
         if (this.pendingHistory) this.history();
       }
     }
+  }
+
+  // Decide a lost save against what a read found, once: landed
+  // (adopt the submitted body as the base, keeping any newer typing
+  // as the draft), not landed (base stands), or a real conflict
+  // (neither). Adopting a landed read here is what keeps the owner's
+  // own text from being shown back to them as "newer".
+  reconcileHome(current) {
+    if (!this.unknownHome || !this.base) return null;
+    const submitted = this.unknownHome.body;
+    const outcome = reconcileUnknown({ base: this.base.body || '', submitted, server: current.body || '' });
+    this.unknownHome = null;
+    if (outcome === 'landed') this.adopt(current, this.sourceTarget.value !== submitted);
+    return outcome;
   }
 
   // Queue the read-back behind any operation already running (a local
@@ -397,7 +432,18 @@ export default class extends Controller {
       return;
     }
     if (this.lifetime.signal.aborted) return;
+    if (this.unknownHome && this.reconcileHome(current) === 'landed') return;
     const draftKept = this.dirty();
+    // Same path as load(): a draft present and the WIDGET revision or
+    // body moved means someone else saved over us — compare, never
+    // rebase the draft onto their widget. Only a source-only change
+    // keeps the draft and asks for the tick.
+    const widgetMoved = !this.base || this.base.home_widget_revision !== current.home_widget_revision ||
+      (this.base.body || '') !== (current.body || '');
+    if (draftKept && widgetMoved) {
+      this.compareNewer(current);
+      return;
+    }
     const sourceChanged = !this.base || this.base.source_revision !== current.source_revision;
     this.adopt(current, draftKept);
     if (draftKept && sourceChanged) {
@@ -420,8 +466,14 @@ export default class extends Controller {
     this.statusTarget.textContent = msg('home.editor.checking');
     try {
       const current = await this.request(this.url);
-      if (this.dirty() && revisionsDiffer(this.base, current)) return this.compareNewer(current);
-      this.adopt(current, this.dirty());
+      if (this.unknownHome) {
+        const outcome = this.reconcileHome(current);
+        if (outcome === 'landed') { /* submitted is the base now; fall through */ }
+        else if (outcome === 'conflict' && this.dirty()) return this.compareNewer(current);
+        else this.adopt(current, this.dirty());
+      }
+      else if (this.dirty() && revisionsDiffer(this.base, current)) return this.compareNewer(current);
+      else this.adopt(current, this.dirty());
       if (!this.starters) {
         const { templates } = await this.request('/api/home-templates');
         this.starters = templates;
@@ -570,14 +622,34 @@ export default class extends Controller {
     // focus; the same words also sit beside Save for the local button.
     // suppressNextOpen keeps the session's section-opening from
     // refreshing the result away (see open()).
-    const refused = (message, el = this.saveTarget) => {
+    const refused = (message, el = this.saveTarget, standalone = false) => {
       if (local) this.setSaveStatus(message);
       this.suppressNextOpen = true;
-      const also = el === this.confirmTarget ? this.compatibilityTarget : local ? this.saveStatusTarget : null;
-      return { message, focus: () => ({ el, also }) };
+      return { message, standalone, focus: () => ({ el, also: el === this.confirmTarget ? this.compatibilityTarget : local ? this.saveStatusTarget : null }) };
     };
+    // A previous save whose answer never arrived is decided by a read
+    // before anything is sent again: landed becomes the base (and a
+    // clean draft is simply saved), not-landed falls through to the
+    // ordinary save, and a real conflict compares — never a false
+    // "changed elsewhere" over the owner's own submitted text.
+    if (this.unknownHome) {
+      try {
+        const current = await this.request(this.url);
+        const outcome = this.reconcileHome(current);
+        if (outcome === 'conflict') {
+          this.compareNewer(current);
+          this.suppressNextOpen = true;
+          return { message: msg('home.editor.changedSinceStarted'), focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
+        }
+        if (outcome === 'landed' && !this.dirty()) {
+          if (local) this.setSaveStatus(msg('home.editor.saved'));
+          return true;
+        }
+      } catch { /* the ordinary save below reports its own failure */ }
+    }
     if (this.needsCheck && !this.confirmTarget.checked) {
-      return refused(msg('home.editor.confirmFirst'), this.confirmTarget);
+      this.confirmRefused = true;
+      return refused(msg('home.editor.confirmFirst'), this.confirmTarget, true);
     }
     // A stale check error must not sit beside this save's own result.
     if (this.hasCheckIssueTarget) { this.checkIssueTarget.textContent = ''; this.checkIssueTarget.hidden = true; }
@@ -609,6 +681,9 @@ export default class extends Controller {
     }
     if (!saved) {
       this.suppressNextOpen = true;
+      // An unanswered PUT may have landed: remember base and submitted
+      // until the next read decides between them (see reconcileHome).
+      if (this.saveFailure?.network) this.unknownHome = { body };
       let outcome;
       if (this.newer) {
         // A real conflict: the comparison panel already shows what
@@ -628,6 +703,7 @@ export default class extends Controller {
         const failure = this.saveFailure;
         outcome = {
           message: failure?.message || msg('home.editor.saveFailed'),
+          standalone: !!failure?.standalone,
           focus: failure?.focus || (() => ({ el: this.saveTarget, also: local ? this.saveStatusTarget : null })),
         };
       }
@@ -643,8 +719,10 @@ export default class extends Controller {
     }
     // Newer typing during the save is not a failure: the submitted
     // text saved, the newer text stays an unsaved draft, and Save
-    // continues with the other sections instead of stopping.
-    if (this.dirty()) recoverFocus(this.sourceTarget, null, starter, this.saveStatusTarget);
+    // continues with the other sections instead of stopping. Focus
+    // recovery is for this section's own button only; under a shared
+    // save the session alone moves focus.
+    if (local && this.dirty()) recoverFocus(this.sourceTarget, null, starter, this.saveStatusTarget);
     return true;
   }
 

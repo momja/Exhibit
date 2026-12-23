@@ -4032,7 +4032,7 @@
     "description": "Checkbox in the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. Tick to confirm the widget still fits the updated artifact source."
   },
   "templates.home.conflictTitle": {
-    "message": "Compare your Home Screen draft with the latest version.",
+    "message": "Compare widget versions",
     "description": "Heading in the Home Screen panel of a tool’s settings page when the saved widget or its artifact changed on the server while the owner was editing."
   },
   "templates.home.createTool": {
@@ -4172,7 +4172,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that saves the widget."
   },
   "templates.home.serverDefinition": {
-    "message": "Server definition",
+    "message": "Latest saved JSON",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable block showing the newer saved JSON."
   },
   "templates.home.sizeExtraLarge": {

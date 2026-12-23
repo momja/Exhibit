@@ -259,6 +259,68 @@ test('the generation group stays beside its trigger in layout mode while a run i
   assert.equal(jsonButton.disabled, true, 'Write JSON is disabled while generating');
 });
 
+test('a read-back that moved the widget compares instead of rebasing the draft', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w3', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.element.isConnected = true;
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Juice"}';
+  controller.request = async () => ({ body: '{"title":"Coffee"}', source_revision: 'r2', home_widget_revision: 'w4', head_seq: 4, compatible: true });
+  await controller.readbackAfterSourceSave();
+  assert.equal(targets.sourceTarget.value, '{"title":"Juice"}', 'the draft is kept word for word');
+  assert.ok(controller.newer, 'the other writer widget is offered for comparison');
+  assert.equal(controller.newer.body, '{"title":"Coffee"}');
+  assert.equal(controller.base.home_widget_revision, 'w3', 'the read-back does not adopt the moved revision under the draft');
+});
+
+test('a source-only read-back keeps the draft and asks for the tick', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w3', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.element.isConnected = true;
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Juice"}';
+  controller.request = async () => ({ body: '{"title":"Water"}', source_revision: 'r2', home_widget_revision: 'w3', head_seq: 4, compatible: false });
+  await controller.readbackAfterSourceSave();
+  assert.ok(!controller.newer, 'no comparison for a source-only change');
+  assert.equal(controller.base.source_revision, 'r2');
+  assert.equal(targets.sourceTarget.value, '{"title":"Juice"}', 'the draft survives');
+  assert.equal(controller.needsCheck, true, 'the compatibility tick is asked for');
+});
+
+test('a lost save answer that landed is adopted on the next read, not shown as newer', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  controller.preview = async () => {};
+  targets.sourceTarget.value = '{"title":"Juice"}';
+  const lost = new Error("Couldn't reach Exhibit. Try again.");
+  lost.network = true;
+  controller.request = async () => { throw lost; };
+  const outcome = await controller.save({});
+  assert.notEqual(outcome, true, 'the lost answer is a failure');
+  // The next read finds the submitted Juice widget on the server.
+  controller.request = async () => ({ body: '{"title":"Juice"}', source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4, compatible: true });
+  await controller.load(controller.lifetime.signal);
+  assert.ok(!controller.newer, 'the owner\'s own saved text is not "newer"');
+  assert.equal(controller.base.home_widget_revision, 'w2', 'submitted became the base');
+  assert.equal(controller.dirty(), false, 'nothing left unsaved once the read confirms it');
+});
+
+test('a 401 on a Home Screen save is reported as signed out', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  controller.request = async () => { const e = new Error('Unauthorized'); e.status = 401; throw e; };
+  const outcome = await controller.save({});
+  assert.equal(outcome.message, "You're signed out. Sign in in another tab, then save.");
+  assert.equal(outcome.standalone, true);
+});
+
 test('adopt never overwrites the unavailable-agent explanation; it only swaps allowance notes when generation runs', async () => {
   const { controller, targets } = await setup();
   const note = { textContent: 'The agent is unavailable. Write the JSON yourself.', hidden: false };

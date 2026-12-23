@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { announceEditorIssue, announceEditorNotice, clearEditorNotice, clearSaveIssue, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { announceEditorIssue, announceEditorNotice, beginPolicyRefresh, clearEditorNotice, clearSaveIssue, editorChanged, endPolicyRefresh, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { differsFromAny, reconcileUnknown } from './unknown-outcome.js';
 import { apiFetch } from './api-module.js';
@@ -74,10 +74,12 @@ export default class extends Controller {
     this.element.addEventListener('htmx:error', () => { this.refreshFailed = true; });
     this.element.addEventListener('htmx:before:request', event => {
       this.refreshXhr = event.detail?.ctx?.xhr || null;
+      beginPolicyRefresh();
       this.armRefreshTimer();
     });
     this.element.addEventListener('htmx:finally:request', event => {
       this.disarmRefreshTimer();
+      endPolicyRefresh();
       const ctx = event.detail?.ctx;
       const failed = this.refreshFailed || String(ctx?.status || '').startsWith('error:') || (ctx?.response?.status ?? 0) >= 400;
       this.refreshFailed = false;
@@ -100,6 +102,7 @@ export default class extends Controller {
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
       try { this.refreshXhr?.abort?.(); } catch { /* the timeout path below still applies */ }
+      endPolicyRefresh();
       this.onRefreshFailed();
     }, 10000);
   }
@@ -161,6 +164,7 @@ export default class extends Controller {
     this.operationStarter = pressed ?? document.activeElement;
     this.retryStarterInfo = { el: this.operationStarter, action: 'action-settings#retryRefresh', activeAtPress: document.activeElement, pressed: !!pressed };
     clearSaveIssue('actions-refresh');
+    beginPolicyRefresh();
     this.armRefreshTimer();
     document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
   }
@@ -292,6 +296,7 @@ export default class extends Controller {
     this.refreshContext = null;
     this.generationUnknown = false;
     this.disarmRefreshTimer();
+    endPolicyRefresh();
     clearSaveIssue('actions-refresh');
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
@@ -470,6 +475,7 @@ export default class extends Controller {
       // refresh: the server has applied it whatever the re-read does.
       if (!suspend) document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
       this.refreshContext = suspend ? 'paused' : wasStatus === 'approved' ? 'saved' : 'approved';
+      beginPolicyRefresh();
       this.armRefreshTimer();
       document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
     } catch {
