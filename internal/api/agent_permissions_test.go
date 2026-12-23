@@ -271,6 +271,7 @@ func TestPiPermissionRechecksOwnerRevisionAndSource(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, a.CameraApproved)
 	require.Empty(t, a.NetworkAllowlist)
+	keptConversation(t, ro, id, session, 2)
 }
 
 func TestPiPermissionStopAfterSave(t *testing.T) {
