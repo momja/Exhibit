@@ -32,7 +32,6 @@
 package mockllm
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -129,7 +128,6 @@ type turnPlan struct {
 	// usage, when set, rides the final chunk as OpenAI's usage block, so the
 	// caller sees a real token count (the guard screen reports it, av-gust).
 	usage    map[string]any
-	callID   string
 	toolName string
 	toolArgs map[string]any
 }
@@ -207,8 +205,7 @@ func decide(messages []chatMessage) turnPlan {
 			result, _ := textOf(last.Content)
 			return turnPlan{kind: "text", text: describeDiagnostics(result)}
 		}
-		// Repeated reads in the same conversation each need their own status row.
-		return turnPlan{kind: "tool", toolName: "get_diagnostics", callID: fmt.Sprintf("call_diagnostics_%d", len(messages))}
+		return turnPlan{kind: "tool", toolName: "get_diagnostics"}
 	}
 	// Exercise the background theme action with the same targeted edit tool as a real model.
 	if strings.Contains(systemText, "This background session adds portable theme support") {
@@ -613,7 +610,7 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 		send(map[string]any{
 			"tool_calls": []map[string]any{{
 				"index": 0,
-				"id":    cmp.Or(plan.callID, "call_mock_1"),
+				"id":    "call_mock_1",
 				"type":  "function",
 				"function": map[string]any{
 					"name":      plan.toolName,

@@ -236,9 +236,10 @@ export function createTranscript({ messages }) {
         else if (ev.message?.role === 'assistant') sealAssistant();
         break;
       case 'agent_start':
-        sealAssistant();
-        break;
       case 'agent_settled':
+        // Providers can reuse a call ID on the next turn. Keep the
+        // completed rows on screen, but only match replays within a turn.
+        toolRows.clear();
         sealAssistant();
         break;
       case 'message_update':

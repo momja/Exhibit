@@ -808,6 +808,28 @@ test('an unavailable preview is not shown as a successful check', async () => {
   h.dispose();
 });
 
+test('a repeated tool ID belongs to the new turn, including a Private refusal', async () => {
+  const h = await harness();
+  const start = { type: 'tool_execution_start', toolCallId: 'read', toolName: 'get_diagnostics', args: {} };
+  for (const outcome of ['diagnostics_read', 'diagnostics_unavailable', 'state_private']) {
+    await h.session.submit(draft(outcome));
+    h.emit({ type: 'agent_start' });
+    h.echo(outcome);
+    h.emit(start);
+    h.emit(start); // replayed within this turn
+    h.emit({ ...start, type: 'tool_execution_end', isError: outcome === 'state_private',
+      result: { details: { exhibit: outcome } } });
+    h.emit({ type: 'agent_settled', ok: true });
+  }
+  const rows = h.messages().filter(row => row.classList.contains('modify-message-tool'));
+  assert.equal(rows.length, 3);
+  assert.ok(rows[0].classList.contains('is-done'));
+  assert.equal(rows[1].textContent, 'Couldn’t reach the live preview');
+  assert.ok(rows[2].classList.contains('is-failed'));
+  assert.ok(h.messages().some(row => row.textContent.includes('Private mode kept the agent from reading preview errors')));
+  h.dispose();
+});
+
 test('only the page with a matching active turn answers a preview query, with privacy checked again after reading', async () => {
   const pending = deferred();
   const privacy = privacyStub(false);

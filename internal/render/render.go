@@ -3050,50 +3050,42 @@ func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[st
 	return prependToHead(body, shim)
 }
 
-// prependToHead inserts markup as the first thing inside the document's
-// <head>. When its start tag is omitted, stay ahead of the first script
-// in the implicit head, falling back to </head> or the start of the document.
+// prependToHead inserts markup as the first thing in the document's head,
+// even when the author omitted its opening tag.
 func prependToHead(body, markup string) string {
-	if at, ok := headContentStart(body); ok {
+	if at := headContentStart(body); at > 0 {
 		return body[:at] + "\n" + markup + body[at:]
 	}
-
-	// Try to inject before </head>
-	idx := strings.Index(strings.ToLower(body), "</head>")
-	if idx >= 0 {
-		return body[:idx] + markup + "\n" + body[idx:]
-	}
-
-	// Fallback: prepend
 	return markup + "\n" + body
 }
 
-// headContentStart returns the insertion point in an explicit or implicit
-// head. It reads the document with a real tokenizer, so <head lang="en"> is a
-// head, a quoted ">" in an attribute does not end the tag early, and a <head>
-// inside a comment, or a <header>, is not one. A head start tag after the body
-// has begun is ignored by browsers, and so is ignored here.
-func headContentStart(body string) (int, bool) {
-	z := html.NewTokenizer(strings.NewReader(body))
-	offset := 0
+// Only walk the document prefix. The first content after the doctype and
+// optional html tag starts an implicit head if there is no explicit one.
+// Searching any further risks injecting inside a template or the body.
+func headContentStart(body string) int {
+	input := strings.TrimPrefix(body, "\uFEFF")
+	z := html.NewTokenizer(strings.NewReader(input))
+	offset := len(body) - len(input)
 	for {
 		tt := z.Next()
-		if tt == html.ErrorToken {
-			return 0, false
+		size := len(z.Raw())
+		switch tt {
+		case html.DoctypeToken, html.CommentToken:
+		case html.TextToken:
+			if len(bytes.Trim(z.Raw(), " \t\r\n\f")) != 0 {
+				return offset
+			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			switch name, _ := z.TagName(); string(name) {
+			case "html":
+			case "head":
+				return offset + size
+			default:
+				return offset
+			}
+		default:
+			return offset
 		}
-		offset += len(z.Raw())
-		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
-			continue
-		}
-		switch name, _ := z.TagName(); string(name) {
-		case "head":
-			return offset, true
-		case "script", "template":
-			// Stay ahead of the first script and outside any inert template
-			// that could contain one. The preamble must run in the document.
-			return offset - len(z.Raw()), true
-		case "body":
-			return 0, false
-		}
+		offset += size
 	}
 }
