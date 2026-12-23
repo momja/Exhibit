@@ -798,10 +798,6 @@ test('geometry: host and frame pixels convert through the stage scale', async ()
 
   assert.deepEqual(plain(geometry.hostToFramePoint(point(110, 220), viewport)), point(200, 400));
   assert.deepEqual(plain(geometry.frameToHostPoint(point(200, 400), viewport)), point(110, 220));
-  assert.deepEqual(
-    plain(geometry.hostToFrameRect({ x: 10, y: 20, width: 100, height: 50 }, viewport)),
-    { x: 0, y: 0, width: 200, height: 100 }
-  );
   assert.equal(geometry.clampRectToViewport({ x: -20, y: 700, width: 100, height: 200 }, { width: 390, height: 800 }).height, 100);
   assert.equal(geometry.clampRectToViewport({ x: 500, y: 0, width: 100, height: 100 }, { width: 390, height: 800 }), null);
 });

@@ -30,7 +30,7 @@ var paletteTextPairs = func() []tokenPair {
 			pairs = append(pairs, tokenPair{ink, surface, 4.5})
 		}
 	}
-	for _, ink := range []string{"color-slate-ink", "color-slate-body", "color-slate-medium", "color-slate-muted", "color-slate-placeholder"} {
+	for _, ink := range []string{"color-slate-ink", "color-slate-muted", "color-slate-placeholder"} {
 		for _, surface := range []string{"color-panel", "color-ground"} {
 			pairs = append(pairs, tokenPair{ink, surface, 4.5})
 		}

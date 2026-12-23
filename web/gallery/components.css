@@ -28,7 +28,6 @@ body{font-family:var(--font-sans)}
 .btn-sec:hover{border-color:var(--brand-blue);color:var(--brand-blue);background:var(--color-panel)}
 .btn-danger{background:var(--color-danger);color:var(--color-on-danger);border:none}
 .btn-danger:hover{background:var(--color-danger-hover)}
-.btn-warn,.btn-warn:hover{border-color:var(--color-warn-strong);color:var(--color-warn-ink-soft);background:var(--color-warn-tint)}
 /* Square, label-less .btn — the gallery header's "Add artifact" and profile
  * controls (av-qo05). A modifier rather than a page rule because it is the
  * .btn family's fourth member: it changes the box and nothing else, so it
@@ -55,7 +54,7 @@ body{font-family:var(--font-sans)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
 /* A disabled accent or danger fill is repainted rather than faded: at .55 the
  * label fell to ~1.3:1 against it. The label must stay at 3:1 or better. */
-.btn:not(.btn-sec,.btn-warn,.btn-danger,.btn-danger-soft):disabled,.btn:not(.btn-sec,.btn-warn,.btn-danger,.btn-danger-soft):disabled:hover{opacity:1;background:var(--color-accent-disabled);color:var(--color-on-accent-disabled)}
+.btn:not(.btn-sec,.btn-danger,.btn-danger-soft):disabled,.btn:not(.btn-sec,.btn-danger,.btn-danger-soft):disabled:hover{opacity:1;background:var(--color-accent-disabled);color:var(--color-on-accent-disabled)}
 .btn-danger:disabled,.btn-danger:disabled:hover{opacity:1;background:var(--color-danger-tint);color:var(--color-danger-ink)}
 .btn-sec:disabled:hover{background:var(--color-panel);border-color:var(--color-border);color:var(--color-ink-soft)}
 
@@ -255,6 +254,10 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
  * card rather than as a hole cut in it. */
 .card-widget{position:relative;height:132px;margin:calc(var(--space-6) * -1) calc(var(--space-6) * -1) 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden;background:var(--color-panel);border-bottom:1px solid var(--color-hairline)}
 .card-widget-frame{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;border:0;background:transparent;pointer-events:none}
+/* Keep the themed panel visible through the browser's blank first paint.
+ * Opacity lets lazy loading, intersection and the guest's animation frame
+ * run normally while we wait for its ready message. */
+.card-widget-frame:not(.widget-ready){opacity:0}
 /* Default tile: a monogram on a tint derived from the artifact id (--tile-hue
  * comes from the server and is always one of tile.Palette, so the same artifact
  * always wears the same face). The saturation/lightness halves are tokens, so
@@ -600,12 +603,10 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
 .relay-consent p { line-height:1.6; margin:.8rem 0; }
 .relay-dialog-actions { display:flex; justify-content:flex-end; gap:.6rem; margin-top:1.25rem; }
 .experimental-label { display:inline-flex; align-items:center; gap:.4rem; color:var(--color-accent); font:600 .7rem/1.2 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.08em; }
-.network-warnings,.connection-request-notice{padding:var(--space-3);margin:var(--space-3) 0;border:1px solid var(--color-warn-tint-border);border-radius:var(--radius-md);background:var(--color-warn-tint);color:var(--color-warn-ink);font-size:0.75rem;line-height:1.5;overflow-wrap:anywhere}
-.network-warnings strong,.connection-request-notice strong{display:flex;align-items:center;gap:var(--space-2)}
+.network-warnings{padding:var(--space-3);margin:var(--space-3) 0;border:1px solid var(--color-warn-tint-border);border-radius:var(--radius-md);background:var(--color-warn-tint);color:var(--color-warn-ink);font-size:0.75rem;line-height:1.5;overflow-wrap:anywhere}
+.network-warnings strong{display:flex;align-items:center;gap:var(--space-2)}
 .network-warnings ul{padding-left:18px;margin:var(--space-2) 0 0}
 .network-warnings li+li{margin-top:var(--space-2)}
-.connection-request-notice{border-color:var(--color-info-tint-border);background:var(--color-info-tint);color:var(--color-info-ink)}
-.connection-request-notice p{margin:var(--space-2) 0}
 .origin-row{display:flex;align-items:center;gap:var(--space-2);min-height:44px;margin:var(--space-1) 0;cursor:pointer}
 .scan-actions{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-4)}
 /* Dialog prose only: do not resize floating-header menus or code fields. */
@@ -676,7 +677,6 @@ input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
 .modal-sheet .modal-actions .btn{min-height:44px}
 .modal-footer .modal-primary{order:2}
 .modal-footer .modal-secondary{order:1}
-.modal-footer .modal-destructive{order:0;margin-right:auto}
 @media(max-width:480px){
   .modal-dialog.modal-sheet{margin:auto auto 0;width:100%;max-width:100%;max-height:calc(100dvh - 12px);border-radius:16px 16px 0 0;border-bottom:0}
   .modal-sheet>form{max-height:calc(100dvh - 12px)}
@@ -689,7 +689,6 @@ input[type=checkbox]:disabled{opacity:.55;cursor:not-allowed}
   .modal-footer .btn{width:100%;margin:0}
   .modal-footer .modal-primary{order:0}
   .modal-footer .modal-secondary{order:1}
-  .modal-footer .modal-destructive{order:2}
 }
 
 

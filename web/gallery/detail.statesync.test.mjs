@@ -102,7 +102,7 @@ async function loadDetail({ readOnly = false, stateWritable = true, shared = fal
     performance: { now: clock.now },
     ...globals
   }, HIDDEN);
-  const netDialog = permissionDialog(page, 'net-modal');
+  permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
   permissionDialog(page, 'clip-modal');
   permissionDialog(page, 'link-modal');

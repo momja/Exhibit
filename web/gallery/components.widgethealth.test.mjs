@@ -167,3 +167,26 @@ test("unloading cancels health work and remounting starts one fresh watcher", as
   page.tick(6000);
   assert.equal(card.failed(), true);
 });
+
+test("a reused frame waits for its current document to draw", async (t) => {
+  const page = loadWidgetHealth(t);
+  const card = page.addCard();
+  const ready = () => card.frame.classList.contains("widget-ready");
+  const previous = card.frame.contentWindow;
+  await page.swap([card]);
+  assert.equal(ready(), false);
+  await page.postFromFrame({ __avWidget: true, status: "ready" }, previous);
+  assert.equal(ready(), true);
+
+  await card.frame.dispatchEvent({ type: "exhibit:widget-dispose" });
+  card.frame.contentWindow = {};
+  await page.document.dispatchEvent({ type: "exhibit:widget-mounted", target: card.frame });
+  await page.postFromFrame({ __avWidget: true, status: "ready" }, previous);
+  assert.equal(ready(), false);
+  await page.postFromFrame({ __avWidget: true, status: "error" }, card.frame.contentWindow);
+  assert.equal(ready(), false);
+  assert.equal(card.failed(), true);
+  await page.postFromFrame({ __avWidget: true, status: "ready" }, card.frame.contentWindow);
+  assert.equal(ready(), true);
+  assert.equal(card.failed(), false);
+});

@@ -27,7 +27,6 @@
 	navigation:auto;
 }
 
-.theme-preview[data-gallery-theme="folio"],
 :root{
 	/* Native controls, scrollbars and form fields follow the page. It also
 	 * decides how embedded frames are composited: a frame whose own
@@ -79,16 +78,12 @@
 	--color-hover-fill:#e8dfc8;   /* pill behind a hovered icon control */
 	--color-press-fill:rgba(31,42,28,.12); /* a pressed control on a tinted chip */
 	--color-code-on-tint:#fff3;   /* inline code inside a tinted banner */
-	--color-on-accent-edge:rgba(251,247,236,.5); /* an edge drawn on an accent fill */
 	--color-tag-ring:rgba(31,42,28,.14);   /* keeps a ground-colored tag dot visible */
 
 	/* The 404 page's slate ramp. */
 	--color-slate-ink:#3a3f36;
-	--color-slate-body:#4f5548;
-	--color-slate-medium:#5c6254;
 	--color-slate-muted:#5c6254;
 	--color-slate-placeholder:#5f6556;
-	--color-slate-rule:#d6cbae;
 
 	/* feedback */
 	--color-danger:#b5331f;
@@ -157,7 +152,6 @@
 	--shadow-panel:0 8px 24px rgba(60,45,10,.14),0 1px 3px rgba(60,45,10,.10);
 	--shadow-modal:0 4px 24px rgba(40,30,5,.25);
 	--shadow-raised:0 1px 2px rgba(40,30,5,.14);
-	--shadow-sheet:0 -4px 24px rgba(40,30,5,.25); /* a bottom sheet over the page */
 	--overlay:rgba(31,42,28,.45);
 
 	/* Typefaces (Exh-wjqh), self-hosted (web/fonts) and loaded by the fontsHead partial.
@@ -235,7 +229,6 @@
  * step lighter so shadows still read. The accent turns from ink to cream, so
  * accent fills take dark text instead (--color-on-accent), as danger fills do. */
 @media (prefers-color-scheme:dark){
-	.theme-preview[data-gallery-theme="folio"],
 	:root{
 		--brand-blue:#efe8d6;
 		--brand-blue-hover:#bab29b;
@@ -272,15 +265,11 @@
 		--color-hover-fill:#2a3058;
 		--color-press-fill:rgba(239,232,214,.14);
 		--color-code-on-tint:rgba(16,20,42,.12);
-		--color-on-accent-edge:rgba(16,20,42,.35);
 		--color-tag-ring:rgba(239,232,214,.28);
 
 		--color-slate-ink:#d6cfbd;
-		--color-slate-body:#b5af9f;
-		--color-slate-medium:#a09b8d;
 		--color-slate-muted:#9a9588;
 		--color-slate-placeholder:#948f82;
-		--color-slate-rule:#343b66;
 
 		--color-danger:#f08670;
 		--color-danger-hover:#ffa592;
@@ -327,7 +316,6 @@
 		--shadow-panel:0 10px 30px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.35);
 		--shadow-modal:0 6px 28px rgba(0,0,0,.6);
 		--shadow-raised:0 1px 2px rgba(0,0,0,.5);
-		--shadow-sheet:0 -6px 28px rgba(0,0,0,.6);
 		--overlay:rgba(8,10,24,.65);
 	}
 }

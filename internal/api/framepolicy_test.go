@@ -9,14 +9,14 @@ import (
 )
 
 func TestRelayFramePolicyPinsDocumentPaths(t *testing.T) {
-	assert.Equal(t, "frame-src https://render.example/a/app-1 https://render.example/w/app-1 https://render.example/a/app-1/versions/", relayFramePolicy("https://render.example", "app-1"))
-	assert.Equal(t, "frame-src https://render.example/a/ https://render.example/w/", relayFramePolicy("https://render.example:443/", ""))
-	assert.Equal(t, "frame-src http://render.test:8091/a/app-1 http://render.test:8091/w/app-1 http://render.test:8091/a/app-1/versions/", relayFramePolicy("http://render.test:8091", "app-1"))
-	policy := relayFramePolicy("https://render.example", "id; frame-src https://attacker.example")
+	assert.Equal(t, "frame-src https://render.example/a/app-1 https://render.example/w/app-1 https://render.example/a/app-1/versions/", relayDocumentFramePolicy("https://render.example", "app-1", ""))
+	assert.Equal(t, "frame-src https://render.example/a/ https://render.example/w/", relayDocumentFramePolicy("https://render.example:443/", "", ""))
+	assert.Equal(t, "frame-src http://render.test:8091/a/app-1 http://render.test:8091/w/app-1 http://render.test:8091/a/app-1/versions/", relayDocumentFramePolicy("http://render.test:8091", "app-1", ""))
+	policy := relayDocumentFramePolicy("https://render.example", "id; frame-src https://attacker.example", "")
 	assert.NotContains(t, policy, ";")
 	assert.NotContains(t, policy, " https://attacker.example")
 	for _, invalid := range []string{"https://name:secret@render.example", "https://render.example/path", "https://render.example?key=secret", "javascript:alert(1)", "https://render.example;frame-src%20*"} {
-		assert.Equal(t, "frame-src 'none'", relayFramePolicy(invalid, "app-1"), invalid)
+		assert.Equal(t, "frame-src 'none'", relayDocumentFramePolicy(invalid, "app-1", ""), invalid)
 	}
 }
 
@@ -27,7 +27,7 @@ func TestRelayPageFramePoliciesAllowOnlyTheirArtifactDocuments(t *testing.T) {
 	for _, test := range []struct {
 		path, expected string
 	}{
-		{"/artifacts/" + id, relayFramePolicy(ro.cfg.RenderOrigin, id)},
+		{"/artifacts/" + id, relayDocumentFramePolicy(ro.cfg.RenderOrigin, id, "")},
 	} {
 		response := doJSON(t, ro, http.MethodGet, test.path, nil)
 		require.Equal(t, http.StatusOK, response.Code)

@@ -664,14 +664,6 @@ body:has(#modify-mode[data-surface="conversation"]) #modify-notice {
   align-self: flex-start;
   max-width: 100%;
 }
-.modify-transcript [data-question-card],
-.modify-transcript .question-card {
-  align-self: stretch;
-  padding: 12px;
-  border: 1px solid var(--color-accent-tint-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-subtle);
-}
 
 .modify-conversation-foot {
   flex: 0 0 auto;

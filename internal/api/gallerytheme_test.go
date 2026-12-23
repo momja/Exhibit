@@ -1,6 +1,7 @@
 package api
 
 import (
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -106,10 +107,16 @@ func galleryPalette(t *testing.T, css, look string) (map[string]string, map[stri
 	return light, dark
 }
 
-func TestGalleryThemeContrast(t *testing.T) {
+// themesCSS returns the gallery theme sheet without its comments.
+func themesCSS(t *testing.T) string {
+	t.Helper()
 	raw, err := os.ReadFile("../../web/gallery/themes.css")
 	require.NoError(t, err)
-	css := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(raw), "")
+	return regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(raw), "")
+}
+
+func TestGalleryThemeContrast(t *testing.T) {
+	css := themesCSS(t)
 	for _, choice := range themeChoices(messages.EnglishUS) {
 		light, dark := galleryPalette(t, css, choice.ID)
 		chrome := portableui.Chrome(choice.ID)
@@ -131,5 +138,68 @@ func TestGalleryThemeContrast(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// An artifact fills most of the window with the app's chrome around it, so its
+// surfaces must read as the same palette. Looks may lift them by a small step.
+func TestArtifactSurfacesMatchGallery(t *testing.T) {
+	const maxDistance = .045
+	css := themesCSS(t)
+	for _, look := range store.Looks() {
+		light, dark := galleryPalette(t, css, look)
+		rules := regexp.MustCompile(`:where\(\.exhibit-ui-v1\)\{([^{}]*)\}`).FindAllStringSubmatch(portableui.LookTokens(look), -1)
+		require.Len(t, rules, 2, "light and dark artifact palettes for %s", look)
+		for i, gallery := range []map[string]string{light, dark} {
+			artifact := map[string]string{}
+			for _, decl := range tokenDecl.FindAllStringSubmatch(rules[i][1]+";", -1) {
+				artifact[decl[1]] = decl[2]
+			}
+			for _, pair := range [][2]string{{"color-ground", "ex-surface"}, {"color-panel", "ex-surface-2"}} {
+				distance := oklabDistance(resolveToken(t, gallery, pair[0]), resolveToken(t, artifact, pair[1]))
+				assert.LessOrEqual(t, distance, maxDistance, "%s/%s: %s vs %s", look, []string{"light", "dark"}[i], pair[0], pair[1])
+			}
+		}
+	}
+}
+
+// oklabDistance measures how different two linear RGB colors look, counting hue
+// as well as lightness. Black and white are 1 apart.
+func oklabDistance(a, b [3]float64) float64 {
+	oklab := func(c [3]float64) [3]float64 {
+		l := math.Cbrt(.4122214708*c[0] + .5363325363*c[1] + .0514459929*c[2])
+		m := math.Cbrt(.2119034982*c[0] + .6806995451*c[1] + .1073969566*c[2])
+		s := math.Cbrt(.0883024619*c[0] + .2817188376*c[1] + .6299787005*c[2])
+		return [3]float64{
+			.2104542553*l + .7936177850*m - .0040720468*s,
+			1.9779984951*l - 2.4285922050*m + .4505937099*s,
+			.0259040371*l + .7827717662*m - .8086757660*s,
+		}
+	}
+	x, y := oklab(a), oklab(b)
+	return math.Hypot(math.Hypot(x[0]-y[0], x[1]-y[1]), x[2]-y[2])
+}
+
+// The picker shows both appearances at once, so it copies a few palette values.
+func TestThemePreviewsMatchPalettes(t *testing.T) {
+	raw, err := os.ReadFile("../../web/gallery/theme-picker.css")
+	require.NoError(t, err)
+	css := themesCSS(t)
+	for _, look := range store.Looks() {
+		light, dark := galleryPalette(t, css, look)
+		rule := regexp.MustCompile(`\.theme-preview\[data-gallery-theme="` + look + `"\]\{([^{}]*)\}`).FindStringSubmatch(string(raw))
+		require.NotNil(t, rule, "%s preview", look)
+		samples := map[string]string{}
+		for _, decl := range tokenDecl.FindAllStringSubmatch(rule[1]+";", -1) {
+			samples[decl[1]] = strings.TrimSpace(decl[2])
+		}
+		want := map[string]string{"--sample-paper": "--color-ground", "--sample-ink": "--color-ink", "--sample-accent": "--brand-blue", "--sample-secondary": "--color-muted"}
+		if look == store.LookNightshade {
+			want["--sample-secondary"], want["--sample-tertiary"] = "--color-label", "--color-link"
+		}
+		for sample, token := range want {
+			assert.Equal(t, "light-dark("+light[token]+","+dark[token]+")", samples[sample], "%s %s", look, sample)
+		}
+		assert.Equal(t, light["--font-display"], samples["--sample-type"], "%s type", look)
 	}
 }

@@ -213,7 +213,7 @@ func TestMCPEditAfterABrowserEditIsAConflictNotALostWrite(t *testing.T) {
 	assert.NotContains(t, out, "artifact_url")
 	assert.NotContains(t, out, "Open in Exhibit")
 	assert.Contains(t, out, "get_artifact")
-	out, isErr = h.call(t, "write_artifact", map[string]any{"body": "<html><body>clobber</body></html>"})
+	_, isErr = h.call(t, "write_artifact", map[string]any{"body": "<html><body>clobber</body></html>"})
 	require.True(t, isErr, "a full write from a stale read is refused too")
 	assert.Contains(t, h.body(t), "<p>owner</p>", "the browser's save survives")
 

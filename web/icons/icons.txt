@@ -20,7 +20,6 @@ ph-camera
 ph-caret-down
 ph-caret-right
 ph-chat-circle
-ph-chat-circle-dots
 ph-arrow-right
 ph-check
 ph-check-circle
@@ -39,7 +38,6 @@ ph-upload-simple
 ph-eye
 ph-eye-slash
 ph-floppy-disk
-ph-frame-corners
 ph-gear
 ph-globe
 ph-globe-hemisphere-west
@@ -49,14 +47,12 @@ ph-link-simple
 ph-magnifying-glass
 ph-map-pin
 ph-microphone
-ph-monitor
 ph-palette
 ph-paper-plane-right
 ph-pencil-simple
 ph-plus
 ph-prohibit
 ph-robot
-ph-scissors
 ph-share-network
 ph-shield-check
 ph-sign-in
@@ -67,7 +63,6 @@ ph-stop
 ph-squares-four
 ph-timer
 ph-trash
-ph-tray-arrow-down
 ph-tag
 ph-user-circle
 ph-user-plus
@@ -78,10 +73,7 @@ ph-warning-octagon
 ph-x
 ph-x-circle
 ph-arrow-up-right
-ph-bank
 ph-clock-clockwise
-ph-flask
-ph-github-logo
 ph-lock-key
 ph-package
 ph-plugs
@@ -108,3 +100,5 @@ ph-chats-circle
 ph-arrows-out-simple
 ph-caret-left
 ph-caret-up
+ph-sun
+ph-moon

@@ -50,13 +50,7 @@ var Instructions = InstructionsFor(agentguidance.AI{})
 // revisions its tools last read, so it serves one client: make one per
 // connection.
 func New(api API, version string) *mcp.Server {
-	return NewWithInstructions(api, version, Instructions)
-}
-
-// NewWithInstructions is New with the server instructions given, such as
-// InstructionsFor an instance that offers inference.
-func NewWithInstructions(api API, version, instructions string) *mcp.Server {
-	return newServer(api, version, instructions, "", agentguidance.AI{})
+	return newServer(api, version, Instructions, "", agentguidance.AI{})
 }
 
 func newServer(api API, version, instructions, appOrigin string, ai agentguidance.AI) *mcp.Server {

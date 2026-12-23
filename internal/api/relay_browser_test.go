@@ -132,7 +132,7 @@ addEventListener('message',event=>{
 		// The initially unbound agent page has a broad render-path header. Its
 		// first saved artifact supplies an additional exact policy, installed
 		// before the deferred frame starts loading.
-		w.Header().Set("Content-Security-Policy", relayFramePolicy(frameServer.URL, ""))
+		w.Header().Set("Content-Security-Policy", relayDocumentFramePolicy(frameServer.URL, "", ""))
 		fmt.Fprintf(w, `<!doctype html><body>
 <div id="relay-root" data-controller="relay-host" data-relay-host-artifact-id-value="app-1" data-relay-host-frame-selector-value="#artifact-frame" data-relay-host-policy-value="app-policy">
 <template data-relay-host-target="framePolicy"><meta http-equiv="Content-Security-Policy" content="%s"></template>
@@ -147,7 +147,7 @@ addEventListener('message',event=>{
  if(event.data.testLeaked)window.channelLeaked=true;
 });</script>
 <script src="/assets/gallery/api.js"></script>
-<script type="module">import {application} from '/assets/gallery/controllers.js';window.application=application;</script></body>`, relayFramePolicy(frameServer.URL, "app-1"), frameServer.URL)
+<script type="module">import {application} from '/assets/gallery/controllers.js';window.application=application;</script></body>`, relayDocumentFramePolicy(frameServer.URL, "app-1", ""), frameServer.URL)
 	})
 	appServer := httptest.NewServer(mux)
 	defer appServer.Close()
