@@ -410,7 +410,7 @@ test('a reconciled permission grant is confirmed, not sent a second time', async
   const p = await load([lostAnswer(), landedCamera]);
   await p.byId('cam-select').dispatchEvent({ type: 'change', target: { checked: true } });
   assert.notEqual(await p.context.save(), true);
-  assert.deepEqual(JSON.parse(p.api.calls[0].body), { camera_approved: true });
+  assert.deepEqual(JSON.parse(p.api.calls[0].body), { camera_approved: true, expected_source_revision: 'source-v1' });
   assert.equal(await p.context.save(), true);
   assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1,
     'the read confirmed the grant, so no second PATCH can restore a later revocation');
@@ -463,6 +463,41 @@ test('a glance success naming no revision is unsettled, not adopted from the buf
   assert.equal(await p.context.save(), true);
   assert.deepEqual(p.api.calls.map(call => call.method), ['PUT', 'GET'], 'the read, not a resend, confirms it');
   assert.equal(p.byId('widget-src').dataset.revision, 'widget-v2');
+});
+
+test('a permission-only save carries the source revision and a mismatch saves nothing', async () => {
+  const p = await load([conflict]);
+  await p.byId('cam-select').dispatchEvent({ type: 'change', target: { checked: true } });
+  const outcome = await p.context.save();
+  assert.deepEqual(JSON.parse(p.api.calls[0].body), { camera_approved: true, expected_source_revision: 'source-v1' },
+    'widening permissions is fenced by the reviewed source revision');
+  assert.match(outcome.message, /The source changed elsewhere\. Copy your edits, then reload\./);
+  assert.equal(outcome.area, 'source-panel');
+  assert.equal(p.context.artifactDraft().cameraApproved, true, 'the draft grant stays on screen');
+  assert.equal(p.context.artifactDirty(), true, 'nothing was saved');
+});
+
+test('a title-only save sends no source revision', async () => {
+  const p = await load([sourceSaved]);
+  p.byId('title').value = 'Edited title';
+  assert.equal(await p.context.save(), true);
+  assert.deepEqual(Object.keys(JSON.parse(p.api.calls[0].body)), ['title']);
+});
+
+test('a permission answer naming no artifact is unreadable, then decided by the next read', async () => {
+  const landedCamera = artifactGet('<p>my source</p>');
+  const origJson = landedCamera.json;
+  landedCamera.json = async () => ({ ...(await origJson()), camera_approved: true });
+  const p = await load([{ ok: true, status: 200, json: async () => ({}) }, landedCamera]);
+  await p.byId('cam-select').dispatchEvent({ type: 'change', target: { checked: true } });
+  const first = await p.context.save();
+  assert.notEqual(first, true, 'a 200 naming no artifact confirms nothing');
+  assert.match(first.message, /Couldn't reach Exhibit to save permissions/);
+  assert.equal(JSON.parse(p.api.calls[0].body).expected_source_revision, 'source-v1');
+  assert.equal(p.context.artifactDirty(), true);
+  assert.equal(await p.context.save(), true, 'the read confirms the landed grant though the source revision moved');
+  assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1, 'no second PATCH is sent');
+  assert.equal(p.context.artifactDirty(), false);
 });
 
 test('a lost glance write the server never received saves again against the read revision', async () => {

@@ -546,7 +546,7 @@ async function save(origin) {
   const changes = artifactChanges(submitted, base);
   const payload = {};
   for (const { field, value } of changes) payload[field.wire] = value;
-  if (changes.some(c => c.field.key === 'body'))
+  if (changes.some(c => c.field.key === 'body' || c.field.area === 'security-panel'))
     payload.expected_source_revision = document.getElementById('body').dataset.revision;
   const recordUnsettled = () => {
     for (const { field, value } of changes) artifactWrites.record(field.key, base[field.key], value);
@@ -570,10 +570,11 @@ async function save(origin) {
     recordUnsettled();
     return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
-// An ok status naming no source revision is unreadable:
-// unsettled, decided by the next read.
+// An ok status naming no artifact (or, for a source save, no
+// source revision) is unreadable: unsettled, decided by the next read.
   const classified = await readMutationResponse(resp, data =>
-    !('body' in payload) || (data && typeof data === 'object' && data.artifact && typeof data.artifact.source_revision === 'string'));
+    data && typeof data === 'object' && data.artifact && typeof data.artifact === 'object' &&
+    (!('body' in payload) || typeof data.artifact.source_revision === 'string'));
   const area = 'network_allowlist' in payload ? 'security-panel' : (submittedAreas[0] || 'source-panel');
   if (classified.kind === 'unreadable') {
     recordUnsettled();

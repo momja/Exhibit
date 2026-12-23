@@ -70,8 +70,10 @@ test("cancelling leaves the allowlist on and sends nothing", async () => {
   assert.deepEqual(page.api.calls, []);
 });
 
+const savedArtifact = (fields = {}) => ({ ok: true, status: 200, json: async () => ({ artifact: fields }) });
+
 test("confirming marks the draft and Save ships network_unrestricted", async () => {
-  const page = await loadEdit();
+  const page = await loadEdit({ responses: [savedArtifact({ network_unrestricted: true })] });
   await page.choose("true");
   await page.byId("network-unrestricted-confirm").dispatchEvent({ type: "click" });
 
@@ -91,7 +93,7 @@ test("confirming marks the draft and Save ships network_unrestricted", async () 
 });
 
 test("turning approval back on needs no confirmation", async () => {
-  const page = await loadEdit({ networkUnrestricted: true });
+  const page = await loadEdit({ networkUnrestricted: true, responses: [savedArtifact({ network_unrestricted: false })] });
   assert.equal(page.byId("net-mode-select").value, "true");
   assert.equal(page.byId("origin-decisions").hidden, true);
   await page.choose("false");
@@ -103,7 +105,7 @@ test("turning approval back on needs no confirmation", async () => {
 });
 
 test("an untouched switch is not sent", async () => {
-  const page = await loadEdit({ networkUnrestricted: true });
+  const page = await loadEdit({ networkUnrestricted: true, responses: [savedArtifact({})] });
   page.byId("title").value = "Renamed";
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal("network_unrestricted" in patches(page.api)[0], false);
@@ -154,7 +156,7 @@ test("the Agents row is sent again after a save whose answer was lost, and shows
   // The deciding read is the flat metadata GET, not the PATCH shape.
   const reads = (agentStatePrivate) => ({ ok: true, status: 200,
     json: async () => ({ title: "A tool", agent_state_private: agentStatePrivate }) });
-  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, reads(true), holds(false)] });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, reads(true), holds(false), holds(false)] });
   const select = page.byId("agent-state-select");
 
   select.value = "false";
@@ -196,8 +198,8 @@ test("a choice made while a save is on its way stands, even one that ends where 
   assert.equal(patches(page.api)[1].agent_state_private, true);
 });
 
-test("a save whose answer cannot be read leaves a touched Agents row to be saved", async () => {
-  const unreadable = { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } };
+test("a save whose answer does not confirm the Agents row leaves it touched to be saved", async () => {
+  const unreadable = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool" } }) };
   const held = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool", agent_state_private: false } }) };
   const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, held] });
   page.byId("body").dataset.revision = "rev-1";
@@ -211,7 +213,7 @@ test("a save whose answer cannot be read leaves a touched Agents row to be saved
   assert.equal(page.byId("body").dataset.revision, "rev-1", "an answer naming no revision keeps the last one known");
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal(patches(page.api)[1].agent_state_private, false, "so the next save sends it again");
-  assert.equal("expected_source_revision" in patches(page.api)[1], false,
-    "the unchanged source is not sent either (round 9: only changed fields ship)");
+  assert.equal(patches(page.api)[1].expected_source_revision, "rev-1",
+    "a permissions save is fenced by the reviewed source revision, though the source itself is unchanged");
   assert.equal(page.context.artifactDirty(), false);
 });

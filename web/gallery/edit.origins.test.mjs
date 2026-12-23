@@ -142,7 +142,9 @@ test('a save refreshes untouched grants without losing later local choices', asy
 
 for (const [selectID, field] of approvals) {
   test(`Save persists an explicit ${field} revocation after toggling back`, async () => {
-    const page = await loadEdit({blocked: []});
+    const page = await loadEdit({blocked: [], responses: [
+      {ok: true, json: async () => ({artifact: {[field]: false}})}
+    ]});
     for (const value of [true, false]) {
       await page.byId(selectID).dispatchEvent({type: 'change', target: {checked: value}});
     }
@@ -302,7 +304,7 @@ test('reversing an unsaved Allow restores the existing block decision', async ()
 
 test('an unchanged source save retains the known network footprint', async () => {
   const page = await loadEdit({blocked: [], allowlist: [BLOCKED], footprint: [BLOCKED], responses: [
-    {ok: true, json: async () => ({network_footprint: [], footprint_changed: false})}
+    {ok: true, json: async () => ({artifact: {network_allowlist: []}, network_footprint: [], footprint_changed: false})}
   ]});
   await page.clickRow('remove', BLOCKED);
   assert.equal(await page.context.saveEditorChanges(), true);
