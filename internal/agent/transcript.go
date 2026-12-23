@@ -266,6 +266,10 @@ func toolLabel(name string, args map[string]any) string {
 		return messages.Text(loc, "server.agent.tool.readingWidget")
 	case "list_actions":
 		return messages.Text(loc, "server.agent.tool.readingActions")
+	case "get_permissions":
+		return messages.Text(loc, "server.agent.tool.checkingPermissions")
+	case "request_permission":
+		return messages.Text(loc, "server.agent.tool.requestingPermission")
 	case "call_action":
 		if action := str("name", ""); action != "" {
 			return messages.Text(loc, "server.agent.tool.runningAction", "name", action)

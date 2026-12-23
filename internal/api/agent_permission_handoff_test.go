@@ -1,0 +1,153 @@
+package api
+
+import (
+	"html"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/require"
+)
+
+// A settings handoff has no Allow button, no review revision and no effect
+// even if the page POSTs the allow action directly. Verify the destination
+// is an actual, owner-scoped page and that its private contents stay there.
+func (turn permissionTurn) handoff(t *testing.T, destination, control string) {
+	t.Helper()
+	body := turn.card(t)
+	require.NotContains(t, body, `value="allow"`)
+	require.Contains(t, body, `value="continue"`)
+	require.Contains(t, body, `data-review=""`)
+	if destination != "" {
+		href := regexp.MustCompile(`href="([^"]+)" target="_blank" rel="noopener noreferrer"`).FindStringSubmatch(body)
+		require.Len(t, href, 2, body)
+		require.Equal(t, destination, html.UnescapeString(href[1]))
+		path, _, _ := strings.Cut(destination, "#")
+		page := doJSON(t, turn.router, http.MethodGet, path, nil)
+		require.Equal(t, http.StatusOK, page.Code, path)
+		require.Contains(t, page.Body.String(), control)
+	} else {
+		require.Contains(t, body, control)
+	}
+	bad := turn.decision(t, "allow")
+	bad["review"] = "not-a-decision"
+	w := doJSON(t, turn.router, http.MethodPost, turn.path, bad)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "permission_changed")
+	w = doJSON(t, turn.router, http.MethodPost, turn.path, turn.decision(t, "continue"))
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	turn.settle(t)
+	require.NotContains(t, turn.card(t), "Allowed")
+}
+
+func TestPiPermissionOwnerHandoffs(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	ctx := t.Context()
+	account := enablePickerAccount(t, ro)
+	ro.cfg.Relay.SchedulesEnabled = true
+	id := hostedTracker(t, ro)
+	session := startSessionFor(t, ro, id)
+	s := ro.cfg.Agent.Get(defaultOwnerID, session)
+	assess := func() *permissionAssessment {
+		p, err := ro.assessPermissions(ctx, s, "", "")
+		require.NoError(t, err)
+		return p
+	}
+	p := assess()
+	require.ElementsMatch(t, []string{"connections", "schedules", "sharing", "actions"}, p.Reviews)
+	require.Equal(t, "none", p.ActionPolicy)
+	require.Equal(t, "review", p.ModifyActions)
+	require.Equal(t, "unavailable", p.StateWrite)
+	requestPermission(t, h, id, session, "Review my recipe accounts.").handoff(t,
+		"/connections?artifact="+id, "Reading list")
+	requestPermission(t, h, id, session, "Keep my recipe list up to date.").handoff(t,
+		"/connections?advanced=1&artifact="+id+"#schedule-url", `id="schedule-url"`)
+	requestPermission(t, h, id, session, "Review sharing for my recipes.").handoff(t,
+		"", `data-action="agent-permission#share"`)
+	requestPermission(t, h, id, session, "Review how I can log runs.").handoff(t,
+		"/artifacts/"+id+"/edit#actions-panel", `name="modify"`)
+	result := strings.Join(h.llm.messagesInRole("tool"), "\n")
+	require.Contains(t, result, "continuing does not grant permission")
+	for _, forbidden := range []string{"Exhibit confirmed this permission", "private-picker-secret", account.ID, "Reading list", "/connections?artifact=", "#schedule-url"} {
+		require.NotContains(t, result, forbidden)
+	}
+	p = assess()
+	require.False(t, p.PublicLink || p.NamedShares || p.SharedData || p.ConnectionsLinked || p.ScheduledRefresh)
+	require.False(t, p.Permissions["relay"].Approved)
+	require.Equal(t, "none", p.ActionPolicy)
+	// Only approving this exact version in the owner's App actions
+	// settings allows Modify to use the agent-facing actions.
+	approveTracker(t, ro, id)
+	p = assess()
+	require.Equal(t, "approved", p.ActionPolicy)
+	require.Equal(t, "approved", p.ModifyActions)
+	require.Equal(t, "actions", p.StateWrite)
+	_, err := s.SetStatePrivate(ctx, true)
+	require.NoError(t, err)
+	p = assess()
+	require.Equal(t, "private", p.ModifyActions)
+	require.Equal(t, "private", p.ActionPolicy)
+	require.NotContains(t, p.Reviews, "actions")
+	_, err = s.SetStatePrivate(ctx, false)
+	require.NoError(t, err)
+	w := doJSON(t, ro, http.MethodPatch, "/api/artifacts/"+id, map[string]any{
+		"expected_source_revision": p.SourceRevision, "body": runTrackerSource(t) + "<!--New version-->",
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	p = assess()
+	require.Equal(t, "stale", p.ActionPolicy)
+	require.Equal(t, "review", p.ModifyActions)
+	require.Equal(t, "unavailable", p.StateWrite)
+	policy, err := ro.stateStore.GetActionPolicy(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	w = doJSON(t, ro, http.MethodPut, "/api/artifacts/"+id+"/actions/approval", map[string]any{
+		"source_revision": p.SourceRevision, "approval": policy.Approval, "suspend": true,
+	})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	require.Equal(t, "paused", assess().ActionPolicy)
+}
+
+func TestPiPermissionKeepsExistingReviewAndDenial(t *testing.T) {
+	h := newPiHarness(t)
+	ro := h.router
+	withPlatformInference(t, ro)
+	ctx := t.Context()
+	const site = "https://recipes.example.com"
+	id := createArtifact(t, ro, map[string]any{"title": "Recipe book", "body": "<h1>Recipes</h1>"})
+	a, err := ro.cfg.Store.GetArtifact(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	save := func(sites ...string) *accessReview {
+		_, err := ro.cfg.Store.CommitVersion(ctx, defaultOwnerID, id, store.VersionChange{
+			CheckOnly: true, ExpectedSourceRevision: &a.SourceRevision,
+			Setup: &store.ArtifactSetup{Agent: "Library builder", AI: &store.SetupAI{Reason: "Summarize."}, Sites: sites},
+		})
+		require.NoError(t, err)
+		return ownerReview(t, ro, id)
+	}
+	review := save(site)
+	session := startSessionFor(t, ro, id)
+	s := ro.cfg.Agent.Get(defaultOwnerID, session)
+	v, err := ro.assessPermissions(ctx, s, site, "")
+	require.NoError(t, err)
+	require.Equal(t, "review", v.Permissions["site"].Status)
+	require.Equal(t, "review", v.Permissions["ai"].Status)
+	handoff := "/artifacts/" + id + "?review_access=" + review.Setup.ID
+	requestPermission(t, h, id, session, "Look up recipes by ingredient.").handoff(t, handoff, site)
+	w := submitReview(t, ro, ownerReview(t, ro, id), "site:"+site, "decline")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	w = submitReview(t, ro, ownerReview(t, ro, id), "", "defer")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	save("https://another.example")
+	v, err = ro.assessPermissions(ctx, s, site, "")
+	require.NoError(t, err)
+	require.Equal(t, "denied", v.Permissions["site"].Status)
+	require.Equal(t, "deferred", v.Permissions["ai"].Status)
+	require.False(t, v.Permissions["site"].Approved)
+	require.False(t, v.Permissions["ai"].Approved)
+	rows, err := ro.cfg.Store.PermissionSites(ctx, defaultOwnerID, id, 0)
+	require.NoError(t, err)
+	require.Equal(t, []store.PermissionSite{{Origin: "https://another.example"}}, rows)
+}

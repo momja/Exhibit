@@ -581,6 +581,9 @@ type ArtifactStore interface {
 	PutArtifact(ctx context.Context, a *Artifact) error
 	GetArtifactSetup(ctx context.Context, ownerID int64, artifactID string) (*ArtifactSetup, error)
 	ApplyArtifactSetup(ctx context.Context, ownerID int64, artifactID, setupID string, choice SetupChoice) error
+	ArtifactPermissions(ctx context.Context, ownerID int64, artifactID, site, reviewKind string) (*PermissionState, error)
+	PermissionSites(ctx context.Context, ownerID int64, artifactID string, offset int) ([]PermissionSite, error)
+	ApprovePermission(ctx context.Context, ownerID int64, artifactID, kind, site, expected string) error
 	RuntimePromptRevision(ctx context.Context, viewer int64, artifactID, kind string) (string, error)
 	ApproveRuntimePrompt(ctx context.Context, viewer int64, artifactID, kind, expected, expectedDeclaration string) error
 	DuplicateArtifact(ctx context.Context, ownerID int64, sourceID string, duplicate ArtifactDuplicate) (bool, error)

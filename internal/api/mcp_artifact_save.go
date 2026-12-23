@@ -3,31 +3,48 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/mcpapi"
 	"github.com/momja/Exhibit/internal/portableui"
 	"github.com/momja/Exhibit/internal/store"
 )
 
-// Library credentials can write source and propose setup. Whitelist the
-// envelope before decoding it into the ordinary handlers' (wider) types.
-// Presence of a permission field is enough, even when false, empty or null.
+// Agents can write source, and library credentials can also propose setup.
+// Authorize fields independently of the tools the model happened to see.
 func (ro *Router) decodeArtifactSave(w http.ResponseWriter, r *http.Request, dst any) (*store.ArtifactSetup, bool) {
 	grant := agentGrantFromCtx(r.Context())
-	if grant == nil || !grant.Scope().Library {
+	if grant == nil {
 		return nil, decodeJSON(w, r, dst)
+	}
+	scope := grant.Scope()
+	if updates, patch := dst.(*map[string]any); patch && !scope.Library {
+		// PATCH already decodes to an exact-key map. Don't buffer and decode
+		// a potentially large source a second time just to inspect its keys.
+		if !decodeStrictJSON(w, r, dst) {
+			return nil, false
+		}
+		// Theme jobs have a narrower, edits-only check in updateArtifact.
+		if scope.Document == "" {
+			for key := range *updates {
+				switch key {
+				case "title", "body", "edits", "expected_source_revision":
+				default:
+					writeError(w, http.StatusBadRequest, "A session can only edit source and title. Only the owner can change permissions.")
+					return nil, false
+				}
+			}
+		}
+		return nil, true
 	}
 	data, ok := readRequestBody(w, r)
 	if !ok {
@@ -37,6 +54,19 @@ func (ro *Router) decodeArtifactSave(w http.ResponseWriter, r *http.Request, dst
 	if !utf8.Valid(data) || json.Unmarshal(data, &fields) != nil {
 		writeError(w, http.StatusBadRequest, "Supply one JSON object with no repeated fields.")
 		return nil, false
+	}
+	if !scope.Library {
+		// Older Pi extensions explicitly sent [] on create. Never accept
+		// a populated list, alternate spelling or duplicate field.
+		raw, supplied := fields["network_allowlist"]
+		var empty []string
+		if !fields.only("title", "body", "network_allowlist") ||
+			(supplied && (json.Unmarshal(raw, &empty) != nil || empty == nil || len(empty) != 0)) ||
+			json.Unmarshal(data, dst) != nil {
+			writeError(w, http.StatusBadRequest, "Create an artifact with only title and body. Only the owner can change permissions.")
+			return nil, false
+		}
+		return nil, true
 	}
 	allowed := []string{"title", "tier", "body", "setup"}
 	if r.Method == http.MethodPost {
@@ -104,25 +134,6 @@ func (fields setupObject) only(names ...string) bool {
 	return true
 }
 
-// Reasons are short feature descriptions rendered as text. Refuse links,
-// markup, control characters and common ways to paste an actual credential.
-var setupUnsafeReason = regexp.MustCompile(`(?i)(://|www\.|\b(?:data|mailto|javascript):|[<>]|\b[a-z0-9.-]+\.[a-z]{2,}/|\bbearer\s+\S+|\b(?:password|api[ _-]?key|(?:access[ _-]?)?token|secret|authorization)\s*[:=]|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]+)`)
-
-// "Basic meeting details" is an ordinary explanation. A Basic credential
-// instead encodes a username and password, separated by a colon.
-func hasBasicCredential(reason string) bool {
-	words := strings.Fields(reason)
-	for i := 1; i < len(words); i++ {
-		if strings.EqualFold(words[i-1], "basic") {
-			value, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(words[i], "="))
-			if err == nil && bytes.ContainsRune(value, ':') {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (fields setupObject) explanation() (store.SetupAI, error) {
 	var item store.SetupAI
 	if raw, ok := fields["optional"]; ok && (string(raw) == "null" || json.Unmarshal(raw, &item.Optional) != nil) {
@@ -131,9 +142,7 @@ func (fields setupObject) explanation() (store.SetupAI, error) {
 	if json.Unmarshal(fields["reason"], &item.Reason) == nil {
 		item.Reason = strings.TrimSpace(item.Reason)
 	}
-	if item.Reason == "" || utf8.RuneCountInString(item.Reason) > store.MaxConnectionReasonRunes ||
-		strings.ContainsFunc(item.Reason, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) ||
-		setupUnsafeReason.MatchString(item.Reason) || hasBasicCredential(item.Reason) {
+	if !agent.ValidAccessReason(item.Reason, store.MaxConnectionReasonRunes) {
 		return item, fmt.Errorf("each setup reason must be plain text of 1 to %d characters without links, markup or credentials", store.MaxConnectionReasonRunes)
 	}
 	return item, nil

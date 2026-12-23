@@ -16,6 +16,7 @@ type agentInteractionData struct {
 	agent.Interaction
 	SessionID string
 	Proposal  *connectors.APIProposal
+	Card      *permissionCard
 }
 
 // Both routes use the owner-scoped session lookup. In particular, the
@@ -31,6 +32,17 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := agentInteractionData{Interaction: interaction, SessionID: s.ID}
+	if interaction.Kind == agent.InteractionPermission {
+		if !ro.permissionOwner(w, r) {
+			return
+		}
+		card, err := ro.permissionCard(r.Context(), s, interaction)
+		if err != nil {
+			writeArtifactError(w, r, "read permission request", err)
+			return
+		}
+		data.Card = card
+	}
 	if interaction.Kind == agent.InteractionAPIConnector {
 		if ro.connectionRequestStore(w, r) == nil {
 			return
@@ -105,6 +117,8 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 		ro.agentQuestionInteractionAction(w, r, s, interaction)
 	case agent.InteractionAPIConnector:
 		ro.agentAPIConnectorAction(w, r, s, interaction)
+	case agent.InteractionPermission:
+		ro.agentPermissionAction(w, r, s, interaction)
 	default:
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentquestions.unsupportedInteractionAction"))
 	}

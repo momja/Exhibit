@@ -539,6 +539,14 @@
     "message": "Changed the artifact’s saved data.",
     "description": "Modify mode (the agent conversation on a tool's page). Notice after the agent changed the tool's saved data."
   },
+  "modify.conversation.checkingPermissions": {
+    "message": "Checking permissions",
+    "description": "Status while the Modify agent checks this artifact’s current permissions."
+  },
+  "modify.conversation.requestingPermission": {
+    "message": "Requesting permission",
+    "description": "Status while the Modify agent asks the owner to review a permission."
+  },
   "modify.conversation.checkingConnections": {
     "message": "Checking connected accounts",
     "description": "Status line in the agent conversation while the agent uses a tool. The agent is looking at which accounts on other services are connected."

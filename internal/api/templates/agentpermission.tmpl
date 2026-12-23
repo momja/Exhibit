@@ -1,0 +1,61 @@
+{{define "agentPermissionBody"}}
+  {{if .Pending}}
+  <form class="request-list" data-controller="agent-permission" data-review="{{.Card.Review}}" data-permission="{{.Card.Kind}}">
+    <div class="question-heading">{{msg "templates.agentPermission.label"}} <span class="question-progress">{{msg "templates.agentPermission.version" "version" (number .Card.Version)}}</span></div>
+    <div class="access-request text-action-row">
+      {{with .Card}}
+      <div class="request-copy">
+        {{template "accessRequestIcon" .}}
+        <div>
+          <h3>{{template "accessRequestName" .}}</h3>
+          {{if $.DeliveryPending}}<p>{{msg "templates.agentPermission.saved"}}</p>
+          {{else if eq .Status "ask"}}
+            {{template "requestDetails" .}}
+            {{if eq .Kind "site"}}<p>{{msg "templates.agentPermission.site"}}</p>
+            {{else if eq .Kind "relay"}}<p>{{msg "templates.agentPermission.relay"}}</p>
+            {{else if eq .Kind "ai"}}<p>{{msg "templates.inference.revokeOwner"}}</p>{{end}}
+            {{if and .AnySite (eq .Kind "site" "relay")}}<p>{{msg "templates.accessReview.anySite"}}</p>{{end}}
+            {{if and .Shared (ne .Kind "ai") (ne .Kind "relay")}}<p>{{msg "templates.agentPermission.shared"}}</p>{{end}}
+            {{if .SharedData}}<p>{{msg "templates.accessReview.sharedData"}}</p>{{end}}
+            {{template "agentSuggestion" .Reason}}
+          {{else if eq .Status "review"}}
+            <p>{{msg "templates.agentPermission.review"}}</p>
+            {{template "agentSuggestion" .Reason}}
+          {{else if eq .Status "approved"}}<p>{{msg "templates.agentPermission.alreadyAllowed"}}</p>
+          {{else}}<p>{{msg "templates.agentPermission.changed"}}</p>{{end}}
+        </div>
+      </div>
+      <div class="request-actions">
+        {{if $.DeliveryPending}}
+          <button type="button" class="btn btn-sec" data-action="agent-permission#reply" value="reconcile">{{msg "templates.common.continue"}}</button>
+        {{else if eq .Status "ask"}}
+          <button type="button" class="btn btn-sec" data-action="agent-permission#reply" value="allow">{{msg "templates.common.allow"}}</button>
+          <button type="button" class="connect-text" data-action="agent-permission#reply" value="decline">{{msg "templates.common.decline"}}</button>
+        {{else}}
+          {{if eq .Status "review"}}
+            {{if eq .Kind "sharing"}}<button type="button" class="btn btn-sec" data-action="agent-permission#share">{{msg "templates.common.share"}}</button>
+            {{else}}<a class="btn btn-sec" href="{{.ReviewURL}}" target="_blank" rel="noopener noreferrer">{{msg "templates.accessReview.heading"}} <i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>{{end}}
+          {{end}}
+          <button type="button" class="connect-text" data-action="agent-permission#reply" value="continue">{{msg "templates.common.continue"}}</button>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+    <p class="interaction-status question-status" role="status" aria-live="polite"></p>
+  </form>
+  {{else}}
+  <div class="request-copy" data-permission="{{.Card.Kind}}">
+    {{template "accessRequestIcon" .Card}}
+    <div>
+      <h3>{{template "accessRequestName" .Card}}</h3>
+      <p class="interaction-status" role="status">
+        {{if and .DecisionCommitted (eq .State "completed")}}<span class="request-saved"><i class="ph ph-check-circle" aria-hidden="true"></i>{{msg "templates.accessReview.saved"}}</span>
+        {{else if .DecisionCommitted}}{{msg "templates.agentPermission.withdrawn"}}
+        {{else if eq .State "cancelled"}}{{msg "templates.agentPermission.declined"}}
+        {{else if eq .State "completed"}}{{msg "templates.agentPermission.continued"}}
+        {{else}}{{msg "templates.agentPermission.cancelled"}}{{end}}
+      </p>
+    </div>
+  </div>
+  {{end}}
+{{end}}

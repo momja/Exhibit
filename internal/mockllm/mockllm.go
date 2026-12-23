@@ -221,6 +221,16 @@ func decide(messages []chatMessage) turnPlan {
 		name := toolNameFor(messages, last.ToolCallID)
 		result, _ := textOf(last.Content)
 		switch name {
+		case "get_permissions":
+			if request := permissionDemo(lastUserText); request != nil {
+				return turnPlan{kind: "tool", toolName: "request_permission", toolArgs: request}
+			}
+			return turnPlan{kind: "text", text: "I checked this artifact’s permissions."}
+		case "request_permission":
+			if strings.Contains(result, "Exhibit confirmed this permission") {
+				return turnPlan{kind: "text", text: "Permission saved. You can change it in the artifact’s settings."}
+			}
+			return turnPlan{kind: "text", text: "I’ll leave that feature off."}
 		case "propose_api_connector":
 			return turnPlan{kind: "text", text: "Connection decision received. The app stays disconnected until artifact access is approved."}
 		case "ask_user":
@@ -344,6 +354,13 @@ func describeDiagnostics(result string) string {
 // Explicit triggers keep question demos and integration tests deterministic,
 // whether source preparation precedes the first model request or not.
 func questionPlan(userText string) (turnPlan, bool) {
+	if req := permissionDemo(userText); req != nil || strings.TrimSpace(userText) == "Check artifact permissions" {
+		query := map[string]any{}
+		if req["origin"] != nil {
+			query["origin"] = req["origin"]
+		}
+		return turnPlan{kind: "tool", toolName: "get_permissions", toolArgs: query}, true
+	}
 	if strings.Contains(userText, "mock-propose-api-connector") {
 		return turnPlan{kind: "tool", toolName: "propose_api_connector", toolArgs: map[string]any{"name": "Weather API", "origin": "https://api.weather.example.com", "auth": "api-key", "header": "X-API-Key", "reason": "Show the weather for your chosen city."}}, true
 	}

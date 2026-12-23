@@ -93,7 +93,7 @@
 #modify-conversation :is(.modify-message-assistant,#history .msg.assistant) a{color:var(--color-link);text-decoration:underline;text-underline-offset:2px}
 #modify-conversation :is(.modify-message-assistant,#history .msg.assistant) hr{border:0;border-top:1px solid var(--color-border)}
 
-/* Interactions (questions, API connector approvals) are siblings of the
+/* Interactions (questions, permissions and API connector approvals) are siblings of the
  * bubbles: agent-interactions.js mounts the server-rendered agentInteraction
  * partial, and the agent-questions controller keeps only the drafts. They need
  * their own quiet frame here; the semantics are the shared ones. */
@@ -108,6 +108,8 @@
 }
 #modify-conversation .question-heading{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);font-weight:600}
 #modify-conversation .question-progress{color:var(--color-muted);font-size:var(--text-helper);font-weight:400;white-space:nowrap}
+#modify-conversation [data-interaction-kind="permission"] .question-heading{flex-wrap:wrap;gap:var(--space-1) var(--space-3);margin-bottom:var(--space-3)}
+#modify-conversation [data-interaction-kind="permission"] .access-request{padding-bottom:0}
 #modify-conversation :is(.question-help,.question-instruction){color:var(--color-muted);font-size:var(--text-helper);margin:var(--space-2) 0 var(--space-6)}
 #modify-conversation .question-instruction{margin:0 0 var(--space-3)}
 #modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-7)}

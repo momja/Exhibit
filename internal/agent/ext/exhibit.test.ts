@@ -72,6 +72,34 @@ describe("live preview diagnostics", () => {
 	});
 });
 
+it("only an existing browser Modify session has the preview and permission tools", async () => {
+	const check = (mod, present) => {
+		const pi = makePi();
+		mod.default(pi);
+		for (const name of ["get_diagnostics", "get_permissions", "request_permission"]) {
+			assert.equal(pi.tools.has(name), present, name);
+		}
+	};
+	try {
+		delete process.env.EXHIBIT_MODIFY;
+		check(exhibitMod, false);
+		process.env.EXHIBIT_MODIFY = "1";
+		check(exhibitMod, true);
+		for (const mode of ["EXHIBIT_THEME_UPDATE", "EXHIBIT_WIDGET_ONLY"]) {
+			process.env[mode] = "1";
+			check(exhibitMod, false);
+			delete process.env[mode];
+		}
+		delete process.env.EXHIBIT_ARTIFACT_ID;
+		check(await import("./exhibit.ts?permission-unbound=1"), false);
+	} finally {
+		delete process.env.EXHIBIT_MODIFY;
+		delete process.env.EXHIBIT_THEME_UPDATE;
+		delete process.env.EXHIBIT_WIDGET_ONLY;
+		process.env.EXHIBIT_ARTIFACT_ID = "artifact-1";
+	}
+});
+
 describe("versioned source reuse", () => {
 	it("preserves the advanced widget cache when compaction reprojects source", async () => {
 		const pi = makePi();

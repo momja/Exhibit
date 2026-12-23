@@ -68,6 +68,9 @@ application.register('agent-settings', AgentSettingsController);
 import AgentQuestionsController from './agent-questions-controller.js';
 application.register('agent-questions', AgentQuestionsController);
 
+import AgentPermissionController from './agent-permission-controller.js';
+application.register('agent-permission', AgentPermissionController);
+
 import AgentAPIConnectorController from './agent-api-connector-controller.js';
 application.register('agent-api-connector', AgentAPIConnectorController);
 

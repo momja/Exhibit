@@ -39,6 +39,15 @@ domain result can use cancelled UI state while leaving protocol `cancelled=false
 so Pi receives the explicit safe status. It must reject a pending domain result.
 The foundation does not define this constructor or implement a connector kind.
 
+The [Modify permission adapter](agent-permissions.md) holds a typed
+suggestion on the live interaction. It never serializes that structure into
+the event stream. The owner card resolves its labels, status, warnings and
+navigation from trusted server data. `PermissionDeclined` and
+`PermissionReviewed` report outcomes without changing access. Only
+`PermissionSaved` marks a committed decision. If delivery fails, explicit
+redelivery reads current consent and can return `withdrawn`. It cannot
+repeat the grant.
+
 ## Effect-free questions
 
 `RespondQuestions` validates the submitted `QuestionAction` and prepares a safe

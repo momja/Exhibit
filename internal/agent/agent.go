@@ -43,7 +43,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/clock.ts ext/prompts/*.tmpl
+//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -170,7 +170,7 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 		return nil, fmt.Errorf("materialize exhibit extension: %w", err)
 	}
 	// Relative imports must sit beside the extension for Pi's loader.
-	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "clock.ts"} {
+	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "clock.ts"} {
 		source, err := extFS.ReadFile("ext/" + name)
 		if err != nil {
 			return nil, err
@@ -1321,10 +1321,15 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		s.mu.Unlock()
 		return ErrInteractionStopping
 	}
-	connectorPending := false
+	connectorPending, permissionPending := false, false
 	for _, interaction := range s.interactions {
-		if interaction.Kind == InteractionAPIConnector && interaction.Pending() {
-			connectorPending = true
+		if interaction.Pending() {
+			switch interaction.Kind {
+			case InteractionAPIConnector:
+				connectorPending = true
+			case InteractionPermission:
+				permissionPending = true
+			}
 		}
 	}
 	epoch := s.interactionEpoch
@@ -1332,6 +1337,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	if waiting {
 		if connectorPending {
 			return fmt.Errorf("%w: review the private connection card to continue, or stop this request; never send a key in chat", ErrConnectorPending)
+		}
+		if permissionPending {
+			return ErrPermissionPending
 		}
 		return ErrQuestionPending
 	}
@@ -1658,7 +1666,7 @@ func (s *Session) handleLine(line []byte) {
 		s.handleGuardSignal(verb, detail)
 		return
 	}
-	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line)) {
+	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line)) {
 		return
 	}
 

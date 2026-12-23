@@ -978,6 +978,26 @@ function triggerDownload(dl) {
   setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
 }
 
+// A Modify decision can arrive after another tab changed access. Read the
+// owner's current flags before the next bridge call. A chat event or a frame
+// message alone can never enable a browser operation.
+document.addEventListener('exhibit:permission-saved', async event => {
+  const permission = event.detail.permission;
+  document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
+  if (permission === 'ai') return;
+  if (permission === 'site' || permission === 'relay') return reloadArtifact();
+  const frame = liveArtifactFrame();
+  const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID), { cache: 'no-store' }).catch(() => null);
+  const current = response?.ok && await response.json().catch(() => null);
+  if (!current || !frame?.isConnected || frame.dataset.sourceRevision !== current.source_revision) return;
+  downloadsApproved = current.downloads_approved === true;
+  clipboardApproved = current.clipboard_approved === true;
+  linksApproved = current.links_approved === true;
+  cameraApproved = current.camera_approved === true;
+  microphoneApproved = current.microphone_approved === true;
+  geolocationApproved = current.geolocation_approved === true;
+});
+
 // Shared capability-bridge approval: persists a first-use grant server-side
 // via PATCH (the single write path). Downloads and clipboard both ride this.
 // The viewer never surfaces a revoke control (that's now Edit-page-only,

@@ -158,6 +158,8 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 		guidance = "\n\n" + questionGuidance
 		if opts.MobileDeviceID != "" {
 			guidance += "\n\n" + renderPrompt("mobile", nil)
+		} else if opts.ArtifactID != "" {
+			guidance += "\n\n" + renderPrompt("permissions", nil)
 		}
 	}
 	return role + networkGuidance(opts) + inferenceGuidance(aiKinds, opts) + modePrompt(opts) + guidance + "\n\n" + dataContract

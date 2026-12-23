@@ -435,6 +435,66 @@
     "message": "This request has ended. No connection was approved.",
     "description": "Outcome on the connection card when the conversation ended without a decision."
   },
+  "templates.agentPermission.label": {
+    "message": "Permission request",
+    "description": "Accessible name of a permission card in the Modify conversation."
+  },
+  "templates.agentPermission.version": {
+    "message": "Version {version}",
+    "description": "Beside the heading of a Modify permission request. {version} is the saved artifact version that was checked."
+  },
+  "templates.agentPermission.links": {
+    "message": "This artifact can open links to any site in new tabs without asking again. Change access in Edit → Permissions.",
+    "description": "Owner warning before allowing external links in Modify. Edit and Permissions are control names."
+  },
+  "templates.agentPermission.device": {
+    "message": "In a new tab, this artifact can ask your browser for access. Exhibit remembers your approval. Change access in Edit → Permissions.",
+    "description": "The heading names the camera, microphone or location. Only the browser can grant access on a device."
+  },
+  "templates.agentPermission.site": {
+    "message": "Exhibit remembers this site. Change access in Edit → Permissions.",
+    "description": "The site named above is added to the artifact’s approved sites. Edit and Permissions are control names."
+  },
+  "templates.agentPermission.relay": {
+    "message": "This applies to your account. Change access in Connections → Advanced.",
+    "description": "An approval for server requests applies to this viewer only. Connections and Advanced are controls."
+  },
+  "templates.agentPermission.shared": {
+    "message": "This permission applies to everyone who uses the shared artifact.",
+    "description": "Warns the owner that all viewers will see the new artifact permission. Browser device controls are still separate."
+  },
+  "templates.agentPermission.review": {
+    "message": "Use the owner controls to review this request. Continuing here makes no changes.",
+    "description": "The person can open specialized settings or a separate approval dialog. Continuing alone grants nothing."
+  },
+  "templates.agentPermission.changed": {
+    "message": "The artifact or its access changed. Continue without granting permission.",
+    "description": "An obsolete request can be dismissed, with no permission change."
+  },
+  "templates.agentPermission.alreadyAllowed": {
+    "message": "This artifact already has permission.",
+    "description": "Another page approved this permission while a Modify request was open."
+  },
+  "templates.agentPermission.saved": {
+    "message": "Your decision was saved. Continue to send the result to the agent.",
+    "description": "A permission change succeeded but the agent has not received its result. Continuing never repeats the decision."
+  },
+  "templates.agentPermission.declined": {
+    "message": "Declined. No access granted.",
+    "description": "A permission request was declined in the Modify conversation."
+  },
+  "templates.agentPermission.withdrawn": {
+    "message": "Permission was withdrawn.",
+    "description": "The owner revoked a saved permission before Exhibit could deliver the approval to the agent."
+  },
+  "templates.agentPermission.continued": {
+    "message": "Continued without granting access here.",
+    "description": "Result of continuing past a handoff to separate owner controls. Those controls can change access independently."
+  },
+  "templates.agentPermission.cancelled": {
+    "message": "Permission request cancelled.",
+    "description": "In Modify the conversation stopped, or an unanswered permission request expired."
+  },
   "templates.agentAPIConnector.heading": {
     "message": "Review API connection",
     "description": "Heading of the card where the person reviews an API connection the agent proposed."

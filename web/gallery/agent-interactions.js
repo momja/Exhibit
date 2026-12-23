@@ -156,6 +156,20 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
         await refreshInteraction(sessionId, requestId);
         return false;
       }
+      if (data.code === 'permission_changed') {
+        // A new disclosure needs a new click. Do not resubmit or leave
+        // the obsolete Allow button enabled while the refresh is pending.
+        status.textContent = data.error || failureMessage;
+        await refreshInteraction(sessionId, requestId);
+        const updated = interactionCard(requestId);
+        if (isCurrent(sessionId, generation) && updated?.querySelector('button[value="allow"]')) {
+          updated.querySelector('.interaction-status').textContent = status.textContent;
+          // The new warning may be taller. Start at the disclosure again
+          // unless the owner moved elsewhere while it was loading.
+          if (updated.contains(document.activeElement)) updated.scrollIntoView({ block: 'start' });
+        }
+        return false;
+      }
       failureMessage = data.error || failureMessage;
       throw new Error(failureMessage);
     }

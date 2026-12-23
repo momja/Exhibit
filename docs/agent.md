@@ -31,13 +31,25 @@ or legacy `set_state` / `delete_state` for stored state
 (av-lvi1), and `set_widget` / `edit_widget` / `get_widget` for the artifact's gallery tile
 (av-fafu), plus `get_selection` for the elements the user picked in the preview,
 `get_diagnostics` for recent failures in a live Modify preview,
-`get_current_time` for the person's local date and time (Exh-yv8y), and
+`get_current_time` for the person's local date and time (Exh-yv8y),
+`get_permissions` and `request_permission` in browser Modify, and
 `ask_user` for questions in the chat —
 all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
 materialized to the data dir at startup). Artifact tools call back into the
 Exhibit HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
 **never** auto-approved — the chat UI tells the user when a saved artifact has
 a network footprint awaiting approval.
+
+### Checking and requesting permissions
+
+On an existing artifact in browser Modify, `get_permissions()` checks
+consent, current availability and owner settings. Pass one exact `origin`
+for a site decision. `request_permission` suggests one necessary permission
+through the trusted owner card. It can also lead back to Review access,
+Connections, scheduled refresh, Share or App actions. Opening settings and
+continuing never authorize anything. Both tools are model-only and cannot
+be called by a codemode script. See the [permission inventory](agent-permissions.md)
+for automatic checks, owner decisions, private mode and compatibility.
 
 ### Computation (Exh-9sy8)
 
@@ -375,7 +387,8 @@ artifact whose saved data is [private](#private-saved-data-exh-uf6a) refuses
 `get_state` and both action tools. Action commits do not create versions. Artifact deletion, version
 history, restore and sharing stay with the owner. Tags, collections and
 asset upload are outside the tool surface. Pi’s `get_selection`, `get_diagnostics`,
-`ask_user` and `request_connection` are specific to the built-in agent.
+`get_permissions`, `request_permission`, `ask_user` and `request_connection`
+are specific to the built-in agent.
 External agents declare their access requests when saving the artifact. See [the API](api.md) and [security §5.5](security.md#55-external-agents-the-owners-signed-in-device).
 
 ## Conversation rendering
@@ -414,7 +427,9 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
 - **No tool takes an artifact id.** `create_artifact(title, body)`,
   `write_artifact(body[, title])`, `edit_artifact(edits)`, `get_artifact()`, `get_state()`,
   `set_widget(body)`, `edit_widget(edits)`,
-  `get_widget()`, `get_selection()`, `get_diagnostics()`, `get_current_time()`, `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
+  `get_widget()`, `get_selection()`, `get_diagnostics()`, `get_permissions()`,
+  `request_permission(permission, reason[, origin])`, `get_current_time()`,
+  `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
   different target. The [state tools](#artifact-state-av-lvi1) use the same
   binding. This matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
@@ -440,7 +455,8 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   `POST /api/artifacts` while unbound, plus `GET`/`PATCH` on the session's own
   artifact and the `state`, `widget` and `actions` sub-resources of that artifact,
   asset metadata reads, and `GET /api/agent/credential` to describe its scope.
-  Only a live browser Modify session can read `agent-diagnostics` with Private off.
+  Only a live browser Modify session can read `agent-permissions` or
+  `agent-diagnostics`. The latter also requires Private to be off.
   [Hosted actions](hosted-actions.md) require owner approval for Modify.
   Background widget generation has a narrower credential. It can read the
   artifact, state, widget and asset metadata and can only save the widget.
@@ -567,7 +583,7 @@ controller, registered in `web/gallery/controllers.js`.
 On the artifact page (Modify), any pending blocking interaction is the run's
 asking phase: the conversation opens if it was closed, and the card is answered
 in place. The reply box can answer a question set (the `message` action), but
-never an API connector approval, because free text is not an approval.
+cannot approve an API connector or an artifact permission.
 
 Actions POST to the same interaction URL with the reviewed `revision` and a
 kind-specific `action`. Missing revisions and incompatible actions are rejected;
@@ -1704,6 +1720,6 @@ render-surface capability any embedding host can drive, not agent code).
   already kept survive, and can be continued from History).
 - The snippet rasterizer is best-effort (bounded at 300 nodes / 2000px,
   degrades to descriptor-only on failure).
-- No runtime allowlist-approval prompt in the conversation. The artifact page
-  hosts that prompt for the artifact's owner; the conversation shows the
-  informational network warnings and the account requests instead.
+- The artifact page keeps runtime network violations local. The separate
+  Modify permission tool can ask about an exact site required by a feature.
+  It never receives the runtime violation feed.

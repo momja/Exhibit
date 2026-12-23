@@ -11,22 +11,25 @@ import (
 // and safe model projection; the common module owns admission and delivery.
 // Questions is the compatibility view for the first concrete adapter.
 type Interaction struct {
-	ID              string           `json:"id"`
-	ToolCallID      string           `json:"toolCallId"`
-	Kind            string           `json:"kind"`
-	State           string           `json:"state"`
-	Revision        uint64           `json:"revision"`
-	Blocking        bool             `json:"blocking"`
-	DeliveryPending bool             `json:"deliveryPending"`
-	Questions       *QuestionRequest `json:"questions,omitempty"`
-	resolving       bool
-	claim           uint64
-	ProposalID      string `json:"proposalId,omitempty"`
+	ID                string           `json:"id"`
+	ToolCallID        string           `json:"toolCallId"`
+	Kind              string           `json:"kind"`
+	State             string           `json:"state"`
+	Revision          uint64           `json:"revision"`
+	Blocking          bool             `json:"blocking"`
+	DeliveryPending   bool             `json:"deliveryPending"`
+	Questions         *QuestionRequest `json:"questions,omitempty"`
+	resolving         bool
+	claim             uint64
+	ProposalID        string            `json:"proposalId,omitempty"`
+	Permission        PermissionRequest `json:"-"`
+	DecisionCommitted bool              `json:"-"`
 }
 
 const (
 	InteractionQuestions    = "questions"
 	InteractionAPIConnector = "api-connector"
+	InteractionPermission   = "permission"
 	InteractionPending      = "pending"
 	InteractionCompleted    = "completed"
 	InteractionCancelled    = "cancelled"
@@ -106,6 +109,9 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 		s.interactions = map[string]Interaction{}
 	}
 	_, duplicate := s.interactions[interaction.ID]
+	if interaction.Kind == InteractionPermission && s.permissionAlreadyAsked(interaction.Permission) {
+		duplicate = true
+	}
 	if s.closed || s.stopping || s.aborting || s.interactionsStopped || duplicate || len(s.interactions) >= 128 {
 		s.mu.Unlock()
 		return false
@@ -239,6 +245,7 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		interaction, err = s.currentInteractionLocked(id, revision, expectedKind)
 		if err == nil {
 			interaction.State = completion.state
+			interaction.DecisionCommitted = completion.committed
 			interaction.DeliveryPending = false
 			interaction.resolving = false
 			interaction.Revision++
