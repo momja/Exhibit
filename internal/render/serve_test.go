@@ -3,12 +3,12 @@ package render
 import (
 	"context"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 )
 
 // newTestRenderer builds a Renderer backed by a temp SQLite store + FS blob,
@@ -28,16 +28,7 @@ func newTestRenderer(t *testing.T, id, body string) (*Renderer, *store.SQLiteSto
 func newTestRendererAt(t *testing.T, id, body string) (*Renderer, *store.SQLiteStore, string) {
 	t.Helper()
 
-	dbf, err := os.CreateTemp(t.TempDir(), "render-*.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbf.Close()
-	st, err := store.OpenSQLite(dbf.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st, path := storetest.Open(t)
 
 	bl, err := blob.NewFSStore(t.TempDir())
 	if err != nil {
@@ -58,7 +49,7 @@ func newTestRendererAt(t *testing.T, id, body string) (*Renderer, *store.SQLiteS
 		AppOrigin: "https://app.test", RenderOrigin: "https://render.test",
 		Tokens: testTokens,
 	})
-	return rd, st, dbf.Name()
+	return rd, st, path
 }
 
 // serve renders the artifact once and returns the response body — the

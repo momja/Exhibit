@@ -17,6 +17,7 @@ import (
 	"github.com/momja/Exhibit/internal/rendertoken"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,14 +27,7 @@ import (
 func newPublicModeRouter(t *testing.T, public PublicMode) *Router {
 	t.Helper()
 
-	f, err := os.CreateTemp("", "test-public-*.db")
-	require.NoError(t, err)
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-
-	st, err := store.OpenSQLite(f.Name())
-	require.NoError(t, err)
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	blobDir, err := os.MkdirTemp("", "test-public-blobs-*")
 	require.NoError(t, err)

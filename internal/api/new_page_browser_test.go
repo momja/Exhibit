@@ -195,6 +195,7 @@ func TestNewPageModeSwitchBrowser(t *testing.T) {
 			select {
 			case payload := <-payloads:
 				require.Equal(t, "Preserved source", payload["body"])
+				require.Equal(t, []any{}, payload["network_allowlist"])
 				require.NotContains(t, payload, "snapshot")
 				require.NotContains(t, payload, "url")
 			case <-ctx.Done():

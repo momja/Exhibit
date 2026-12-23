@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,7 +13,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/blob/blobtest"
 	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 )
 
 // av-52ll. The handlers were written against the Blob interface and this is the
@@ -35,14 +34,7 @@ func newS3TestRouter(t *testing.T) *Router {
 	t.Helper()
 	bl := blobtest.S3OrSkip(t)
 
-	f, err := os.CreateTemp("", "test-api-s3-*.db")
-	require.NoError(t, err)
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-
-	st, err := store.OpenSQLite(f.Name())
-	require.NoError(t, err)
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	box, err := secrets.Load("test-secret", "")
 	require.NoError(t, err)

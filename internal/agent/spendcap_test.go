@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -220,9 +221,7 @@ func TestTheInstanceCeilingStopsARunningRun(t *testing.T) {
 // mode when the *check* cannot run is a refusal, not an allowance. "The
 // database is unreachable" is not evidence about what somebody may spend.
 func TestAnUnresolvedCapCheckRefusesRatherThanAllows(t *testing.T) {
-	db, err := store.OpenSQLite(t.TempDir() + "/x.db")
-	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	db, _ := storetest.Open(t)
 
 	m := &Manager{st: failingSpendStore{agentStore: db}, cfg: Config{Caps: SpendCaps{OwnerMicrosPerMonth: microsPtr(1_000)}}}
 	refusal := m.ProbeCaps(context.Background(), 7)

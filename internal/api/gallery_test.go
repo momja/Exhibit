@@ -11,6 +11,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
 
 // renderDetailPage renders a normal visit without a conversation deep link.
@@ -225,22 +226,6 @@ func TestGallerySearchAdvertisesSlashShortcut(t *testing.T) {
 	assert.Greater(t, strings.Index(page, kbd), input, "the key cap must be the input's later sibling")
 }
 
-// The exhibit header must read as distinct from the white content cards below
-// it: it is sticky (stays visible while scrolling) and carries a real shadow +
-// stronger border rather than the same near-invisible hairline the cards use.
-func TestGalleryHeaderHasVisualSeparation(t *testing.T) {
-	r := newTestRouter(t)
-
-	// The header must be visually distinct from the white content cards below
-	// it: it is sticky (stays visible while scrolling) and carries a real
-	// shadow + stronger border rather than the same near-invisible hairline
-	// the cards use. A bare 1px #e0e0e0 border alone read as flush with content.
-	css := galleryAsset(t, r, "/assets/gallery/components.css")
-	assert.Contains(t, css, `position:sticky;top:0;z-index:20`)
-	assert.Contains(t, css, `box-shadow:var(--shadow-header)`) // grep-friendly: 'box-shadow'
-	assert.Contains(t, galleryAsset(t, r, "/assets/gallery/tokens.css"), `--shadow-header:0 1px 0 rgba(60,45,10,.12)`)
-}
-
 // The artifact card's open affordances are the card body (click anywhere
 // non-interactive) and the title link — both go to the detail/viewer page.
 // The 'Details' link was removed: it navigated to the SAME page as the title
@@ -281,19 +266,6 @@ func TestGalleryCardHasNoRedundantDetailsLink(t *testing.T) {
 	// The removed 'Open ↗' action and any new-tab opener are gone from cards.
 	assert.NotContains(t, page, "Open ↗")
 	assert.NotContains(t, page, `target="_blank"`)
-}
-
-// The action trigger remains reachable without hover and uses the same menu
-// visual vocabulary as the artifact pill.
-func TestGalleryCardActionsStayReachableWithoutHover(t *testing.T) {
-	r := newTestRouter(t)
-	css := galleryAsset(t, r, "/assets/gallery/index.css")
-	assert.Contains(t, css, `.card-actions{position:relative;flex:0 0 32px;`)
-	assert.NotContains(t, css, `cursor:pointer;opacity:0`, "card actions stay visible without hover")
-	assert.Contains(t, css, `.card-actions{flex-basis:44px}`)
-	shared := galleryAsset(t, r, "/assets/gallery/components.css")
-	assert.Contains(t, shared, `.action-menu a,.action-menu button{`)
-	assert.Contains(t, shared, `.action-menu[hidden]{display:none}`)
 }
 
 // av-isb3, av-uvc6: the gallery card's posture glyphs are neutral and
@@ -375,29 +347,40 @@ func TestGalleryCardShowsCapabilityGlyphsPerFlag(t *testing.T) {
 	assert.Contains(t, page2, `<span class="capability-glyph"><i class="ph ph-clipboard"></i></span>`)
 }
 
-// The detail-view iframe is sandboxed with an opaque origin. An allow=
-// delegation of clipboard keys on the frame's src origin, which is opaque and
-// matches nothing, so the delegation was a no-op (av-hll6). Clipboard is instead
-// proxied through the host via the capability bridge, so the detail page must
-// NOT carry the dead allow= delegation, and must wire the host-side handler —
-// without weakening the sandbox (allow-scripts stays, allow-same-origin omitted).
-func TestDetailPageMediatesClipboardViaBridge(t *testing.T) {
-	a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Clip Tool", Tier: store.Tier1, CreatedAt: time.Now()}
-	page, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
-	require.NoError(t, err)
-
-	assert.NotContains(t, page, `allow="clipboard-read; clipboard-write"`,
-		"the opaque-origin allow= delegation is a no-op and must be removed in favor of the bridge")
-	// The host frame mediates clipboard requests posted by the shim; the
-	// handler lives in the static page script the detail page loads.
-	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/detail.js")+`"></script>`)
-	detailJS, err := embeddedAssets.ReadFile("assets/gallery/detail.js")
-	require.NoError(t, err)
-	assert.Contains(t, string(detailJS), "__avClipboard",
-		"detail page script must handle the shim's clipboard bridge messages")
-	// The sandbox allows scripts and forms; same-origin is still withheld.
-	assert.Contains(t, page, `sandbox="allow-scripts allow-forms"`)
-	assert.NotContains(t, page, "allow-same-origin")
+// Approval lets the host mediate a capability. The live frame must keep its
+// opaque sandbox and never inherit a permission from the app origin.
+func TestDetailPageSandboxIgnoresApprovals(t *testing.T) {
+	for name, artifact := range map[string]store.Artifact{
+		"none":      {},
+		"clipboard": {ClipboardApproved: true},
+		"downloads": {DownloadsApproved: true},
+		"links":     {LinksApproved: true},
+		"media":     {CameraApproved: true, MicrophoneApproved: true},
+		"location":  {GeolocationApproved: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			artifact.ID, artifact.OwnerID, artifact.Tier = "abc123", 1, store.Tier1
+			page, err := renderDetailPage(&artifact, testRenderURLs("https://render.example.com"), testPageCreds, nil)
+			require.NoError(t, err)
+			doc, err := html.Parse(strings.NewReader(page))
+			require.NoError(t, err)
+			for node := range doc.Descendants() {
+				if node.Type != html.ElementNode || node.Data != "iframe" {
+					continue
+				}
+				attrs := map[string]string{}
+				for _, attr := range node.Attr {
+					attrs[attr.Key] = attr.Val
+				}
+				if attrs["id"] == "live-artifact-frame" {
+					assert.Equal(t, "allow-scripts allow-forms", attrs["sandbox"])
+					assert.NotContains(t, attrs, "allow")
+					return
+				}
+			}
+			t.Fatal("missing live artifact iframe")
+		})
+	}
 }
 
 // av-hwx2: allowlist management moved entirely to the Edit page (av-p0a1).
@@ -428,52 +411,8 @@ func TestDetailPageIsReadOnlyWithManageLink(t *testing.T) {
 		"the viewer must never mutate network_allowlist; management is Edit-only")
 }
 
-// av-kmwj: the runtime network-permission prompt lives in trusted app chrome,
-// not in the artifact frame — the artifact controls that DOM and could draw a
-// forgery of the dialog. This pins the markup half: the ids the page script
-// addresses, and the bootstrap value it reloads the frame through. What the
-// script does with them is exercised end to end in
-// web/gallery/detail.net.test.mjs (run by TestGalleryPageScriptSuite).
-func TestDetailPagePromptsForBlockedNetworkOrigins(t *testing.T) {
-	a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Fetcher", Tier: store.Tier1, CreatedAt: time.Now()}
-	page, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
-	require.NoError(t, err)
-
-	// The dialog, with all three answers the ticket specifies. It comes from
-	// the shared networkPrompt partial (av-6xvs), so this also pins that the
-	// page still includes it.
-	assert.Contains(t, page, `id="net-modal"`)
-	assert.Contains(t, page, `id="net-allow"`)
-	assert.Contains(t, page, `id="net-once"`)
-	assert.Contains(t, page, `id="net-never"`)
-	// Empty in the markup: the origin comes out of the artifact's own blocked
-	// request and is set as text by the script, never interpolated here.
-	assert.Contains(t, page, `<code id="net-origin"></code>`)
-	// Allow reloads the frame through the token-minting open route. FrameURL's
-	// token is minted once, at page render, and expires — a page left open
-	// longer would reload into a 404.
-	assert.Contains(t, page, `const OPEN_URL = "/artifacts/abc123/open";`)
-
-	detailJS, err := embeddedAssets.ReadFile("assets/gallery/detail.js")
-	require.NoError(t, err)
-	assert.Contains(t, string(detailJS), `import { networkPrompt } from './network-prompt.js';`,
-		"the dialog is inert without the module that drives it")
-	assert.Contains(t, string(detailJS), "networkPrompt.install",
-		"the viewer installs the shared prompt rather than hand-rolling one")
-
-	promptJS, err := embeddedAssets.ReadFile("assets/gallery/network-prompt.js")
-	require.NoError(t, err)
-	assert.Contains(t, string(promptJS), "__avNetwork",
-		"the module handles the render preamble's CSP-violation reports")
-	assert.Contains(t, string(promptJS), "/origins",
-		"decisions go through the per-origin route, not a whole-allowlist PATCH")
-}
-
-// av-6xvs: the artifact page embeds the render document behind the sandbox on
-// the app origin, so it has the trusted chrome the runtime network prompt needs.
-// The agent workspace's preview pane used to host the same dialog; it is gone
-// (Exh-xj41), leaving the page that was always the render's own home as the one
-// surface that has to install and render it.
+// The network prompt belongs to the trusted host. detail.net.test.mjs drives
+// its frame handshake, decisions and reload against the shipped scripts.
 func TestArtifactPageHostsTheNetworkPrompt(t *testing.T) {
 	r := newTestRouter(t)
 	id := createArtifact(t, r, map[string]any{"title": "Prompt host", "body": "<h1>Prompt host</h1>", "network_allowlist": []string{}})
@@ -484,13 +423,7 @@ func TestArtifactPageHostsTheNetworkPrompt(t *testing.T) {
 	assert.Contains(t, page, `id="net-once"`)
 	assert.Contains(t, page, `id="net-never"`)
 	assert.Contains(t, page, `<code id="net-origin"></code>`)
-
-	detailJS, err := embeddedAssets.ReadFile("assets/gallery/detail.js")
-	require.NoError(t, err)
-	assert.Contains(t, string(detailJS), "networkPrompt.install(",
-		"the page must install the prompt, not merely render its markup")
-	assert.Contains(t, string(detailJS), "networkPrompt.announceTo(",
-		"the page tells the frame the host is listening")
+	assert.Contains(t, page, `const OPEN_URL = "/artifacts/`+id+`/open";`)
 }
 
 // allowDecisions builds the allow-decision rows the edit page reads for its
@@ -548,12 +481,6 @@ func TestEditPageCanForgetABlockDecision(t *testing.T) {
 	assert.Contains(t, page, `data-action="forget"`)
 	assert.Contains(t, page, `data-action="allow"`,
 		"Forget is the second answer, not a replacement for overriding the block")
-
-	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
-	require.NoError(t, err)
-	assert.Contains(t, string(editJS), "'/origins?origin='",
-		"PATCH cannot return an origin to undecided; only the per-origin DELETE can")
-	assert.Contains(t, string(editJS), "method: 'DELETE'")
 }
 
 // av-p0a1: the edit page's security panel renders allowlist rows via

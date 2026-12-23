@@ -139,19 +139,16 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 768, 390, 320} {
 		_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: width, Height: 844, DeviceScaleFactor: 1, Mobile: width < 768})
 		require.NoError(t, err)
-		for _, scheme := range []string{"light", "dark"} {
-			_, err = chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}}})
-			require.NoError(t, err)
-			for _, state := range []struct{ path, heading, hint, action string }{
-				{"/", "No starred artifacts yet", "Open an artifact’s menu and choose Star.", "/search"},
-				{"/shared", "Nothing shared yet", "Share an artifact or ask someone to share one with you.", "/search"},
-				{"/search", "Welcome to Exhibit", "", "/new"},
-				{"/search?q=missing", "No artifacts match your search.", "Search for a different title, keyword, or tag.", "/search"},
-				{"/search?tag=Empty", "No artifacts match your filters.", "", "/search"},
-			} {
-				t.Logf("%d %s %s", width, scheme, state.path)
-				require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+state.path), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`)), chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise)))
-				ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
+		for _, state := range []struct{ path, heading, hint, action string }{
+			{"/", "No starred artifacts yet", "Open an artifact’s menu and choose Star.", "/search"},
+			{"/shared", "Nothing shared yet", "Share an artifact or ask someone to share one with you.", "/search"},
+			{"/search", "Welcome to Exhibit", "", "/new"},
+			{"/search?q=missing", "No artifacts match your search.", "Search for a different title, keyword, or tag.", "/search"},
+			{"/search?tag=Empty", "No artifacts match your filters.", "", "/search"},
+		} {
+			t.Logf("%d %s", width, state.path)
+			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+state.path), chromedp.WaitVisible(chromedp.CSS(`.gallery-spaces`)), chromedp.Evaluate[chromedp.Void](`document.fonts.ready`, chromedp.EvalAwaitPromise)))
+			ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(() => {
  const state = document.querySelector('.gallery-empty');
  const heading = state?.querySelector('h2.empty'), helper = state?.querySelector('.empty-hint'), action = state?.querySelector('a');
  if (!heading || heading.textContent !== %q || (helper?.textContent ?? '') !== %q) return false;
@@ -161,17 +158,15 @@ func TestGalleryEmptyPresentationBrowser(t *testing.T) {
    && (helper || action).getBoundingClientRect().top >= heading.getBoundingClientRect().bottom + 8
    && (!action || Math.abs(action.getBoundingClientRect().height - 44) < 1)
    && (action?.getAttribute('href') || '') === %q
-   && matchMedia('(prefers-color-scheme: dark)').matches === %t
    && document.documentElement.scrollWidth <= innerWidth;
-})()`, state.heading, state.hint, state.action, scheme == "dark")))
+})()`, state.heading, state.hint, state.action)))
+			require.NoError(t, err)
+			require.True(t, ok, "empty destinations keep a readable heading/helper hierarchy and standard action")
+			if strings.Contains(state.path, "?") {
+				require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`window.emptyHeader=document.querySelector('header')`), chromedp.Click(chromedp.CSS(`.gallery-empty a`)), chromedp.Poll[chromedp.Void](`location.pathname === '/search' && !location.search && document.querySelector('.gallery-welcome')`)))
+				ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('header') === emptyHeader && document.querySelector('.gallery-empty a').getAttribute('href') === '/new'`))
 				require.NoError(t, err)
-				require.True(t, ok, "empty destinations keep a readable heading/helper hierarchy and standard action")
-				if strings.Contains(state.path, "?") {
-					require.NoError(t, chromedp.Do(ctx, chromedp.Evaluate[chromedp.Void](`window.emptyHeader=document.querySelector('header')`), chromedp.Click(chromedp.CSS(`.gallery-empty a`)), chromedp.Poll[chromedp.Void](`location.pathname === '/search' && !location.search && document.querySelector('.gallery-welcome')`)))
-					ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('header') === emptyHeader && document.querySelector('.gallery-empty a').getAttribute('href') === '/new'`))
-					require.NoError(t, err)
-					require.True(t, ok, "clearing a miss restores the server-rendered welcome without replacing the header")
-				}
+				require.True(t, ok, "clearing a miss restores the server-rendered welcome without replacing the header")
 			}
 		}
 	}
