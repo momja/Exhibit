@@ -97,4 +97,6 @@ func TestDiagnosticsBoundToTurnAndPrivacy(t *testing.T) {
 	tools = h.llm.messagesInRole("tool")
 	require.Contains(t, tools[len(tools)-1], "Private mode blocks preview diagnostics")
 	require.NotContains(t, tools[len(tools)-1], "731")
+	kept := keptConversation(t, r, id, session, 2)
+	require.NotContains(t, kept.SessionFile, privateSecret)
 }
