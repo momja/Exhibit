@@ -173,7 +173,10 @@ test('new network warnings require review even when the origin footprint is unch
  let warnings=0,reviews=0;
  p.document.body.addEventListener('exhibit:network-warnings-changed',()=>warnings++);
  p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
- p.byId('title').value='Edited title';
+ // A body edit: only a save that concerned the source adopts the
+ // warnings its answer carries (a title-only save answers with
+ // none and must not clear a review already waiting).
+ p.byId('body').value='<p>edited source</p>';
  assert.equal((await p.context.save()).pending,true);
  assert.equal(p.context.artifactDirty(),true,'warning review keeps Save and leave from navigating');
  assert.equal(warnings,1);
