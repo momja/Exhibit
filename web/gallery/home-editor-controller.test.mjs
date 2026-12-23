@@ -244,6 +244,33 @@ test('a failed local save reports the unreachable sentence beside Save, never as
   assert.equal(controller.suppressNextOpen, true, 'opening the section to show this error must not refresh it away');
 });
 
+test('a failed local save returns focus to Save once it is enabled again', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
+  controller.lifetime = new AbortController();
+  controller.needsCheck = false;
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
+  await controller.save({});
+  assert.equal(targets.saveTarget.disabled, false, 'Save is enabled again by the time focus lands');
+  assert.equal(targets.saveTarget.focused, true, 'focus returns to Save instead of dropping to <body>');
+  assert.equal(controller.focusAfterRun, null, 'the deferred focus is spent');
+});
+
+test('a refused local save (confirmation missing) defers focus to the checkbox the same way', async () => {
+  const { controller, targets } = await setup();
+  controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: false };
+  controller.needsCheck = true;
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Draft"}';
+  targets.confirmTarget.checked = false;
+  const outcome = await controller.save({});
+  assert.equal(outcome.message, 'Confirm that the widget still works, then save.');
+  assert.equal(targets.confirmTarget.focused, true, 'focus lands on the confirmation, deferred past the busy run');
+});
+
 test('a failed shared (header) save leaves the local line empty and returns only the sentence', async () => {
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Saved"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };

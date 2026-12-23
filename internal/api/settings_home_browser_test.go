@@ -557,3 +557,36 @@ func TestHomeCopyAt320Browser(t *testing.T) {
 	require.Contains(t, page.text(`#home-help`), "Use schema 1 with small, medium, large and extraLarge layouts. Location, AI and external writes require the full artifact.")
 	require.LessOrEqual(t, page.evalString(`String(document.documentElement.scrollWidth)`), "320", "no horizontal overflow at 320")
 }
+
+// A failed local Home save (503, then a held 503) returns focus to
+// its Save button with the message fully on screen at 320px, and
+// never steals focus from typing in the definition meanwhile.
+func TestLocalHomeSaveFailureFocusBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := createArtifact(t, r, map[string]any{"title": "Local fail focus", "body": "<html><body>water</body></html>"})
+	putHomeWidget(t, r, id)
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+	openEdit(t, tab, appURL, id, "#home-screen", 320)
+	page.wait(`!!document.querySelector('[data-home-editor-target="editorBody"]:not([hidden])')`)
+	editDefinition(page, "Open items", "Mine items")
+	page.wait(`!document.querySelector('[data-home-editor-target="save"]').disabled`)
+	installFailOnce(page, "/home-widget", "PUT", 503, `{"error":"down"}`)
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="save"]`))))
+	page.wait(`document.querySelector('[data-home-editor-target="saveStatus"]').textContent.includes("Couldn't reach") &&
+		document.activeElement?.dataset?.homeEditorTarget === 'save'`)
+	require.True(t, page.evalBool(`(() => { const s = document.querySelector('[data-home-editor-target="saveStatus"]').getBoundingClientRect();
+		const b = document.querySelector('[data-home-editor-target="save"]').getBoundingClientRect();
+		return s.top >= 0 && s.bottom <= window.innerHeight && b.top >= 0 && b.bottom <= window.innerHeight; })()`),
+		"Save and its failure message are fully on screen")
+	// Typing elsewhere during the next failed save keeps focus.
+	editDefinition(page, "Mine items", "Yours items")
+	page.wait(`!document.querySelector('[data-home-editor-target="save"]').disabled`)
+	installHoldProps(page, "/home-widget", "PUT", true)
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="save"]`))))
+	page.wait(`window.__held?.length === 1`)
+	page.eval(`(() => { document.querySelector('[data-home-editor-target="definitionDetails"]').open = true; const t = document.getElementById('home-definition'); t.focus(); t.value += ' '; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+	page.eval(`window.__releaseHeld()`)
+	page.wait(`document.querySelector('[data-home-editor-target="saveStatus"]').textContent.includes("Couldn't save the Home Screen widget")`)
+	require.Equal(t, "home-definition", page.evalString(`document.activeElement?.id || ''`), "focus stays with the typist")
+}

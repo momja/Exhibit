@@ -821,14 +821,22 @@ export default class extends Controller {
     // suppressNextOpen keeps the session's section-opening from
     // refreshing the result away (see open()).
 
-    const landOutcome = outcome => {
+    // Local focus is deferred to the run's settle (focusAfterRun):
+    // landing it now would aim at a still-disabled Save and strand
+    // focus on <body> with the message off screen. recoverFocus at
+    // settle still refuses to move a person typing elsewhere.
+    const deferOutcome = outcome => {
+      if (!local) return;
       const focused = outcome.focus();
-      recoverFocus(focused?.el || focused, null, starter, focused?.also);
+      this.focusAfterRun = focused?.el || focused;
+      this.focusCompanion = focused?.also || null;
     };
     const refused = (message, el = this.saveTarget, standalone = false) => {
       if (local) this.setSaveStatus(message);
       this.suppressNextOpen = true;
-      return { message, standalone, focus: () => ({ el, also: el === this.confirmTarget ? this.compatibilityTarget : local ? this.saveStatusTarget : null }) };
+      const outcome = { message, standalone, focus: () => ({ el, also: el === this.confirmTarget ? this.compatibilityTarget : local ? this.saveStatusTarget : null }) };
+      if (local && this.busy) deferOutcome(outcome);
+      return outcome;
     };
     // With the comparison open there is nothing to save into: the
     // owner chooses there first. Said plainly by the header Save
@@ -907,7 +915,7 @@ export default class extends Controller {
             this.compareNewer(decided.data);
             outcome = this.changedOutcome();
             this.setSaveStatus(local ? outcome.message : '');
-            if (local) landOutcome(outcome);
+            deferOutcome(outcome);
             return;
           }
         }
@@ -918,7 +926,7 @@ export default class extends Controller {
         this.statusTarget.textContent = '';
         this.setSaveStatus(local ? failure.local : '');
         outcome = { message: failure.message || msg('home.editor.saveFailed'), standalone: !!failure.standalone, focus: failure.focus };
-        if (local) landOutcome(outcome);
+        deferOutcome(outcome);
       }
     }, 'save', starter?.nodeType === 1 ? starter : undefined);
     if (outcome !== null) return outcome;
