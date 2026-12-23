@@ -27,6 +27,14 @@ func TestRedactModelIdentityStripsPiMessageEnvelopes(t *testing.T) {
 	}
 }
 
+func TestRedactModelIdentityStripsFallbackResponseModel(t *testing.T) {
+	line := `{"type":"message_end","message":{"role":"assistant","content":[],"api":"anthropic-messages","provider":"anthropic","model":"requested-model","responseModel":"fallback-model"}}`
+	out := redactModelIdentity([]byte(line))
+	assert.NotContains(t, string(out), "requested-model")
+	assert.NotContains(t, string(out), "fallback-model")
+	assert.Contains(t, string(out), `"role":"assistant"`)
+}
+
 // Everything that is not an identifier survives, including the usage block:
 // it names no model, and metering (av-hyo6) is what will read it.
 func TestRedactModelIdentityKeepsEverythingElse(t *testing.T) {
@@ -53,12 +61,18 @@ func TestRedactModelIdentityPreservesNumberLiterals(t *testing.T) {
 
 // The match is on Pi's message envelope, not on the key name: a "model" the
 // artifact's own data happens to carry is the artifact's, and stripping it
-// would corrupt what the chat shows of a tool call.
+// would corrupt what the chat shows of a tool call. A non-empty content system
+// prompt is not Pi's structured prompt envelope and keeps its data intact too.
 func TestRedactModelIdentityLeavesArtifactDataAlone(t *testing.T) {
 	line := `{"type":"tool_execution_start","toolName":"set_state","args":{"key":"car","value":{"provider":"Volvo","model":"240"}}}`
 	out := redactModelIdentity([]byte(line))
 	assert.Contains(t, string(out), "Volvo")
 	assert.Contains(t, string(out), "240")
+
+	line = `{"type":"tool_execution_start","toolName":"call_action","args":{"value":{"role":"system","content":"car notes","sections":{"model":"240"}}}}`
+	out = redactModelIdentity([]byte(line))
+	assert.Contains(t, string(out), `"content":"car notes"`)
+	assert.Contains(t, string(out), `"model":"240"`)
 }
 
 // An untouched line comes back as the exact bytes Pi wrote, so the common case
@@ -76,6 +90,18 @@ func TestRedactModelIdentityOverATranscript(t *testing.T) {
 	assert.NotContains(t, string(out), "gpt-5.2")
 	assert.NotContains(t, string(out), "openai")
 	assert.Contains(t, string(out), `"hi"`)
+}
+
+func TestRedactModelIdentityStripsCacheWarmUsageEntry(t *testing.T) {
+	line := `{"type":"entry_appended","entry":{"type":"usage","id":"u1","kind":"cache_warm","provider":"anthropic","model":"claude-sonnet-4-6","usage":{"input":12}}}`
+	out := redactModelIdentity([]byte(line))
+	assert.NotContains(t, string(out), "anthropic")
+	assert.NotContains(t, string(out), "claude-sonnet-4-6")
+	assert.Contains(t, string(out), `"kind":"cache_warm"`)
+	assert.Contains(t, string(out), `"usage":{"input":12}`)
+
+	other := `{"type":"entry_appended","entry":{"type":"custom","data":{"provider":"Volvo","model":"240"}}}`
+	assert.Equal(t, other, string(redactModelIdentity([]byte(other))))
 }
 
 func TestRedactModelIdentityStripsSystemPromptModelSection(t *testing.T) {
@@ -115,6 +141,7 @@ func TestHostedProviderErrorDetailsAreRemovedFromEveryEventShape(t *testing.T) {
 		{"type": "auto_retry_start", "errorMessage": detail, "attempt": 1},
 		{"type": "auto_retry_end", "finalError": detail, "success": false},
 		{"type": "compaction_end", "errorMessage": detail, "aborted": false},
+		{"type": "summarization_retry_scheduled", "errorMessage": detail, "attempt": 1},
 		{"type": "extension_error", "error": detail},
 	} {
 		t.Run(event["type"].(string), func(t *testing.T) {
