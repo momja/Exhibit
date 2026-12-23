@@ -2346,6 +2346,10 @@
     "message": "The agent is unavailable.",
     "description": "Shown on an artifact’s settings page when the AI agent cannot run there, e.g. to generate a glance or add theme support. Usually followed by a sentence saying what still works. Shown when this server has no AI agent set up."
   },
+  "server.api.artifactAgent.themeUpdateRunning": {
+    "message": "The agent is already adding theme support to this artifact.",
+    "description": "API error when someone asks the agent to add theme support to an artifact while an earlier request for the same artifact is still running."
+  },
   "server.api.artifactAgent.alreadyThemed": {
     "message": "This artifact already supports themes.",
     "description": "API error when someone asks the agent to add theme support to a tool that already has it. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."

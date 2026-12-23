@@ -3,20 +3,46 @@ import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
 import { msg } from './messages.js';
 
+const SLOW_AFTER = 180000;
+const MAX_RETRIES = 3;
+const STABLE_AFTER = 60000;
+
 export default class extends Controller {
-  static targets = ['button', 'hint', 'status', 'picker'];
+  static targets = ['action', 'button', 'hint', 'progress', 'working', 'slow', 'leave', 'status', 'picker'];
   static values = { url: String };
 
-  buttonTargetConnected(button) {
+  initialize() {
+    // Names the run being followed, so late answers about another are dropped.
+    this.run = 0;
+    this.retries = 0;
+  }
+
+  // The controls are redrawn whenever the source changes. Carry this page's
+  // run onto the new markup, or pick up one the server says is running.
+  actionTargetConnected(action) {
     if (this.running) {
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
+      this.showProgress();
+    } else if (action.dataset.sessionId) {
+      this.follow(action.dataset);
     }
   }
 
+  connect() {
+    // Put back in the page mid-run: the stream was closed, so ask the server.
+    if (this.interrupted) this.awaitResult();
+    this.interrupted = false;
+  }
+
   disconnect() {
+    this.interrupted = this.running;
+    this.release();
+  }
+
+  release() {
+    this.run++;
     this.events?.close();
     clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
   }
 
   editorChanged() {
@@ -34,42 +60,112 @@ export default class extends Controller {
       return;
     }
     this.waitingForSave = false;
-    this.running = true;
-    this.buttonTarget.disabled = true;
-    this.buttonTarget.setAttribute('aria-busy', 'true');
-    this.statusTarget.textContent = '';
-    this.idleHint = this.hintTarget.textContent;
-    this.hintTarget.textContent = msg('themeUpdate.running');
+    const run = this.begin();
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        if (response.status === 409) this.refreshControls();
-        throw new Error(result.error || response.statusText);
-      }
-      if (!this.element.isConnected) return;
-      const job = artifactJobURLs(result);
-      this.events = apiEventSource(job.events, result.sse_ticket);
-      this.events.onmessage = ({ data }) => {
-        const event = JSON.parse(data);
-        if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
-          this.complete(job);
-        } else if (event.type === 'exhibit_guard_blocked') {
-          this.finish(event.message || msg('themeUpdate.blocked'));
-          apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
-        }
-      };
-      this.events.onerror = () => this.stopWatching(msg('themeUpdate.lostContact'));
-      this.timer = setTimeout(() => this.stopWatching(msg('themeUpdate.timedOut')), 180000);
-    } catch (error) {
-      this.finish(error.message);
+      if (run !== this.run) return;
+      // Another tab's job, or this one's if only the answer was lost, may be
+      // running. Report the error once the server says none is.
+      if (!response.ok) this.awaitResult(result.error || msg('agentJob.startFailed'));
+      else this.watch(artifactJobURLs(result), result.sse_ticket);
+    } catch {
+      if (run === this.run) this.awaitResult(msg('agentJob.startFailed'));
     }
   }
 
-  complete(job) {
+  // Follow a job this page did not start. Its stream replays what was missed.
+  async follow({ sessionId, streamId, elapsed }) {
+    const run = this.begin({ accepted: true, elapsed: Number(elapsed) });
+    try {
+      const job = artifactJobURLs({ session_id: sessionId, stream_id: streamId });
+      const response = await apiFetch(job.ticket, { method: 'POST' });
+      if (run !== this.run) return;
+      if (response.status === 404) {
+        // It ended after the page was drawn. The saved document has the result.
+        this.retry();
+        return;
+      }
+      if (!response.ok) throw new Error(response.statusText);
+      const { sse_ticket: ticket } = await response.json();
+      if (run === this.run) this.watch(job, ticket);
+    } catch {
+      if (run === this.run) this.retry();
+    }
+  }
+
+  begin({ accepted = false, elapsed = 0 } = {}) {
+    this.release();
+    this.running = true;
+    this.accepted = accepted;
+    this.failure = msg('themeUpdate.noSupport');
+    this.slow = elapsed >= SLOW_AFTER;
+    if (!this.slow) {
+      this.timer = setTimeout(() => {
+        this.slow = true;
+        if (this.hasActionTarget) this.showProgress();
+      }, SLOW_AFTER - elapsed);
+    }
+    this.statusTarget.textContent = '';
+    this.showProgress();
+    return this.run;
+  }
+
+  showProgress() {
+    this.buttonTarget.disabled = true;
+    this.hintTarget.hidden = true;
+    this.progressTarget.hidden = false;
+    this.workingTarget.hidden = this.slow;
+    this.slowTarget.hidden = !this.slow;
+    // Leaving before the server accepts the job can still cancel it.
+    this.leaveTarget.hidden = !this.accepted;
+  }
+
+  watch(job, ticket) {
+    this.accepted = true;
+    if (this.hasActionTarget) this.showProgress();
+    let opened = Infinity;
+    this.events = apiEventSource(job.events, ticket);
+    this.events.onopen = () => { opened = Date.now(); };
+    this.events.onmessage = ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
+        this.complete(job);
+      } else if (event.type === 'exhibit_guard_blocked') {
+        this.complete(job, event.message || msg('themeUpdate.blocked'));
+      }
+    };
+    this.events.onerror = () => {
+      this.events.close();
+      if (Date.now() - opened >= STABLE_AFTER) this.retries = 0;
+      this.retry();
+    };
+  }
+
+  // Another tab may have finished and closed the job, or the connection may
+  // have dropped. The server knows which. Give up when it keeps failing, but
+  // leave the button disabled: the agent may still be working.
+  retry() {
+    this.awaitingResult = false;
+    if (this.retries === MAX_RETRIES) {
+      this.stopWatching(msg('themeUpdate.lostContact'));
+      return;
+    }
+    this.retryTimer = setTimeout(() => this.awaitResult(), 500 * 2 ** this.retries);
+    this.retries++;
+  }
+
+  complete(job, failure) {
     this.events.close();
     clearTimeout(this.timer);
     apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
+    this.awaitResult(failure);
+  }
+
+  // Ask the server for the job's state. failure is what to report if there is
+  // neither a running job nor theme support.
+  awaitResult(failure = this.failure) {
+    this.failure = failure;
     this.awaitingResult = true;
     this.refreshControls();
   }
@@ -82,14 +178,19 @@ export default class extends Controller {
   }
 
   refreshFailed() {
-    if (this.awaitingResult) this.finish(msg('themeUpdate.refreshFailed'));
+    if (this.awaitingResult) this.retry();
   }
 
   afterRefresh() {
     if (!this.awaitingResult) return;
+    if (this.hasActionTarget && this.actionTarget.dataset.sessionId) {
+      this.awaitingResult = false;
+      this.follow(this.actionTarget.dataset);
+      return;
+    }
     // The saved document, rather than the agent's reply, determines success.
     if (!this.hasPickerTarget) {
-      this.finish(msg('themeUpdate.noSupport'));
+      this.finish(this.failure);
     } else if (hasEditorChanges()) {
       this.finish(msg('themeUpdate.addedWithEdits'));
       document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
@@ -108,19 +209,19 @@ export default class extends Controller {
   }
 
   stopWatching(message) {
-    this.events?.close();
-    clearTimeout(this.timer);
-    if (!this.element.isConnected) return;
-    if (this.hasButtonTarget) this.buttonTarget.removeAttribute('aria-busy');
-    if (this.hasHintTarget) this.hintTarget.textContent = this.idleHint;
+    this.release();
+    this.running = false;
+    this.awaitingResult = false;
+    this.retries = 0;
+    if (this.hasActionTarget) {
+      this.progressTarget.hidden = true;
+      this.hintTarget.hidden = false;
+    }
     this.statusTarget.textContent = message;
   }
 
   finish(message) {
     this.stopWatching(message);
-    this.awaitingResult = false;
-    this.running = false;
-    if (!this.element.isConnected) return;
-    if (this.hasButtonTarget) this.buttonTarget.disabled = false;
+    if (this.hasActionTarget) this.buttonTarget.disabled = !('available' in this.actionTarget.dataset);
   }
 }

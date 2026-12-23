@@ -438,7 +438,9 @@ Opt in to the shared stylesheet with the HTML class `exhibit-ui-v1` on a documen
 The editor offers a theme override only when the saved HTML opts in. Otherwise, Appearance offers **Update Artifact** to add support through a background agent. An existing override stays saved but inactive until the HTML opts in again. In the meantime the viewer, editor, public share toolbar and bundle toolbar follow the owner's library theme.
 
 `POST /api/artifacts/:id/themes/update` starts **Update Artifact** with no request body.
-The server returns `409` if the saved HTML already supports themes. A `202`
+The server returns `409` if the saved HTML already supports themes or an update
+of the artifact is already running. The job continues if the page that started
+it closes, and the editor follows a running one when it is opened again. A `202`
 response starts a [background job](#background-agent-jobs). After `agent_settled`,
 check the saved source for the opt-in. Finishing a turn does not guarantee a change.
 

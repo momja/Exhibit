@@ -437,6 +437,9 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	id := urlParamID(r, "artifactID")
 	ownerID := ownerIDFromCtx(r.Context())
+	// Read before the source. A job that saves and settles in between is then
+	// still followed to its result, not missed beside an out-of-date page.
+	themeJob := ro.runningThemeUpdate(ownerID, id)
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
 		serverError(w, r, "gallery edit lookup", err)
@@ -460,7 +463,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Vary", "HX-Target")
 	target := r.Header.Get("HX-Target")
 	if target == "div#theme-update-controls" || target == "theme-update-controls" {
-		fragment, err := renderPage(requestLocale(r), "themeUpdateControls", newThemeControls(src, a.Look, libraryLook, canGenerate, generateHint))
+		fragment, err := renderPage(requestLocale(r), "themeUpdateControls", newThemeControls(src, a.Look, libraryLook, canGenerate, generateHint, themeJob))
 		if err != nil {
 			fragmentServerError(w, r, "render theme update controls", err)
 			return
@@ -499,6 +502,7 @@ func (ro *Router) galleryEdit(w http.ResponseWriter, r *http.Request) {
 		HostedActions:    ro.cfg.Actions != nil,
 		ActionSettings:   actionView,
 		LibraryLook:      libraryLook,
+		ThemeJob:         themeJob,
 	})
 	if err != nil {
 		serverError(w, r, "gallery edit render", err)
@@ -1579,6 +1583,7 @@ type editPageInstance struct {
 	// LibraryLook is the owner's default presentation (mct-4egj), resolved
 	// by the caller via GetLibraryLook. Empty inherits to Folio.
 	LibraryLook string
+	ThemeJob    *themeUpdateJob
 }
 
 type themeControls struct {
@@ -1586,9 +1591,11 @@ type themeControls struct {
 	SupportsThemes                   bool
 	CanRunAgent                      bool
 	GenerateHint                     string
+	// Job is the theme update running now, or nil.
+	Job *themeUpdateJob
 }
 
-func newThemeControls(src, look, libraryLook string, available bool, hint string) themeControls {
+func newThemeControls(src, look, libraryLook string, available bool, hint string, job *themeUpdateJob) themeControls {
 	supported := portableui.SupportsThemes(src)
 	if !supported {
 		// Leave the stored preference alone in case the owner restores the markup.
@@ -1601,6 +1608,7 @@ func newThemeControls(src, look, libraryLook string, available bool, hint string
 		SupportsThemes: supported,
 		CanRunAgent:    available,
 		GenerateHint:   hint,
+		Job:            job,
 	}
 }
 
@@ -1634,7 +1642,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		WidgetSrc:           widgetSrc,
 		Widget:              newWidgetView(a, urls),
 		HasHome:             len(versions) > 0 && versions[0].Home.BlobID != "",
-		ThemeControls:       newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint),
+		ThemeControls:       newThemeControls(src, a.Look, inst.LibraryLook, canGenerate, generateHint, inst.ThemeJob),
 		TagPanel:            newTagPanelView(a, library),
 		Versions:            newVersionViews(creds.locale(), versions),
 		Presets:             color.Presets,

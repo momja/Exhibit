@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { bakeBoil, PAINT_BRUSH_SOURCE, SPARKLE_SOURCE } from "./boil.mjs";
+import { bakeBoil, PAINT_BRUSH_SOURCE } from "./boil.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, "node_modules/@phosphor-icons/web/src/regular");
@@ -111,14 +111,9 @@ for (const name of maskNames) {
   writeFileSync(path.join(outDir, `${name}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">${paths}</svg>\n`);
 }
 
-// Working indicators (Exh-s8yu): boiling copies of Phosphor icons, baked from
-// their pinned 256-unit sources (see boil.mjs). Pages inline them, so they take
-// currentColor; they ship no raster and no script.
-for (const [name, source] of [
-  ["paint-brush-household", PAINT_BRUSH_SOURCE],
-  ["sparkle", SPARKLE_SOURCE],
-]) {
-  const boil = bakeBoil(readFileSync(source, "utf8"));
-  writeFileSync(path.join(outDir, `${name}-boil.svg`), boil);
-  console.log(`Baked boiling ${name} (${boil.length} bytes)`);
-}
+// The working indicator (Exh-s8yu): a boiling copy of a Phosphor icon, baked
+// from its pinned 256-unit source (see boil.mjs). Pages inline it, so it takes
+// currentColor; it ships no raster and no script.
+const boil = bakeBoil(readFileSync(PAINT_BRUSH_SOURCE, "utf8"));
+writeFileSync(path.join(outDir, "paint-brush-household-boil.svg"), boil);
+console.log(`Baked boiling paint-brush-household (${boil.length} bytes)`);

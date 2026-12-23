@@ -22,7 +22,7 @@ export function artifactJobURLs(job) {
   if (!job.session_id || !job.stream_id) throw new Error(msg('agentJob.startFailed'));
   const path = '/api/agent/sessions/' + encodeURIComponent(job.session_id);
   const stream = '?stream_id=' + encodeURIComponent(job.stream_id);
-  return { events: path + '/events' + stream, close: path + stream };
+  return { events: path + '/events' + stream, ticket: path + '/ticket' + stream + '&since=0', close: path + stream };
 }
 
 export function apiStateFetch(path, options) {

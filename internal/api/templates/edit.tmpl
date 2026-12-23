@@ -201,7 +201,7 @@
 
   {{/* The editor saves its override with the rest of the draft. An empty
        choice follows the library even when the library theme changes. */}}
-  <details class="details-panel" id="presentation-panel">
+  <details class="details-panel" id="presentation-panel"{{if .ThemeControls.Job}} open{{end}}>
     <summary id="presentation-summary">{{template "panelCaret"}} <span>{{msg "templates.edit.appearance"}} <span class="security-summary-note" id="presentation-summary-text">{{if .ThemeControls.SupportsThemes}}· {{themeName .ThemeControls.EffectiveLook}}{{end}}</span></span></summary>
     <div class="panel-body">
       <div data-controller="theme-update" data-action="exhibit:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">
@@ -462,7 +462,7 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
 {{$chrome := themeChrome .EffectiveLook}}
 <div id="artifact-theme-result"
      data-effective-look="{{.EffectiveLook}}" data-chrome-light="{{$chrome.Light}}" data-chrome-dark="{{$chrome.Dark}}">
-  {{if .SupportsThemes}}
+  {{if and .SupportsThemes (not .Job)}}
     <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal">
       <div class="appearance-choices" role="radiogroup" id="artifact-themes" data-theme-update-target="picker" aria-label="{{msg "templates.edit.themeLabel"}}"
            aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
@@ -484,13 +484,23 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
     </div>
     <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.themeHelp"}}</p>
   {{else}}
-    <p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.noThemeSupport"}}</p>
-    <div class="theme-update-action">
-      {{/* The sparkle boils while the button is busy (Exh-s8yu): edit.css swaps
-           the glyph for three baked drawings it cycles from aria-busy. Inline
-           so it takes the button's text colour. Otherwise, the glyph. */}}
-      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if not .CanRunAgent}} disabled{{end}}><i class="ph ph-sparkle boil-rest" aria-hidden="true"></i>{{inlineSVG "phosphor/sparkle-boil.svg"}} {{msg "templates.edit.updateArtifact"}}</button>
-      <span class="form-help" id="theme-agent-hint" data-theme-update-target="hint" role="status">{{if .CanRunAgent}}{{msg "templates.edit.runsAgent"}}{{else}}{{.GenerateHint}}{{end}}</span>
+    {{if not .SupportsThemes}}<p class="form-help" id="artifact-theme-hint">{{msg "templates.edit.noThemeSupport"}}</p>{{end}}
+    {{/* A running update outlives the page, so the server draws it for a page
+         opened later, even once the agent has saved and is finishing.
+         theme-update-controller.js follows the job named here. */}}
+    <div class="theme-update-action" data-theme-update-target="action"{{if .CanRunAgent}} data-available{{end}}{{with .Job}} data-session-id="{{.SessionID}}" data-stream-id="{{.StreamID}}" data-elapsed="{{.ElapsedMS}}"{{end}}>
+      <button type="button" class="btn btn-sm" data-action="theme-update#start" data-theme-update-target="button" aria-describedby="theme-agent-hint"{{if or .Job (not .CanRunAgent)}} disabled{{end}}><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.edit.updateArtifact"}}</button>
+      <div class="form-help" id="theme-agent-hint" role="status">
+        <span data-theme-update-target="hint"{{if .Job}} hidden{{end}}>{{if .CanRunAgent}}{{msg "templates.edit.runsAgent"}}{{else}}{{.GenerateHint}}{{end}}</span>
+        <div class="theme-update-progress" data-theme-update-target="progress"{{if not .Job}} hidden{{end}}>
+          {{inlineSVG "phosphor/paint-brush-household-boil.svg"}}
+          <div>
+            <strong data-theme-update-target="working">{{msg "templates.edit.addingThemes"}}</strong>
+            <strong data-theme-update-target="slow" hidden>{{msg "templates.edit.stillAddingThemes"}}</strong>
+            <span data-theme-update-target="leave"{{if not .Job}} hidden{{end}}>{{msg "templates.edit.leaveWhileAgentWorks"}}</span>
+          </div>
+        </div>
+      </div>
     </div>
   {{end}}
 </div>{{end}}
