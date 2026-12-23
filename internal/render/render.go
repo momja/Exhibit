@@ -2909,9 +2909,10 @@ const widgetHealthScript = `<script>
 })();
 </script>`
 
-// injectPreamble inserts the render preamble as the first element inside <head>
-// (prepended to the document if it has no <head>). The artifact's current state
-// is inlined into the shim so the cache is populated before any script runs.
+// injectPreambleWithHostMode inserts the render preamble as the first element
+// inside <head> (prepended to the document if it has no <head>). The artifact's
+// current state is inlined into the shim so the cache is populated before any
+// script runs.
 //
 // widget selects the narrower preamble for a widget render (av-fafu): the same
 // storage shim with writes stopping at the cache, no capability bridges, no
@@ -2936,16 +2937,16 @@ const widgetHealthScript = `<script>
 // ownerView says the viewer authorized this render and is the artifact's owner —
 // the one principal who has Modify (Exh-64uv). A grant recipient is
 // authenticated but is not, so their render carries the picker without the
-// capture branch; injectPreamble assumes it, because its callers are tests and
-// the preview paths that predate sharing.
-func injectPreamble(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView bool, assetManifest map[string]string, versionSeq ...int) string {
-	return injectPreambleWithHostMode(body, artifactID, appOrigin, state, origins, widget, anonymous, versionView, true, assetManifest, false, false, "", "", versionSeq...)
-}
-
-// injectPreambleWithHostMode explicitly distinguishes an attributed public share
-// from an app-hosted frame. Public shares inline the owner's saved state but
-// have no authenticated viewer/host to persist through or answer capabilities.
-// Native unsupported APIs reject under browser policy; no host reply is awaited.
+// capture branch.
+//
+// publicShare marks a share document or widget. It inlines the owner's saved
+// state but has no authenticated viewer or Exhibit page to persist through, so
+// it leaves out the AI, action, artifact bar and Modify capture scripts.
+//
+// noHost marks an attributed share, which has no host to answer capability
+// requests at all. It also leaves out the bridges and the element picker, and
+// native unsupported APIs reject under browser policy instead of awaiting a
+// reply.
 func injectPreambleWithHostMode(body, artifactID, appOrigin string, state map[string]string, origins originPolicy, widget, anonymous, versionView, ownerView bool, assetManifest map[string]string, noHost, publicShare bool, actionBridge, artifactChannel string, versionSeq ...int) string {
 	bridges := bridgeScript
 	if !noHost && !publicShare && !widget && !anonymous {

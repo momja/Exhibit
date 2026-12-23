@@ -99,7 +99,7 @@ async function loadDetail({ readOnly, approvals = {} } = {}) {
     CustomEvent,
     open: (url) => { opened.push(url); return null; }
   }, HIDDEN);
-  const netDialog = permissionDialog(page, 'net-modal');
+  permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
   permissionDialog(page, 'clip-modal');
   permissionDialog(page, 'link-modal');

@@ -41,7 +41,7 @@ async function refetchWith(...responses) {
   const { calls } = mockPreview(page);
   page.frame.dataset.sourceRevision = "source-v1";
   page.window.location.reload = () => assert.fail('The host page must stay in place');
-  const netDialog = permissionDialog(page, 'net-modal');
+  permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
   permissionDialog(page, 'clip-modal');
   permissionDialog(page, 'link-modal');

@@ -108,14 +108,14 @@ exec cat >/dev/null
 		transcript, err := r.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, id, session.ID)
 		return err == nil && transcript != nil && transcript.SessionFile == settled
 	}, 3*time.Second, 10*time.Millisecond, "the settled transcript must exclude the next turn")
-	require.Zero(t, session.AttachmentSnapshot().Since, "the full replay is still available")
+	require.Zero(t, session.AttachmentState().Transcript.Since, "the full replay is still available")
 
 	// trimmed reports whether retention has moved past the settlement, which is
 	// what makes a page's installed prefix stale rather than merely older.
 	trimmed := func() bool {
 		_, unsubscribe, oldest := session.Subscribe()
 		unsubscribe()
-		return oldest == 3 && session.AttachmentSnapshot().Since == 5
+		return oldest == 3 && session.AttachmentState().Transcript.Since == 5
 	}
 	evict := func() bool {
 		if err := os.WriteFile(release, nil, 0600); err != nil {

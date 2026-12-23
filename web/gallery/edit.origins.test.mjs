@@ -19,6 +19,7 @@ import { loadPageScript, recordingApi } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EDIT_JS = path.join(here, "../../internal/api/assets/gallery/edit.js");
+const EDITOR_SESSION_JS = path.join(path.dirname(EDIT_JS), "editor-session.js");
 
 const ID = "art-1";
 const BLOCKED = "https://tracker.example.com";
@@ -43,8 +44,9 @@ async function loadEdit({ blocked = [BLOCKED], allowlist = [], footprint = [], r
     "scan-result": { style: {} }
   });
 
-  const module = await page.loadModule(EDIT_JS, ['save', 'saveEditorChanges', 'artifactDirty', 'artifactDraft', 'approveOrigins', 'finishEdit', 'discardArtifact']);
-  Object.assign(page.context, module);
+  const { saveEditorChanges } = await page.loadModule(EDITOR_SESSION_JS);
+  const module = await page.loadModule(EDIT_JS, ['save', 'artifactDirty', 'artifactDraft', 'approveOrigins', 'finishEdit', 'discardArtifact']);
+  Object.assign(page.context, module, { saveEditorChanges });
 
   // Stands in for one server-rendered .allowlist-row: the button the user
   // clicks, and the row element it resolves to.

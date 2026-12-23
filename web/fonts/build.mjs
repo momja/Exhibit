@@ -17,7 +17,7 @@
 // does (the Dockerfile's asset stage installs them). Unlike that step, this
 // one has no useful fallback: shipping the full variable Fraunces would be
 // ~10x larger, so a missing toolchain fails the build.
-import { readFileSync, writeFileSync, copyFileSync, mkdirSync, statSync } from "node:fs";
+import { writeFileSync, copyFileSync, mkdirSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";

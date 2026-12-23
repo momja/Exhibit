@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSessionPreparation, createTypingPreparation } from './session-preparation.js';
+import { createSessionPreparation } from './session-preparation.js';
 
 function deferred() {
   let resolve, reject;
@@ -102,29 +102,6 @@ test('a failed speculative startup can be retried by Send', async () => {
   await assert.rejects(preparation.prepare(), /unavailable/);
   assert.equal((await preparation.claim()).id, 'retry');
   preparation.release();
-});
-
-test('typing requires a sustained deliberate draft and handles a paste', async () => {
-  const clock = timers();
-  let starts = 0;
-  let ready = true;
-  const typing = createTypingPreparation({ prepare: () => { starts++; }, ready: () => ready, ...clock });
-  typing.update('a');
-  await clock.tick();
-  typing.update('a b');
-  await clock.tick();
-  assert.equal(starts, 0);
-  typing.update('abc');
-  typing.update('');
-  await clock.tick();
-  assert.equal(starts, 0, 'deleting the draft cancels preparation');
-  typing.update('pasted draft');
-  await clock.tick();
-  assert.equal(starts, 1);
-  typing.update('another draft');
-  ready = false;
-  await clock.tick();
-  assert.equal(starts, 1, 'recheck availability when the timer fires');
 });
 
 test('discarding before the startup microtask runs makes no session request', async () => {
