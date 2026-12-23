@@ -472,9 +472,19 @@ test('a permission-only save carries the source revision and a mismatch saves no
   const outcome = await p.context.save();
   assert.deepEqual(JSON.parse(p.api.calls[0].body), { camera_approved: true, expected_source_revision: 'source-v1' },
     'widening permissions is fenced by the reviewed source revision');
-  assert.match(outcome.message, /The source changed elsewhere\. Copy your edits, then reload\./);
-  assert.equal(outcome.area, 'source-panel');
+  assert.equal(outcome.message, 'The code changed since you opened this page. Reload, then set permissions again.');
+  assert.equal(outcome.area, 'security-panel', 'a permissions-only conflict stays in Permissions');
   assert.equal(p.context.artifactDraft().cameraApproved, true, 'the draft grant stays on screen');
+  assert.equal(p.context.artifactDirty(), true, 'nothing was saved');
+});
+
+test('a 409 carrying a source edit keeps the source message and area', async () => {
+  const p = await load([conflict]);
+  await p.byId('cam-select').dispatchEvent({ type: 'change', target: { checked: true } });
+  p.byId('body').value = '<p>my edited source</p>';
+  const outcome = await p.context.save();
+  assert.equal(outcome.message, 'The source changed elsewhere. Copy your edits, then reload.');
+  assert.equal(outcome.area, 'source-panel');
   assert.equal(p.context.artifactDirty(), true, 'nothing was saved');
 });
 
@@ -490,7 +500,7 @@ test('a lost permission save is not approved for a source the owner never saw', 
   await p.byId('dl-select').dispatchEvent({ type: 'change', target: { checked: true } });
   assert.notEqual(await p.context.save(), true, 'the first answer never arrived');
   const outcome = await p.context.save();
-  assert.equal(outcome.message, 'The source changed elsewhere. Copy your edits, then reload.');
+  assert.equal(outcome.message, 'The code changed since you opened this page. Reload, then set permissions again.');
   const resent = JSON.parse(p.api.calls.filter(call => call.method === 'PATCH')[1].body);
   assert.equal(resent.expected_source_revision, 'source-v1', 'fenced by the source on screen, not the one just fetched');
   assert.equal(p.context.artifactDirty(), true);

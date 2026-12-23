@@ -417,7 +417,8 @@ func TestPermissionSaveFencedByReviewedSourceBrowser(t *testing.T) {
 	bumped := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html><body><p>elsewhere</p></body></html>"})
 	require.Equal(t, 200, bumped.Code, bumped.Body.String())
 	pressSave(t, page)
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The source changed elsewhere')`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The code changed since you opened this page. Reload, then set permissions again.') &&
+		document.body.dataset.currentSettingsSection === 'security-panel'`)
 	art, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.False(t, art.NetworkUnrestricted, "the grant was not applied to the unreviewed source")

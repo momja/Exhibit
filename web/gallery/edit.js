@@ -591,6 +591,11 @@ async function save(origin) {
   if (classified.kind === 'unsettled') {
     recordUnsettled();
     if (resp.status === 409) {
+      // A permissions-only save (no source edit on screen) stays in
+      // Permissions with its own reload instruction; a save carrying
+      // the owner's source edits keeps the copy-your-edits message.
+      if (!('body' in payload) && permissionFields.length > 0)
+        return failure(msg('edit.permissionsSourceChanged'), 'security-panel', undefined, true);
       return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel', undefined, true);
     }
     if (classified.reason) return failure(classified.reason, area);

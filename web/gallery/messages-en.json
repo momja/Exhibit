@@ -203,6 +203,10 @@
     "message": "Saving…",
     "description": "On a tool's edit page, status text beside the buttons."
   },
+  "edit.permissionsSourceChanged": {
+    "message": "The code changed since you opened this page. Reload, then set permissions again.",
+    "description": "On a tool's edit page. Conflict error when a save carrying only permission fields was refused because the artifact's source changed elsewhere since the page opened and the owner edited no source here: nothing was saved, and reloading then setting permissions again is the way forward."
+  },
   "edit.sourceChangedElsewhereYourEditsAre": {
     "message": "The source changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
