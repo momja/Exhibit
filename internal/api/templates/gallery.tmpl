@@ -14,6 +14,8 @@
 <link rel="stylesheet" href="{{asset "gallery/components.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/index.css"}}">
 <link rel="stylesheet" href="{{asset "gallery/themes.css"}}">
+{{/* Listen before parsing any widget. Its ready message is sent only once. */}}
+<script src="{{asset "gallery/components.js"}}"></script>
 </head>
 <body>
 <div id="gallery-shell" data-gallery data-controller="gallery filter-sheet scroll-chrome">
@@ -40,7 +42,6 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 </script>
 <script type="module" src="{{asset "gallery/messages.js"}}"></script>
 <script src="{{asset "gallery/api.js"}}"></script>
-<script src="{{asset "gallery/components.js"}}"></script>
 <script src="{{asset "htmx/htmx.min.js"}}"></script>
 {{template "componentScripts"}}
 <script type="module" src="{{asset "gallery/index.js"}}"></script>

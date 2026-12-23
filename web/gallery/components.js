@@ -109,6 +109,7 @@
 
   function setFailed(frame, failed) {
     var well = frame.closest('.card-widget');
+    frame.classList.toggle('widget-ready', !failed);
     if (well) well.classList.toggle('widget-failed', failed);
   }
 
@@ -132,6 +133,8 @@
       stopDeadline();
       frame.removeEventListener('__avresolved', stopDeadline);
       frame.removeEventListener('exhibit:widget-dispose', dispose);
+      // The gallery reuses this node with a new document on scroll back.
+      frame.classList.remove('widget-ready');
       delete frame.dataset.widgetWatched;
     }
     frame.addEventListener('__avresolved', stopDeadline);
