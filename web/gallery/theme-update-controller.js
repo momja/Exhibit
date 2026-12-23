@@ -65,13 +65,12 @@ export default class extends Controller {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
       if (run !== this.run) return;
-      if (!response.ok) {
-        if (response.status === 409) this.refreshControls();
-        throw new Error(result.error || response.statusText);
-      }
+      if (!response.ok) throw new Error(result.error || response.statusText);
       this.watch(artifactJobURLs(result), result.sse_ticket);
     } catch (error) {
-      if (run === this.run) this.finish(error.message);
+      // Another tab's job, or this one's if only the answer was lost, may be
+      // running. Report the error once the server says none is.
+      if (run === this.run) this.awaitResult(error.message);
     }
   }
 
@@ -99,6 +98,7 @@ export default class extends Controller {
     this.release();
     this.running = true;
     this.accepted = accepted;
+    this.failure = msg('themeUpdate.noSupport');
     this.slow = elapsed >= SLOW_AFTER;
     if (!this.slow) {
       this.timer = setTimeout(() => {
@@ -162,7 +162,10 @@ export default class extends Controller {
     this.awaitResult();
   }
 
-  awaitResult() {
+  // Ask the server for the job's state. failure is what to report if there is
+  // neither a running job nor theme support.
+  awaitResult(failure = this.failure) {
+    this.failure = failure;
     this.awaitingResult = true;
     this.refreshControls();
   }
@@ -187,7 +190,7 @@ export default class extends Controller {
     }
     // The saved document, rather than the agent's reply, determines success.
     if (!this.hasPickerTarget) {
-      this.finish(msg('themeUpdate.noSupport'));
+      this.finish(this.failure);
     } else if (hasEditorChanges()) {
       this.finish(msg('themeUpdate.addedWithEdits'));
       document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));

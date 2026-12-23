@@ -166,8 +166,15 @@ func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
 	require.Equal(t, http.StatusConflict, doJSON(t, h.router, "POST", update, nil).Code)
 
 	// This tab was drawn before the job began, so its button is still live.
-	// Its first stream fails, so it must ask the server and connect again.
+	// Its first refresh and first stream fail, so it must ask the server again.
 	b.eval(`{
+		const request = window.fetch;
+		let dropped = false;
+		window.fetch = (...call) => {
+			if (dropped || !String(call[0]?.url ?? call[0]).includes('/edit')) return request(...call);
+			dropped = true;
+			return Promise.reject(new TypeError('offline'));
+		};
 		const connect = window.apiEventSource;
 		window.streams = 0;
 		window.apiEventSource = (path, ticket) =>
@@ -225,6 +232,32 @@ func TestThemeUpdateReconnectBrowser(t *testing.T) {
 	require.Eventually(t, func() bool { return h.router.cfg.Agent.RunningThemeUpdate(defaultOwnerID, id) == nil }, 30*time.Second, 50*time.Millisecond)
 	b.eval(`home.append(root)`)
 	b.wait(`!document.querySelector('#theme-agent-hint').innerText.includes('Adding') && !document.querySelector('[data-theme-update-target=button]').disabled`)
+}
+
+// The server can accept a job whose answer never arrives. The page follows it
+// instead of offering Update again.
+func TestThemeUpdateLostAnswerBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	_, finish := holdModel(t, h)
+	app := httptest.NewServer(h.router)
+	t.Cleanup(app.Close)
+	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<main>Notes</main>"})
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	b.eval(`{
+		const request = window.fetch;
+		window.fetch = async (...call) => {
+			const response = await request(...call);
+			if (!String(call[0]?.url ?? call[0]).endsWith('/themes/update')) return response;
+			window.accepted = response.status === 202;
+			throw new TypeError('offline');
+		};
+	}`)
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.wait(`window.accepted && document.querySelector('[data-theme-update-target=button]').disabled &&
+		document.querySelector('#theme-agent-hint').innerText.includes('You can leave')`)
+	finish()
+	b.wait(`document.querySelector('[data-theme-update-target=status]').textContent.includes('did not add theme support')`)
 }
 
 // A connection that keeps dropping, or a server that cannot be reached, must
@@ -313,5 +346,12 @@ func holdModel(t *testing.T, h *piHarness) (step, finish func()) {
 		case <-r.Context().Done():
 		}
 	})
-	return func() { steps <- struct{}{} }, finish
+	return func() {
+		t.Helper()
+		select {
+		case steps <- struct{}{}:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the agent never asked the model")
+		}
+	}, finish
 }
