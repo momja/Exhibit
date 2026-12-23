@@ -73,16 +73,20 @@ type permissionAssessment struct {
 	serviceSites    []string
 }
 
-// A decision can outlive its declaration. Only hand off to Review access
-// when it still presents this exact item.
-func (v *permissionAssessment) setupCovers(kind string) bool {
+// A decision can outlive its declaration. A past request or a "seen"
+// acknowledgment by itself does not mean Review access still offers a
+// choice. Explicit refusals and withdrawals take precedence in either case.
+func (v *permissionAssessment) needsSetupReview(kind string) bool {
 	switch kind {
 	case "ai":
 		return v.state.AIDeclared
 	case "relay":
 		return len(v.serviceSites) != 0
 	case "site":
-		return v.state.SiteDeclared || slices.Contains(v.serviceSites, v.state.Site)
+		// Any site already covers a scan-only destination in Review
+		// access. A service keeps its named, explicit site decision.
+		return (v.state.SiteDeclared && !v.state.Artifact.NetworkUnrestricted) ||
+			slices.Contains(v.serviceSites, v.state.Site)
 	}
 	return false
 }
@@ -245,6 +249,16 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 	case ro.cfg.Actions != nil || state.ActionPolicy != "none":
 		report.StateWrite = "unavailable"
 	}
+	v := &permissionAssessment{state: state, ai: ai, privacyRevision: privacyRevision}
+	// A single site check needs only the requested services, never the
+	// accounts or the complete owner review.
+	if len(state.SetupConnections) > 0 {
+		providers := ro.setupProviders()
+		for _, req := range state.SetupConnections {
+			p := ro.setupProvider(providers, req)
+			v.serviceSites = append(v.serviceSites, p.Origins...)
+		}
+	}
 	add := func(kind string, approved, enabled bool, decision string) {
 		status := "ask"
 		switch {
@@ -257,7 +271,7 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 		case decision == "approved":
 			// The live permission was withdrawn since a previous review.
 			status = "deferred"
-		case state.SetupID != "" && decision != "":
+		case v.needsSetupReview(kind):
 			status = "review"
 		}
 		report.Permissions[kind] = permissionDecision{Approved: approved, Status: status}
@@ -270,16 +284,6 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 	add("geolocation", a.GeolocationApproved, report.DirectOpen, "")
 	add("ai", a.InferenceApproved, report.AIAvailable || report.AIPending, state.AIDecision)
 	add("relay", state.RelayAllowed, report.RelayEnabled, state.RelayDecision)
-	// Resolve only the requested providers, never accounts or all site
-	// decisions. A single site check must not build the entire owner review.
-	var serviceSites []string
-	if len(state.SetupConnections) > 0 {
-		providers := ro.setupProviders()
-		for _, req := range state.SetupConnections {
-			p := ro.setupProvider(providers, req)
-			serviceSites = append(serviceSites, p.Origins...)
-		}
-	}
 	if site != "" {
 		entry := ro.permissionSite(site, state.SiteDecision, report)
 		report.Sites = []permissionSite{entry}
@@ -289,24 +293,13 @@ func (ro *Router) assessPermissions(ctx context.Context, s *agent.Session, site,
 		}
 		eligible := site != canonicalOrigin(ro.cfg.RenderOrigin) && site != canonicalOrigin(ro.cfg.AppOrigin)
 		add("site", state.SiteDecision == store.DecisionAllow, eligible, decision)
-		// Review access already shows scanned sites as Allowed under Any
-		// site. Only a separate, explicit relay destination may remain.
-		// Respect declines, deferrals and withdrawals in either mode.
+		// Under Any site, only an explicit relay destination may remain.
 		status := report.Permissions["site"].Status
-		if a.NetworkUnrestricted && (status == "ask" || status == "review") {
-			eligibleForRelay := report.RelayEnabled && strings.HasPrefix(site, "https://") && !ro.relaySiteUnavailable(site)
-			switch {
-			case !eligibleForRelay:
-				status = "covered"
-			case status == "review" && state.SiteDeclared && !slices.Contains(serviceSites, site):
-				// The existing review already marks this scanned site as
-				// allowed. Service destinations keep their named review.
-				status = "ask"
-			}
-			report.Permissions["site"] = permissionDecision{Status: status}
+		if a.NetworkUnrestricted && (status == "ask" || status == "review") &&
+			(!report.RelayEnabled || !strings.HasPrefix(site, "https://") || ro.relaySiteUnavailable(site)) {
+			report.Permissions["site"] = permissionDecision{Status: "covered"}
 		}
 	}
-	return &permissionAssessment{
-		permissionReport: report, state: state, ai: ai, privacyRevision: privacyRevision, serviceSites: serviceSites,
-	}, nil
+	v.permissionReport = report
+	return v, nil
 }

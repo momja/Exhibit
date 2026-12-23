@@ -94,14 +94,8 @@ func (ro *Router) permissionCard(ctx context.Context, s *agent.Session, interact
 			card.ReviewURL = "/connections?artifact=" + url.QueryEscape(id)
 		case "schedules":
 			card.ReviewURL = "/connections?advanced=1&artifact=" + url.QueryEscape(id) + "#schedule-url"
-		default:
-			if v.setupCovers(req.Kind) {
-				card.ReviewURL = "/artifacts/" + url.PathEscape(id) + "?review_access=" + url.QueryEscape(v.state.SetupID)
-			} else if req.Kind == "relay" {
-				card.ReviewURL = "/connections?advanced=1&artifact=" + url.QueryEscape(id)
-			} else {
-				card.ReviewURL = "/artifacts/" + url.PathEscape(id) + "/edit#security-panel"
-			}
+		case "site", "ai", "relay":
+			card.ReviewURL = "/artifacts/" + url.PathEscape(id) + "?review_access=" + url.QueryEscape(v.state.SetupID)
 		}
 	case "":
 		card.Status = "unavailable"

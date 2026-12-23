@@ -143,7 +143,29 @@ func TestPiPermissionKeepsExistingReviewAndDenial(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	w = submitReview(t, ro, ownerReview(t, ro, id), "", "defer")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	// A new setup may drop unanswered items while retaining the record
+	// that they were requested. Neither counts as an owner refusal.
+	const seen, requested = "https://seen.example", "https://requested.example"
+	w = submitReview(t, ro, save(seen), "", "seen")
+	require.Equal(t, http.StatusOK, w.Code)
+	save(requested)
 	save("https://another.example")
+	ro.cfg.Relay.Enabled = true
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(ctx, defaultOwnerID, id, map[string]any{"network_unrestricted": true}))
+	for _, retired := range []string{seen, requested} {
+		p, err := ro.assessPermissions(ctx, s, retired, "")
+		require.NoError(t, err)
+		require.Equal(t, "ask", p.Permissions["site"].Status)
+		card, err := ro.permissionCard(ctx, s, agent.Interaction{
+			Kind: agent.InteractionPermission, State: agent.InteractionPending,
+			Permission: agent.PermissionRequest{
+				Kind: "site", Origin: retired, Version: p.Version, SourceRevision: p.SourceRevision,
+			},
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, card.Review)
+		require.Empty(t, card.ReviewURL)
+	}
 	v, err = ro.assessPermissions(ctx, s, site, "")
 	require.NoError(t, err)
 	require.Equal(t, "denied", v.Permissions["site"].Status)
