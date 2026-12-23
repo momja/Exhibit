@@ -990,7 +990,7 @@ if (siteReload) {
 // A Modify decision can arrive after another tab changed access. Read the
 // owner's current flags before the next bridge call. A chat event or a frame
 // message alone can never enable a browser operation.
-document.addEventListener('exhibit:permission-saved', async event => {
+document.addEventListener('exhibit:permission-saved', event => {
   const permission = event.detail.permission;
   document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed'));
   if (permission === 'ai' || permission === 'relay') return;
@@ -998,14 +998,23 @@ document.addEventListener('exhibit:permission-saved', async event => {
     if (siteReload && event.detail.approved) siteReload.hidden = false;
     return;
   }
-  const frame = liveArtifactFrame();
-  const generation = previewGeneration;
+  return refreshBrowserApprovals();
+});
+
+// Successive decisions can share a document. Only the latest read may
+// replace the host's flags, even if an older response finishes last.
+let pendingApprovalRead = null;
+async function refreshBrowserApprovals() {
+  const request = { frame: liveArtifactFrame(), generation: previewGeneration };
+  pendingApprovalRead = request;
   const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID), { cache: 'no-store' }).catch(() => null);
   const current = response?.ok && await response.json().catch(() => null);
-  if (!current || !frame?.isConnected || !currentPreviewRequest({ frame, generation })) return;
-  if (frame.dataset.sourceRevision !== current.source_revision) return;
+  if (pendingApprovalRead !== request) return;
+  pendingApprovalRead = null;
+  if (!current || !request.frame?.isConnected || !currentPreviewRequest(request)) return;
+  if (request.frame.dataset.sourceRevision !== current.source_revision) return;
   applyBrowserApprovals(current);
-});
+}
 
 function applyBrowserApprovals(current) {
   downloadsApproved = current.downloads_approved === true;
@@ -1036,6 +1045,8 @@ async function setCapabilityApproved(field, approved, failureMessage, stillPendi
     if (promptStatus) promptStatus.textContent = message;
     return false;
   }
+  // A Modify read already in flight cannot confirm this first-use grant.
+  if (pendingApprovalRead && currentPreviewRequest(pendingApprovalRead)) refreshBrowserApprovals();
   return true;
 }
 

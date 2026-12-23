@@ -467,6 +467,37 @@ test("a runtime decision belongs to the document that raised the prompt", async 
   assert.equal(byId("net-modal").open, false);
 });
 
+for (const source of ["Modify", "first use"]) {
+  test(`a slow permission read cannot undo a later approval from ${source}`, async () => {
+    const first = Promise.withResolvers();
+    const snapshot = clipboard => ({ ok: true, json: async () => ({
+      source_revision: "same", downloads_approved: true, clipboard_approved: clipboard
+    }) });
+    const responses = [first.promise];
+    if (source === "first use") responses.push({ ok: true });
+    responses.push(snapshot(true));
+    const page = await loadDetail({ responses });
+    page.frame.dataset.sourceRevision = "same";
+    page.frame.isConnected = true;
+    const saved = permission => page.document.dispatchEvent(new CustomEvent("exhibit:permission-saved", {
+      detail: { permission, approved: true }
+    }));
+    const earlier = saved("downloads");
+    if (source === "Modify") {
+      await saved("clipboard");
+    } else {
+      page.context.navigator = { clipboard: { writeText: async () => {} } };
+      await page.postFromFrame({ __avClipboard: true, artifactId: ID, id: "copy", op: "write", text: "fixture" });
+      await page.byId("clip-allow").click();
+    }
+    assert.equal(page.context.clipboardApproved, true);
+    first.resolve(snapshot(false));
+    await earlier;
+    assert.equal(page.context.downloadsApproved, true);
+    assert.equal(page.context.clipboardApproved, true);
+  });
+}
+
 test("the owner’s browser permissions change only when the matching preview replaces the old one", async () => {
   const approvals = {
     downloads_approved: true, clipboard_approved: true, links_approved: true,
