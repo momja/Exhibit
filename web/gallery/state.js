@@ -217,12 +217,24 @@ import { reconcileUnknown } from './unknown-outcome.js';
   // is ever resent: its receipt cannot say what the server holds now.
   // One read of the whole state map; failure is the unreachable
   // report (a transport TypeError propagates and maps the same way).
-  async function readState() {
-    const resp = await api('GET', stateURL());
-    if (!resp.ok) throw unreachableData();
-    const data = await resp.json().catch(() => null);
-    if (!data || typeof data !== 'object') throw unreachableData();
-    return data;
+  async function readState(timeoutMs = 0) {
+    let timer = null;
+    let signal;
+    if (timeoutMs && typeof AbortController !== 'undefined') {
+      const controller = new AbortController();
+      signal = controller.signal;
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    try {
+      const resp = await api('GET', stateURL(), undefined, signal);
+      if (resp.status === 401) throw signedOutError();
+      if (!resp.ok) throw unreachableData();
+      const data = await resp.json().catch(() => null);
+      if (!data || typeof data !== 'object') throw unreachableData();
+      return data;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   async function reconcileUnknownWrites() {
@@ -237,6 +249,11 @@ import { reconcileUnknown } from './unknown-outcome.js';
       const outcome = reconcileUnknown({ base: unknown.expectedRaw, submitted, server });
       if (outcome === 'conflict') throw conflictError();
       entry.unknownWrite = null;
+      // The next write is a new write, never a resend of this one:
+      // its old write id would be honoured as a receipt for a value
+      // the server no longer holds (A->B lost, B->A elsewhere).
+      delete entry.writeFor;
+      delete entry.writeId;
       settled++;
       if (outcome === 'landed') entry.raw = entry.saved = unknown.kind === 'delete' ? null : unknown.value;
       // Not landed: the confirmed base stands and the ordinary save
@@ -978,11 +995,12 @@ import { reconcileUnknown } from './unknown-outcome.js';
 
   // --- API --------------------------------------------------------------
 
-  function api(method, path, body) {
+  function api(method, path, body, signal) {
     return apiFetch(path, {
       method,
       headers: body?.expected ? { 'X-Exhibit-State-Match': '1' } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   }
 
@@ -1064,9 +1082,15 @@ import { reconcileUnknown } from './unknown-outcome.js';
           entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
           throw e;
         }
-        if (resp.status === 409) throw conflictError();
+        if (resp.status === 409) {
+          entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
+          throw conflictError();
+        }
         if (resp.status === 401) throw signedOutError();
-        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
+        if (!resp.ok) {
+          if (resp.status >= 500) entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
+          throw new Error(msg('state.deleteError', { key: entry.key }));
+        }
         entry.unknownWrite = null;
         entry.saved = null; // A later conflict must not repeat this deletion.
       }
@@ -1079,12 +1103,20 @@ import { reconcileUnknown } from './unknown-outcome.js';
           entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
           throw e;
         }
-        if (resp.status === 409) throw conflictError();
+        if (resp.status === 409) {
+          entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
+          throw conflictError();
+        }
         if (resp.status === 401) throw signedOutError();
         if (!resp.ok) {
           // A server failure names no refusal: retrying is the remedy.
-          // A real refusal keeps the server's own reason.
-          if (resp.status >= 500) throw saveKeyError(entry.key);
+          // A real refusal keeps the server's own reason. A 5xx may
+          // have committed, so it leaves the same unsettled record
+          // a lost answer does.
+          if (resp.status >= 500) {
+            entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
+            throw saveKeyError(entry.key);
+          }
           const refused = await resp.json().catch(() => ({}));
           throw new Error(refused.error || msg('state.saveError', { key: entry.key }));
         }
@@ -1136,21 +1168,25 @@ import { reconcileUnknown } from './unknown-outcome.js';
   async function cancelEdits() {
     if (!entries.some(e => e.unknownWrite)) { cancelEditsNow(); return; }
     const starter = document.getElementById('state-cancel');
-    const draft = entries;
+    // Hold the section (other sections stay usable) and keep the
+    // draft in place — and counted dirty — until the read ends:
+    // nothing typed meanwhile can be replaced by it. The read has
+    // the same 10 second bound as Home's and Actions'.
     panel.inert = true;
-    entries = [];
-    loaded = false;
-    await loadState();
-    panel.inert = false;
-    if (loaded) {
-      cancelEditsNow();
-    } else {
-      entries = draft;
-      loaded = true;
-      render();
+    setStatus(msg('state.checkingSaved'));
+    let data;
+    try {
+      data = await readState(10000);
+    } catch {
+      panel.inert = false;
       setStatus(msg('state.discardCheckFailed'));
       if (starter) recoverFocus(starter, starter, starter);
+      return;
     }
+    panel.inert = false;
+    entries = Object.keys(data).sort().map(key => parseEntry(key, data[key]));
+    loaded = true;
+    cancelEditsNow();
   }
 
   function cancelEditsNow() {

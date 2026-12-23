@@ -280,6 +280,10 @@ function sectionOf(area, name) {
 }
 
 function focusIssue(failed) {
+  // The issue this landing was deferred for may have been withdrawn
+  // while the save settled (its section went clean): there is
+  // nothing left to focus, and no exception for the caller.
+  if (!failed) return;
   const target = typeof failed.focus === 'function' ? failed.focus() : null;
   const el = target && typeof target === 'object' && 'el' in target ? target.el : target;
   if (el && focusAndReveal(el, target?.also)) return;

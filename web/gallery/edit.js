@@ -410,6 +410,10 @@ function renderSecurityPanel() {
 // Keep the approval gate across retries when a later widget save fails.
 let pendingSourceFootprint = [];
 let pendingSourceWarnings = [];
+// A landed source whose site footprint a read could not return:
+// the source is saved (installed below), but the review it may
+// need is still outstanding until a later read checks it.
+let pendingSiteCheck = false;
 let savedArtifact;
 
 function artifactDraft() {
@@ -432,7 +436,7 @@ function artifactDirty() {
   // Until a lost save is decided by a read, a field differing from
   // EITHER base or submitted is unsaved — reverting to the old text
   // does not make it saved while the server may hold the edit.
-  return networkUnrestrictedDirty || agentStatePrivateDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty() || unknownDirtyFields(draft).length > 0;
+  return networkUnrestrictedDirty || agentStatePrivateDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck || forgotten.length > 0 || title !== savedTitle || normalizeBody(body) !== normalizeBody(savedBody) || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty() || unknownDirtyFields(draft).length > 0;
 }
 
 function discardArtifact() {
@@ -461,6 +465,7 @@ function discardArtifact() {
   linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
+  pendingSiteCheck = false;
   document.getElementById('source-network-warnings').hidden = false;
   document.getElementById('scan-result').style.display = 'none';
   widgetPanel?.discard();
@@ -504,7 +509,15 @@ function normalizeOriginForCompare(s) {
     return u.protocol.toLowerCase() + '//' + u.host.toLowerCase().replace(/\.$/, '');
   } catch { return String(s ?? '').trim().toLowerCase(); }
 }
+// Textareas (and CodeMirror over them) normalise line endings, so a
+// source the server holds with CRLF endings is the same source:
+// compare bodies with endings normalised, or a save that never
+// arrived reads as someone else's change.
+function normalizeBody(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n');
+}
 function sameFieldValue(draftKey, a, b) {
+  if (draftKey === 'body') return normalizeBody(a) === normalizeBody(b);
   if (draftKey === 'allowlist') {
     const norm = v => [...new Set((v || []).map(normalizeOriginForCompare))].sort();
     return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
@@ -550,20 +563,35 @@ function unknownConflictMessage(draftKey) {
   return msg('edit.permissionsChangedElsewhere');
 }
 
-// Decide a lost PATCH against one read, field by field (rules 2+3):
+// Install the footprint a read returned as the current source
+// footprint (the Permissions lists derive from it) and remember it
+// for review when it changed: a landed source ends exactly like
+// an ordinary source save, without probing rendered markup.
+function installSourceFootprint(data) {
+  const next = [...data.network_footprint];
+  const norm = list => [...new Set(list.map(normalizeOriginForCompare))].sort();
+  if (JSON.stringify(norm(sourceFootprint)) !== JSON.stringify(norm(next))) pendingSourceFootprint = [...next];
+  sourceFootprint = next;
+  renderSecurityPanel();
+}
+
+// Decide an unsettled PATCH against one read, field by field:
 // { failed: true } keeps the record and stops the caller; a field at
 // a third value is a conflict — record, base and revision untouched,
 // so every later Save refuses again; otherwise landed fields are
-// confirmed into the caller's base and the ordinary save carries on
-// in the same call. Only lost-payload fields are decided: the
-// payload carries changed fields only, so nothing untouched is ever
-// adopted under this draft.
+// written into the confirmed snapshot IMMEDIATELY (before the next
+// write can fail and lose them) and the ordinary save carries on
+// in the same call. Only sent fields are decided: the payload
+// carries changed fields only, so nothing untouched is adopted.
+// A pendingSiteCheck with no record is the same read with nothing
+// to decide: it only re-checks the footprint.
 async function reconcileUnknownSave() {
-  if (!unknownArtifactSave) return null;
+  if (!unknownArtifactSave && !pendingSiteCheck) return null;
   const unknown = unknownArtifactSave;
   let data;
   try {
     const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/?body=true');
+    if (resp.status === 401) return { failed: true, signedOut: true };
     if (!resp.ok) return { failed: true };
     data = await resp.json().catch(() => null);
   } catch { return { failed: true }; }
@@ -576,6 +604,13 @@ async function reconcileUnknownSave() {
     inferenceApproved: data.inference_approved, networkUnrestricted: data.network_unrestricted,
     agentStatePrivate: data.agent_state_private, artifactLook: data.look || '',
   };
+  if (!unknown) {
+    if (!Array.isArray(data.network_footprint)) return { failed: true, siteCheck: true };
+    pendingSiteCheck = false;
+    installSourceFootprint(data);
+    pendingSourceWarnings = data.network_warnings || [];
+    return { conflict: false, anyLanded: false, bodyLanded: false, landed: {}, data, warnings: data.network_warnings || [] };
+  }
   const landed = {};
   let anyLanded = false;
   let bodyLanded = false;
@@ -594,20 +629,36 @@ async function reconcileUnknownSave() {
     // Not landed: the base stands and the ordinary save below resends.
   }
   unknownArtifactSave = null;
-  if (bodyLanded && typeof data.source_revision === 'string') {
+  // What the read confirms is installed now, before any next write:
+  // a failure of that write then leaves the difference dirty
+  // against this base instead of silently restoring the old one.
+  const installed = {};
+  for (const [key, value] of Object.entries(landed)) {
+    installed[key] = key === 'allowlist' ? [...(serverValue.allowlist || [])]
+      : key === 'body' ? normalizeBody(serverValue.body)
+      : Array.isArray(value) ? [...value] : value;
+  }
+  if (Object.keys(installed).length) savedArtifact = { ...savedArtifact, ...installed };
+  if (installed.allowlist && JSON.stringify(allowlist) === JSON.stringify(landed.allowlist)) allowlist = [...installed.allowlist];
+  const bodyField = unknown.fields.find(field => field.draftKey === 'body');
+  if (bodyField && typeof data.source_revision === 'string') {
     document.getElementById('body').dataset.revision = data.source_revision;
   }
-  // A landed source is reviewed only when the partial offers
-  // origins for it: a presence probe, not a scrape — showApproval
-  // below opens that partial directly and owns its contents.
-  let review = false;
-  if (bodyLanded) {
-    try {
-      const resp = await apiFetch('/partials/network-approval?artifact=' + encodeURIComponent(ID) + '&mode=edit');
-      review = resp.ok && (await resp.text()).includes('al-origin');
-    } catch { review = false; }
+  let lookApplied = false;
+  if (landed.artifactLook !== undefined && artifactLook === landed.artifactLook && themeChoices) {
+    const savedOption = themeChoices.querySelector(`input[value="${landed.artifactLook || libraryLook}"]`);
+    if (savedOption) {
+      applyPageTheme(landed.artifactLook || libraryLook, savedOption.dataset);
+      document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+      lookApplied = true;
+    }
   }
-  return { conflict: false, anyLanded, bodyLanded, landed, data, warnings: data.network_warnings || [], review };
+  if (bodyLanded) {
+    pendingSourceWarnings = data.network_warnings || [];
+    if (Array.isArray(data.network_footprint)) installSourceFootprint(data);
+    else pendingSiteCheck = true;
+  }
+  return { conflict: false, anyLanded, bodyLanded, landed, landedLook: landed.artifactLook, lookApplied, data, warnings: data.network_warnings || [] };
 }
 
 async function save(origin) {
@@ -616,13 +667,21 @@ async function save(origin) {
   // typing elsewhere during the request must not rename the failure.
   const submittedAreas = artifactDirtyAreas();
   if (!document.getElementById('body').value.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
-  // A lost PATCH answer is decided by one read first (rules 2+3);
-  // clear answers fall through into the one ordinary save below.
+  // An unsettled PATCH (lost answer, 5xx, or 409) is decided by one
+  // read first; clear answers fall through into the one ordinary
+  // save below.
   let reconciled = null;
-  if (unknownArtifactSave) {
+  if (unknownArtifactSave || pendingSiteCheck) {
+    const record = unknownArtifactSave;
     reconciled = await reconcileUnknownSave();
+    if (reconciled?.signedOut) {
+      return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
+    }
+    if (reconciled?.failed && reconciled?.siteCheck) {
+      return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
+    }
     if (reconciled?.failed) {
-      return failure(unreachableForFields(Object.keys(unknownArtifactSave.payload)), submittedAreas[0] || 'source-panel', undefined, true);
+      return failure(unreachableForFields(Object.keys(record?.payload || [])), submittedAreas[0] || 'source-panel', undefined, true);
     }
     if (reconciled?.conflict) {
       return failure(unknownConflictMessage(reconciled.draftKey), reconciled.area, undefined, true);
@@ -639,7 +698,7 @@ async function save(origin) {
   // can never carry stale source over another writer's.
   const payload = {};
   if ((title || msg("edit.untitled")) !== base.title) payload.title = title || msg("edit.untitled");
-  if (body !== base.body) {
+  if (normalizeBody(body) !== normalizeBody(base.body)) {
     payload.body = body;
     payload.expected_source_revision = document.getElementById('body').dataset.revision;
   }
@@ -688,7 +747,26 @@ async function save(origin) {
       return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
     }
     if (resp.status === 409) {
+      // Not clearly refused either: the same unsettled record a
+      // lost answer leaves, decided by the next read — so the
+      // conflict stands through typing the old text back and
+      // through saving another field.
+      rememberUnknownSave(payload, base, submitted, submittedPrivacyEdits);
       return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel', undefined, true);
+    }
+    if (resp.status >= 500) {
+      // A server failure may have committed: unsettled, decided by
+      // the next read. The server's own error sentence is kept;
+      // a bare status text ("Gateway Timeout" and kin) never shows.
+      rememberUnknownSave(payload, base, submitted, submittedPrivacyEdits);
+      const bareStatus = typeof data.error === 'string' && /^(gateway timeout|service unavailable|bad gateway|internal server error)$/i.test(data.error.trim());
+      const serverReason = typeof data.error === 'string' && data.error && data.error !== resp.statusText && !bareStatus ? data.error : null;
+      if (serverReason) {
+        const area = /origin|site|network|allowlist/.test(serverReason.toLowerCase()) ? 'security-panel' : (submittedAreas[0] || 'source-panel');
+        return failure(serverReason, area);
+      }
+      const message = 'body' in payload ? msg('edit.sourceSaveFailed') : unreachableForFields(Object.keys(payload));
+      return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
     }
     const reason = data.error || resp.statusText;
     // An origin refusal concerns Permissions; anything else is reported
@@ -718,8 +796,11 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
-  if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
-  const sourceChanged = !!reconciled?.bodyLanded || ('body' in payload && submitted.body !== savedArtifact.body);
+  if (Array.isArray(data.network_footprint) && ('body' in payload || data.footprint_changed)) {
+    sourceFootprint = data.network_footprint;
+    pendingSiteCheck = false;
+  }
+  const sourceChanged = !!reconciled?.bodyLanded || ('body' in payload && normalizeBody(submitted.body) !== normalizeBody(savedArtifact.body));
   // A PATCH without a body answers with no warnings and no
   // footprint (the server scans only a submitted source), so only
   // a save that concerned the source may replace the pending
@@ -755,8 +836,8 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
     document.getElementById('library-theme-name').textContent = themeName(libraryLook);
   }
   renderPresentationPanel();
-  if (themeChoices && 'look' in payload) {
-    const savedLook = submitted.artifactLook || libraryLook;
+  if (themeChoices && ('look' in payload || (reconciled?.landedLook !== undefined && !reconciled?.lookApplied))) {
+    const savedLook = ('look' in payload ? submitted.artifactLook : reconciled.landedLook) || libraryLook;
     const savedOption = themeChoices.querySelector(`input[value="${savedLook}"]`);
     if (savedOption) applyPageTheme(savedLook, savedOption.dataset);
     document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
@@ -769,10 +850,7 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   }
   document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
-  // A landed source the partial offers origins for gets its review
-  // here. Only the list's presence is read: it is the pending flag.
-  if (reconciled?.review && pendingSourceFootprint.length === 0) pendingSourceFootprint = [''];
-  if (sourceSave) pendingSourceWarnings = data.network_warnings || [];
+  if (sourceSave) pendingSourceWarnings = 'body' in payload ? (data.network_warnings || []) : (reconciled?.warnings || pendingSourceWarnings);
   document.body.dispatchEvent(new CustomEvent('exhibit:network-warnings-changed'));
   // Blocks the user chose to forget, applied after the PATCH so a failed save
   // leaves every decision exactly as it was. A forget that fails is reported
@@ -790,6 +868,12 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
     // setting changed: the touched row stays dirty (above) and this is
     // the one report, in the session's standalone shape.
     return failure(msg("edit.agentPrivacyUnconfirmed"), 'security-panel', undefined, true);
+  }
+  if (pendingSiteCheck) {
+    // The source saved and is installed, but its site permissions
+    // could not be checked: say so instead of hiding the review,
+    // and stay dirty until a later Save re-checks.
+    return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
   }
   // If the edited body changed the network footprint, the server re-ran the
   // scan and returned it. Re-run the explicit-approval flow so the user can
@@ -1158,7 +1242,7 @@ function artifactDirtyAreas() {
   const areas = [];
   const draft = artifactDraft();
   if (draft.title !== savedArtifact.title) areas.push('title');
-  if (draft.body !== savedArtifact.body || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) areas.push('source-panel');
+  if (normalizeBody(draft.body) !== normalizeBody(savedArtifact.body) || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck) areas.push('source-panel');
   const permissionKeys = ['allowlist', 'unapproved', 'blocked', 'forgotten', 'downloadsApproved', 'clipboardApproved', 'linksApproved', 'cameraApproved', 'microphoneApproved', 'geolocationApproved', 'inferenceApproved', 'networkUnrestricted', 'agentStatePrivate'];
   if (permissionKeys.some(key => JSON.stringify(draft[key]) !== JSON.stringify(savedArtifact[key])) ||
       networkUnrestrictedDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty ||
@@ -1197,6 +1281,11 @@ titleField.addEventListener('input', () => {
   autosizeTitle();
   editorChanged();
 });
+// Source edits report through the same path: undoing a refused
+// edit back to the saved source makes the section clean again,
+// which withdraws its failure — as a title edit does. (An
+// unsettled record keeps the section dirty regardless.)
+document.getElementById('body').addEventListener('input', () => { editorChanged(); });
 // scrollHeight lies while the index is hidden (a deep link) and after a
 // resize or a font swap changes wrapping: resize on all three.
 window.addEventListener('resize', autosizeTitle);

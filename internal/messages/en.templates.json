@@ -3286,10 +3286,6 @@
     "message": "No stored files.",
     "description": "Empty state of the stored files list in artifact settings when the artifact holds no files of its own."
   },
-  "templates.partials.noTags": {
-    "message": "Add a tag to find this artifact again.",
-    "description": "In the Tags section of a tool’s settings page. Shown in the empty state when the tool has no tags yet."
-  },
   "templates.partials.notShared": {
     "message": "Not shared with anyone yet.",
     "description": "In the share panel. Shown when nobody has access."

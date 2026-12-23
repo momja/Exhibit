@@ -211,6 +211,14 @@
     "message": "The source changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved source changed elsewhere while the owner was editing."
   },
+  "edit.sourceSaveFailed": {
+    "message": "Couldn't save the source. Try again.",
+    "description": "On a tool's edit page. Header message when the server failed while saving the source, without naming the server's own failure status."
+  },
+  "edit.siteCheckFailed": {
+    "message": "Source saved. Couldn't check site permissions. Try again.",
+    "description": "On a tool's edit page. Header message when a source save was confirmed saved but the sites it uses could not be checked for the permissions review, so the review is still outstanding."
+  },
   "edit.titleChangedElsewhere": {
     "message": "The title changed elsewhere. Copy your edits, then reload.",
     "description": "On a tool's edit page. Conflict error when the saved title changed elsewhere while the owner was editing."
@@ -1257,7 +1265,7 @@
     "description": "Header message when everything else saved but access choices in the Actions section are ticked and not yet applied."
   },
   "editorSession.savedThenApplyActions": {
-    "message": "Saved: {saved}. Apply access changes in Actions.",
+    "message": "{saved} saved. Apply access changes in Actions.",
     "description": "Header message when other sections saved but access choices in the Actions section are ticked and not yet applied. {saved} is a formatted list of the index labels that saved."
   },
   "editorSession.reviewNetwork": {
@@ -2297,6 +2305,10 @@
     "message": "Couldn't check what was saved. Your edits are still here. Try Discard again.",
     "description": "Saved data editor on a tool's settings page. Shown when Discard could not read the server's saved data to rebuild the rows, so the person's edits were kept."
   },
+  "state.checkingSaved": {
+    "message": "Checking what was saved…",
+    "description": "Saved data editor on a tool's settings page. Status shown while Discard reads the server's saved data to rebuild the rows."
+  },
   "state.saveError": {
     "message": "Key \"{key}\" was refused. Try again.",
     "description": "Saved data editor on a tool's edit page. The plain reason one key's new value could not be saved, shown on its own or after the header's section wording. {key} is the key name."
@@ -2442,7 +2454,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line while the person edits the JSON."
   },
   "home.editor.draftKept": {
-    "message": "Your draft is safe. Compare it with the latest version before saving.",
+    "message": "Your draft is safe.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line when someone saved while the person was editing."
   },
   "home.editor.fix": {
@@ -2466,8 +2478,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown when someone saved while the person was editing. {version} is a version number."
   },
   "home.editor.newerSource": {
-    "message": "Version {version} changed the artifact source.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown when someone saved while the person was editing. {version} is a version number."
+    "message": "The source changed. Check that your widget still works.",
+    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Shown in the comparison when only the artifact source changed since this page loaded, not the widget itself."
   },
   "home.editor.newerWidget": {
     "message": "Version {version} changed the widget.",
@@ -2518,7 +2530,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status line after saving."
   },
   "home.editor.checkWidgetFailed": {
-    "message": "Saved. Couldn't check the Home Screen widget.",
+    "message": "Source saved. Reopen Home Screen to check the widget.",
     "description": "In the Home Screen panel of a tool’s settings page. Header message when a save landed but re-reading the widget to check it against the new source failed."
   },
   "home.editor.sourceSavedConfirm": {
@@ -2705,9 +2717,9 @@
     "message": "Applying access changes...",
     "description": "On the artifact settings page in the Actions section, the busy message shown in the header while an approval or pause is being applied."
   },
-  "actionSettings.conflict": {
-    "message": "Actions changed elsewhere. Reload, then try again.",
-    "description": "In the App actions panel of artifact settings. Error when the actions changed on the server since this page loaded."
+  "actionSettings.accessChangedElsewhere": {
+    "message": "Agent access changed elsewhere. Review the latest choices before saving.",
+    "description": "In the App actions panel of artifact settings. Shown after a save of access choices was refused because the choices changed on the server since this page loaded: the latest choices are on screen, with any choices this person changed kept, and nothing is applied until they press Save access again."
   },
   "actionSettings.choicesDropped": {
     "message": "Your unapplied access choices were removed because the actions changed.",
@@ -2722,7 +2734,7 @@
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Confirmation after the owner paused all of the tool’s actions."
   },
   "actionSettings.refreshFailed": {
-    "message": "Couldn't refresh Actions. Your access choices are still here.",
+    "message": "Couldn't refresh Actions. Your choices are safe. Select Retry.",
     "description": "On the artifact settings page in the Actions section, when re-reading the access choices failed and nothing was applied or lost."
   },
   "actionSettings.refreshFailedApproved": {
@@ -3021,8 +3033,24 @@
     "description": "Saved data editor on a tool's edit page. Shown when direct edits to saved data were turned off (for example by approving actions) while unsaved edits exist here, so they can no longer be saved and must be discarded."
   },
   "home.editor.saveFailedReason": {
-    "message": "Couldn't save the Home Screen widget: {reason} Your draft is still here.",
-    "description": "In the Home Screen panel of artifact settings. Error beside the Save button when saving the widget definition fails. {reason} is the server's refusal sentence."
+    "message": "Couldn't save the Home Screen widget. Your draft is still here.",
+    "description": "In the Home Screen panel of artifact settings. Error beside the Save button when saving the widget definition fails for a reason the server stated; the header carries that reason under a shared Save."
+  },
+  "home.editor.discardCheckFailed": {
+    "message": "Couldn't check the saved widget. Your draft is still here. Try Discard again.",
+    "description": "In the Home Screen panel of artifact settings. Error beside the Discard button when checking what the server holds failed, so the draft was kept instead."
+  },
+  "home.editor.saveCheckFailed": {
+    "message": "Couldn't check the saved widget. Your edits are still here. Try again.",
+    "description": "In the Home Screen panel of artifact settings. Error when saving stopped because checking what the server holds failed first; nothing was sent with the old revisions."
+  },
+  "home.editor.compareBeforeSaving": {
+    "message": "Compare widget versions before saving.",
+    "description": "In the Home Screen panel of artifact settings. Header message when Save is pressed while the comparison with a newer saved widget is open, so the ordinary Save stays disabled until the owner chooses."
+  },
+  "home.editor.unreachableWidget": {
+    "message": "Couldn't reach Exhibit to save the Home Screen widget. Try again.",
+    "description": "In the Home Screen panel of artifact settings. Error when the browser could not reach the Exhibit server while saving the widget definition."
   },
   "home.editor.changedSinceStarted": {
     "message": "The saved widget changed. Compare it with your draft.",
