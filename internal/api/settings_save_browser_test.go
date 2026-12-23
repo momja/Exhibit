@@ -103,7 +103,7 @@ func TestSaveOrderHomeBeforeArtifactBrowser(t *testing.T) {
 		window.fetch = (url, opts = {}) => {
 			if (window.__failHome && String(url).includes('/home-widget') && (opts.method || 'GET').toUpperCase() === 'PUT') {
 				window.__failHome = false;
-				return Promise.resolve(new Response(JSON.stringify({ error: 'downstream refused' }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
+				return Promise.resolve(new Response(JSON.stringify({ error: 'downstream refused' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } }));
 			}
 			return original(url, opts);
 		};
@@ -196,7 +196,7 @@ func TestFailedBlockResetStandsAloneBrowser(t *testing.T) {
 		const original = window.fetch.bind(window);
 		window.fetch = (url, opts = {}) => {
 			if (String(url).includes('/origins') && (opts.method || '').toUpperCase() === 'DELETE') {
-				return Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
+				return Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } }));
 			}
 			return original(url, opts);
 		};

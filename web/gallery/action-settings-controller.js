@@ -172,6 +172,9 @@ export default class extends Controller {
       : context === 'paused' ? msg('actionSettings.refreshFailedPaused')
       : context === 'saved' ? msg('actionSettings.refreshFailedSaved')
       : msg('actionSettings.refreshFailed');
+    // A confirmation showing when the refresh fails is remembered:
+    // the landed re-read shows it again (see summaryTargetConnected).
+    if (this.status?.kind === 'confirmation') this.refreshConfirmation = this.status.message;
     this.refreshIssue = message;
     this.refreshInHeader = false;
     this.refreshDismiss?.();
@@ -334,7 +337,8 @@ export default class extends Controller {
     // spends either filing, by name, never by comparing its text.
     if (refreshIssueMessage && this.refreshInHeader) clearSaveIssue('actions-panel');
     this.refreshInHeader = false;
-    const confirmation = this.status?.kind === 'confirmation' ? this.status.message : null;
+    const confirmation = this.status?.kind === 'confirmation' ? this.status.message : this.refreshConfirmation;
+    this.refreshConfirmation = null;
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
     this.pendingMap();

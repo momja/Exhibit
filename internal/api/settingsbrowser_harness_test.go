@@ -154,7 +154,7 @@ func installGate(page settingsPage, substr, method, mode string) {
 		window.__gateMethod = ` + jsQuote(method) + `;
 		window.__gateMode = ` + jsQuote(mode) + `;
 		const orig = window.fetch.bind(window);
-		const fail503 = () => new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
+		const fail503 = () => new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } });
 		window.fetch = (url, opts = {}) => {
 			const u = String(url?.url ?? url);
 			const m = (opts?.method || url?.method || 'GET').toUpperCase();
@@ -325,7 +325,7 @@ func installHoldProps(page settingsPage, substr, method string, failFirst bool) 
 				return new Promise(resolve => window.__held.push(() => {
 					if (window.__holdFail) {
 						window.__holdFail = false;
-						resolve(new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json' } }));
+						resolve(new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } }));
 					} else {
 						resolve(orig(url, opts));
 					}

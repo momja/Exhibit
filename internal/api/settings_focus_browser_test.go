@@ -58,7 +58,7 @@ func TestVersionRestoreLocksPageBrowser(t *testing.T) {
 	// in its correct state (unfrozen, restore available again, the
 	// running header notice gone, Save still off because nothing is dirty).
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
-	page.wait(`document.querySelector('.versions-restore-failure')?.textContent.includes('restore refused by server')`)
+	page.wait(`document.querySelector('.versions-restore-failure:not([hidden])')?.textContent.includes('restore refused by server')`)
 	page.wait(`!document.querySelector('main').inert && !document.getElementById('title').disabled &&
 		!document.querySelector('[data-action="restore"]').disabled &&
 		document.getElementById('save-button').disabled === true &&
@@ -553,7 +553,7 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
 		page.wait(`window.__gated === true`)
 		page.eval(`window.__releaseGate()`)
-		page.wait(`document.querySelector('.versions-restore-failure')?.textContent.includes("Couldn't reach Exhibit to restore this version. Try again.")`)
+		page.wait(`document.querySelector('.versions-restore-failure:not([hidden])')?.textContent.includes("Couldn't reach Exhibit to restore this version. Try again.")`)
 		require.Contains(t, titleValue(page), "Restore held Draft")
 		require.Equal(t, "versions-panel", currentSection(page))
 		require.Equal(t, "restore", activeID(page), "focus recovered to the Restore button that started it")
@@ -692,9 +692,9 @@ func TestRestoreFailureBesideRowAt320Browser(t *testing.T) {
 	page.eval(`window.confirm = () => true`)
 	installGate(page, "/restore", "POST", "nowAbort")
 	page.eval(`document.querySelector('[data-action="restore"]').click()`)
-	page.wait(`!!document.querySelector('.versions-restore-failure')`)
+	page.wait(`!!document.querySelector('.versions-restore-failure:not([hidden])')`)
 	rects, err := chromedp.Run(tab, chromedp.Evaluate[string](`(() => {
-		const note = document.querySelector('.versions-restore-failure').getBoundingClientRect();
+		const note = document.querySelector('.versions-restore-failure:not([hidden])').getBoundingClientRect();
 		const btn = document.querySelector('[data-action="restore"]').getBoundingClientRect();
 		return [Math.round(note.top), Math.round(note.bottom), Math.round(btn.top), Math.round(btn.bottom)].join(',');
 	})()`))

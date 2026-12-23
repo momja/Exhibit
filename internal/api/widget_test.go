@@ -293,8 +293,9 @@ func TestEditPageSectionsAreSymmetricPanels(t *testing.T) {
 	}
 	// The shared caret partial renders every disclosure the sections keep:
 	// New tag, Add key, and the Home Screen definition, access, compare,
-	// install and server-definition disclosures.
-	assert.Equal(t, 7, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
+	// install and server-definition disclosures — plus the hidden template
+	// state.js clones for its dynamically built rows.
+	assert.Equal(t, 8, strings.Count(page, `class="ph ph-caret-right details-caret details-caret-closed"`))
 	// Both source fields are real textareas the editor island mounts over, so
 	// the widget source is not a second-class field.
 	assert.Contains(t, page, `<textarea id="body" aria-label="Artifact source" data-revision="`)
