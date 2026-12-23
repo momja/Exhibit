@@ -1145,6 +1145,7 @@ import { reconcileUnknown } from './unknown-outcome.js';
       cancelEditsNow();
     } else {
       entries = draft;
+      loaded = true;
       render();
       setStatus(msg('state.discardCheckFailed'));
       if (starter) recoverFocus(starter, starter, starter);

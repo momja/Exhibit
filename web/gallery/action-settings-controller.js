@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { announceEditorIssue, announceEditorNotice, beginPolicyRefresh, clearEditorNotice, clearSaveIssue, editorChanged, editorSaveStatus, endPolicyRefresh, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { announceEditorIssue, announceEditorNotice, beginPolicyRefresh, clearEditorNotice, clearSaveIssue, editorChanged, editorSaveStatus, endPolicyRefresh, hasEditorChanges, lockEditorSave, registerEditorSection, waitForPolicyRefresh } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
 import { differsFromAny } from './unknown-outcome.js';
 import { apiFetch } from './api-module.js';
@@ -43,12 +43,9 @@ export default class extends Controller {
       isDirty: () => !!this.pendingChoices,
       // The outcome is the whole report: the shared session opens this
       // section, focuses it, and words the header message. The ticked
-      // choices themselves stay put for the button below.
-      save: () => ({
-        pending: true,
-        message: msg('editorSession.applyActions'),
-        focus: () => this.element.closest('section')?.querySelector('h2') || null,
-      }),
+      // choices themselves stay put for the button below. Delegated to
+      // save() so a failed policy refresh can outrank the reminder.
+      save: origin => this.save(origin),
       discard: () => this.discardChoices()
     });
     // A refresh can remove the actions (and with them the summary
@@ -176,7 +173,14 @@ export default class extends Controller {
     if (this.generationUnknown) this.setApplyButtonsDisabled(true);
     if (this.hasRetryTarget) {
       this.retryTarget.hidden = false;
-      recoverFocus(this.retryTarget, null, this.starter?.el || this.retryTarget, this.hasStatusTarget ? this.statusTarget : null);
+      // While a shared Save is running it owns focus: it will land
+      // on Retry itself when the save reports this failure (see
+      // save()). Snatching focus now would read as "the person
+      // moved elsewhere", deferring that landing behind Show and
+      // leaving Retry below the fold under the heading reveal.
+      if (!editorSaveStatus().saving) {
+        recoverFocus(this.retryTarget, null, this.starter?.el || this.retryTarget, this.hasStatusTarget ? this.statusTarget : null);
+      }
     }
   }
 
@@ -410,15 +414,24 @@ export default class extends Controller {
     }
   }
 
-  save(event) {
-    if (hasEditorChanges('actions-panel')) {
+  async save(event) {
+    // The own-button refusal: applying access while other edits are
+    // still unsaved would judge them against the wrong generation.
+    // The shared header Save reaches this section last, with the
+    // others already saved (or the loop already stopped), so it
+    // never refuses here — and must never return no outcome at all.
+    if (!event?.shared && hasEditorChanges('actions-panel')) {
       this.statusTarget.textContent = msg('actionSettings.unsavedEdits');
       return;
     }
     // Under the shared header Save, a failed refresh outranks the
     // pending-choices reminder: the header reports the refresh
     // failure (once — the local line steps aside), the section
-    // opens on Retry with its reason in the header above it.
+    // opens on Retry with its reason in the header above it. The
+    // refresh this very save triggered (artifact-saved re-reads the
+    // policy) may still be in flight: wait for its answer (bounded)
+    // before deciding which report is the true one.
+    if (event?.shared) await waitForPolicyRefresh();
     if (event?.shared && this.refreshIssue) {
       if (this.hasStatusTarget) this.statusTarget.textContent = '';
       return {
@@ -426,6 +439,13 @@ export default class extends Controller {
         standalone: true,
         focus: () => (this.hasRetryTarget && !this.retryTarget.hidden ? this.retryTarget
           : this.element.closest?.('section')?.querySelector('h2') || null),
+      };
+    }
+    if (event?.shared) {
+      return {
+        pending: true,
+        message: msg('editorSession.applyActions'),
+        focus: () => this.element.closest('section')?.querySelector('h2') || null,
       };
     }
     return this.update(false, event?.currentTarget);
