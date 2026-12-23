@@ -106,9 +106,7 @@ func runNodeTestSuites(t *testing.T, workspace string, suites ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Page scripts leave long timers pending. Exit when the tests finish rather
-	// than when the last of those timers does.
-	cmd := exec.Command(node, append([]string{"--experimental-vm-modules", "--test", "--test-force-exit"}, suites...)...)
+	cmd := exec.Command(node, append([]string{"--experimental-vm-modules", "--test"}, suites...)...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

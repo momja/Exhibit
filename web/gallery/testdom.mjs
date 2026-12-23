@@ -247,7 +247,11 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}, document
     ArrayBuffer,
     Date,
     console,
-    setTimeout,
+    // A page's long deadlines must not hold the process open once its tests end.
+    setTimeout: (fn, delay, ...args) => {
+      const timer = setTimeout(fn, delay, ...args);
+      return delay >= 5000 ? timer.unref() : timer;
+    },
     clearTimeout,
     // Collected rather than scheduled: a polling script under a real timer
     // makes every assertion a race, and every test file slow by the interval

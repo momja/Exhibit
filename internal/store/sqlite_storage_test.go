@@ -401,8 +401,8 @@ func TestDeletingALargeAccountStaysUnderTheVariableLimit(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, admin.IsAdmin)
 
-	// 20k blob ids: over the limit as one IN-list, and cheap as rows.
-	const artifacts = 10000
+	// 34k blob ids: over the limit of 32,766 as one IN-list, and cheap as rows.
+	const artifacts = 17000
 	_, err = s.db.ExecContext(ctx, `
 		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 		INSERT INTO artifacts (id, owner_id, title, source_blob_id, widget_blob_id, tier)
