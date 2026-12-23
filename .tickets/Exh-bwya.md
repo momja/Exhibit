@@ -1,6 +1,6 @@
 ---
 id: Exh-bwya
-status: in_progress
+status: closed
 deps: []
 links: [Exh-od5a, Exh-16yb]
 created: 2026-11-20T16:09:54Z
@@ -43,3 +43,7 @@ Round 3: sampled day/dusk portrait bottom-row averages into painting-ground toke
 **2026-12-17T06:18:56Z**
 
 Replaced the scroll spacer with a clipped root and a scene sized to the large viewport plus 64px for the compact toolbar (58px measured). The canvas now matches the sky. Restore the form after a focus pan when the visual viewport can show it in full. On an iPhone 18 Pro simulator in iOS 27.2 Safari, the 402×714 portrait viewport had an 818px scene with no solid strip in either theme. Swiping and focusing the local 280px and 520px provider fixtures preserved the layout after settling. The descent finished at the same edge and landscape retained its original geometry. Physical iOS 26 Safari with live Clerk and the onscreen keyboard still needs acceptance.
+
+**2026-12-23T23:12:22Z**
+
+The owner accepted the iOS 27.2 simulator results for PR #319 on December 23, 2026. This closes the toolbar fix on that evidence. Exh-16yb remains open for verification on a physical iPhone with iOS 26 Safari, live Clerk and the onscreen keyboard.
