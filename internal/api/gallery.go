@@ -361,6 +361,10 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 	// the bar keeps the source editor's pencil (Exh-64uv). Ownership is decided
 	// again, with every other owner-only control, inside renderDetailPageEntry.
 	modify := ro.cfg.Agent != nil
+	var previewPeriod string
+	if modify && !creds.ReadOnly && viewerID == a.OwnerID {
+		previewPeriod = ro.cfg.Agent.PreviewPeriod(a.ID)
+	}
 	// A live link names a running session, and the shell may only observe one
 	// the server has already checked: same owner (Manager.Get is owner-scoped)
 	// and the same artifact (ArtifactID). An id that fails either test is not
@@ -413,6 +417,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		hasHome = v != nil && v.Home.BlobID != ""
 	}
 	page, err := renderDetailPageEntry(a, ro.renderURLs(r).ownedBy(a.OwnerID), creds, share, detailEntry{
+		PreviewPeriod: previewPeriod,
 		Review:        review,
 		ResumeReview:  review.resume(r.URL.Query().Get("review_access")),
 		Connection:    start,
@@ -1340,6 +1345,7 @@ type detailPageData struct {
 	// ModifyPrivate is the artifact's default for agents and its saved data
 	// (Exh-uf6a), where the Modify pill's Private toggle starts.
 	ModifyPrivate bool
+	PreviewPeriod string
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1385,6 +1391,7 @@ type detailNetworkPolicy struct {
 
 // detailEntry carries the artifact theme and any owner-only conversation to open.
 type detailEntry struct {
+	PreviewPeriod string
 	Review        *accessReview
 	ResumeReview  bool
 	Connection    *connectionChatStart
@@ -1445,6 +1452,7 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
 		ModifyHistory:       history,
 		ModifyPrivate:       modify && a.AgentStatePrivate,
+		PreviewPeriod:       entry.PreviewPeriod,
 		FrameURL:            urls.artifact(a.ID),
 		ArtifactChannel:     urls.artifactChannel(a.ID),
 		OpenURL:             openURL(a.ID),

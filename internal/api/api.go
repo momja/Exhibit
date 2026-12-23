@@ -734,6 +734,7 @@ func (ro *Router) setupRoutes() {
 				r.Get("/agent-connections", ro.agentConnections)
 				r.Post("/agent-connections", ro.agentRequestConnection)
 				r.Post("/agent-api-proposals", ro.agentProposeAPIConnector)
+				r.Get("/agent-diagnostics", ro.agentDiagnostics)
 				r.With(limitRequestBody(4<<10)).Put("/connection-requests/seen", ro.seeConnectionRequests)
 				r.Delete("/connection-requests/{requestID}", ro.dismissConnectionRequest)
 				r.Get("/assets", ro.listAssets)
@@ -822,6 +823,7 @@ func (ro *Router) setupRoutes() {
 			// browser can change what the agent may read.
 			r.Put("/sessions/{sessionID}/privacy", ro.agentPrivacy)
 			r.Get("/sessions/{sessionID}/privacy", ro.agentPrivacyReport)
+			r.With(limitRequestBody(8<<10)).Post("/sessions/{sessionID}/diagnostics", ro.answerAgentDiagnostics)
 			r.Delete("/sessions/{sessionID}", ro.closeAgentSession)
 		})
 		r.Get("/api/connections", ro.listConnections)

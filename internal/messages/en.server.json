@@ -72,6 +72,26 @@
     "message": "Reading Home Screen widget",
     "description": "Status line in the AI agent conversation while the agent reads the tool’s iPhone and iPad Home Screen widget."
   },
+  "server.agent.tool.readingDiagnostics": {
+    "message": "Checking preview errors",
+    "description": "Status in a saved Modify conversation for a read of recent runtime errors in the person's artifact preview."
+  },
+  "server.agent.tool.diagnosticsUnavailable": {
+    "message": "Couldn’t reach the live preview",
+    "description": "Neutral status in a saved Modify conversation after the live preview could not answer a request for recent errors."
+  },
+  "server.agent.tool.diagnosticsChecked": {
+    "message": "Checked for preview errors",
+    "description": "A saved Modify status confirming the preview returned a report, whether or not it contained errors."
+  },
+  "server.agent.tool.diagnosticsPrivate": {
+    "message": "Private mode blocked the preview check",
+    "description": "A saved Modify status when Private mode prevented the agent from reading preview errors."
+  },
+  "server.agent.tool.diagnosticsFailed": {
+    "message": "Couldn’t check for preview errors",
+    "description": "A saved Modify status for an error while checking the live preview."
+  },
   "server.agent.tool.readingSelection": {
     "message": "Reading selected elements",
     "description": "Status line while the agent reads the page elements the person selected in the preview."

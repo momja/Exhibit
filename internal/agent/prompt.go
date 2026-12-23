@@ -93,7 +93,7 @@ func modePrompt(opts CreateOpts) string {
 	case opts.WidgetOnly:
 		return "\n\n" + renderPrompt("mode_widget_only", nil)
 	case opts.ArtifactID != "":
-		return "\n\n" + renderPrompt("mode_edit", nil)
+		return "\n\n" + renderPrompt("mode_edit", opts.MobileDeviceID == "")
 	}
 	return ""
 }

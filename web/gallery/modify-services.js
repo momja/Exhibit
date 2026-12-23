@@ -4,6 +4,7 @@ import { connectModifyComposer } from './modify-composer.js';
 import { connectModifySession } from './modify-session.js';
 import { connectModifyOutcome } from './modify-outcome.js';
 import { connectModifyPrivacy } from './modify-privacy.js';
+import { readPreviewDiagnostics } from './modify-diagnostics.js';
 
 /* Where Modify's four feature modules are wired to each other (Exh-64uv,
  * design §5). The shell connects first, so each module can be handed a
@@ -64,6 +65,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     root,
     artifactId,
     privacy,
+    readDiagnostics: since => readPreviewDiagnostics(frame, artifactId, since),
     beforeSend: draft => outcome.beforeSend(draft),
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),

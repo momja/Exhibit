@@ -329,6 +329,9 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 	resp["id"] = s.ID
 	resp["artifact_id"] = s.ArtifactID()
 	resp["attached_live"] = attached
+	if opts.ArtifactID != "" {
+		resp["preview_period"] = ro.cfg.Agent.PreviewPeriod(opts.ArtifactID)
+	}
 	// Which model answered is the caller's own business on a BYOK instance —
 	// they configured it — and none of it in platform mode, where the
 	// credential is the instance's (av-siqf). Page JS reads neither field.

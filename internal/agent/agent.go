@@ -140,8 +140,10 @@ type Manager struct {
 	sessions       map[string]*Session
 	processOwners  map[int64]int
 	processCount   int
-	starting       map[string]bool // conversation identities reserved before loading history
-	startingThemes map[string]bool // artifacts whose theme update is starting
+	starting       map[string]bool   // conversation identities reserved before loading history
+	startingThemes map[string]bool   // artifacts whose theme update is starting
+	previewPeriods map[string]string // continuity of the artifact's privacy default
+	privacyWrites  map[string]int    // saves awaiting commit or notification, by artifact
 }
 
 // New materializes the extension and its relative imports
@@ -500,6 +502,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if m.cfg.MockLLMURL != "" {
 		cmd.Env = append(cmd.Env, "EXHIBIT_MOCK_LLM_URL="+m.cfg.MockLLMURL)
 	}
+	if grant.Scope().Modify {
+		cmd.Env = append(cmd.Env, "EXHIBIT_MODIFY=1")
+	}
 	if widget {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
 	} else if opts.ThemeUpdate {
@@ -654,6 +659,19 @@ func (m *Manager) Get(ownerID int64, id string) *Session {
 	return s
 }
 
+// ModifySession returns the live browser conversation that issued this
+// credential. A resumed conversation can reuse its ID, never its grant.
+func (m *Manager) ModifySession(grant *agentscope.Grant) *Session {
+	if m == nil || grant == nil || !grant.Scope().Modify {
+		return nil
+	}
+	s := m.Get(grant.Scope().OwnerID, grant.SessionID())
+	if s == nil || s.grant != grant {
+		return nil
+	}
+	return s
+}
+
 // Close terminates one of ownerID's sessions. Its identity stays reserved until
 // the reader and final persistence finish. Scoped for the
 // same reason Get is, and more sharply: closing kills a subprocess, so an
@@ -739,6 +757,7 @@ func (m *Manager) reserveProcess(ctx context.Context, ownerID int64) (func(), er
 // whose owner just changed its saved-data default (Exh-uf6a).
 func (m *Manager) ArtifactStatePrivateChanged(ownerID int64, artifactID string, artifactDefault func() (bool, error)) {
 	m.mu.Lock()
+	delete(m.previewPeriods, artifactID)
 	var affected []*Session
 	for _, s := range m.sessions {
 		if s.OwnerID == ownerID && s.ArtifactID() == artifactID {
@@ -920,6 +939,7 @@ type Session struct {
 	backlogBytes        int
 	settledTranscript   TranscriptSnapshot
 	pending             map[string]chan rpcResponse
+	diagnostics         *diagnosticsRequest
 	interactions        map[string]Interaction
 	decisionGate        chan struct{} // admission/commit gate; acquired with context
 	aborting            bool
@@ -1027,6 +1047,7 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 	s.writeMu.Lock()
 	s.mu.Lock()
 	s.grant.SetStatePrivate(private)
+	s.finishDiagnosticsLocked(nil)
 	s.claimPreparationLocked()
 	s.privacyRevision++
 	revision := s.privacyRevision
@@ -1047,6 +1068,7 @@ func (s *Session) artifactStatePrivateChanged(artifactDefault func() (bool, erro
 		s.mu.Unlock()
 		return
 	}
+	s.finishDiagnosticsLocked(nil)
 	s.privacyRevision++
 	revision := s.privacyRevision
 	s.mu.Unlock()
@@ -1508,6 +1530,7 @@ func (s *Session) Abort(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.aborting = true
+	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
@@ -1702,6 +1725,7 @@ func (s *Session) handleLine(line []byte) {
 	case "agent_settled":
 		s.expireInteractions("")
 		s.mu.Lock()
+		s.finishDiagnosticsLocked(nil)
 		s.streaming = false
 		s.settled = true
 		s.lastActive = time.Now()
@@ -2053,6 +2077,7 @@ func (s *Session) kill() {
 func (s *Session) markStopping() {
 	s.mu.Lock()
 	s.stopping = true
+	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()

@@ -238,6 +238,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/artifacts/", why: "API group: authMiddleware + ownerMiddleware, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/actions", why: "API group, covered by owner_scope_test.go"},
+	{route: "/api/artifacts/{artifactID}/agent-diagnostics", scopedByHandler: true, coveredBy: "agent_diagnostics_test.go", why: "Only the exact live Modify grant can request a report from its artifact and owner. TestDiagnosticsRequireTheExactLiveModifyGrant covers the restriction."},
 	{route: "/api/artifacts/{artifactID}/state", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/state/events", why: "API group, covered by owner_scope_test.go (StatePrincipalAsViewer)"},
 	{route: "/api/artifacts/{artifactID}/connections", scopedByHandler: true, coveredBy: "connections_test.go", why: "API group resolves the viewer and connectionArtifact checks artifact read authority; TestConnectionSurfacesFollowTheSessionViewer verifies own and foreign requests"},

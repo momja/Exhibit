@@ -32,6 +32,7 @@ const TOOL_LABELS = {
   list_connections: msg('modify.conversation.checkingConnections'),
   request_connection: msg('modify.conversation.suggestingConnection'),
   get_selection: msg('modify.conversation.readingSelection'),
+  get_diagnostics: msg('modify.conversation.readingDiagnostics'),
   get_current_time: msg('modify.conversation.checkingTime'),
   get_artifact: msg('modify.conversation.readingArtifactSource'),
   write_artifact: msg('modify.conversation.writingArtifact'),
@@ -195,6 +196,11 @@ export function createTranscript({ messages }) {
     const row = toolRows.get(ev.toolCallId);
     if (!row || row.done) return;
     row.done = true;
+    if (ev.result?.details?.exhibit === 'diagnostics_unavailable') {
+      row.content.textContent = msg('modify.conversation.diagnosticsUnavailable');
+      anchor = row.id;
+      return;
+    }
     row.node.classList.add(ev.isError ? 'is-failed' : 'is-done');
     row.content.textContent = row.label;
     anchor = row.id;
@@ -202,7 +208,8 @@ export function createTranscript({ messages }) {
     // Private saved data (Exh-uf6a) is the person's own choice, said in their
     // words rather than as the model-facing refusal.
     if (ev.result?.details?.exhibit === 'state_private') {
-      append('notice', msg("modify.conversation.savedDataPrivate"));
+      append('notice', ev.toolName === 'get_diagnostics'
+        ? msg('modify.conversation.diagnosticsPrivate') : msg('modify.conversation.savedDataPrivate'));
       return;
     }
     const detail = ev.result?.content?.[0]?.text;
@@ -229,9 +236,10 @@ export function createTranscript({ messages }) {
         else if (ev.message?.role === 'assistant') sealAssistant();
         break;
       case 'agent_start':
-        sealAssistant();
-        break;
       case 'agent_settled':
+        // Providers can reuse a call ID on the next turn. Keep the
+        // completed rows on screen, but only match replays within a turn.
+        toolRows.clear();
         sealAssistant();
         break;
       case 'message_update':

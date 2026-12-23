@@ -11,8 +11,7 @@
  * — holds the slot for the person (design §0.1, §2).
  *
  * The stream is the existing agent session SSE: a single-use ticket per
- * connection, a fresh ticket per reconnect, exponential backoff. Nothing here
- * needs new events.
+ * connection, a fresh ticket per reconnect, exponential backoff.
  *
  * Two shapes leave this module:
  *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state
@@ -330,7 +329,7 @@ function browserTimeZone() {
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
   onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
-  privacy }) {
+  privacy, readDiagnostics }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -604,8 +603,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     let response = null;
     let uncertain = false;
     try {
-      response = await apiFetch(sessionPath() + '/prompt?' + query,
+      run.submission = apiFetch(sessionPath() + '/prompt?' + query,
         { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected }) });
+      response = await run.submission;
     } catch {
       uncertain = true;
     }
@@ -720,8 +720,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // What a start, a ticket, a refused prompt or the stream says the
   // conversation is held to. While a change's outcome is in doubt it may
   // predate that change, so it only shows the server can be reached: ask again.
-  function reportPrivacy({ private_state: value, privacy_revision: at }) {
-    if (privacy?.show(value, at) === false) void resolvePrivacyDoubt();
+  function reportPrivacy({ private_state: value, privacy_revision: at }, prepared) {
+    if (privacy?.show(value, at, prepared) === false) void resolvePrivacyDoubt();
+  }
+
+  function reportPreparation(started) {
+    reportPrivacy(started, { id: started.stream_id || started.id, period: started.preview_period });
   }
 
   // A press made while this asks leaves the question behind, and its own
@@ -1071,7 +1075,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // A new conversation is the one a press made with none was for, so that
     // press carries on; one replacing another conversation starts over.
     if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
-    else reportPrivacy(started);
+    else reportPreparation(started);
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -1289,8 +1293,38 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     transcript.addNotice(msg("modify.session.anotherRequestReachedThisConversationThis"));
   }
 
+  // Watching a live conversation in another tab never volunteers that
+  // tab's preview. Check again after the cross-frame round trip, when the
+  // person could have stopped the turn or changed their privacy choice.
+  async function answerDiagnostics(event) {
+    const run = admitted;
+    const stream = streamId;
+    const since = privacy?.diagnosticsSince?.(event.privacy_revision);
+    const current = () => !disposed && !leaving && !suspended && !observing && stream && stream === streamId &&
+      run?.echoMatched && admitted === run && run.sessionId === sessionId && !run.finished && !run.external &&
+      !run.stopRequested && !run.gapped && since === privacy.diagnosticsSince(event.privacy_revision);
+    if (since == null || !readDiagnostics || !current()) return;
+    try {
+      // Two tabs can submit identical text. An echo may arrive before the
+      // losing tab gets its busy response. Only the accepted page can reply.
+      if (!(await run.submission)?.ok || !current()) return;
+      const result = await readDiagnostics(since);
+      if (!result || !current()) return;
+      await apiFetch(sessionPath() + '/diagnostics?' + new URLSearchParams({ stream_id: stream }), {
+        method: 'POST', headers: { 'X-Exhibit-State-Channel': result.channel },
+        body: JSON.stringify({ request_id: event.request_id, preview: result.preview })
+      });
+    } catch {
+      // The server bounds the wait and reports unavailable. Never retry a
+      // read against another document.
+    }
+  }
+
   function bookkeep(ev, historical) {
     switch (ev.type) {
+      case 'exhibit_diagnostics_requested':
+        void answerDiagnostics(ev);
+        break;
       case 'agent_start':
         if (admitted && !admitted.finished) setPhase('working');
         // A replayed start is how an observer learns the run is still going.
@@ -1514,7 +1548,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // it is still the one a send would claim: the default may have changed
       // since the page was drawn.
       if (started && !sessionId && !observing && !disposed) {
-        reportPrivacy(started);
+        reportPreparation(started);
       }
       return !!started && !admissionRefusal();
     } catch (error) {

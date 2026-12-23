@@ -9,11 +9,12 @@ import (
 // injectFavicon replaces stored icon links without reserializing the artifact.
 // Tokenizing preserves scripts and handles head attributes and mixed case. The
 // generated icon is last in the head so it takes precedence over stored icons.
-func injectFavicon(body, uri string) string {
+func injectFavicon(body, uri string) (string, *lineChange) {
 	link := `<link rel="icon" type="image/svg+xml" href="` + uri + `">`
 	var out strings.Builder
 	tokens := html.NewTokenizer(strings.NewReader(body))
 	inserted := false
+	var first, last, removed int
 	for {
 		kind := tokens.Next()
 		if kind == html.ErrorToken {
@@ -33,6 +34,15 @@ func injectFavicon(body, uri string) string {
 					}
 				}
 				if icon {
+					// The new link adds no lines. Only a removed multiline
+					// link can change the line number of a later script.
+					if n := strings.Count(raw, "\n"); n > 0 {
+						if removed == 0 {
+							first = out.Len()
+						}
+						last = out.Len()
+						removed += n
+					}
 					continue
 				}
 			}
@@ -43,8 +53,13 @@ func injectFavicon(body, uri string) string {
 		}
 		out.WriteString(raw)
 	}
-	if !inserted {
-		return link + out.String()
+	page := out.String()
+	var change *lineChange
+	if removed > 0 {
+		change = changedLines(page, first, last, -removed)
 	}
-	return out.String()
+	if !inserted {
+		page = link + page
+	}
+	return page, change
 }
