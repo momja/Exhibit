@@ -112,8 +112,13 @@ edits and use **Reload artifact** to apply the updated document policy.
 ## Compatibility
 
 Owner create and PATCH, including an explicit empty allowlist or false
-approval to revoke access, keep their existing semantics. Library and OAuth
-grants retain the [MCP source and setup contract](api.md#agent-grants-and-mcp),
+approval to revoke access, keep their existing semantics. Edit sends only
+the capability controls the owner touched and sends the allowlist only
+when it changed. Saving a title in an older tab preserves a newer Modify
+approval. When the save returns, the editor refreshes untouched controls
+and keeps edits made while the save was pending.
+
+Library and OAuth grants retain the [MCP source and setup contract](api.md#agent-grants-and-mcp),
 including URL ingest and setup proposals. A Pi session can save source and
 title. Its original create payload may still include an empty
 `network_allowlist: []`. A populated list on create, any allowlist on Pi

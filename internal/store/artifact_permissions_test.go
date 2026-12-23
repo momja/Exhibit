@@ -109,9 +109,10 @@ func BenchmarkArtifactPermissions(b *testing.B) {
 		for _, mode := range []string{"page", "site", "review"} {
 			b.Run(fmt.Sprintf("%s/%d", mode, count), func(b *testing.B) {
 				site, review := "https://new.example", ""
-				if mode == "page" {
+				switch mode {
+				case "page":
 					site = ""
-				} else if mode == "review" {
+				case "review":
 					review = "site"
 				}
 				for b.Loop() {

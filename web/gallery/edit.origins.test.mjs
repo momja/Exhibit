@@ -79,7 +79,67 @@ test("Forget deletes the decision through the per-origin route", async () => {
     `/api/artifacts/${ID}/origins?origin=${encodeURIComponent(BLOCKED)}`);
 });
 
-for (const [selectID, field] of [['link-select', 'links_approved'], ['cam-select', 'camera_approved'], ['mic-select', 'microphone_approved'], ['geo-select', 'geolocation_approved']]) {
+const approvals = [
+  ['dl-select', 'downloads_approved'], ['clip-select', 'clipboard_approved'], ['link-select', 'links_approved'],
+  ['cam-select', 'camera_approved'], ['mic-select', 'microphone_approved'], ['geo-select', 'geolocation_approved'],
+  ['ai-select', 'inference_approved'],
+];
+
+test('an unrelated save preserves and displays newer approvals from Modify', async () => {
+  const site = 'https://approved.example.com';
+  const granted = Object.fromEntries(approvals.map(([, field]) => [field, true]));
+  const page = await loadEdit({blocked: [], responses: [
+    {ok: true, json: async () => ({artifact: {...granted, network_allowlist: [site]}})},
+    {ok: true, json: async () => ({artifact: {downloads_approved: false, network_allowlist: []}})},
+  ]});
+  page.byId('title').value = 'New title';
+  assert.equal(await page.context.saveEditorChanges(), true);
+  const first = JSON.parse(page.api.calls[0].body);
+  assert.equal('network_allowlist' in first, false);
+  for (const [id, field] of approvals) {
+    assert.equal(field in first, false, field);
+    assert.equal(page.byId(id).value, 'true', field);
+  }
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [site]);
+  assert.equal(page.context.artifactDirty(), false);
+
+  // A deliberate revocation is still a decision, including the last site.
+  await page.byId('dl-select').dispatchEvent({type: 'change', target: {value: 'false'}});
+  await page.clickRow('remove', site);
+  assert.equal(await page.context.saveEditorChanges(), true);
+  const next = JSON.parse(page.api.calls[1].body);
+  assert.equal(next.downloads_approved, false);
+  assert.equal('clipboard_approved' in next, false);
+  assert.deepEqual(next.network_allowlist, []);
+});
+
+test('a save refreshes untouched grants without losing later local choices', async () => {
+  let finish;
+  const response = new Promise(resolve => { finish = resolve; });
+  const page = await loadEdit({blocked: [], responses: [response]});
+  page.byId('body').value += '<p>New text</p>';
+  const saving = page.context.saveEditorChanges();
+  await new Promise(resolve => setImmediate(resolve));
+  for (const value of ['true', 'false']) {
+    await page.byId('clip-select').dispatchEvent({type: 'change', target: {value}});
+  }
+  page.byId('al-add-input').value = 'https://draft.example';
+  await page.byId('al-add-btn').click();
+  finish({ok: true, json: async () => ({artifact: {
+    clipboard_approved: true, downloads_approved: true, network_allowlist: ['https://approved.example'],
+  }})});
+  assert.equal(await saving, false);
+  assert.equal(page.byId('dl-select').value, 'true');
+  assert.equal(page.byId('clip-select').value, 'false');
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://approved.example', 'https://draft.example']);
+  assert.equal(page.context.artifactDirty(), true);
+  page.context.discardArtifact();
+  assert.equal(page.byId('clip-select').value, 'true');
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://approved.example']);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+for (const [selectID, field] of approvals) {
   test(`Save persists an explicit ${field} revocation after toggling back`, async () => {
     const page = await loadEdit({blocked: []});
     for (const value of ['true', 'false']) {
@@ -174,7 +234,7 @@ test('a permission edit made while source saves remains unsaved', async () => {
   await page.byId('al-add-btn').click();
   finish({ok: true, json: async () => ({})});
   assert.equal(await saving, false);
-  assert.deepEqual(JSON.parse(page.api.calls[0].body).network_allowlist, []);
+  assert.equal('network_allowlist' in JSON.parse(page.api.calls[0].body), false);
   assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), ['https://later.example.com']);
   assert.equal(page.context.artifactDirty(), true);
 });

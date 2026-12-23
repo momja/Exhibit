@@ -145,6 +145,7 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	editorCtx, closeEditor := chromedp.NewContext(ctx)
 	defer closeEditor()
 	editor := connectionBrowser{t, editorCtx}
+	editor.viewport(1280)
 	editor.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#security-panel"))
 	editor.wait(`document.querySelector('#security-panel')?.open && document.querySelector('#editor-save-status')?.dataset.state === 'saved'`)
 	editor.run(chromedp.Evaluate[chromedp.Void](`(() => {
@@ -170,10 +171,27 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	page.run(chromedp.Click(chromedp.CSS(`form[data-permission] button[value="allow"]`)))
 	outcome("downloads", "completed")
 	wait(`downloadsApproved && linksApproved`)
+
+	// An editor opened before the approval must not revoke it when
+	// saving an unrelated title, even though the source is unchanged.
+	_, err = chromedp.Call(editorCtx, cdppage.BringToFront, cdp.Empty{})
+	require.NoError(t, err)
+	editor.run(chromedp.Evaluate[chromedp.Void](`(() => {
+		const title = document.querySelector('#title');
+		title.value = 'Spring recipes';
+		title.dispatchEvent(new Event('input', { bubbles:true }));
+	})()`))
+	editor.wait(`!document.querySelector('[data-save-editor]').disabled`)
+	editor.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
+	editor.wait(`document.querySelector('#editor-save-status').dataset.state === 'saved'`)
 	a, err := ro.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
+	require.Equal(t, "Spring recipes", a.Title)
+	require.True(t, a.DownloadsApproved, "a title edit must preserve the new approval")
+	editor.wait(`document.querySelector('#dl-select').value === 'true'`)
+	editor.run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#security-panel').scrollIntoView({block:'center', behavior:'instant'})`))
+	editor.capture("permission-editor", 1280)
 	require.True(t, a.ClipboardApproved)
-	require.True(t, a.DownloadsApproved)
 	require.True(t, a.LinksApproved)
 	require.False(t, a.CameraApproved)
 	require.Empty(t, a.NetworkAllowlist)

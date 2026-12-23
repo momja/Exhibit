@@ -16,13 +16,13 @@
  *                        outright (av-kmwj) so the runtime prompt may ask
  *                        again. Block decisions this page doesn't touch are
  *                        never cleared by Save (exhibit-x87).
- *   downloadsApproved  - persisted first-use download approval (mutable)
- *   clipboardApproved  - persisted first-use clipboard approval (mutable)
- *   linksApproved      - persisted first-use external-link approval (mutable)
- *   cameraApproved     - persisted first-use camera approval (mutable)
- *   microphoneApproved - persisted first-use microphone approval (mutable)
- *   geolocationApproved - persisted first-use location approval (mutable)
- *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
+ *   downloadsApproved  - persisted first-use download approval
+ *   clipboardApproved  - persisted first-use clipboard approval
+ *   linksApproved      - persisted first-use external-link approval
+ *   cameraApproved     - persisted first-use camera approval
+ *   microphoneApproved - persisted first-use microphone approval
+ *   geolocationApproved - persisted first-use location approval
+ *   inferenceApproved  - persisted first-use AI approval (Exh-zue3)
  *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
  *   agentStatePrivate  - saved data kept from agents by default (mutable, Exh-uf6a)
  */
@@ -86,21 +86,41 @@ mountEditorWhenOpen('widget-panel', 'widget-src');
 })();
 
 // --- security panel: allowlist + capabilities (working copy, applied on Save) ---
-// All edits here mutate the in-memory allowlist/unapproved/downloadsApproved/
-// clipboardApproved copies and re-render; nothing hits the API until the one
-// Save button fires the single PATCH below. This mirrors the panel's own
-// posture summary, which is also derived from these working copies.
+// The lists, capability controls and summary show the local draft.
+// Save writes only the choices the owner edited.
 
-// Dirty flags for the grants the *host frame* can also change while this page
-// is open (av-r0dk, av-mv3k, av-f446): their bootstrap value goes stale the
-// moment the viewer approves in another tab, so an unconditional write on Save
-// would revoke a newer grant nobody asked to revoke. Only a select the user
-// actually touched ships.
-let linksApprovedDirty = false;
-let cameraApprovedDirty = false;
-let microphoneApprovedDirty = false;
-let geolocationApprovedDirty = false;
-let inferenceApprovedDirty = false;
+// A preview or Modify may grant access while this editor is open. Send
+// only explicit choices. Count changes so toggling back during a save
+// cannot be mistaken for an untouched control.
+function approvalControl(id, field, initial) {
+  const select = document.getElementById(id);
+  const control = {select, field, saved: initial};
+  resetApproval(control);
+  select?.addEventListener('change', event => {
+    control.value = event.target.value === 'true';
+    control.edits++;
+    renderSecurityPanel();
+  });
+  return control;
+}
+
+function resetApproval(control) {
+  control.value = control.saved;
+  control.edits = 0;
+  if (control.select) control.select.value = String(control.value);
+}
+
+const approvalControls = [
+  approvalControl('dl-select', 'downloads_approved', downloadsApproved),
+  approvalControl('clip-select', 'clipboard_approved', clipboardApproved),
+  approvalControl('link-select', 'links_approved', linksApproved),
+  approvalControl('cam-select', 'camera_approved', cameraApproved),
+  approvalControl('mic-select', 'microphone_approved', microphoneApproved),
+  approvalControl('geo-select', 'geolocation_approved', geolocationApproved),
+  // AI is present only on instances that offer it.
+  approvalControl('ai-select', 'inference_approved', inferenceApproved),
+];
+
 // The same holds for the Agents row (Exh-uf6a): another tab may change it, and
 // a save whose answer was lost may have changed it already, so the baseline
 // cannot say whether the row's value is on the server. A touched row ships
@@ -168,15 +188,6 @@ themeControls.addEventListener('htmx:after:swap', () => {
   editorChanged();
 });
 
-// The AI row (Exh-zue3) renders only where the instance offers AI.
-const aiSelect = document.getElementById('ai-select');
-if (aiSelect) aiSelect.value = String(inferenceApproved);
-aiSelect?.addEventListener('change', function(e) {
-  inferenceApproved = e.target.value === 'true';
-  inferenceApprovedDirty = true;
-  renderSecurityPanel();
-});
-
 // The Agents row (Exh-uf6a) always renders: any instance can have connected agents.
 const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
@@ -185,41 +196,6 @@ agentStateSelect?.addEventListener('change', function(e) {
   agentStatePrivateDirty = true;
   agentStatePrivateEdits++;
   editorChanged();
-});
-
-document.getElementById('dl-select').value = String(downloadsApproved);
-document.getElementById('clip-select').value = String(clipboardApproved);
-document.getElementById('link-select').value = String(linksApproved);
-document.getElementById('cam-select').value = String(cameraApproved);
-document.getElementById('mic-select').value = String(microphoneApproved);
-document.getElementById('geo-select').value = String(geolocationApproved);
-document.getElementById('dl-select').addEventListener('change', function(e) {
-  downloadsApproved = e.target.value === 'true';
-  renderSecurityPanel();
-});
-document.getElementById('clip-select').addEventListener('change', function(e) {
-  clipboardApproved = e.target.value === 'true';
-  renderSecurityPanel();
-});
-document.getElementById('link-select').addEventListener('change', function(e) {
-  linksApproved = e.target.value === 'true';
-  linksApprovedDirty = true;
-  renderSecurityPanel();
-});
-document.getElementById('cam-select').addEventListener('change', function(e) {
-  cameraApproved = e.target.value === 'true';
-  cameraApprovedDirty = true;
-  renderSecurityPanel();
-});
-document.getElementById('mic-select').addEventListener('change', function(e) {
-  microphoneApproved = e.target.value === 'true';
-  microphoneApprovedDirty = true;
-  renderSecurityPanel();
-});
-document.getElementById('geo-select').addEventListener('change', function(e) {
-  geolocationApproved = e.target.value === 'true';
-  geolocationApprovedDirty = true;
-  renderSecurityPanel();
 });
 
 // Network access (Exh-rxbp). "Any site" switches the allowlist off, so the
@@ -310,19 +286,25 @@ function originGroups(allowed, denied, forgotten = []) {
   return {blocked: blocks, unapproved: sourceFootprint.filter(origin => !decided.has(origin))};
 }
 
+function sameAllowlist(a, b) {
+  return a.length === b.length && a.every((origin, i) => origin === b[i]);
+}
+
 function applySavedAllowlist(previous, confirmed) {
   // Rebase the working copy onto the confirmed save without losing edits
   // made while the request was pending.
-  const removed = new Set(previous.filter(origin => !allowlist.includes(origin)));
-  const added = allowlist.filter(origin => !previous.includes(origin));
-  allowlist = [...new Set([...confirmed.filter(origin => !removed.has(origin)), ...added])];
+  const before = new Set(previous);
+  const current = new Set(allowlist);
+  const kept = confirmed.filter(origin => !before.has(origin) || current.has(origin));
+  const added = allowlist.filter(origin => !before.has(origin));
+  allowlist = [...new Set([...kept, ...added])];
 }
 
 function renderSecurityPanel() {
   ({blocked, unapproved} = originGroups(allowlist, savedArtifact.blocked, forgotten));
   document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
 
-  const allowedFeatures = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved].filter(Boolean).length;
+  const allowedFeatures = approvalControls.filter(control => control.value).length;
   const sites = networkUnrestricted ? msg("edit.anySite")
     : msg('edit.sites', { count: allowlist.length });
   document.getElementById('security-summary-text').textContent =
@@ -340,7 +322,6 @@ function artifactDraft() {
     title: document.getElementById('title').value,
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
-    downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved, inferenceApproved,
     networkUnrestricted, agentStatePrivate,
     artifactLook
   };
@@ -351,7 +332,9 @@ function artifactDirty() {
   const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
   // Sources can be many megabytes. Compare their strings directly rather
   // than serializing another copy on every input event.
-  return networkUnrestrictedDirty || agentStatePrivateDirty || linksApprovedDirty || cameraApprovedDirty || microphoneApprovedDirty || geolocationApprovedDirty || inferenceApprovedDirty || pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 || title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return approvalControls.some(control => control.edits > 0) || networkUnrestrictedDirty || agentStatePrivateDirty ||
+    pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 ||
+    title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
 }
 
 function discardArtifact() {
@@ -359,21 +342,14 @@ function discardArtifact() {
   document.getElementById('title').value = draft.title;
   setSource('body', draft.body);
   allowlist = [...draft.allowlist]; unapproved = [...draft.unapproved]; blocked = [...draft.blocked]; forgotten = [...draft.forgotten];
-  downloadsApproved = draft.downloadsApproved; clipboardApproved = draft.clipboardApproved;
-  linksApproved = draft.linksApproved; cameraApproved = draft.cameraApproved;
-  microphoneApproved = draft.microphoneApproved; geolocationApproved = draft.geolocationApproved;
-  inferenceApproved = draft.inferenceApproved;
+  approvalControls.forEach(resetApproval);
   networkUnrestricted = draft.networkUnrestricted;
   agentStatePrivate = draft.agentStatePrivate;
   if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
   artifactLook = draft.artifactLook || '';
   renderNetworkMode();
   renderPresentationPanel();
-  if (aiSelect) aiSelect.value = String(inferenceApproved);
-  for (const [id, value] of [['dl-select', downloadsApproved], ['clip-select', clipboardApproved], ['link-select', linksApproved], ['cam-select', cameraApproved], ['mic-select', microphoneApproved], ['geo-select', geolocationApproved]]) {
-    document.getElementById(id).value = String(value);
-  }
-  linksApprovedDirty = cameraApprovedDirty = microphoneApprovedDirty = geolocationApprovedDirty = inferenceApprovedDirty = networkUnrestrictedDirty = agentStatePrivateDirty = false;
+  networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -396,27 +372,20 @@ async function save() {
     title: title || msg("edit.untitled"),
     body,
     expected_source_revision: document.getElementById('body').dataset.revision,
-    network_allowlist: allowlist,
-    downloads_approved: downloadsApproved,
-    clipboard_approved: clipboardApproved
   };
-  // These four ship only when their select was actually changed (see the
-  // dirty flags above): the bootstrap value is stale if the host granted the
-  // capability in another tab, and an unconditional write would revoke that
-  // newer grant on an unrelated save.
-  if (linksApprovedDirty) payload.links_approved = linksApproved;
-  if (cameraApprovedDirty) payload.camera_approved = cameraApproved;
-  if (microphoneApprovedDirty) payload.microphone_approved = microphoneApproved;
-  if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;
-  if (inferenceApprovedDirty) payload.inference_approved = inferenceApproved;
+  if (!sameAllowlist(submitted.allowlist, savedArtifact.allowlist)) {
+    payload.network_allowlist = submitted.allowlist;
+  }
+  const submittedEdits = new Map();
+  for (const control of approvalControls) {
+    submittedEdits.set(control, control.edits);
+    if (control.edits) payload[control.field] = control.value;
+  }
   if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
   if (agentStatePrivateDirty) payload.agent_state_private = agentStatePrivate;
   if (submitted.artifactLook !== savedArtifact.artifactLook) {
     payload.look = submitted.artifactLook;
     if (submitted.title === savedArtifact.title) delete payload.title;
-    if (JSON.stringify(submitted.allowlist) === JSON.stringify(savedArtifact.allowlist)) delete payload.network_allowlist;
-    if (submitted.downloadsApproved === savedArtifact.downloadsApproved) delete payload.downloads_approved;
-    if (submitted.clipboardApproved === savedArtifact.clipboardApproved) delete payload.clipboard_approved;
     // Textareas normalize line endings. A presentation change must leave
     // the stored source and the revision that backs this editor untouched.
     if (body === savedArtifact.body) {
@@ -442,7 +411,11 @@ async function save() {
   // remains an unsaved operation until its own DELETE succeeds below.
   const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
-  if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
+  if (sameAllowlist(allowlist, submitted.allowlist)) {
+    allowlist = [...savedAllowlist];
+  } else if (!('network_allowlist' in payload)) {
+    applySavedAllowlist(submitted.allowlist, savedAllowlist);
+  }
   if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
   const sourceChanged = 'body' in payload && submitted.body !== savedArtifact.body;
   const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
@@ -463,11 +436,12 @@ async function save() {
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
   document.title = msg("edit.title", { title: savedTitle });
-  if (linksApproved === submitted.linksApproved) linksApprovedDirty = false;
-  if (cameraApproved === submitted.cameraApproved) cameraApprovedDirty = false;
-  if (microphoneApproved === submitted.microphoneApproved) microphoneApprovedDirty = false;
-  if (geolocationApproved === submitted.geolocationApproved) geolocationApprovedDirty = false;
-  if (inferenceApproved === submitted.inferenceApproved) inferenceApprovedDirty = false;
+  // Refresh untouched controls from the owner's current settings. Edits
+  // made after submission stay pending, even when they end on the old value.
+  for (const [control, edits] of submittedEdits) {
+    control.saved = data.artifact?.[control.field] ?? payload[control.field] ?? control.saved;
+    if (control.edits === edits) resetApproval(control);
+  }
   if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
   if (themeChoices && data.library_look) {
     libraryLook = data.library_look;
