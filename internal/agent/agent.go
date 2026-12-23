@@ -500,6 +500,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if m.cfg.MockLLMURL != "" {
 		cmd.Env = append(cmd.Env, "EXHIBIT_MOCK_LLM_URL="+m.cfg.MockLLMURL)
 	}
+	if grant.Scope().Modify {
+		cmd.Env = append(cmd.Env, "EXHIBIT_MODIFY=1")
+	}
 	if widget {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
 	} else if opts.ThemeUpdate {
@@ -649,6 +652,19 @@ func (m *Manager) Get(ownerID int64, id string) *Session {
 	closed := s.closed || s.stopping
 	s.mu.Unlock()
 	if closed {
+		return nil
+	}
+	return s
+}
+
+// ModifySession returns the live browser conversation that issued this
+// credential. A resumed conversation can reuse its ID, never its grant.
+func (m *Manager) ModifySession(grant *agentscope.Grant) *Session {
+	if m == nil || grant == nil || !grant.Scope().Modify {
+		return nil
+	}
+	s := m.Get(grant.Scope().OwnerID, grant.SessionID())
+	if s == nil || s.grant != grant {
 		return nil
 	}
 	return s
