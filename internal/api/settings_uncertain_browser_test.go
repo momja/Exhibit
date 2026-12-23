@@ -260,11 +260,15 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 				loseDone(page, landed)
 				otherWriterSource(t, r, id, "<html><body>theirs</body></html>")
 				pressSave(t, page)
-				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
-				page.eval(`document.querySelector('#save-button')?.click()`)
-				require.NoError(t, chromedp.Do(page.page, chromedp.Sleep(500*time.Millisecond)))
-				require.Contains(t, getArtifactBody(t, r, id), "theirs", "their source survived both saves")
-				require.Equal(t, true, getArtifactMetadata(t, r, id)["downloads_approved"])
+				if landed {
+					page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				} else {
+					// The permission was chosen for the old source, so it
+					// must not be granted to the new one.
+					page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('changed elsewhere')`)
+				}
+				require.Contains(t, getArtifactBody(t, r, id), "theirs", "their source survived")
+				require.Equal(t, landed, getArtifactMetadata(t, r, id)["downloads_approved"])
 			},
 		},
 		{

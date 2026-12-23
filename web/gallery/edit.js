@@ -527,11 +527,6 @@ async function save(origin) {
       if (!hadRecords) return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
       return failure(unreachableForFields(result.keys), submittedAreas[0] || 'source-panel', undefined, true);
     }
-    // The recovery read just fetched the server's current revision:
-    // a re-send in this same press fences against it, so a permission
-    // field lost before it landed can still be decided and sent.
-    if (typeof result.raw?.source_revision === 'string')
-      document.getElementById('body').dataset.revision = result.raw.source_revision;
     reconciled = {
       data: result.raw,
       warnings: result.raw?.network_warnings || [],
@@ -817,6 +812,7 @@ const widgetPanel = (function() {
   if (!src) return;
   let hasWidget = !!src.value.trim();
   let savedWidget = src.value;
+  let discardedDraft = null; // buffer an unanswered Restore default gave up
 
   function refreshPreview() {
     document.body.dispatchEvent(new CustomEvent('exhibit:widget-saved'));
@@ -836,13 +832,13 @@ const widgetPanel = (function() {
     },
     decode: (data) => typeof data?.widget_revision === 'string'
       ? { values: { widget: data.body || '' } } : null,
-    adopt: (key, serverValue, { outcome, base, submitted, raw }) => {
+    adopt: (key, serverValue, { outcome, submitted, raw }) => {
       if (typeof raw.widget_revision === 'string') src.dataset.revision = raw.widget_revision;
       if (outcome !== 'landed') return;
       savedWidget = submitted;
       // A landed removal clears only the buffer it confirmed discarding;
       // text typed after that confirmation stays as a draft.
-      if (submitted === '' && src.value === base) setSource('widget-src', '');
+      if (submitted === '' && src.value === discardedDraft) setSource('widget-src', '');
       setHasWidget(!!serverValue.trim());
     },
     equals: (key, a, b) => String(a ?? '').trim() === String(b ?? '').trim(),
@@ -921,6 +917,11 @@ const widgetPanel = (function() {
   removeBtn.addEventListener('click', async function() {
     if (!confirm(msg("edit.removeThisArtifactSCustomWidget"))) return;
     const submitted = src.value;
+    const recordUnsettled = () => {
+      discardedDraft = submitted;
+      widgetWrites.record('widget', savedWidget, '');
+      editorChanged();
+    };
     status.textContent = msg("edit.removing");
     let r;
     try {
@@ -929,8 +930,7 @@ const widgetPanel = (function() {
         headers: { 'If-Match': src.dataset.revision }
       });
     } catch {
-      widgetWrites.record('widget', submitted, '');
-      editorChanged();
+      recordUnsettled();
       status.textContent = msg('editorSession.unreachable');
       return;
     }
@@ -940,8 +940,7 @@ const widgetPanel = (function() {
       return;
     }
     if (classified.kind === 'unsettled') {
-      widgetWrites.record('widget', submitted, '');
-      editorChanged();
+      recordUnsettled();
       status.textContent = r.status === 409
         ? msg("edit.widgetChangedElsewhereYourEditsAre")
         : classified.reason || msg('editorSession.unreachable');

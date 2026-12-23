@@ -485,16 +485,26 @@ test('a title-only save sends no source revision', async () => {
   assert.deepEqual(Object.keys(JSON.parse(p.api.calls[0].body)), ['title']);
 });
 
-test('a lost permission save re-sends against the revision its recovery read fetched', async () => {
-  const p = await load([lostAnswer(), artifactGet('<p>their source</p>'),
-    { ok: true, status: 200, json: async () => ({ artifact: { downloads_approved: true, source_revision: 'source-v2' } }) }]);
+test('a lost permission save is not approved for a source the owner never saw', async () => {
+  const p = await load([lostAnswer(), artifactGet('<p>their source</p>'), conflict]);
   await p.byId('dl-select').dispatchEvent({ type: 'change', target: { checked: true } });
   assert.notEqual(await p.context.save(), true, 'the first answer never arrived');
-  assert.equal(await p.context.save(), true, 'recovery decides not-landed, then the same press re-sends');
+  const outcome = await p.context.save();
+  assert.equal(outcome.message, 'The source changed elsewhere. Copy your edits, then reload.');
   const resent = JSON.parse(p.api.calls.filter(call => call.method === 'PATCH')[1].body);
-  assert.equal(resent.downloads_approved, true);
-  assert.equal(resent.expected_source_revision, 'source-v2', 'fenced by the revision the recovery read just fetched');
-  assert.equal(p.context.artifactDirty(), false);
+  assert.equal(resent.expected_source_revision, 'source-v1', 'fenced by the source on screen, not the one just fetched');
+  assert.equal(p.context.artifactDirty(), true);
+});
+
+test('source typed after a lost title save cannot overwrite another writer', async () => {
+  const p = await load([lostAnswer(), artifactGet('<p>their source</p>'), conflict]);
+  p.byId('title').value = 'My title';
+  assert.notEqual(await p.context.save(), true);
+  p.byId('body').value = '<p>typed later</p>';
+  assert.notEqual(await p.context.save(), true);
+  const resent = JSON.parse(p.api.calls.filter(call => call.method === 'PATCH')[1].body);
+  assert.equal(resent.body, '<p>typed later</p>');
+  assert.equal(resent.expected_source_revision, 'source-v1');
 });
 
 test('a permission answer naming no artifact is unreadable, then decided by the next read', async () => {
@@ -570,6 +580,15 @@ test('a landed lost Restore default never republishes the discarded glance draft
     'recovery confirms the deletion and sends no PUT of the discarded draft');
   assert.equal(p.byId('widget-src').value, '', 'the buffer confirmed as discarded is cleared');
   assert.equal(p.context.artifactDirty(), false);
+});
+
+test('a Restore default that never arrived is not a conflict with the discarded draft', async () => {
+  const stillThere = { ok: true, status: 200, json: async () => ({ body: '<b>my tile</b>', widget_revision: 'widget-v1' }) };
+  const p = await load([lostAnswer(), stillThere, widgetSaved]);
+  p.byId('widget-src').value = '<b>draft</b>';
+  await p.byId('widget-remove').click();
+  assert.equal(await p.context.save(), true, 'the server still holds the saved tile, so nobody else changed it');
+  assert.deepEqual(p.api.calls.map(call => call.method), ['DELETE', 'GET', 'PUT']);
 });
 
 test('text typed after confirming Restore default survives its landed recovery', async () => {
