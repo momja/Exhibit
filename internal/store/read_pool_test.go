@@ -93,13 +93,7 @@ func TestRevocationIsVisibleOnEveryReadConnection(t *testing.T) {
 	_, err := s.CreateGrant(ctx, owner.ID, "tool", recipient.ID)
 	require.NoError(t, err)
 
-	var conns []*sql.Conn
-	for range readConnections {
-		conn, err := s.reads.Conn(ctx)
-		require.NoError(t, err)
-		defer conn.Close()
-		conns = append(conns, conn)
-	}
+	conns := allReadConnections(t, s)
 	requireRows := func(want int) {
 		t.Helper()
 		for i, conn := range conns {
@@ -117,11 +111,32 @@ func TestRevocationIsVisibleOnEveryReadConnection(t *testing.T) {
 
 func TestReadPoolRejectsWrites(t *testing.T) {
 	s, _, _ := openReadPoolStore(t)
-	for i := range readConnections {
-		conn, err := s.reads.Conn(t.Context())
-		require.NoError(t, err)
-		defer conn.Close()
-		_, err = conn.ExecContext(t.Context(), "DELETE FROM sessions")
+	for i, conn := range allReadConnections(t, s) {
+		_, err := conn.ExecContext(t.Context(), "DELETE FROM sessions")
 		require.ErrorContains(t, err, "readonly", "connection %d", i)
+	}
+}
+
+// allReadConnections holds every connection in the pool at once. The deadline
+// makes a smaller pool fail here instead of hanging the suite.
+func allReadConnections(t *testing.T, s *SQLiteStore) []*sql.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conns := make([]*sql.Conn, readConnections)
+	for i := range conns {
+		conn, err := s.reads.Conn(ctx)
+		require.NoError(t, err, "connection %d", i)
+		t.Cleanup(func() { conn.Close() })
+		conns[i] = conn
+	}
+	return conns
+}
+
+// A second pool cannot reach these databases, or would open a different one.
+func TestOpenSQLiteRefusesPathsThatAreNotFiles(t *testing.T) {
+	for _, path := range []string{"", ":memory:", "file:app.db", "app.db?mode=ro"} {
+		_, err := OpenSQLite(path)
+		require.ErrorContains(t, err, "not a plain file path", path)
 	}
 }

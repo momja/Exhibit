@@ -49,7 +49,9 @@ and transaction, and for any read that decides a write inside the store.
 `reads` is a small query-only pool for standalone reads, so a slow listing
 does not hold up a session check, render or save. A read there sees every
 commit that finished before it started. Put a new read on `reads` when a page,
-render or poll waits on it.
+render or poll waits on it. `RetainSharedConnectionDataPolicies` is the one
+exception: it asks `reads` whether there is anything to retain, then checks
+again inside its transaction.
 
 FTS5 indexes title, visible source text and tags. Update the search text
 with each source change. Store one decision per artifact and normalized

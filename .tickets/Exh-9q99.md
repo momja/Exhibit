@@ -49,3 +49,9 @@ Reading saved data also opened a write transaction on every call, through Retain
 Benchmark, main against this branch, 2,000 artifacts, three searches looping, 200 samples, one run each on the 4-core dev VM: saved-data read median 108 ms to 0.23 ms (p95 235 ms to 0.61 ms); save median 38 ms to 2.6 ms (p95 112 ms to 5.1 ms). Idle saves unchanged at 1.6 ms.
 
 Tests: all 318 store tests pass, with and without the race detector. The race run left the third-party SQLite engine uninstrumented, because migrations otherwise take about 10 s per test; the three new tests also pass fully instrumented. In the full suite two tests fail the same way on main (TestPlatformModeStreamAndTranscriptNameNoModel, TestRealPiThinkingLevelFromEnvironment). TestAgentQuestionsBrowser fails now and then on a busy machine from the race tracked in Exh-x50z.
+
+**2026-12-23T01:58:22Z**
+
+Review round 1 (GPT-6.3-Astra, f9227a84) found that a browser refresh of saved data still waited for the writer. Its policy token makes the server read the artifact's connection grants, each granted account and its daily count. Those three reads now use the read pool; charging the quota is still one atomic write. An HTTP test holds the writer during a refresh and fails if any of the three goes back.
+
+OpenSQLite now refuses paths that are not plain files. In-memory and file: URI databases cannot be shared by two pools the way they are opened here, and nothing in the repo uses them. The pool tests acquire connections with a deadline.

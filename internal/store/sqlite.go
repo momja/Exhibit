@@ -56,8 +56,13 @@ type SQLiteStore struct {
 // and WaitDuration before raising it.
 const readConnections = 4
 
-// OpenSQLite opens the store and applies pending migrations.
+// OpenSQLite opens the store and applies pending migrations. The path names a
+// file: both pools must open the same database, and an in-memory one belongs to
+// a single connection.
 func OpenSQLite(path string) (*SQLiteStore, error) {
+	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") || strings.Contains(path, "?") {
+		return nil, fmt.Errorf("open sqlite: %q is not a plain file path", path)
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
