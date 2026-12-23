@@ -11,7 +11,7 @@ import { apiFetch, apiEventSource, artifactJobURLs, readMutationResponse } from 
 import { registerEditorSection, editorChanged, clearSaveIssue, lockEditorSave } from './editor-session.js';
 import { updateSettingsRow } from './settings-navigation-controller.js';
 import { recoverFocus } from './focus-reveal.js';
-import { createWriteRecovery, isUnsettledStatus } from './unknown-outcome.js';
+import { createWriteRecovery } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
 
 // CodeMirror islands over the body and widget textareas, mounted
@@ -835,6 +835,8 @@ const widgetPanel = (function() {
       if (typeof raw.widget_revision === 'string') src.dataset.revision = raw.widget_revision;
       if (outcome !== 'landed') return;
       savedWidget = submitted;
+      // A landed removal clears only the buffer it confirmed discarding;
+      // text typed after that confirmation stays as a draft.
       if (submitted === '' && src.value === base) setSource('widget-src', '');
       setHasWidget(!!serverValue.trim());
     },
@@ -886,18 +888,19 @@ const widgetPanel = (function() {
       recordUnsettled();
       return refused(msg('editorSession.unreachable'));
     }
-    const data = await r.json?.().catch(() => null);
-    if (r.status === 401) return refused(msg('editorSession.signedOut'), true);
-    if (isUnsettledStatus(r.status)) recordUnsettled();
-    if (!r.ok) {
-      if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
-      return refused(data?.error || msg("edit.saveFailed", { reason: r.statusText }));
-    }
-// A success naming no revision confirms nothing: unsettled.
-    if (!data || typeof data.widget_revision !== 'string') {
+    const classified = await readMutationResponse(r, data => typeof data?.widget_revision === 'string');
+    if (classified.kind === 'signed-out') return refused(msg('editorSession.signedOut'), true);
+    if (classified.kind === 'unreadable') {
       recordUnsettled();
       return refused(msg('editorSession.unreachable'));
     }
+    if (classified.kind === 'unsettled') {
+      recordUnsettled();
+      if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
+      return refused(classified.reason || msg('editorSession.unreachable'));
+    }
+    if (classified.kind === 'refused') return refused(classified.reason || msg('editorSession.unreachable'));
+    const data = classified.data;
     src.dataset.revision = data.widget_revision;
     savedWidget = submitted;
     status.textContent = src.value !== submitted ? msg("edit.savedWithEdits")
@@ -921,20 +924,29 @@ const widgetPanel = (function() {
         headers: { 'If-Match': src.dataset.revision }
       });
     } catch {
-      widgetWrites.record('widget', savedWidget, '');
+      widgetWrites.record('widget', submitted, '');
+      editorChanged();
       status.textContent = msg('editorSession.unreachable');
       return;
     }
-    if (!r.ok) {
-      if (isUnsettledStatus(r.status)) widgetWrites.record('widget', savedWidget, '');
-      if (r.status === 409) {
-        status.textContent = msg("edit.widgetChangedElsewhereYourEditsAre");
-      } else {
-        const data = (await r.json?.().catch(() => ({}))) || {};
-        status.textContent = data.error || msg("edit.saveFailed", { reason: r.statusText });
-      }
+    const classified = await readMutationResponse(r);
+    if (classified.kind === 'signed-out') {
+      status.textContent = msg('editorSession.signedOut');
       return;
     }
+    if (classified.kind === 'unsettled') {
+      widgetWrites.record('widget', submitted, '');
+      editorChanged();
+      status.textContent = r.status === 409
+        ? msg("edit.widgetChangedElsewhereYourEditsAre")
+        : classified.reason || msg('editorSession.unreachable');
+      return;
+    }
+    if (classified.kind === 'refused') {
+      status.textContent = classified.reason || msg('editorSession.unreachable');
+      return;
+    }
+    widgetWrites.reset();
     src.dataset.revision = r.headers.get('X-Widget-Revision');
     if (src.value === submitted) setSource('widget-src', '');
     savedWidget = '';

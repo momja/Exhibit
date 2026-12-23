@@ -159,7 +159,8 @@ test('a failed widget save preserves edits and does not navigate', async()=>{
  p.byId('title').value='Edited title';
  p.byId('widget-src').value='<b>edited tile</b>';
  const outcome=await p.context.save();
- assert.match(outcome.message,/Couldn’t save/);
+ assert.match(outcome.message,/Couldn't reach Exhibit/);
+ assert.doesNotMatch(outcome.message,/Storage unavailable/, 'a raw transport phrase is never the reason');
  assert.equal(p.byId('widget-status').textContent,'','the local glance line stays empty under the shared save');
  assert.notEqual(outcome,true);
  assert.equal(p.byId('widget-src').value,'<b>edited tile</b>');
@@ -522,6 +523,75 @@ for (const cleared of ['', ' \n ']) {
     assert.equal(p.context.artifactDirty(), true);
   });
 }
+
+test('an unmarked 504 glance answer never shows the proxy phrase', async () => {
+  const p = await load([{ ok: false, status: 504, statusText: 'Gateway Timeout', json: async () => ({ error: 'proxy wording' }) }]);
+  p.byId('widget-src').value = '<b>edited tile</b>';
+  const outcome = await p.context.save();
+  assert.match(outcome.message, /Couldn't reach Exhibit\. Try again\./);
+  assert.doesNotMatch(outcome.message, /Gateway Timeout|proxy wording/);
+  assert.equal(p.context.artifactDirty(), true, 'the write is unsettled, kept for the next read');
+});
+
+test('a marked 503 glance answer carries the server sentence', async () => {
+  const marked = { ok: false, status: 503, statusText: 'Service Unavailable',
+    headers: { get: name => name.toLowerCase() === 'x-exhibit-error' ? 'true' : null },
+    json: async () => ({ error: 'The store is down.' }) };
+  const p = await load([marked]);
+  p.byId('widget-src').value = '<b>edited tile</b>';
+  const outcome = await p.context.save();
+  assert.equal(outcome.message, 'The store is down.');
+});
+
+const widgetGone = { ok: false, status: 404, json: async () => ({ body: '', widget_revision: 'widget-v2' }) };
+
+test('a landed lost Restore default never republishes the discarded glance draft', async () => {
+  const p = await load([lostAnswer(), sourceSaved, widgetGone]);
+  p.byId('widget-src').value = '<b>discarded draft</b>';
+  let changed = 0;
+  p.document.body.addEventListener('exhibit:editor-changed', () => { changed++; });
+  await p.byId('widget-remove').click();
+  assert.ok(changed >= 1, 'the unresolved removal is announced to the editor session');
+  p.byId('title').value = 'Edited title';
+  assert.equal(await p.context.save(), true);
+  assert.deepEqual(p.api.calls.map(call => call.method), ['DELETE', 'PATCH', 'GET'],
+    'recovery confirms the deletion and sends no PUT of the discarded draft');
+  assert.equal(p.byId('widget-src').value, '', 'the buffer confirmed as discarded is cleared');
+  assert.equal(p.context.artifactDirty(), false);
+});
+
+test('text typed after confirming Restore default survives its landed recovery', async () => {
+  const p = await load([lostAnswer(), sourceSaved, widgetGone, widgetSaved]);
+  p.byId('widget-src').value = '<b>discarded draft</b>';
+  await p.byId('widget-remove').click();
+  p.byId('widget-src').value = '<b>typed after</b>';
+  p.byId('title').value = 'Edited title';
+  assert.equal(await p.context.save(), true);
+  const put = p.api.calls.find(call => call.method === 'PUT');
+  assert.equal(JSON.parse(put.body).body, '<b>typed after</b>', 'only the newer typing is saved');
+  assert.equal(p.byId('widget-src').value, '<b>typed after</b>');
+});
+
+test('a confirmed removal clears the outstanding recovery record', async () => {
+  const removed = { ok: true, status: 204, headers: new Map([['X-Widget-Revision', 'widget-v2']]) };
+  const p = await load([lostAnswer(), removed, sourceSaved]);
+  await p.byId('widget-remove').click();
+  await p.byId('widget-remove').click();
+  p.byId('title').value = 'Edited title';
+  assert.equal(await p.context.save(), true);
+  assert.deepEqual(p.api.calls.map(call => call.method), ['DELETE', 'DELETE', 'PATCH'],
+    'no recovery read is left to decide after a confirmed removal');
+});
+
+test('an unmarked 503 Restore default answer reads as unreachable, never the proxy phrase', async () => {
+  const down = { ok: false, status: 503, statusText: 'Service Unavailable', json: async () => ({ error: 'proxy wording' }) };
+  const p = await load([down]);
+  let changed = 0;
+  p.document.body.addEventListener('exhibit:editor-changed', () => { changed++; });
+  await p.byId('widget-remove').click();
+  assert.equal(p.byId('widget-status').textContent, "Couldn't reach Exhibit. Try again.");
+  assert.ok(changed >= 1, 'the unresolved removal is announced to the editor session');
+});
 
 test('a lost glance write the server never received saves again against the read revision', async () => {
   const widgetGet = { ok: true, status: 200, json: async () => ({ body: '<b>my tile</b>', widget_revision: 'widget-v1' }) };
