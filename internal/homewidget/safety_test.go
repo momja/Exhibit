@@ -131,6 +131,13 @@ func TestParseReportsTruncatedJSONInPlainWords(t *testing.T) {
 	}
 }
 
+func TestParseQuotesDuplicateKeyPathComponents(t *testing.T) {
+	_, err := Parse([]byte("{\"schema\":1,\"x\\ny\":{\"a\":1,\"a\":2}}"))
+	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `."x\ny"`) {
+		t.Fatalf("duplicate key error = %v", err)
+	}
+}
+
 func TestParseReportsNestedDuplicateKeyWithPath(t *testing.T) {
 	_, err := Parse([]byte(`{"schema":1,"layouts":{"small":{},"small":{}}}`))
 	if err == nil || err.Error() != `Remove the duplicate key "small" in $.layouts.` {

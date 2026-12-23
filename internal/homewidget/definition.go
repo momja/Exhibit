@@ -93,7 +93,7 @@ func Parse(data []byte) (*Definition, error) {
 			return nil, dup
 		}
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			return nil, errors.New("The JSON ends unexpectedly. Check for a missing bracket or brace.")
+			return nil, errors.New(messages.Text(messages.EnglishUS, "server.homewidget.truncatedJSON"))
 		}
 		return nil, fmt.Errorf("$: fix JSON: %w", err)
 	}

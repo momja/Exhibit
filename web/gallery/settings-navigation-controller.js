@@ -3,38 +3,36 @@ import { dirtyEditorAreas } from './editor-session.js';
 import { focusAndReveal, headerOffset } from './focus-reveal.js';
 import { formatList, msg } from './messages.js';
 
-// The settings shell: an index of section links beside (wide) or above
-// (narrow) the one section that is showing. This controller is the only
-// place that knows about the breakpoint, the URL fragment and focus:
-//
-//   - Rows are ordinary links to #<section-id>, so they work before this
-//     script loads and in a new tab. A plain click is taken over to push a
-//     history entry and show the section instead of jumping to it.
-//   - Opening a section pushes its fragment; Back and Forward re-show it.
-//     Unknown fragments show the index (or, wide, the source section).
-//   - Wide, the default section is the source — what "Edit" has always
-//     meant. Narrow, the default is the index.
-//   - When a section becomes visible it dispatches one bubbling
-//     exhibit:section-shown from the section element. That event replaces
-//     every details-toggle dependency (editor mounting, the saved-data
-//     load, the Home Screen refresh): consumers listen for it, and on
-//     connect they also read document.body.dataset.currentSettingsSection,
-//     which is set before the event fires, so load order cannot strand
-//     them.
-//   - Unsaved edits survive moving around: sections are only hidden, never
-//     re-rendered, so no editor loses its buffer.
-//   - The Actions section and its row exist only once the panel has
-//     content (a manifest, protection, or the server-disabled state). An
-//     artifact with none hides both, a save that adds a manifest reveals
-//     them, and a deep link to the hidden section falls back like an
-//     unknown fragment.
-//
-// The phone header's back control is borrowed while a section is open: it
-// reads "Settings" and returns to the index without ever leaving the page.
-// If the section was opened from the index in this session it goes back in
-// history (so Forward reopens the section); on a direct deep link, where
-// no index entry sits behind it, it replaces the current entry instead.
-// Wide, it keeps its server label and leaves the page as it always did.
+// The settings shell: an index beside (wide) or above (narrow) the one
+// showing section. This controller alone knows the breakpoint, history
+// and navigation focus. Rows are real #fragment links; opening pushes an
+// entry, Back/Forward re-show, unknown fragments fall back to the source
+// section wide and the index narrow. Showing a section sets
+// body.dataset.currentSettingsSection, then dispatches a bubbling
+// exhibit:section-shown ({id, changed, fallback}); `changed` is whether
+// the effective section differs from the last one shown, so consumers
+// never track it themselves. Sections are hidden, never re-rendered:
+// unsaved edits survive moving around.
+// The one way sections update their index row: navigation owns how a
+// value/attention pair is represented, the section owns what it is.
+const ROW_VALUE_IDS = {
+  'presentation-panel': 'presentation-summary-text',
+  'security-panel': 'security-summary-text',
+  'state-panel': 'state-summary-text',
+};
+
+export function updateSettingsRow(id, { value, attention } = {}) {
+  const target = document.querySelector?.(`[data-settings-row="${id}"] .settings-nav-value`) ||
+    (ROW_VALUE_IDS[id] ? document.getElementById(ROW_VALUE_IDS[id]) : null);
+  if (value !== undefined && target) target.textContent = value;
+  if (attention !== undefined) {
+    const row = document.querySelector?.(`[data-settings-row="${id}"]`);
+    row?.classList?.toggle('is-attention', attention);
+    const icon = row?.querySelector?.('[data-settings-attention]');
+    if (icon) icon.hidden = !attention;
+  }
+}
+
 export default class SettingsNavigationController extends Controller {
   static targets = ['index'];
 
@@ -90,7 +88,11 @@ export default class SettingsNavigationController extends Controller {
     // htmx history is off on this page (the edit template's htmx-config),
     // so no foreign state is ours to preserve or to trip over.
     this.atIndexEntry = !this.current;
-    history.replaceState({ exhibitSection: this.current, exhibitBehindIndex: false }, '', location.href);
+    // Record the server's validated return destination in the URL (the
+    // body carries it) so reloads keep it; this entry's state is ours alone.
+    const entryURL = new URL(location.href);
+    if (document.body.dataset.editorReturnUrl) entryURL.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
+    history.replaceState({ exhibitSection: this.current, exhibitBehindIndex: false }, '', entryURL);
     this.apply();
     if (this.current) this.alignSection();
     this.markUnsaved();
@@ -101,6 +103,7 @@ export default class SettingsNavigationController extends Controller {
     this.abort?.abort();
     this.wide?.removeEventListener?.('change', this.onBreakpoint);
     document.body.dataset.currentSettingsSection = '';
+    this.previousShown = null;
   }
 
   // Actions joins the available sections only when its panel carries the
@@ -246,13 +249,15 @@ export default class SettingsNavigationController extends Controller {
       else link.removeAttribute('aria-current');
     }
     document.body.dataset.currentSettingsSection = shown || '';
+    const changed = shown !== this.previousShown;
+    this.previousShown = shown;
     this.applyHeader(shown);
     if (shown) {
       const section = this.sections.find(candidate => candidate.id === shown);
       // CodeMirror measures on mount; force the layout the new visibility
       // implies before listeners mount into the revealed section.
       void section.offsetHeight;
-      section.dispatchEvent(new CustomEvent('exhibit:section-shown', { bubbles: true, detail: { id: shown } }));
+      section.dispatchEvent(new CustomEvent('exhibit:section-shown', { bubbles: true, detail: { id: shown, changed, fallback: this.effective(null) } }));
     }
   }
 
@@ -312,36 +317,38 @@ export default class SettingsNavigationController extends Controller {
   // current where the value itself changes (theme, permissions, saved
   // data, glance, Home Screen each write their own row).
   syncRowValues(event) {
-    if (!event || event.target.id === 'tags-body') {
+    // A failed swap (an error fragment swapped in place, or nothing
+    // swapped) is not evidence the collection is empty: keep the
+    // row's previous value. Only a successful swap may recompute it.
+    const failed = !!event && (event.detail?.ctx?.response?.status ?? 0) >= 400;
+    if (!failed && (!event || event.target.id === 'tags-body')) {
       const names = [...document.querySelectorAll('#tag-edit-list .tag-pill-label')].map(el => el.textContent.trim()).filter(Boolean);
-      const value = this.value('tags-panel');
-      if (value && (names.length || document.querySelector('#tag-panel, #tags-panel'))) {
-        value.textContent = !names.length ? msg('settingsNav.none')
+      if (this.row('tags-panel') && (names.length || document.querySelector('#tag-panel, #tags-panel'))) {
+        updateSettingsRow('tags-panel', { value: !names.length ? msg('settingsNav.none')
           : names.length <= 2 ? formatList(names)
-          : msg('settingsNav.tagMore', { first: names[0], count: names.length - 1 });
+          : msg('settingsNav.tagMore', { first: names[0], count: names.length - 1 }) });
       }
     }
-    if (!event || event.target.id === 'assets-rows') {
+    if (!failed && (!event || event.target.id === 'assets-rows')) {
       const rows = document.querySelectorAll('#assets-rows .asset-row').length;
       const count = document.querySelector('#assets-rows .assets-count')?.textContent.trim();
       const settled = document.querySelector('#assets-rows .assets-empty, #assets-rows .asset-row');
-      const value = this.value('assets-panel');
-      if (value && settled) value.textContent = rows ? count : msg('settingsNav.none');
+      if (this.row('assets-panel') && settled) updateSettingsRow('assets-panel', { value: rows ? count : msg('settingsNav.none') });
     }
-    if (event?.target?.id === 'versions-rows' || (!event && document.querySelector('#versions-rows .version-row'))) {
+    if (!failed && (event?.target?.id === 'versions-rows' || (!event && document.querySelector('#versions-rows .version-row')))) {
       const count = document.querySelectorAll('#versions-rows .version-row').length;
-      const value = this.value('versions-panel');
-      if (value) value.textContent = msg('settingsNav.versions', { count });
+      if (this.row('versions-panel')) updateSettingsRow('versions-panel', { value: msg('settingsNav.versions', { count }) });
     }
     if (!event || event.target.closest?.('#actions-panel-body')) {
       const carrier = document.querySelector('#actions-panel-body [data-action-status]');
-      const value = this.value('actions-panel');
-      if (carrier && value) {
+      if (carrier && this.row('actions-panel')) {
         const status = carrier.dataset.actionStatus;
-        value.textContent = status === 'approved' ? msg('settingsNav.approved')
-          : status === 'paused' ? msg('settingsNav.paused')
-          : status === 'disabled' ? msg('settingsNav.disabled') : msg('settingsNav.reviewRequired');
-        this.setAttention('actions-panel', status === 'review');
+        updateSettingsRow('actions-panel', {
+          value: status === 'approved' ? msg('settingsNav.approved')
+            : status === 'paused' ? msg('settingsNav.paused')
+            : status === 'disabled' ? msg('settingsNav.disabled') : msg('settingsNav.reviewRequired'),
+          attention: status === 'review',
+        });
       }
       if (this.syncActionsVisibility() && event) this.apply();
     }

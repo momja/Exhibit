@@ -35,8 +35,8 @@ async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false
   const controls = [page.byId("network-unrestricted-cancel"), page.byId("network-unrestricted-confirm")];
   const dialog = nativeDialog(page, page.byId("network-unrestricted-modal"), controls);
   const session = await page.loadModule(new URL('../../internal/api/assets/gallery/editor-session.js', import.meta.url).pathname);
-  const module = await page.loadModule(EDIT_JS, ["saveEditorChanges", "artifactDirty", "discardArtifact"]);
-  Object.assign(page.context, module);
+  const module = await page.loadModule(EDIT_JS, ["artifactDirty", "discardArtifact"]);
+  Object.assign(page.context, module, { saveEditorChanges: session.saveEditorChanges });
   const choose = (value) => {
     const select = page.byId("net-mode-select");
     select.value = value;

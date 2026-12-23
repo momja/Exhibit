@@ -29,8 +29,9 @@ async function load(responses, widgetBody = '<b>my tile</b>') {
   'widget-src':{value:widgetBody, dataset:{revision:'widget-v1'}},
   'scan-result':{style:{}}
  });
- const module = await page.loadModule(script, ['save', 'artifactDirty', 'artifactDraft', 'saveEditorChanges']);
- Object.assign(page.context, module);
+ const session = await page.loadModule(new URL('../../internal/api/assets/gallery/editor-session.js', import.meta.url).pathname);
+ const module = await page.loadModule(script, ['save', 'artifactDirty', 'artifactDraft']);
+ Object.assign(page.context, module, { saveEditorChanges: session.saveEditorChanges });
  // The glance row in the settings index carries one value word, kept
  // current by the widget panel wherever the saved state changes.
  const glanceValue = {textContent: ''};

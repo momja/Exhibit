@@ -2334,6 +2334,22 @@
     "message": "Reduce the widget definition to {limit} bytes or less.",
     "description": "Error editing Home Screen widget JSON. {limit} is the maximum size in bytes."
   },
+  "server.homewidget.duplicateKey": {
+    "message": "Remove the duplicate key {key}.",
+    "description": "Error editing Home Screen widget JSON: the same object key appears twice at the top level. {key} is the repeated key, quoted."
+  },
+  "server.homewidget.duplicateKeyIn": {
+    "message": "Remove the duplicate key {key} in {path}.",
+    "description": "Error editing Home Screen widget JSON: the same object key appears twice inside the document. {key} is the repeated key, quoted. {path} is where it sits, such as $.layouts or $.items[2]."
+  },
+  "server.homewidget.truncatedJSON": {
+    "message": "The JSON ends unexpectedly. Check for a missing bracket or brace.",
+    "description": "Error editing Home Screen widget JSON that ends before its brackets or braces close."
+  },
+  "server.origin.invalidEntry": {
+    "message": "{origin} isn't a valid site address.",
+    "description": "API error naming a site address the person entered that is not a valid origin. {origin} is the entered value, quoted."
+  },
   "server.api.widgetWrapper.frameTitle": {
     "message": "Connected glance",
     "description": "Accessible name of the frame that shows a tool’s glance when the glance uses the person’s connected accounts or protected data. Read by screen readers."

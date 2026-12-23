@@ -3,6 +3,7 @@ import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 
 const SLOW_AFTER = 180000;
 const MAX_RETRIES = 3;
@@ -119,8 +120,7 @@ export default class extends Controller {
   showProgress() {
     // The index row names the running job from the moment it starts,
     // on reconnect and on return alike.
-    const summary = document.getElementById('presentation-summary-text');
-    if (summary) summary.textContent = msg('settingsNav.addingThemes');
+    updateSettingsRow('presentation-panel', { value: msg('settingsNav.addingThemes') });
     this.buttonTarget.disabled = true;
     this.hintTarget.hidden = true;
     this.progressTarget.hidden = false;

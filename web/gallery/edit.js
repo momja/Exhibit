@@ -31,7 +31,8 @@ import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
-import { registerEditorSection, editorChanged, saveEditorChanges, clearSaveIssue, lockEditorSave } from './editor-session.js';
+import { registerEditorSection, editorChanged, clearSaveIssue, lockEditorSave } from './editor-session.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 import { recoverFocus } from './focus-reveal.js';
 import { createWriteRecovery, isUnsettledStatus } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
@@ -69,8 +70,7 @@ function mountEditorWhenOpen(panelID, textareaID) {
     // and a backgrounded page that never paints must still mount.
     if (event.detail?.id === panelID) mount();
   });
-  if (document.body.dataset.currentSettingsSection === panelID ||
-      (!document.body.dataset.currentSettingsSection && location.hash === '#' + panelID)) mount();
+  if (document.body.dataset.currentSettingsSection === panelID) mount();
 }
 
 // Replaces a field's contents from code. The textarea alone is not enough once
@@ -131,12 +131,11 @@ function themeJobRunning() {
 }
 
 function renderPresentationPanel() {
-  const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  summary.textContent = themeJobRunning() ? msg('settingsNav.addingThemes')
+  updateSettingsRow('presentation-panel', { value: themeJobRunning() ? msg('settingsNav.addingThemes')
     : !themeChoices ? msg('settingsNav.notSupported')
     : !artifactLook ? msg('settingsNav.libraryLook', { theme: themeName(libraryLook) })
-    : themeName(look);
+    : themeName(look) });
   const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
   if (selected) selected.checked = true;
 }
@@ -372,21 +371,17 @@ function renderSecurityPanel() {
   ({blocked, unapproved} = originGroups(allowlist, savedArtifact.blocked, forgotten));
   document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
 
-  const summaryEl = document.getElementById('security-summary-text');
-  const navRow = document.querySelector('[data-settings-row="security-panel"]');
-  // One rule, mirrored from permissionsValue in settingsnav.go: awaiting
-  // sites, then open access (both attention), then whatever is allowed.
+  let value;
   let attention = false;
   // Unrestricted beats awaiting sites: with Any site on there is no review
-  // left to do, so counting one would be a false value.
-  // Privacy first, mirrored from permissionsValue in settingsnav.go,
-  // so it survives the row's truncation at phone width.
+  // left to do, so counting one would be a false value. Privacy leads, so
+  // it survives the row's truncation at phone width.
   const privatePrefix = agentStatePrivate ? msg('settingsNav.agentDataPrivate') + ' · ' : '';
   if (networkUnrestricted) {
-    summaryEl.textContent = privatePrefix + msg('settingsNav.anySite');
+    value = privatePrefix + msg('settingsNav.anySite');
     attention = true;
   } else if (unapproved.length > 0) {
-    summaryEl.textContent = privatePrefix + msg('settingsNav.sitesToReview', { count: unapproved.length });
+    value = privatePrefix + msg('settingsNav.sitesToReview', { count: unapproved.length });
     attention = true;
   } else {
     const parts = [];
@@ -395,11 +390,9 @@ function renderSecurityPanel() {
     if (inferenceApproved) parts.push(msg('settingsNav.aiToken'));
     const others = [downloadsApproved, clipboardApproved, linksApproved, cameraApproved, microphoneApproved, geolocationApproved].filter(Boolean).length;
     if (others > 0) parts.push(msg('settingsNav.featureCount', { count: others }));
-    summaryEl.textContent = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
+    value = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
   }
-  navRow?.classList.toggle('is-attention', attention);
-  const attentionIcon = navRow?.querySelector('[data-settings-attention]');
-  if (attentionIcon) attentionIcon.hidden = !attention;
+  updateSettingsRow('security-panel', { value, attention });
   editorChanged();
 }
 
@@ -1065,8 +1058,7 @@ const widgetPanel = (function() {
   // the artifact has a widget, so keep it honest as the panel changes it.
   function setHasWidget(has) {
     hasWidget = has;
-    const glanceValue = document.querySelector('[data-settings-row="widget-panel"] .settings-nav-value');
-    if (glanceValue) glanceValue.textContent = has ? msg('settingsNav.custom') : msg('settingsNav.defaultGlance');
+    updateSettingsRow('widget-panel', { value: has ? msg('settingsNav.custom') : msg('settingsNav.defaultGlance') });
     const label = document.getElementById('widget-generate-label');
     if (label) label.textContent = has ? msg("edit.regenerate") : msg("edit.generateWidget");
   }
@@ -1312,16 +1304,6 @@ function artifactDirtyAreas() {
 savedArtifact = artifactDraft();
 registerEditorSection('artifact', {isDirty: artifactDirty, dirtyAreas: artifactDirtyAreas, save, discard: discardArtifact});
 renderSecurityPanel();
-// Legacy entry links can use the same-origin referrer on their first request.
-// Record the server's validated answer in the URL before a reload or bookmark.
-if (document.body.dataset.editorReturnUrl && window.history?.replaceState) {
-  const address = new URL(location.href);
-  address.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
-  // Keep only the settings navigation's own state: copying history.state
-  // wholesale would carry a foreign owner's marker into our entries.
-  const { htmx, ...ownState } = window.history.state || {};
-  window.history.replaceState(ownState, '', address);
-}
 document.querySelector('[data-delete-artifact]')?.addEventListener('click', deleteArtifact);
 const titleField = document.getElementById('title');
 function autosizeTitle() {

@@ -17,10 +17,24 @@ import (
 // it recomputes the same row live, so server and script cannot drift
 // into different answers.
 type settingsNavView struct {
-	Groups        []settingsNavGroup
-	ThemeControls themeControls
-	WidgetSrc     string
-	HasHome       bool
+	Groups []settingsNavGroup
+}
+
+// settingsNavInput carries every fact the index rows need, named at the
+// one call site instead of nineteen positional arguments.
+type settingsNavInput struct {
+	locale                               messages.Locale
+	networkUnrestricted                  bool
+	allowlist, unapproved, otherFeatures int
+	inferenceApproved, agentStatePrivate bool
+	controls                             themeControls
+	tagNames                             []string
+	hasWidget, hasHome, homeCompatible   bool
+	versions                             int
+	showActions                          bool
+	actions                              *actionSettings
+	stateCount                           int
+	stateKnown, stateProtected           bool
 }
 
 type settingsNavGroup struct {
@@ -30,9 +44,11 @@ type settingsNavGroup struct {
 
 type settingsNavRow struct {
 	Fragment  string
+	Label     string
 	Icon      string
 	Value     string
 	Attention bool
+	Unsaved   string
 	// ValueID, when set, is the id of the row's value span, which page
 	// script keeps current (the security and appearance summaries, the
 	// saved-data count). Empty means the server value is final until a
@@ -85,7 +101,19 @@ func agentPrivatePrefix(loc messages.Locale, value string, agentStatePrivate boo
 	return messages.Text(loc, "server.api.settingsNav.agentDataPrivate") + " · " + value
 }
 
-func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, unapproved, otherFeatures int, inferenceApproved, agentStatePrivate bool, controls themeControls, tagNames []string, hasWidget, hasHome, homeCompatible bool, versions int, showActions bool, actions *actionSettings, stateCount int, stateKnown, stateProtected bool) settingsNavView {
+func newSettingsNav(input settingsNavInput) settingsNavView {
+	loc := input.locale
+	networkUnrestricted := input.networkUnrestricted
+	allowlist, unapproved, otherFeatures := input.allowlist, input.unapproved, input.otherFeatures
+	inferenceApproved, agentStatePrivate := input.inferenceApproved, input.agentStatePrivate
+	controls := input.controls
+	tagNames := input.tagNames
+	hasWidget, hasHome, homeCompatible := input.hasWidget, input.hasHome, input.homeCompatible
+	versions := input.versions
+	showActions := input.showActions
+	actions := input.actions
+	stateCount := input.stateCount
+	stateKnown, stateProtected := input.stateKnown, input.stateProtected
 	appearance := messages.Text(loc, "server.api.settingsNav.notSupported")
 	if controls.Job != nil {
 		// A running theme update outlives the page; the index row names it
@@ -151,8 +179,40 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 		glance = messages.Text(loc, "server.api.settingsNav.glanceCustom")
 	}
 
+	label := func(fragment string) string {
+		switch fragment {
+		case "presentation-panel":
+			return messages.Text(loc, "templates.edit.appearance")
+		case "tags-panel":
+			return messages.Text(loc, "templates.edit.tags")
+		case "security-panel":
+			return messages.Text(loc, "templates.edit.permissions")
+		case "actions-panel":
+			return messages.Text(loc, "templates.actionSettings.title")
+		case "state-panel":
+			return messages.Text(loc, "templates.edit.savedData")
+		case "assets-panel":
+			return messages.Text(loc, "templates.edit.storedAssets")
+		case "widget-panel":
+			return messages.Text(loc, "templates.edit.cardGlance")
+		case "home-screen":
+			return messages.Text(loc, "templates.home.editorTitle")
+		case "source-panel":
+			return messages.Text(loc, "templates.edit.artifactSource")
+		case "versions-panel":
+			return messages.Text(loc, "templates.edit.versions")
+		}
+		return ""
+	}
 	row := func(fragment, icon, value string, attention bool) settingsNavRow {
-		return settingsNavRow{Fragment: fragment, Icon: icon, Value: value, Attention: attention}
+		unsaved := messages.Text(loc, "templates.settingsNav.unsaved")
+		if fragment == "actions-panel" {
+			unsaved = messages.Text(loc, "templates.settingsNav.notApplied")
+		}
+		return settingsNavRow{
+			Fragment: fragment, Label: label(fragment), Icon: icon,
+			Value: value, Attention: attention, Unsaved: unsaved,
+		}
 	}
 	withID := func(r settingsNavRow, id string) settingsNavRow { r.ValueID = id; return r }
 
@@ -180,5 +240,5 @@ func newSettingsNav(loc messages.Locale, networkUnrestricted bool, allowlist, un
 	if showActions {
 		groups[1].Rows = append(groups[1].Rows, row("actions-panel", "ph-robot", actionValue, actionAttention))
 	}
-	return settingsNavView{Groups: groups, ThemeControls: controls, HasHome: hasHome}
+	return settingsNavView{Groups: groups}
 }

@@ -1,6 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { modalFor } from './modal.js';
-import { hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus, focusEditorIssue, showEditorIssue } from './editor-session.js';
+import { bindNoticeWithdrawal, hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus, focusEditorIssue, showEditorIssue } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
@@ -14,11 +14,13 @@ export default class UnsavedChangesController extends Controller {
     // instead of guessing a fixed allowance that gaps or overlaps.
     this.messageObserver = new ResizeObserver(() => this.measureSaveMessage());
     this.messageObserver.observe(this.saveMessageTarget);
+    this.releaseNotices = bindNoticeWithdrawal();
     this.restore();
   }
 
   disconnect() {
     this.messageObserver?.disconnect();
+    this.releaseNotices?.();
   }
 
   measureSaveMessage() {

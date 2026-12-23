@@ -7,6 +7,7 @@ import { drawPreview, drawAccess } from './home-preview.js';
 import { generateHome } from './home-generation.js';
 import { msg } from './messages.js';
 import { createWriteRecovery, isUnsettledStatus } from './unknown-outcome.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 
 class SaveConflict extends Error {}
 
@@ -161,7 +162,7 @@ export default class extends Controller {
     }
     this.placeGeneration(showChoices);
     this.backToChoicesTarget.hidden = mode !== 'layout' && mode !== 'json';
-    if (this.hasDiscardDraftTarget) this.discardDraftTarget.hidden = !content || content === (this.base?.body || '');
+    if (this.hasDiscardDraftTarget) this.discardDraftTarget.hidden = !content || this.sourceTarget.value === (this.base?.body || '');
     // The layout step is only the picker and Use layout until a layout
     // fills the draft (or the owner comes back to pick a different one):
     // no preview, Check, Save or agent copy yet.
@@ -644,16 +645,13 @@ export default class extends Controller {
   // no longer matches reads Needs review, draft or no draft.
   setHomeRow(current) {
     const needsReviewRow = !!current.body && !current.compatible;
-    const summary = document.querySelector('[data-home-summary]');
-    if (summary) summary.textContent = needsReviewRow ? msg('home.editor.needsReview')
-      : current.body ? msg('home.editor.available') : msg('home.editor.noWidget');
-    const row = document.querySelector('[data-settings-row="home-screen"]');
-    if (row) {
-      row.classList.toggle('is-attention', needsReviewRow);
-      const attention = row.querySelector('[data-settings-attention]');
-      if (attention) attention.hidden = !needsReviewRow;
-    }
+    updateSettingsRow('home-screen', {
+      value: needsReviewRow ? msg('home.editor.needsReview')
+        : current.body ? msg('home.editor.available') : msg('home.editor.noWidget'),
+      attention: needsReviewRow,
+    });
   }
+
 
   compareNewer(current) {
     this.loadIssueTarget.hidden = true;

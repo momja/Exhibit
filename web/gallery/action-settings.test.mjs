@@ -341,6 +341,21 @@ test('an approval waits for an outstanding refresh instead of racing it', async 
   assert.equal(calls, 1, 'the PUT follows the settled refresh');
 });
 
+test('one submission at a time: a second press during the refresh wait does not PUT again', async () => {
+  let calls = 0;
+  const apiFetch = async () => { calls++; return { ok: true, json: async () => ({}) }; };
+  const { controller, modify } = await setup(apiFetch);
+  modify.checked = true;
+  controller.syncPending();
+  controller.startRefresh();
+  const first = controller.update(false);
+  const second = controller.update(true);
+  await new Promise(resolve => setImmediate(resolve));
+  controller.finishRefresh(controller.refresh);
+  await Promise.all([first, second]);
+  assert.equal(calls, 1, 'exactly one PUT');
+});
+
 test('a refresh landing the wanted choices makes the shared Save clean, not pending', async () => {
   const { controller, modify, summary, session } = await setup();
   modify.checked = true;

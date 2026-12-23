@@ -8,7 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 	"unicode/utf8"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 const (
@@ -18,16 +22,49 @@ const (
 	maxNodes      = 32000
 )
 
-// duplicateKeyError names a repeated object key. At the root the whole
-// message is the sentence beside Definition JSON; nested, the path is
-// kept so the person can find it.
-type duplicateKeyError struct{ key, path string }
+// duplicateKeyError names a repeated object key and the path segments
+// enclosing it. Segments are formatted only here, when an error is
+// already being reported: decoding successful data builds no strings.
+type duplicateKeyError struct {
+	key      string
+	segments []pathSegment
+}
+
+type pathSegment struct {
+	key     string
+	index   int
+	isIndex bool
+}
 
 func (e duplicateKeyError) Error() string {
-	if e.path == "$" {
-		return fmt.Sprintf("Remove the duplicate key %.64q.", e.key)
+	quoted := fmt.Sprintf("%.64q", e.key)
+	if len(e.segments) == 0 {
+		return messages.Text(messages.EnglishUS, "server.homewidget.duplicateKey", "key", quoted)
 	}
-	return fmt.Sprintf("Remove the duplicate key %.64q in %s.", e.key, e.path)
+	var path strings.Builder
+	path.WriteString("$")
+	for _, segment := range e.segments {
+		switch {
+		case segment.isIndex:
+			fmt.Fprintf(&path, "[%d]", segment.index)
+		case simpleSegment(segment.key):
+			path.WriteString("." + segment.key)
+		default:
+			fmt.Fprintf(&path, ".%q", segment.key)
+		}
+	}
+	return messages.Text(messages.EnglishUS, "server.homewidget.duplicateKeyIn", "key", quoted, "path", path.String())
+}
+
+func simpleSegment(key string) bool {
+	for _, r := range key {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '$':
+		default:
+			return false
+		}
+	}
+	return key != ""
 }
 
 // decode reads one bounded JSON tree. encoding/json normally keeps the last
@@ -43,8 +80,9 @@ func decode(data []byte, exact bool) (any, error) {
 		dec.UseNumber()
 	}
 	nodes := 0
-	var read func(int, string) (any, error)
-	read = func(depth int, path string) (any, error) {
+	var segments []pathSegment
+	var read func(int) (any, error)
+	read = func(depth int) (any, error) {
 		nodes++
 		if nodes > maxNodes || depth > 24 {
 			return nil, errors.New("reduce JSON depth or item count")
@@ -66,9 +104,11 @@ func decode(data []byte, exact bool) (any, error) {
 					return nil, errors.New("expected object key")
 				}
 				if _, dup := m[k]; dup {
-					return nil, duplicateKeyError{key: k, path: path}
+					return nil, duplicateKeyError{key: k, segments: slices.Clone(segments)}
 				}
-				v, err := read(depth+1, path+"."+k)
+				segments = append(segments, pathSegment{key: k})
+				v, err := read(depth + 1)
+				segments = segments[:len(segments)-1]
 				if err != nil {
 					return nil, err
 				}
@@ -79,7 +119,9 @@ func decode(data []byte, exact bool) (any, error) {
 		case json.Delim('['):
 			a := []any{}
 			for i := 0; dec.More(); i++ {
-				v, err := read(depth+1, fmt.Sprintf("%s[%d]", path, i))
+				segments = append(segments, pathSegment{index: i, isIndex: true})
+				v, err := read(depth + 1)
+				segments = segments[:len(segments)-1]
 				if err != nil {
 					return nil, err
 				}
@@ -90,7 +132,7 @@ func decode(data []byte, exact bool) (any, error) {
 		}
 		return t, nil
 	}
-	v, err := read(0, "$")
+	v, err := read(0)
 	if err != nil {
 		return nil, err
 	}

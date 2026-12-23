@@ -15,12 +15,15 @@
 package origin
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/momja/Exhibit/internal/messages"
 )
 
 // cspKeywords are source expressions the CSP builder owns. The no-egress
@@ -171,7 +174,7 @@ func NormalizeOrigins(origins []string) ([]string, error) {
 	for _, raw := range origins {
 		normalized, err := NormalizeOrigin(raw)
 		if err != nil {
-			return nil, fmt.Errorf("%q isn't a valid site address.", raw)
+			return nil, errors.New(messages.Text(messages.EnglishUS, "server.origin.invalidEntry", "origin", fmt.Sprintf("%q", raw)))
 		}
 		if _, dup := seen[normalized]; dup {
 			continue

@@ -2,6 +2,7 @@ import { Controller } from '../stimulus/stimulus.js';
 import { announceEditorIssue, announceEditorNotice, clearSaveIssue, editorChanged, editorSaveStatus, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
 import { apiFetch } from './api-module.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 import { msg } from './messages.js';
 
 export default class extends Controller {
@@ -10,13 +11,11 @@ export default class extends Controller {
   connect() {
     this.element.addEventListener('change', () => this.syncPending());
     // The dropped-choices notice belongs to its refresh: only a
-    // genuinely different section withdraws it.
-    this.lastShownSection = document.body.dataset?.currentSettingsSection || null;
+    // genuinely different effective section withdraws it, and
+    // navigation alone says whether this showing is one.
     this.onSectionShown = event => {
       const id = event.detail?.id || null;
-      const changed = !id || id !== this.lastShownSection;
-      this.lastShownSection = id;
-      if (changed) this.clearDroppedNotice();
+      if (event.detail?.changed !== false) this.clearDroppedNotice();
       this.clearUnsavedEditsNotice();
       // The failed-refresh reason shows once (header or local).
       if (id && this.element.closest?.('section')?.id === id && this.refreshIssue &&
@@ -213,14 +212,7 @@ export default class extends Controller {
       this.summaryTarget.dataset.actionStatus = status;
       this.summaryTarget.textContent = word;
     }
-    const row = document.querySelector?.('[data-settings-row="actions-panel"]');
-    if (row) {
-      const value = row.querySelector('.settings-nav-value');
-      if (value) value.textContent = word;
-      row.classList?.toggle('is-attention', false);
-      const icon = row.querySelector('[data-settings-attention]');
-      if (icon) icon.hidden = true;
-    }
+    updateSettingsRow('actions-panel', { value: word, attention: false });
     if (status === 'approved') {
       const applyButton = this.element.querySelector('[data-action="action-settings#save"]');
       if (applyButton) applyButton.textContent = msg('actionSettings.saveAccess');
@@ -312,11 +304,11 @@ export default class extends Controller {
     // lands where the user actually is once navigation has fallen
     // back from the vanished section.
     this.droppedDismiss = announceEditorNotice(text, () => {
+      // Navigation has already fallen back from the vanished section:
+      // wide it shows the source heading, narrow the index, whose
+      // source row is the landing. No breakpoint knowledge here.
       const shown = document.body?.dataset?.currentSettingsSection;
       if (shown && shown !== 'actions-panel') return document.getElementById(shown)?.querySelector('h2');
-      if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 860px)').matches) {
-        return document.getElementById('source-panel')?.querySelector('h2');
-      }
       return document.querySelector?.('[data-settings-row="source-panel"]');
     });
   }
@@ -388,7 +380,7 @@ export default class extends Controller {
       this.announceDropped(dropped.every(key => key !== 'modify')
         ? msg('actionSettings.grantGone') : msg('actionSettings.choicesDropped'));
       // Focus may have vanished with the choice: land on the heading.
-      if (!this.confirmation && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body)) {
+      if (!this.confirmation && (!document.activeElement || document.activeElement === document.body)) {
         const heading = this.element.closest('section')?.querySelector('h2');
         if (heading) recoverFocus(heading, heading, starter?.el || heading);
       }
@@ -406,7 +398,7 @@ export default class extends Controller {
         recoverFocus(applyButton || heading, heading, starter?.el, this.hasStatusTarget ? this.statusTarget : null);
       }
       this.confirmation = '';
-    } else if (starter && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body)) {
+    } else if (starter && (!document.activeElement || document.activeElement === document.body)) {
       // The swap removed the focused control: land on its
       // replacement or the heading, never on <body>.
       const heading = this.element.closest('section')?.querySelector('h2');
@@ -456,6 +448,15 @@ export default class extends Controller {
   }
 
   async update(suspend, pressedButton) {
+    // Claimed synchronously, before the refresh wait below: a second
+    // press (Save, or Save then Pause) during that wait is ignored.
+    if (this.submitting) return;
+    this.submitting = true;
+    try { return await this.submit(suspend, pressedButton); }
+    finally { this.submitting = false; }
+  }
+
+  async submit(suspend, pressedButton) {
     // Never submit against a generation a refresh still in flight
     // is about to replace: wait for it (bounded), then read the
     // settled controls. A failed refresh holds the submission.

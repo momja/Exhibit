@@ -29,6 +29,7 @@ import { announceEditorNotice, clearSaveIssue, registerEditorSection, editorChan
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 import { createWriteRecovery } from './unknown-outcome.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 
 (function () {
   const panel = document.getElementById('state-panel');
@@ -36,7 +37,6 @@ import { createWriteRecovery } from './unknown-outcome.js';
 
   const rowsEl = document.getElementById('state-rows');
   const statusEl = document.getElementById('state-status');
-  const summaryEl = document.getElementById('state-summary-text');
 
   // Objects nest, but not without end: past this many levels the labelled-field
   // model stops being readable, and the value falls back to the read-only view.
@@ -740,7 +740,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
 
   document.body.addEventListener('exhibit:protected-data', event => {
     if (event.detail?.protected) protectedNow = true;
-    if (!loaded) return;
+    if (!loaded) { updateSummary(); return; }
     const became = stateDirty() && !strandedDraft;
     if (stateDirty()) strandedDraft = true;
     render();
@@ -985,15 +985,14 @@ import { createWriteRecovery } from './unknown-outcome.js';
   }
 
   function updateSummary() {
-    // The element is the settings index row's value now: a count a person
-    // can read without opening the section. Blank until the first load
-    // says what is actually there.
-    if (!loaded) { summaryEl.textContent = ''; return; }
-    if (protectedData()) { summaryEl.textContent = msg('settingsNav.protected'); return; }
+    // The index row's value: a count a person can read without opening
+    // the section. Blank until the first load says what is there —
+    // except protection, which is known the moment it arrives, loaded
+    // or not, and must not leave a stale count standing.
+    if (protectedData()) { updateSettingsRow('state-panel', { value: msg('settingsNav.protected') }); return; }
+    if (!loaded) { updateSettingsRow('state-panel', { value: '' }); return; }
     const live = entries.filter(e => !e.deleted).length;
-    summaryEl.textContent = live
-      ? msg('state.summary', { count: live })
-      : msg('state.summaryEmpty');
+    updateSettingsRow('state-panel', { value: live ? msg('state.summary', { count: live }) : msg('state.summaryEmpty') });
   }
 
   // --- API --------------------------------------------------------------
@@ -1280,8 +1279,7 @@ import { createWriteRecovery } from './unknown-outcome.js';
   document.body.addEventListener('exhibit:section-shown', event => {
     if (event.detail?.id === 'state-panel' && !loaded) loadState();
   });
-  if (document.body.dataset.currentSettingsSection === 'state-panel' ||
-      (!document.body.dataset.currentSettingsSection && location.hash === '#state-panel')) loadState();
+  if (document.body.dataset.currentSettingsSection === 'state-panel') loadState();
   registerEditorSection('state-panel', {
     isDirty: stateDirty,
     save: origin => withStateOperation(() => saveState(origin), null, !!origin?.shared),

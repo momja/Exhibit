@@ -61,26 +61,27 @@ export function editorSaveStatus() {
 }
 
 // A notice belongs to the operation that produced it: the next edit
-// anywhere or the next navigation withdraws it. The freeze's running
-// message is not a notice for this purpose (the freeze owns it).
-if (typeof document !== 'undefined' && document.body?.addEventListener) {
+// anywhere, or navigation to a different effective section, withdraws
+// it. Navigation says so via detail.changed; a re-show of the section
+// already showing (changed:false) withdraws nothing. Bound by the
+// unsaved-changes controller for the edit page's connected lifetime.
+export function bindNoticeWithdrawal() {
   const withdrawNotice = () => {
     const notice = noticeReport();
     if (freezeLocks === 0 && notice && withdrawReport(notice)) {
       document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
     }
   };
+  const onSectionShown = event => {
+    if (event.detail?.changed === false) return;
+    withdrawNotice();
+  };
   document.body.addEventListener('input', withdrawNotice, true);
-  // Only showing a different section withdraws: a re-show of the
-  // section already showing (index first, then the section) is the
-  // navigation falling back around a swap, not the owner leaving.
-  let lastShownSection = document.body.dataset?.currentSettingsSection || null;
-  document.body.addEventListener('exhibit:section-shown', event => {
-    const id = event.detail?.id || null;
-    const changed = !id || id !== lastShownSection;
-    lastShownSection = id;
-    if (changed) withdrawNotice();
-  });
+  document.body.addEventListener('exhibit:section-shown', onSectionShown);
+  return () => {
+    document.body.removeEventListener('input', withdrawNotice, true);
+    document.body.removeEventListener('exhibit:section-shown', onSectionShown);
+  };
 }
 
 // A page-level result no single section can show beside its controls
@@ -300,7 +301,7 @@ export function saveEditorChanges(pressedButton) {
   // button never takes focus, so activeElement would still name the
   // field being typed in (focus-reveal also refuses to treat a focused
   // text field as recoverable, starter or not).
-  const starter = pressedButton ?? (typeof document !== 'undefined' ? document.activeElement : null);
+  const starter = pressedButton ?? document.activeElement;
   // Locked by a running generation: refuse outright rather than saving
   // sections whose working copies the generation is about to replace.
   if (saveLocks > 0) return Promise.resolve(false);
