@@ -722,47 +722,88 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
 async function approveOrigins(event) {
   const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
+  // Both decision buttons hold while the approval is in flight: a
+  // delayed answer must never race a Continue that reports Saved.
+  const buttons = [...document.querySelectorAll('#scan-result .scan-actions button')];
+  buttons.forEach(button => { button.disabled = true; });
+  // The review this approval belongs to: a newer one opening meanwhile
+  // is not this answer's to close.
+  const reviewHeading = document.querySelector?.('[data-network-review-heading]') || null;
+  const sameReview = () => !reviewHeading || document.querySelector?.('[data-network-review-heading]') === reviewHeading;
   // Union with the server's current allowlist (read just before
   // writing); a failed read writes nothing.
   const status = document.getElementById('network-approval-status');
   const say = text => { if (status) status.textContent = text; };
-  say(msg("edit.applying"));
-  // Rebase against the last confirmed allowlist, so pending
-  // Permissions removals and additions survive the approval.
-  const previousAllowlist = [...savedArtifact.allowlist];
-  let current;
-  try {
-    const read = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
-    const data = read.ok ? await read.json().catch(() => null) : null;
-    if (!data || !Array.isArray(data.network_allowlist)) throw new Error('unreadable');
-    current = data.network_allowlist;
-  } catch {
+  const unconfirmed = () => {
     say(msg('edit.networkApprovalUnconfirmed'));
-    return;
-  }
-  const merged = Array.from(new Set([...current, ...selected]));
-  let r;
+    editorChanged();
+  };
   try {
-    r = await apiFetch('/api/artifacts/' + ID, {
-      method: 'PATCH',
-      body: JSON.stringify({network_allowlist: merged})
-    });
-  } catch {
-    say(msg('edit.networkApprovalUnconfirmed'));
-    return;
+    say(msg("edit.applying"));
+    // Rebase against the last confirmed allowlist, so pending
+    // Permissions removals and additions survive the approval.
+    const previousAllowlist = [...savedArtifact.allowlist];
+    let current;
+    try {
+      const read = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
+      const data = read.ok ? await read.json().catch(() => null) : null;
+      if (!data || !Array.isArray(data.network_allowlist)) throw new Error('unreadable');
+      current = data.network_allowlist;
+    } catch {
+      unconfirmed();
+      return;
+    }
+    const merged = Array.from(new Set([...current, ...selected]));
+    // An unanswered approval is an unsettled allowlist write like any
+    // other: the next Save reads first, then sends the draft —
+    // removing a landed site again, granting nothing if it never came.
+    const recordUnsettled = () => artifactWrites.record('allowlist', [...current], [...merged]);
+    let r;
+    try {
+      r = await apiFetch('/api/artifacts/' + ID, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          network_allowlist: merged,
+          expected_source_revision: document.getElementById('body').dataset.revision,
+        })
+      });
+    } catch {
+      recordUnsettled();
+      unconfirmed();
+      return;
+    }
+    const classified = await readMutationResponse(r, data => Array.isArray(data?.artifact?.network_allowlist));
+    if (classified.kind === 'signed-out') {
+      say(msg('editorSession.signedOut'));
+      return;
+    }
+    if (classified.kind === 'unreadable') {
+      recordUnsettled();
+      unconfirmed();
+      return;
+    }
+    if (classified.kind === 'unsettled') {
+      if (r.status === 409) {
+        say(msg('edit.sourceChangedElsewhereYourEditsAre'));
+        return;
+      }
+      recordUnsettled();
+      unconfirmed();
+      return;
+    }
+    if (classified.kind === 'refused') {
+      say(classified.reason || msg("edit.couldnTUpdateAllowedSites"));
+      return;
+    }
+    const confirmed = classified.data.artifact.network_allowlist;
+    applySavedAllowlist(previousAllowlist, confirmed);
+    savedArtifact.allowlist = [...confirmed];
+    Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
+    renderSecurityPanel();
+    if (sameReview()) finishEdit(true, starter);
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
   }
-  if (!r.ok) {
-    const data = (await r.json?.().catch(() => ({}))) || {};
-    say(data.error || msg("edit.couldnTUpdateAllowedSites"));
-    return;
-  }
-  const answer = await r.json?.().catch(() => null);
-  const confirmed = Array.isArray(answer?.artifact?.network_allowlist) ? answer.artifact.network_allowlist : merged;
-  applySavedAllowlist(previousAllowlist, confirmed);
-  savedArtifact.allowlist = [...confirmed];
-  Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
-  renderSecurityPanel();
-  finishEdit(true, starter);
 }
 
 function finishEdit(returnFocus = false, starter) {

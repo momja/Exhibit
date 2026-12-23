@@ -140,7 +140,7 @@
     "description": "On a tool's edit page, status text beside the buttons."
   },
   "edit.networkApprovalUnconfirmed": {
-    "message": "Couldn't confirm the site permissions. Review them before trying again.",
+    "message": "Couldn't confirm which sites were allowed. Check Permissions before continuing.",
     "description": "On the artifact settings page. Error beside the network review buttons when approving sites could not reach the server, so the outcome is unknown."
   },
   "edit.deleteConfirm": {
