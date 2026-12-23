@@ -1,7 +1,7 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { announceEditorIssue, announceEditorNotice, beginPolicyRefresh, clearEditorNotice, clearSaveIssue, editorChanged, endPolicyRefresh, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
-import { focusAndReveal, recoverFocus } from './focus-reveal.js';
-import { differsFromAny, reconcileUnknown } from './unknown-outcome.js';
+import { recoverFocus } from './focus-reveal.js';
+import { differsFromAny } from './unknown-outcome.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
 
@@ -52,9 +52,7 @@ export default class extends Controller {
     // heading) instead of dropping to <body>.
     this.element.addEventListener('htmx:before:swap', () => {
       const active = document.activeElement;
-      this.focusBeforeSwap = active && this.element.contains(active)
-        ? { el: active, action: active.dataset?.action || null, name: active.name || null, value: active.value ?? null }
-        : null;
+      if (active && this.element.contains(active)) this.starter = this.snapshotStarter(active);
     });
     this.element.addEventListener('htmx:after:swap', () => {
       // A refresh that removes the summary entirely (the manifest is
@@ -85,7 +83,9 @@ export default class extends Controller {
     });
     this.element.addEventListener('htmx:error', () => { this.refreshFailed = true; });
     this.element.addEventListener('htmx:before:request', event => {
-      this.refreshXhr = event.detail?.ctx?.xhr || null;
+      // htmx 4 requests are fetch-based: the abort handle really
+      // offered is ctx.request.abort (there is no xhr).
+      this.refreshAbort = event.detail?.ctx?.request?.abort || null;
       beginPolicyRefresh();
       this.armRefreshTimer();
     });
@@ -114,7 +114,7 @@ export default class extends Controller {
     this.disarmRefreshTimer();
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
-      try { this.refreshXhr?.abort?.(); } catch { /* the timeout path below still applies */ }
+      try { this.refreshAbort?.(); } catch { /* the timeout path below still applies */ }
       endPolicyRefresh();
       this.onRefreshFailed();
     }, 10000);
@@ -123,7 +123,7 @@ export default class extends Controller {
   disarmRefreshTimer() {
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
-    this.refreshXhr = null;
+    this.refreshAbort = null;
   }
 
   clearUnsavedEditsNotice() {
@@ -163,19 +163,23 @@ export default class extends Controller {
     if (this.generationUnknown) this.setApplyButtonsDisabled(true);
     if (this.hasRetryTarget) {
       this.retryTarget.hidden = false;
-      recoverFocus(this.retryTarget, null, this.operationStarter || this.retryTarget, this.hasStatusTarget ? this.statusTarget : null);
+      recoverFocus(this.retryTarget, null, this.starter?.el || this.retryTarget, this.hasStatusTarget ? this.statusTarget : null);
     }
+  }
+
+  // The one starter record for every operation this panel starts or
+  // lands: the pressed button where there was one (a tap may never
+  // have focused it), else whoever held focus at the press.
+  snapshotStarter(el) {
+    return el ? { el, action: el.dataset?.action || null, name: el.name || null, value: el.value ?? null } : null;
   }
 
   retryRefresh(event) {
     // Capture the starter before anything hides: a pressed button is
-    // the starter even where the tap never focused it (Safari), and
-    // what was focused at the press tells the landing whether the
-    // person has moved since. Retry stays visible until the refresh
-    // has landed; hiding it here is what stranded focus on <body>.
-    const pressed = event?.currentTarget || null;
-    this.operationStarter = pressed ?? document.activeElement;
-    this.retryStarterInfo = { el: this.operationStarter, action: 'action-settings#retryRefresh', activeAtPress: document.activeElement, pressed: !!pressed };
+    // the starter even where the tap never focused it (Safari).
+    // Retry stays visible until the refresh has landed; hiding it
+    // here is what stranded focus on <body>.
+    this.starter = this.snapshotStarter(event?.currentTarget || document.activeElement);
     clearSaveIssue('actions-refresh');
     beginPolicyRefresh();
     this.armRefreshTimer();
@@ -301,8 +305,8 @@ export default class extends Controller {
   // Each new summary carrier arrives with the source and approval
   // generation for its own set of controls after an htmx swap.
   summaryTargetConnected(summary) {
-    const focusBeforeSwap = this.focusBeforeSwap;
-    this.focusBeforeSwap = null;
+    const starter = this.starter;
+    this.starter = null;
     // A successful policy response: any refresh-failure offer is
     // spent, the generation is known again, and a fresh summary
     // supersedes an older dropped notice.
@@ -313,17 +317,17 @@ export default class extends Controller {
     clearSaveIssue('actions-refresh');
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
-    // What the server just rendered is the confirmed state. If a
-    // submission's answer was lost, this read answers for it: landed
-    // (submitted becomes the base), not landed (base stands), or a
-    // real conflict (neither). Either way the on-screen choices stay
-    // pending against the new confirmed state below — never silently
-    // treated as applied or as nothing.
+    // What the server just rendered is the confirmed state — this
+    // assignment IS the reconciliation for a lost submission
+    // (landed, not landed, or a third value): whichever the server
+    // holds becomes the base, there is no branch to take on the
+    // outcome, and the on-screen choices stay pending against it
+    // below, clearing only if they now match it. (The pure
+    // three-way function branches where a caller must choose —
+    // artifact and Home — not where the server state simply
+    // becomes the base.)
     const serverChoices = this.choices();
-    if (this.unknown) {
-      reconcileUnknown({ base: this.unknown.base, submitted: this.unknown.submitted, server: serverChoices }, (a, b) => this.sameChoices(a, b));
-      this.unknown = null;
-    }
+    this.unknown = null;
     this.confirmed = serverChoices;
     let dropped = false;
     let droppedGrants = 0;
@@ -370,34 +374,26 @@ export default class extends Controller {
       if (document.body.dataset.currentSettingsSection === 'actions-panel') {
         const heading = this.element.closest('section')?.querySelector('h2');
         const applyButton = this.element.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
-        recoverFocus(applyButton || heading, heading, this.operationStarter, this.hasStatusTarget ? this.statusTarget : null);
+        recoverFocus(applyButton || heading, heading, starter?.el, this.hasStatusTarget ? this.statusTarget : null);
       }
       this.confirmation = '';
-    } else if ((focusBeforeSwap || this.retryStarterInfo) && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body ||
-        (this.retryStarterInfo?.pressed && document.activeElement === this.retryStarterInfo.activeAtPress))) {
-      // The swap removed the focused control (a choice mid-refresh),
-      // or Retry's own press started this refresh and its control is
-      // gone: land on the replacement, or the Actions heading, never
-      // on <body>. A tap that never focused its button leaves the
-      // previously focused field exactly as it was at the press; that
-      // press is this operation's own starter, so its landing may
-      // take focus. A person who moved since the press keeps theirs.
-      const starterInfo = focusBeforeSwap || this.retryStarterInfo;
+    } else if (starter && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body)) {
+      // The swap removed the focused control (a choice mid-refresh,
+      // or Retry itself): land on its replacement, or the Actions
+      // heading, never on <body> — through recoverFocus with the
+      // starter alone, like every other operation. A person typing
+      // in a field (the Safari tap case included) keeps their focus:
+      // recoverFocus refuses to take it, whichever button started this.
       const heading = this.element.closest('section')?.querySelector('h2');
       let replacement = null;
-      if (starterInfo.action && starterInfo.action !== 'action-settings#retryRefresh') {
-        replacement = this.element.querySelector(`[data-action="${starterInfo.action}"]`);
-      } else if (starterInfo.name) {
+      if (starter.action && starter.action !== 'action-settings#retryRefresh') {
+        replacement = this.element.querySelector(`[data-action="${starter.action}"]`);
+      } else if (starter.name) {
         replacement = [...this.element.querySelectorAll('input')].find(input =>
-          input.name === starterInfo.name && String(input.value) === String(starterInfo.value));
+          input.name === starter.name && String(input.value) === String(starter.value));
       }
-      if (this.retryStarterInfo?.pressed && document.activeElement === this.retryStarterInfo.activeAtPress && heading) {
-        focusAndReveal(heading);
-      } else {
-        recoverFocus(replacement || heading, heading, starterInfo.el);
-      }
+      recoverFocus(replacement || heading, heading, starter.el);
     }
-    this.retryStarterInfo = null;
   }
 
   save(event) {
@@ -423,7 +419,7 @@ export default class extends Controller {
     this.releasePendingLock();
     this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.applying') });
     // The press that started this submission owns its focus recovery.
-    this.operationStarter = pressedButton ?? document.activeElement;
+    this.starter = this.snapshotStarter(pressedButton ?? document.activeElement);
     const pendingBefore = this.pendingChoices;
     const clicked = panel.querySelector(suspend ? '[data-action="action-settings#pause"]' : '[data-action="action-settings#save"]');
     const { artifact, source, approval } = summary.dataset;
@@ -521,14 +517,14 @@ export default class extends Controller {
           // the same re-read Retry as a failed refresh — never a re-PUT.
           if (this.hasRetryTarget) {
             this.retryTarget.hidden = false;
-            recoverFocus(this.retryTarget, null, this.operationStarter || clicked, this.hasStatusTarget ? this.statusTarget : null);
+            recoverFocus(this.retryTarget, null, this.starter?.el || clicked, this.hasStatusTarget ? this.statusTarget : null);
           }
         } else {
           // The apply button was disabled for the flight, dropping focus
           // to <body>: on refusal put it back on the button that failed
           // (with its message), for the starter alone.
           const applyButton = panel.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
-          recoverFocus(clicked || applyButton, panel.closest?.('section')?.querySelector?.('h2'), this.operationStarter || clicked || applyButton,
+          recoverFocus(clicked || applyButton, panel.closest?.('section')?.querySelector?.('h2'), this.starter?.el || clicked || applyButton,
             this.hasStatusTarget ? this.statusTarget : null);
         }
       }
