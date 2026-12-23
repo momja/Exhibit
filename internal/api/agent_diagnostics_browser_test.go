@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,8 +49,12 @@ if (saved) {
 	}`)
 	ask := func() {
 		t.Helper()
-		b.run(chromedp.SendKeys(chromedp.CSS("#modify-request"), "Check preview diagnostics"),
-			chromedp.Click(chromedp.CSS("#modify-send")))
+		b.eval(`{
+			const input = document.querySelector('#modify-request');
+			input.value = 'Check preview diagnostics';
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		}`)
+		b.run(chromedp.Click(chromedp.CSS("#modify-send")))
 		b.wait(`new URLSearchParams(location.search).has('saved_session')`)
 		b.eval(`document.querySelector('#modify-conversation-open').click()`)
 		b.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
@@ -65,7 +70,8 @@ if (saved) {
 	}
 	toggle := func() {
 		t.Helper()
-		b.eval(`document.querySelector('#modify-float').click()`)
+		// The floating preview may be tucked away on a narrow screen.
+		b.run(chromedp.Focus(chromedp.CSS("#modify-conversation-close")), chromedp.KeyEvent(kb.Escape))
 		b.wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
 		b.run(chromedp.Click(chromedp.CSS("#modify-private-toggle")))
 	}
