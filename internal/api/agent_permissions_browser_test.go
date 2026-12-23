@@ -218,6 +218,21 @@ func submitPermissionPrompt(page connectionBrowser, prompt, kind string) {
 			document.querySelector('form[data-permission="%s"]')?.closest('[data-interaction-id]') === document.activeElement`, kind), chromedp.WithPollingTimeout(35*time.Second)))
 }
 
+// The sandbox can run in a separate Chromium process. Exercise the fixture's
+// controls through a private reply port without evaluating JS inside the frame.
+func permissionFixture(page connectionBrowser, action string) string {
+	page.t.Helper()
+	ctx, cancel := context.WithTimeout(page.ctx, 15*time.Second)
+	defer cancel()
+	reply, err := chromedp.Run(ctx, chromedp.Evaluate[string](fmt.Sprintf(`new Promise(resolve => {
+		const channel = new MessageChannel();
+		channel.port1.onmessage = ({ data }) => { channel.port1.close(); resolve(data); };
+		document.querySelector('#live-artifact-frame').contentWindow.postMessage(%q, '*', [channel.port2]);
+	})`, action), chromedp.EvalAwaitPromise))
+	require.NoError(page.t, err, action)
+	return reply
+}
+
 // The owner can approve the saved version before the preview switches to it.
 // The old frame must not receive that grant. The new one must see it on first use.
 func TestModifyPermissionAfterEditBrowser(t *testing.T) {
@@ -228,7 +243,17 @@ func TestModifyPermissionAfterEditBrowser(t *testing.T) {
 		"body": `<!doctype html><title>Shopping list</title>
 			<style>body{padding:7rem 8%;background:#fff7e8;color:#34452b;font:18px system-ui}h1{font:600 2em Georgia}
 			button{font:inherit;border:0;padding:.6em 1em;border-radius:.5em;background:#34452b;color:white}</style>
-			<h1>Shopping list</h1><ul><li>Two lemons</li></ul><!-- copy -->`,
+			<h1>Shopping list</h1><ul><li>Two lemons</li></ul><!-- copy -->
+			<script>addEventListener('message', event => {
+				if (event.source !== parent || event.data !== 'copy' || !event.ports[0]) return;
+				const control = document.getElementById('copy');
+				const observer = new MutationObserver(() => {
+					observer.disconnect();
+					event.ports[0].postMessage(control.textContent);
+				});
+				observer.observe(control, {childList: true});
+				control.click();
+			})</script>`,
 	})
 	app := serveInferenceBrowser(t, ro, 0)
 	browser, err := chromium.New(chromiumtest.Start(t))
@@ -273,15 +298,10 @@ func TestModifyPermissionAfterEditBrowser(t *testing.T) {
 	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' &&
 		window.loadedRevision && loadedRevision !== originalRevision && !document.activeViewTransition &&
 		document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
-	frames, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSS("#live-artifact-frame"), chromedp.AtLeast(1)))
-	require.NoError(t, err)
-	inFrame := chromedp.WithPollingInFrame(frames[0])
-	page.run(chromedp.Poll[chromedp.Void](`document.querySelector('#copy') && (document.querySelector('#copy').click(), true)`, inFrame))
-	page.wait(`copies.length || document.querySelector('#clip-modal').open`)
+	require.Equal(t, "Copied", permissionFixture(page, "copy"))
 	got, err := chromedp.Run(ctx, chromedp.Evaluate[[]string](`copies`))
 	require.NoError(t, err)
 	require.Equal(t, []string{"Two lemons"}, got, "new preview must use the approval without another prompt")
-	page.run(chromedp.Poll[chromedp.Void](`document.querySelector('#copy').textContent === 'Copied'`, inFrame))
 	page.wait(`!document.querySelector('#clip-modal').open && !document.activeViewTransition`)
 	page.capture("permission-after-edit", 390)
 }
@@ -301,9 +321,21 @@ func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
 		"body": fmt.Sprintf(`<!doctype html><title>Recipe notes</title>
 			<style>body{padding:7rem 1rem;background:#fff7e8;color:#34452b;font:18px system-ui}input{display:block;padding:8px;font:inherit}</style>
 			<h1>Recipe notes</h1><label>My shopping list<input id="draft"></label><p id="ingredient"></p>
-			<script>function search() {
-				fetch(%q).then(r => r.text()).then(t => document.getElementById("ingredient").textContent = t)
-			}</script>`, upstream.URL+"/recipes"),
+			<script>addEventListener('message', async event => {
+				if (event.source !== parent || !event.ports[0]) return;
+				const draft = document.getElementById('draft');
+				const ingredient = document.getElementById('ingredient');
+				switch (event.data) {
+				case 'type': draft.value = 'Two lemons'; break;
+				case 'read': break;
+				case 'search':
+					ingredient.textContent = await (await fetch(%q)).text();
+					event.ports[0].postMessage(ingredient.textContent);
+					return;
+				default: return;
+				}
+				event.ports[0].postMessage(draft.value);
+			})</script>`, upstream.URL+"/recipes"),
 	})
 	require.NoError(t, ro.cfg.Store.SetOriginDecision(t.Context(), defaultOwnerID, id, upstream.URL, store.DecisionAllow, "test"))
 	app := serveInferenceBrowser(t, ro, 0)
@@ -313,13 +345,6 @@ func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
 	page := connectionBrowser{t, ctx}
 	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
 	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
-	inFrame := func(js string) {
-		t.Helper()
-		frames, err := chromedp.Run(ctx, chromedp.Nodes(chromedp.CSS("#live-artifact-frame"), chromedp.AtLeast(1)))
-		require.NoError(t, err)
-		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](js,
-			chromedp.WithPollingInFrame(frames[0]), chromedp.WithPollingTimeout(15*time.Second))), js)
-	}
 	approve := func(kind, prompt string) {
 		t.Helper()
 		submitPermissionPrompt(page, prompt, kind)
@@ -329,21 +354,21 @@ func TestModifyPermissionPreservesDraftBrowser(t *testing.T) {
 			document.querySelector('#modify-mode').dataset.surface === 'artifact' &&
 			document.querySelector('#modify-status').textContent === 'Permission saved'`)
 	}
-	inFrame(`document.querySelector('#draft') && (document.querySelector('#draft').value = 'Two lemons')`)
+	require.Equal(t, "Two lemons", permissionFixture(page, "type"))
 	approve("relay", "Use server requests for recipe search.")
-	inFrame(`document.querySelector('#draft')?.value === 'Two lemons' && (search(), true)`)
-	inFrame(`document.querySelector('#ingredient')?.textContent === 'Fresh basil'`)
+	require.Equal(t, "Two lemons", permissionFixture(page, "read"))
+	require.Equal(t, "Fresh basil", permissionFixture(page, "search"))
 	page.wait(`document.querySelector('#site-reload-banner').hidden && !document.activeViewTransition`)
 	page.capture("permission-relay-draft", 390)
 
 	approve("site", "Look up recipes by ingredient.")
 	page.wait(`!document.querySelector('#site-reload-banner').hidden`)
-	inFrame(`document.querySelector('#draft')?.value === 'Two lemons'`)
+	require.Equal(t, "Two lemons", permissionFixture(page, "read"))
 	page.wait(`!document.activeViewTransition && !document.getAnimations().some(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')`)
 	page.run(chromedp.Click(chromedp.CSS("#modify-dismiss")))
 	page.wait(`document.querySelector('#modify-notice').hidden && !document.querySelector('#site-reload-banner').hidden`)
 	page.capture("permission-site-draft", 390)
 	page.run(chromedp.Click(chromedp.CSS("#site-reload")))
 	page.wait(`document.querySelector('#site-reload-banner').hidden && !document.querySelector('#al-status').textContent`)
-	inFrame(`document.querySelector('#draft')?.value === ''`)
+	require.Empty(t, permissionFixture(page, "read"))
 }
