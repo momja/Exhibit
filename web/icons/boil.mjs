@@ -30,13 +30,10 @@ const TOLERANCE = 0.3;     // RDP: keep a point only if dropping it moves the li
 export const FRAME_SEEDS = [7, 24, 41];
 const CELL = 256;          // one filmstrip cell: the source's viewBox
 
-// The pinned upstream drawings the working indicators are baked from: the
-// brush Modify's notice carries (ph-paint-brush-household) and the sparkle on
-// the edit page's Update Artifact button (ph-sparkle).
+// The pinned upstream drawing the working indicator is baked from: the brush
+// (ph-paint-brush-household) that means "the agent is working" on every page.
 export const PAINT_BRUSH_SOURCE = new URL(
   "./node_modules/@phosphor-icons/core/assets/regular/paint-brush-household.svg", import.meta.url);
-export const SPARKLE_SOURCE = new URL(
-  "./node_modules/@phosphor-icons/core/assets/regular/sparkle.svg", import.meta.url);
 
 // A seeded 2D Perlin noise field: the same (x, y) always gives the same value
 // in about [-1, 1], and nearby points give nearby values. The permutation is a

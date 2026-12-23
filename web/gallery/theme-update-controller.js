@@ -4,13 +4,17 @@ import { hasEditorChanges } from './editor-session.js';
 import { msg } from './messages.js';
 
 export default class extends Controller {
-  static targets = ['button', 'hint', 'status', 'picker'];
+  static targets = ['action', 'button', 'hint', 'progress', 'working', 'slow', 'leave', 'status', 'picker'];
   static values = { url: String };
 
-  buttonTargetConnected(button) {
+  // The controls are redrawn whenever the source changes. Carry this page's
+  // run onto the new markup, or pick up one the server says is running.
+  actionTargetConnected(action) {
+    const { sessionId, streamId } = action.dataset;
     if (this.running) {
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
+      this.showProgress();
+    } else if (sessionId) {
+      this.follow({ session_id: sessionId, stream_id: streamId });
     }
   }
 
@@ -34,12 +38,7 @@ export default class extends Controller {
       return;
     }
     this.waitingForSave = false;
-    this.running = true;
-    this.buttonTarget.disabled = true;
-    this.buttonTarget.setAttribute('aria-busy', 'true');
-    this.statusTarget.textContent = '';
-    this.idleHint = this.hintTarget.textContent;
-    this.hintTarget.textContent = msg('themeUpdate.running');
+    this.begin({ accepted: false });
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
@@ -47,29 +46,78 @@ export default class extends Controller {
         if (response.status === 409) this.refreshControls();
         throw new Error(result.error || response.statusText);
       }
-      if (!this.element.isConnected) return;
-      const job = artifactJobURLs(result);
-      this.events = apiEventSource(job.events, result.sse_ticket);
-      this.events.onmessage = ({ data }) => {
-        const event = JSON.parse(data);
-        if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
-          this.complete(job);
-        } else if (event.type === 'exhibit_guard_blocked') {
-          this.finish(event.message || msg('themeUpdate.blocked'));
-          apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
-        }
-      };
-      this.events.onerror = () => this.stopWatching(msg('themeUpdate.lostContact'));
-      this.timer = setTimeout(() => this.stopWatching(msg('themeUpdate.timedOut')), 180000);
+      this.watch(artifactJobURLs(result), result.sse_ticket);
     } catch (error) {
       this.finish(error.message);
     }
+  }
+
+  // Follow a job this page did not start. Its stream replays what was missed.
+  async follow(started) {
+    this.begin({ accepted: true });
+    try {
+      const job = artifactJobURLs(started);
+      const response = await apiFetch(job.ticket, { method: 'POST' });
+      if (response.status === 404) {
+        // It ended after the page was drawn. The saved document has the result.
+        this.awaitResult();
+        return;
+      }
+      if (!response.ok) throw new Error(response.statusText);
+      const { sse_ticket: ticket } = await response.json();
+      this.watch(job, ticket);
+    } catch {
+      this.stopWatching(msg('themeUpdate.lostContact'));
+    }
+  }
+
+  begin({ accepted }) {
+    this.running = true;
+    this.accepted = accepted;
+    this.slow = false;
+    this.statusTarget.textContent = '';
+    this.showProgress();
+  }
+
+  showProgress() {
+    this.buttonTarget.disabled = true;
+    this.hintTarget.hidden = true;
+    this.progressTarget.hidden = false;
+    this.workingTarget.hidden = this.slow;
+    this.slowTarget.hidden = !this.slow;
+    // Leaving before the server accepts the job can still cancel it.
+    this.leaveTarget.hidden = !this.accepted;
+  }
+
+  watch(job, ticket) {
+    if (!this.element.isConnected) return;
+    this.accepted = true;
+    if (this.hasActionTarget) this.showProgress();
+    this.events = apiEventSource(job.events, ticket);
+    this.events.onmessage = ({ data }) => {
+      const event = JSON.parse(data);
+      if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
+        this.complete(job);
+      } else if (event.type === 'exhibit_guard_blocked') {
+        this.finish(event.message || msg('themeUpdate.blocked'));
+        apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
+      }
+    };
+    this.events.onerror = () => this.stopWatching(msg('themeUpdate.lostContact'));
+    this.timer = setTimeout(() => {
+      this.slow = true;
+      if (this.hasActionTarget) this.showProgress();
+    }, 180000);
   }
 
   complete(job) {
     this.events.close();
     clearTimeout(this.timer);
     apiFetch(job.close, { method: 'DELETE' }).catch(() => {});
+    this.awaitResult();
+  }
+
+  awaitResult() {
     this.awaitingResult = true;
     this.refreshControls();
   }
@@ -108,18 +156,20 @@ export default class extends Controller {
   }
 
   stopWatching(message) {
+    this.running = false;
     this.events?.close();
     clearTimeout(this.timer);
     if (!this.element.isConnected) return;
-    if (this.hasButtonTarget) this.buttonTarget.removeAttribute('aria-busy');
-    if (this.hasHintTarget) this.hintTarget.textContent = this.idleHint;
+    if (this.hasActionTarget) {
+      this.progressTarget.hidden = true;
+      this.hintTarget.hidden = false;
+    }
     this.statusTarget.textContent = message;
   }
 
   finish(message) {
     this.stopWatching(message);
     this.awaitingResult = false;
-    this.running = false;
     if (!this.element.isConnected) return;
     if (this.hasButtonTarget) this.buttonTarget.disabled = false;
   }

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func TestThemeUpdateRequiresAnUnmarkedArtifact(t *testing.T) {
 			require.NotContains(t, page, `name="artifact-look"`)
 			require.NotContains(t, page, `id="artifact-themes"`)
 			require.Contains(t, page, "> Update artifact</button>")
-			require.Contains(t, page, `id="theme-agent-hint" data-theme-update-target="hint" role="status">The agent is unavailable.`)
+			require.Contains(t, page, `data-theme-update-target="hint">The agent is unavailable.`)
 		}
 		require.Equal(t, tc.status, doJSON(t, ro, "POST", "/api/artifacts/"+id+"/themes/update", nil).Code)
 		require.Equal(t, tc.body, artifactBody(t, ro, id))
@@ -91,7 +92,7 @@ func TestThemeUpdateBrowser(t *testing.T) {
 	b.eval(`document.querySelector('#title').value='Reading list'; document.querySelector('#title').dispatchEvent(new Event('input', {bubbles:true}))`)
 	b.wait(`!document.querySelector('[data-theme-update-target=status]').textContent`)
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
-	b.wait(`document.querySelector('[data-theme-update-target=button]:disabled[aria-busy=true]') && document.querySelector('#theme-agent-hint').textContent.includes('Agent running')`)
+	b.wait(`document.querySelector('[data-theme-update-target=button]:disabled') && document.querySelector('#theme-agent-hint').innerText.includes('Adding theme support')`)
 	require.Eventually(t, func() bool {
 		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.querySelector('#presentation-panel')?.open && document.querySelector('#body').value.includes('class="exhibit-ui-v1"') && document.querySelector('#artifact-themes .library-choice input:checked') && !document.querySelector('[data-theme-update-target=button]')`))
 		return err == nil && ok
@@ -133,4 +134,56 @@ func TestThemeUpdateWithoutSaveBrowser(t *testing.T) {
 			window.cleanupPath === base + query;
 	})()`)
 	require.Equal(t, "<main>Notes</main>", artifactBody(t, h.router, id))
+}
+
+// The job outlives the page: another tab, or the same person coming back,
+// follows it to its result instead of starting a second one.
+func TestThemeUpdateSurvivesLeavingBrowser(t *testing.T) {
+	h := newPiHarness(t)
+	hold := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(finish)
+	model := h.llm.inner
+	h.llm.inner = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-hold:
+			model.ServeHTTP(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	app := httptest.NewServer(h.router)
+	t.Cleanup(app.Close)
+	id := createArtifact(t, h.router, map[string]any{"title": "Reading list", "body": "<html><body><h1>Reading list</h1></body></html>"})
+	settings := app.URL + "/artifacts/" + id + "/edit#presentation-panel"
+	update := "/api/artifacts/" + id + "/themes/update"
+	running := `(() => {
+		const button = document.querySelector('[data-theme-update-target=button]');
+		const status = document.querySelector('#theme-agent-hint');
+		return button?.disabled && status.innerText.includes('Adding theme support') &&
+			status.innerText.includes('You can leave this page') && !status.innerText.includes('Runs the agent') &&
+			status.querySelector('.boil-strip').getAnimations()[0]?.playState === 'running' &&
+			!document.querySelector('[data-theme-update-target=status]').textContent;
+	})()`
+
+	b := newModalBrowser(t, 390)
+	b.run(chromedp.Navigate(settings))
+	b.wait(`document.querySelector('[data-theme-update-target=button]')?.disabled === false`)
+	require.Equal(t, http.StatusAccepted, doJSON(t, h.router, "POST", update, nil).Code)
+	require.Equal(t, http.StatusConflict, doJSON(t, h.router, "POST", update, nil).Code)
+
+	// This tab was drawn before the job began, so its button is still live.
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.wait(running)
+
+	b.run(chromedp.Navigate(app.URL + "/activity"))
+	b.run(chromedp.Navigate(settings))
+	b.wait(running)
+	b.capture("Exh-vpq8", 390)
+
+	finish()
+	require.Eventually(t, func() bool {
+		ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`!!document.querySelector('#artifact-themes') && document.querySelector('#body').value.includes('class="exhibit-ui-v1"')`))
+		return err == nil && ok
+	}, 35*time.Second, 100*time.Millisecond)
+	require.Equal(t, `<html><body class="exhibit-ui-v1"><h1>Reading list</h1></body></html>`, artifactBody(t, h.router, id))
 }

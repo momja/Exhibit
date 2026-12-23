@@ -2116,6 +2116,18 @@
     "message": "Return to {destination}",
     "description": "On a tool's edit page. Button that leaves the editor. {destination} is a page name, e.g. Search or Starred."
   },
+  "templates.edit.addingThemes": {
+    "message": "Adding theme support…",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update artifact). Status next to the button."
+  },
+  "templates.edit.leaveWhileAgentWorks": {
+    "message": "You can leave this page. The agent will keep working.",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update artifact). Shown under the status, once the server has accepted the job."
+  },
+  "templates.edit.stillAddingThemes": {
+    "message": "Still adding theme support…",
+    "description": "In the Appearance panel of a tool’s settings page, while the AI agent adds theme support to the tool’s code (after the owner pressed Update artifact). Replaces “Adding theme support…” after three minutes."
+  },
   "templates.edit.runsAgent": {
     "message": "Runs the agent",
     "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Note next to the Update Artifact button: pressing it runs the AI agent, which can use the person’s agent allowance."

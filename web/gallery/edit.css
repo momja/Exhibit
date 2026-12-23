@@ -252,10 +252,11 @@ input.state-input{max-width:340px}
 .theme-update-action{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-5);margin-top:var(--space-5)}
 .theme-update-action .btn{min-height:44px}
 .theme-update-action .ph{font-size:1.125rem}
-.theme-update-action .boil{width:1.125rem;height:1.125rem}
-.theme-update-action [aria-busy=true] .boil{display:inline-block}
-.theme-update-action [aria-busy=true] .boil-rest{display:none}
-.theme-update-action [aria-busy=true] .boil-strip{animation:boil 375ms steps(3,end) infinite}
+.theme-update-progress:not([hidden]){display:flex;align-items:flex-start;gap:var(--space-3)}
+.theme-update-progress .boil{display:inline-block;width:1.25rem;height:1.25rem}
+.theme-update-progress .boil-strip{animation:boil 375ms steps(3,end) infinite}
+.theme-update-progress :is(strong,span):not([hidden]){display:block}
+.theme-update-progress strong{color:var(--color-ink);font-weight:600}
 #presentation-panel [data-theme-update-target=status]:not(:empty){margin-top:var(--space-4)}
 
 #actions-panel{scroll-margin-top:76px}

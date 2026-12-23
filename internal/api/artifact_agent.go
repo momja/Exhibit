@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -71,6 +72,10 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 	}
 
 	s, err := ro.cfg.Agent.Create(r.Context(), opts)
+	if errors.Is(err, agent.ErrThemeUpdateRunning) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.artifactAgent.themeUpdateRunning"))
+		return
+	}
 	if err != nil {
 		writeAgentCreateError(w, r, "create artifact agent session", err)
 		return
@@ -98,6 +103,20 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 	slog.InfoContext(r.Context(), "artifact settings agent started",
 		slog.String("artifact_id", id), slog.String("session_id", s.ID))
 	writeJSON(w, http.StatusAccepted, map[string]any{"session_id": s.ID, "stream_id": s.StreamID, "sse_ticket": ticket})
+}
+
+// themeUpdateJob names the running theme update a settings page can follow.
+type themeUpdateJob struct{ SessionID, StreamID string }
+
+func (ro *Router) runningThemeUpdate(ownerID int64, artifactID string) *themeUpdateJob {
+	if ro.cfg.Agent == nil {
+		return nil
+	}
+	s := ro.cfg.Agent.RunningThemeUpdate(ownerID, artifactID)
+	if s == nil {
+		return nil
+	}
+	return &themeUpdateJob{SessionID: s.ID, StreamID: s.StreamID}
 }
 
 // All background actions use the same agent configuration and availability hint.

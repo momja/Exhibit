@@ -136,11 +136,12 @@ type Manager struct {
 	guardPath    string
 	codemodePath string
 
-	mu            sync.Mutex
-	sessions      map[string]*Session
-	processOwners map[int64]int
-	processCount  int
-	starting      map[string]bool // conversation identities reserved before loading history
+	mu             sync.Mutex
+	sessions       map[string]*Session
+	processOwners  map[int64]int
+	processCount   int
+	starting       map[string]bool // conversation identities reserved before loading history
+	startingThemes map[string]bool // artifacts whose theme update is starting
 }
 
 // New materializes the extension and its relative imports
@@ -331,6 +332,13 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		if resume == nil || !resume.Resumable {
 			return nil, fmt.Errorf("conversation is no longer available to resume")
 		}
+	}
+	if opts.ThemeUpdate {
+		release, ok := m.reserveThemeUpdate(opts.OwnerID, opts.ArtifactID)
+		if !ok {
+			return nil, ErrThemeUpdateRunning
+		}
+		defer release()
 	}
 	releaseProcess, err := m.reserveProcess(ctx, opts.OwnerID)
 	if err != nil {
@@ -916,6 +924,7 @@ type Session struct {
 	interactionsStopped bool   // remains fenced after Stop until an explicit prompt
 	interactionEpoch    uint64 // fences prompts prepared before a concurrent Stop
 	streaming           bool
+	settled             bool // the latest run has finished
 	closed              bool
 	stopping            bool // unavailable to callers, but still draining its final writes
 	lastActive          time.Time
@@ -1652,6 +1661,7 @@ func (s *Session) handleLine(line []byte) {
 		s.mu.Lock()
 		s.claimPreparationLocked()
 		s.streaming = true
+		s.settled = false
 		s.lastActive = time.Now()
 		s.mu.Unlock()
 	case "message_update":
@@ -1698,6 +1708,7 @@ func (s *Session) handleLine(line []byte) {
 		s.expireInteractions("")
 		s.mu.Lock()
 		s.streaming = false
+		s.settled = true
 		s.lastActive = time.Now()
 		s.mu.Unlock()
 		s.clearTurnClock()
