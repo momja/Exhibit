@@ -956,6 +956,56 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 				require.NotContains(t, headerMessage(page), "Some changes were not saved")
 			},
 		},
+		{
+			// D3: a local Discard whose deciding read is still out must
+			// hold the whole section operation, so a header Save waits
+			// instead of writing underneath the discard.
+			name: "d3 state discard held read blocks a header save write",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "d3", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				setNote(page, "B")
+				loseWrite(page, "/state", "PUT", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				// Hold only the next state GET (the Discard read); later GETs pass.
+				page.eval(`(() => {
+					window.__heldGet = [];
+					const orig = window.fetch.bind(window);
+					let held = false;
+					window.fetch = (url, opts = {}) => {
+						const u = String(url?.url ?? url);
+						const m = (opts?.method || url?.method || 'GET').toUpperCase();
+						if (!held && u.includes('/state') && m === 'GET') {
+							held = true;
+							return new Promise(resolve => window.__heldGet.push(() => resolve(orig(url, opts))));
+						}
+						return orig(url, opts);
+					};
+					window.__releaseGet = () => { for (const release of window.__heldGet.splice(0)) release(); };
+				})()`)
+				writes := totalWrites(page)
+				page.eval(`document.querySelector('#state-cancel').click()`)
+				page.wait(`window.__heldGet.length === 1`)
+				pressSave(t, page)
+				time.Sleep(time.Second)
+				require.Equal(t, writes, totalWrites(page), "no write was sent while the Discard read was outstanding")
+				page.eval(`window.__releaseGet()`)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				require.Equal(t, writes, totalWrites(page), "Discard itself wrote nothing")
+				want := `"A"`
+				if landed {
+					want = `"B"`
+				}
+				v, ok := serverNote(t, r, id)
+				require.True(t, ok)
+				require.Equal(t, want, v, "the server holds exactly what the lost write left")
+			},
+		},
 	}
 	for _, sc := range scenarios {
 		for _, variant := range []struct {

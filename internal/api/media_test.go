@@ -177,6 +177,8 @@ func TestEditPageRendersMediaControls(t *testing.T) {
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
 	js := string(editJS)
-	assert.Contains(t, js, "if (cameraApprovedDirty) payload.camera_approved = cameraApproved;")
-	assert.Contains(t, js, "if (microphoneApprovedDirty) payload.microphone_approved = microphoneApproved;")
+	// Both are touched-only in the field table: they ship only when
+	// their select was changed, never from the bootstrap value alone.
+	assert.Contains(t, js, "{ key: 'cameraApproved', wire: 'camera_approved', area: 'security-panel', touched: true }")
+	assert.Contains(t, js, "{ key: 'microphoneApproved', wire: 'microphone_approved', area: 'security-panel', touched: true }")
 }

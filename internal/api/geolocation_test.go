@@ -133,6 +133,8 @@ func TestEditPageRendersGeolocationControl(t *testing.T) {
 
 	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
 	require.NoError(t, err)
+	// The field table marks it touched-only: it ships only when its
+	// select was changed, never unconditionally from the bootstrap value.
 	assert.Contains(t, string(editJS),
-		"if (geolocationApprovedDirty) payload.geolocation_approved = geolocationApproved;")
+		"{ key: 'geolocationApproved', wire: 'geolocation_approved', area: 'security-panel', touched: true }")
 }
