@@ -26,8 +26,6 @@ func TestHomeWidgetExample(t *testing.T) {
 	t.Fatal("missing Home Screen example")
 }
 
-type kind string
-
 func TestParseAIKinds(t *testing.T) {
 	for csv, want := range map[string]AI{
 		"":                    {},
