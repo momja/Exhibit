@@ -473,10 +473,9 @@ export default class extends Controller {
     return operation;
   }
 
-  // Decide an outstanding write (if any) against one bounded read:
-  // status is the verdict ('none' when nothing is outstanding), data
-  // the server definition handed back, adopted when a landed write
-  // installed it as the base.
+  // Decide an outstanding write against one bounded read: status is
+  // the verdict, data the server definition, adopted when a landed
+  // write installed it as the base.
   async settleOutstanding() {
     if (!this.recoveryWrites.hasOutstanding()) return { status: 'none', data: null, adopted: false };
     const result = await this.recoveryWrites.read();
@@ -722,19 +721,14 @@ export default class extends Controller {
     this.validate();
   }
 
-  // This section's own Discard control. After a lost first save the
-  // base holds no widget, so discarding to it would show an empty
-  // draft while the server holds the widget: read the server first
-  // and show what it holds. Discard itself still writes nothing.
+  // Own Discard: with a write outstanding, read the server first and
+  // show what it holds (the base alone would hide a landed widget).
   async discard(event) {
     if (!this.base || this.busy) return;
     if (!this.recoveryWrites.hasOutstanding()) { this.discardNow(); return; }
     const starter = event?.currentTarget || document.activeElement;
     this.clearDiscardStatus();
-    // The operation wrapper owns this read: the section is held for
-    // at most ten seconds, the session waits on idle() so a header
-    // Save cannot race it, and completion focus lands through
-    // recoverFocus for the pressing control alone.
+    // run() holds the section and the session's place in line.
     await this.run(async () => {
       this.element.inert = true;
       try {
@@ -820,11 +814,8 @@ export default class extends Controller {
 
   async save(origin) {
     if (!this.base || this.busy) return false;
-    // The press that started the whole save (the header Save for a shared
-    // save, this section's own button otherwise): completions below,
-    // the automatic preview included, recover focus for it alone. A
-    // local press arrives as its click event, whose button is the
-    // starter even where the tap never focused it (Safari).
+    // The starter: the session's pressed button for a shared save,
+    // this button (its click event) for a local one.
     const starter = origin?.starter ?? origin?.currentTarget ?? document.activeElement;
     // The shared header Save passes { shared: true }; this section's
     // own button passes its click event. Only the latter writes the

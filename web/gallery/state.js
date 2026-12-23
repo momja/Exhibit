@@ -1146,17 +1146,9 @@ import { createWriteRecovery } from './unknown-outcome.js';
     return true;
   }
 
-  // Cancel rebuilds the working copy from what the server last confirmed,
-  // landing where a page reload would. Discard never writes: no
-  // unsettled write outstanding, that rebuild is purely local. With one
-  // (or after its conflict) the rows are rebuilt from one fresh bounded
-  // read instead; a failed read keeps the draft and says so. The leave
-  // dialog's Discard takes the local path: leaving needs no read. The
-  // button runs through withStateOperation, so the section's controls
-  // are held while the read runs, a header Save waits for the whole
-  // operation instead of writing underneath it, and completion focus
-  // is recovered through the same guarded policy as every other
-  // operation — never taken from someone typing elsewhere meanwhile.
+  // Cancel rebuilds from the last confirmed state, never by writing.
+  // With a write outstanding it first reads the server (panel held,
+  // through withStateOperation); a failed read keeps the draft.
   async function cancelEdits() {
     if (!writes.hasOutstanding()) { cancelEditsNow(); return; }
     setStatus(msg('state.checkingSaved'));

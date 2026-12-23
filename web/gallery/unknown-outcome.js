@@ -1,7 +1,6 @@
-// One owner for a write whose answer never arrived (lost, 5xx, 409, or
-// a success naming no required representation): it remembers base and
-// submitted, decides them against one bounded read, adopts what the
-// server confirms, and keeps conflicts for the next read.
+// One owner for a write whose answer never arrived: remember base and
+// submitted, decide them against one bounded read, adopt what the
+// server confirms, keep conflicts for the next read.
 export function reconcileUnknown({ base, submitted, server }, equals = Object.is) {
   if (equals(server, submitted)) return 'landed';
   if (equals(server, base)) return 'not-landed';
@@ -12,15 +11,10 @@ export function isUnsettledStatus(status) {
   return status === 409 || (typeof status === 'number' && status >= 500);
 }
 
-// read(signal, keys) returns the raw server answer; decode(raw, keys)
-// validates it into { values }, one per recorded key (missing or
-// throwing is a failed read — records are kept). adopt(key, value,
-// { outcome, base, submitted, raw }) runs once per settled key before
-// its record clears; conflicts adopt nothing. equals(key, a, b)
-// compares. read() resolves to { ok, reason, conflictKey, keys,
-// values: Map, outcomes: Map, raw }: on conflict records are kept and
-// raw is handed back; on a failed read raw is null. Records made
-// while a read is in flight survive it.
+// decode(raw, keys) validates the answer into { values } per key;
+// adopt(key, value, { outcome, base, submitted, raw }) installs each
+// settled key. read() resolves { ok, reason, conflictKey, keys, values,
+// outcomes, raw } and never decides records made during its flight.
 export function createWriteRecovery({ read, decode, adopt = () => {}, equals = (key, a, b) => Object.is(a, b), timeoutMs = 10000 }) {
   const records = new Map(); // key -> { base, submitted }
   let inFlight = null;
