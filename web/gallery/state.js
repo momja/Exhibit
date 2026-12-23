@@ -446,15 +446,17 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
     // A cleared or half-typed field ("-", "1e") is not a number yet, so the
     // model keeps its last valid value rather than taking NaN — which
     // JSON.stringify would silently store as null. Blur restores the display.
+    let lastValid = value;
     inp.addEventListener('input', () => {
       const n = Number(inp.value);
       if (inp.value === '' || Number.isNaN(n)) return;
+      lastValid = n;
       assign(n);
       markDirty();
     });
     inp.addEventListener('blur', () => {
       const n = Number(inp.value);
-      if (inp.value === '' || Number.isNaN(n)) inp.value = String(value);
+      if (inp.value === '' || Number.isNaN(n)) inp.value = String(lastValid);
     });
     return inp;
   }
@@ -1109,7 +1111,9 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
         const resp = await writeEntry(entry, null,
           () => api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '\u0000delete') }));
         if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
-        entry.saved = null; // A later conflict must not repeat this deletion.
+        // A later conflict must not repeat this deletion, and Undo then
+        // Save recreates the key: the confirmed absence is its base.
+        entry.saved = entry.raw = null;
       }
       for (const entry of changed) {
         const value = serialize(entry);

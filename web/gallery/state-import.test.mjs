@@ -476,3 +476,59 @@ test('a landed deletion followed by a failed write renders and saves again', asy
   assert.equal(data.fresh, '', 'the retry writes the surviving draft');
   assert.deepEqual(page.byId('state-rows').children.map(row => row.dataset.key), ['fresh']);
 });
+
+function buttonWithClass(page, cls) {
+  let found = null;
+  const walk = node => {
+    if ((node.className || '').split(' ').includes(cls)) found = node;
+    walkChildren(node);
+  };
+  const walkChildren = node => { for (const child of node.children || []) walk(child); };
+  walk(page.byId('state-rows'));
+  return found;
+}
+
+test('undoing a deletion the server confirmed restores the key on the next save', async () => {
+  const data = { gone: '"g"' };
+  let puts = 0;
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({ ...data });
+    if (options.method === 'DELETE') { delete data.gone; return new Response(null, { status: 204 }); }
+    const { key, value, expected } = JSON.parse(options.body);
+    if (expected?.value !== (data[key] ?? null)) return Response.json({ error: 'conflict' }, { status: 409 });
+    if (++puts === 1) return Response.json({ error: 'down' }, { status: 503 });
+    data[key] = value;
+    return new Response(null, { status: 204 });
+  }, true);
+  await page.add('fresh');
+  await deleteButtonFor(page, 'gone').click();
+  await page.byId('state-save').click();
+  assert.equal(data.gone, undefined, 'the deletion landed before the later write failed');
+  const undo = buttonWithClass(page, 'state-undo');
+  assert.ok(undo, 'the landed deletion still offers Undo while the draft is stranded');
+  await undo.click();
+  await page.byId('state-save').click();
+  assert.match(page.byId('state-status').textContent, /Saved/, 'undo then save recreates the key instead of conflicting on its old value');
+  assert.equal(data.gone, '"g"');
+  assert.equal(data.fresh, '');
+});
+
+test('blurring a number field emptied after a valid edit restores that edit, not the first value', async () => {
+  const page = await inspector(async (url, options = {}) => {
+    if (options.method === 'GET') return Response.json({ n: '2' });
+    return new Response(null, { status: 204 });
+  }, true);
+  let inp = null;
+  const walk = node => {
+    if (node.type === 'number') inp = node;
+    for (const child of node.children || []) walk(child);
+  };
+  walk(page.byId('state-rows'));
+  assert.ok(inp, 'the saved number renders a number field');
+  inp.value = '5';
+  await inp.dispatchEvent({ type: 'input' });
+  inp.value = '';
+  await inp.dispatchEvent({ type: 'input' });
+  await inp.dispatchEvent({ type: 'blur' });
+  assert.equal(inp.value, '5', 'blur restores the last valid value');
+});
