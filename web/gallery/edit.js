@@ -31,7 +31,7 @@ import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
-import { registerEditorSection, editorChanged, saveEditorChanges } from './editor-session.js';
+import { registerEditorSection, editorChanged } from './editor-session.js';
 import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------

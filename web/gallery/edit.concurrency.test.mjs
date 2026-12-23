@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {loadPageScript, recordingApi} from './testdom.mjs';
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../internal/api/assets/gallery/edit.js');
+const EDITOR_SESSION_JS = path.join(path.dirname(script), 'editor-session.js');
 
 async function load(responses, widgetBody = '<b>my tile</b>') {
  const api = recordingApi(responses);
@@ -25,8 +26,9 @@ async function load(responses, widgetBody = '<b>my tile</b>') {
   'widget-src':{value:widgetBody, dataset:{revision:'widget-v1'}},
   'scan-result':{style:{}}
  });
- const module = await page.loadModule(script, ['save', 'artifactDirty', 'saveEditorChanges']);
- Object.assign(page.context, module);
+ const { saveEditorChanges } = await page.loadModule(EDITOR_SESSION_JS);
+ const module = await page.loadModule(script, ['save', 'artifactDirty']);
+ Object.assign(page.context, module, { saveEditorChanges });
  // The widget summary is two whole server-rendered sentences; the page shows one.
  const summaries = ['custom', 'default'].map(kind => ({dataset:{widgetSummary:kind}, hidden:kind === 'custom'}));
  const query = page.document.querySelectorAll;

@@ -23,10 +23,6 @@ const (
 	LookKiln       = store.LookKiln
 	LookIris       = store.LookIris
 	LookNightshade = store.LookNightshade
-
-	// DefaultLook is the built-in fallback when neither the artifact nor
-	// its owner's library names a look.
-	DefaultLook = store.LookFolio
 )
 
 //go:embed vocabulary.css
@@ -74,7 +70,7 @@ func NormalizeLook(look string) string {
 // artifact and should wear the same palette — the public share shell's
 // attribution bar — where the artifact layout rules have no business and the
 // source is a Go string rather than an artifact document. Empty or unknown
-// resolves to DefaultLook through the same normalization as Styles.
+// resolves to LookFolio through the same normalization as Styles.
 func LookTokens(look string) string {
 	switch NormalizeLook(look) {
 	case LookStudio:
@@ -96,7 +92,7 @@ func LookTokens(look string) string {
 
 // Styles returns the raw scoped CSS for the chosen look: the structural
 // stylesheet plus that look's token values, after the same normalization
-// stored settings go through. Empty or unknown resolves to DefaultLook, so
+// stored settings go through. Empty or unknown resolves to LookFolio, so
 // the transform never has to pre-validate owner or artifact settings.
 func Styles(look string) string {
 	return vocabulary + LookTokens(look)

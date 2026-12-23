@@ -5,15 +5,6 @@ import (
 	"strings"
 )
 
-// relayFramePolicy constrains all later navigations of app-owned artifact
-// frames, not only their initial src. This closes the navigation channel around
-// a connected artifact's own CSP. A blank id is the agent surface, which must
-// be able to create its first artifact and inspect its version/widget history;
-// its document-bound relay channel supplies the narrower authority there.
-func relayFramePolicy(renderOrigin, artifactID string) string {
-	return relayDocumentFramePolicy(renderOrigin, artifactID, "")
-}
-
 func (u renderURLs) framePolicy(artifactID string) string {
 	policy, err := u.policyPath(artifactID)
 	if err != nil {
@@ -22,6 +13,11 @@ func (u renderURLs) framePolicy(artifactID string) string {
 	return relayDocumentFramePolicy(u.origin, artifactID, policy)
 }
 
+// relayDocumentFramePolicy constrains all later navigations of app-owned
+// artifact frames, not only their initial src. This closes the navigation channel around
+// a connected artifact's own CSP. A blank id is the agent surface, which must
+// be able to create its first artifact and inspect its version/widget history;
+// its document-bound relay channel supplies the narrower authority there.
 func relayDocumentFramePolicy(renderOrigin, artifactID, fingerprint string) string {
 	base := framePolicyOrigin(renderOrigin)
 	if base == "" {

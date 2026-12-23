@@ -13,17 +13,15 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
 
-/* Two columns on the gallery ground: the hung (crooked) frame with its wall
- * label on the left, the copy and the real controls on the right. The top/
+/* Two columns on the gallery ground: the hung (crooked) frame
+ * on the left, the copy and the real controls on the right. The top/
  * bottom padding is deliberately generous — the artboard hangs the frame in
  * the middle of the wall, not against the header — and clamps down rather
  * than pushing the fold on short viewports. */
 .exhibit-404{
   --nf-slate:var(--color-slate-ink); /* secondary button label, requested path */
-  --nf-medium:var(--color-slate-medium); /* wall label medium line */
   --nf-muted:var(--color-slate-muted); /* 11-13px muted labels */
   --nf-placeholder:var(--color-slate-placeholder); /* search placeholder + its icon */
-  --nf-rule:var(--color-slate-rule); /* wall label rule */
   max-width:1216px;margin:0 auto;
   padding:clamp(48px,18vh,168px) 24px clamp(56px,12vh,128px);
   display:grid;grid-template-columns:minmax(0,604px) minmax(0,576px);align-items:start;
@@ -65,18 +63,10 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
   .exhibit-404__frame{animation:none;rotate:-3deg}
 }
 
-/* --- the wall label ---------------------------------------------------- */
-.exhibit-404__label{width:300px;margin-top:80px;padding-top:12px;border-top:1px solid var(--nf-rule);display:flex;flex-direction:column;gap:5px}
-.exhibit-404__label-kicker{font-size:11px;font-weight:600;letter-spacing:.14em;color:var(--nf-muted)}
-.exhibit-404__label-title{font-size:14px;font-weight:600;color:var(--color-ink)}
-.exhibit-404__label-medium{font-size:13px;color:var(--nf-medium)}
-.exhibit-404__label-note{font-size:12px;font-family:monospace;color:var(--nf-muted)}
-
 /* --- copy + controls --------------------------------------------------- */
 .exhibit-404__copy{display:flex;flex-direction:column;align-items:flex-start;gap:22px}
 .exhibit-404__headline{max-width:520px;font-size:56px;letter-spacing:-.02em;line-height:60px;color:var(--color-ink)}
 .exhibit-404__path{display:inline-flex;align-items:center;gap:10px;max-width:100%;background:var(--color-panel);border:1px solid var(--color-hairline);border-radius:var(--radius-md);padding:9px 12px}
-.exhibit-404__path-label{flex:0 0 auto;font-size:12px;font-weight:600;letter-spacing:.08em;color:var(--nf-muted)}
 .exhibit-404__path code{font-family:monospace;font-size:13px;color:var(--nf-slate);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .exhibit-404__actions{display:flex;flex-wrap:wrap;gap:12px}
 /* The actions are anchors wearing .btn, so they need the link decoration off;
@@ -107,10 +97,6 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
   .exhibit-404__stage{margin-left:0}
   .exhibit-404__frame{width:215px;margin:0 auto}
   /* Tighter than the desktop gap, but still clear of the swing's low point. */
-  .exhibit-404__label{width:100%;margin-top:28px}
-  /* The medium line is the first thing to go on a phone: it is the least
-     load-bearing of the four, and three lines keep the label a label. */
-  .exhibit-404__label-medium{display:none}
   .exhibit-404__copy{margin-top:36px;gap:18px}
   .exhibit-404__headline{font-size:36px;line-height:38px}
   /* Keep the search label visible even when the divider is hidden. */

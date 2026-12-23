@@ -73,7 +73,6 @@ func (e *DeniedError) Error() string {
 	}
 	return fmt.Sprintf("egress denied for %s: %s", e.Origin, e.Reason)
 }
-func (e *DeniedError) DeniedOrigin() string { return e.Origin }
 
 type Response struct {
 	Status     int

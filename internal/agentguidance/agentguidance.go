@@ -76,19 +76,6 @@ func AIFor[K ~string](kinds []K) (AI, error) {
 	return ai, nil
 }
 
-// KindNames converts a typed kind list, such as []inference.Kind, to the
-// plain names configuration structs carry.
-func KindNames[K ~string](kinds []K) []string {
-	if len(kinds) == 0 {
-		return nil
-	}
-	names := make([]string, len(kinds))
-	for i, k := range kinds {
-		names[i] = string(k)
-	}
-	return names
-}
-
 // ParseAIKinds reads a comma-separated kind list such as "complete,decide",
 // the form a separate process (exhibit-mcp) takes it in from its
 // environment. Blank entries are skipped; an empty string offers none.

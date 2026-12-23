@@ -16,6 +16,7 @@ import { loadPageScript, nativeDialog, recordingApi } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EDIT_JS = path.join(here, "../../internal/api/assets/gallery/edit.js");
+const EDITOR_SESSION_JS = path.join(path.dirname(EDIT_JS), "editor-session.js");
 
 async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false, responses = [] } = {}) {
   const api = recordingApi(responses);
@@ -34,8 +35,9 @@ async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false
   });
   const controls = [page.byId("network-unrestricted-cancel"), page.byId("network-unrestricted-confirm")];
   const dialog = nativeDialog(page, page.byId("network-unrestricted-modal"), controls);
-  const module = await page.loadModule(EDIT_JS, ["saveEditorChanges", "artifactDirty", "discardArtifact"]);
-  Object.assign(page.context, module);
+  const { saveEditorChanges } = await page.loadModule(EDITOR_SESSION_JS);
+  const module = await page.loadModule(EDIT_JS, ["artifactDirty", "discardArtifact"]);
+  Object.assign(page.context, module, { saveEditorChanges });
   const choose = (value) => {
     const select = page.byId("net-mode-select");
     select.value = value;

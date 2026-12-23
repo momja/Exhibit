@@ -83,22 +83,3 @@ export function createSessionPreparation({ start, close, expireAfter = 90_000,
 
   return { prepare, claim, discard, release };
 }
-
-// A short, sustained draft signals intent without sending its text anywhere.
-export function createTypingPreparation({ prepare, ready, delay = 300,
-  minimumCharacters = 3, schedule = setTimeout, cancel = clearTimeout }) {
-  let timer = null;
-  function reset() {
-    if (timer !== null) cancel(timer);
-    timer = null;
-  }
-  function update(value) {
-    reset();
-    if (!ready() || [...value.replace(/\s/gu, '')].length < minimumCharacters) return;
-    timer = schedule(() => {
-      timer = null;
-      if (ready()) Promise.resolve().then(prepare).catch(() => {});
-    }, delay);
-  }
-  return { update, reset };
-}

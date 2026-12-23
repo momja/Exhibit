@@ -90,7 +90,7 @@ const readabilityContrastChecks = `(() => {
  }
  for (const ink of ['color-ink','color-ink-soft','color-ink-mid','color-muted','color-label','color-faint','color-placeholder'])
   for (const surface of ['color-panel','color-ground','color-subtle','color-hover-fill']) pair(ink,surface);
- for (const ink of ['color-slate-medium','color-slate-muted','color-slate-placeholder'])
+ for (const ink of ['color-slate-muted','color-slate-placeholder'])
   for (const surface of ['color-panel','color-ground']) pair(ink,surface);
  for (const [ink,surface] of [
   ['brand-blue','color-panel'],['brand-blue','color-accent-tint'],['color-on-accent','brand-blue'],

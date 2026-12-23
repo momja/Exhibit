@@ -504,15 +504,6 @@ export function hostToFramePoint(point, viewport) {
   return { x: (point.x - viewport.left) / viewport.scale, y: (point.y - viewport.top) / viewport.scale };
 }
 
-export function hostToFrameRect(rect, viewport) {
-  return {
-    x: (rect.x - viewport.left) / viewport.scale,
-    y: (rect.y - viewport.top) / viewport.scale,
-    width: rect.width / viewport.scale,
-    height: rect.height / viewport.scale
-  };
-}
-
 export function frameToHostPoint(point, viewport) {
   return { x: point.x * viewport.scale + viewport.left, y: point.y * viewport.scale + viewport.top };
 }

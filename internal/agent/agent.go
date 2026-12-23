@@ -1106,13 +1106,6 @@ type TranscriptSnapshot struct {
 	Since    uint64
 }
 
-// AttachmentSnapshot is the prefix a page attaching now should install.
-func (s *Session) AttachmentSnapshot() TranscriptSnapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.attachmentSnapshotLocked()
-}
-
 // AttachmentState separates the transcript's replay cursor from the sequence
 // through which Running is authoritative. The retained replay can include
 // settles older than the turn that was running when the ticket was minted.
@@ -1602,7 +1595,6 @@ func (s *Session) handleLine(line []byte) {
 	var probe struct {
 		Type       string `json:"type"`
 		ID         string `json:"id"`
-		ToolName   string `json:"toolName"`
 		ToolCallID string `json:"toolCallId"`
 		IsError    bool   `json:"isError"`
 		// Usage, Message and Result are raw, and that is load-bearing. This

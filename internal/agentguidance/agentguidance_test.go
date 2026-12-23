@@ -54,16 +54,6 @@ func TestParseAIKinds(t *testing.T) {
 	}
 }
 
-func TestKindNamesConvertsTypedKinds(t *testing.T) {
-	names := KindNames([]kind{"complete", "decide"})
-	if len(names) != 2 || names[0] != KindComplete || names[1] != KindDecide {
-		t.Fatalf("got %v", names)
-	}
-	if KindNames([]kind(nil)) != nil {
-		t.Fatal("empty input must give nil")
-	}
-}
-
 // barOptInNames are the names the artifact bar's render preamble reads and
 // sets (internal/render barScript, Exh-i8q4). The guidance teaches the same
 // strings, and render_test.go asserts them in the served preamble, so prompt
