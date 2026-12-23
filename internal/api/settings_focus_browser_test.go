@@ -746,3 +746,28 @@ func TestVersionViewerFocusBrowser(t *testing.T) {
 	eval(`document.querySelector('[data-action="close-version-viewer"]').click()`)
 	wait(`!document.querySelector('#version-viewer-slot .version-viewer') && document.activeElement?.dataset?.action === 'view'`)
 }
+
+// Desktop Back to the default (fragmentless) entry lands on the
+// source section: focus stranded in the section being hidden is
+// rescued to its heading, while a person typing in a control that
+// stays visible keeps their place.
+func TestDesktopBackToDefaultFocusesHeadingBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := createArtifact(t, r, map[string]any{"title": "Back focus", "body": "<html><body><p>x</p></body></html>"})
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+	openEdit(t, tab, appURL, id, "", 1280)
+	page.wait(`document.body.dataset.currentSettingsSection === 'source-panel'`)
+	page.eval(`document.querySelector('[data-settings-row="state-panel"]').click()`)
+	page.wait(`document.body.dataset.currentSettingsSection === 'state-panel'`)
+	page.eval(`document.getElementById('state-add-key').focus()`)
+	page.eval(`history.back()`)
+	page.wait(`document.body.dataset.currentSettingsSection === 'source-panel' && document.activeElement?.id === 'source-panel-title'`)
+	// Typing in the title (visible at this width) is not stolen from.
+	page.eval(`document.querySelector('[data-settings-row="state-panel"]').click()`)
+	page.wait(`document.body.dataset.currentSettingsSection === 'state-panel'`)
+	page.eval(`document.getElementById('title').focus()`)
+	page.eval(`history.back()`)
+	page.wait(`document.body.dataset.currentSettingsSection === 'source-panel'`)
+	require.Equal(t, "title", page.evalString(`document.activeElement?.id || ''`), "focus stays with the typist")
+}

@@ -179,6 +179,15 @@ export default class SettingsNavigationController extends Controller {
       row?.scrollIntoView({ block: 'nearest' });
     } else if (focus) {
       focusAndReveal(this.heading(this.effective(id)));
+    } else if (focusRow) {
+      // Wide Back to the default section: focus held by the section
+      // just hidden is stranded (no rects, or <body>); rescue it to
+      // the default heading. A control that stays visible — someone
+      // typing in the title, say — keeps its focus.
+      const active = document.activeElement;
+      const stranded = !active || active === document.body ||
+        (typeof active.getClientRects === 'function' && active.getClientRects().length === 0);
+      if (stranded) focusAndReveal(this.heading(this.effective(id)));
     }
   }
 
