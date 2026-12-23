@@ -149,7 +149,7 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		goIndex(page)
 		focusTitle(page)
 		page.eval(`window.__releaseGate()`)
-		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't save \\"note\\"")`)
+		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't save \"note\"")`)
 		finishTyping(t, page, "")
 		require.NoError(t, chromedp.Do(tab, chromedp.Sleep(350*time.Millisecond)))
 		require.Equal(t, 1, writeCount(page, "/state", "PUT"))
@@ -352,7 +352,7 @@ func TestActionsLostApprovalResponseBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#save"]`))))
 	page.wait(`window.__gated === true`)
 	page.eval(`window.__releaseGate()`)
-	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes('Couldn't confirm your access changes. Select Retry')`)
+	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes("Couldn't confirm your access changes. Select Retry")`)
 	require.True(t, page.evalBool(`!document.querySelector('[data-action-settings-target="retry"]').hidden`), "Retry is offered")
 	require.True(t, page.evalBool(`document.querySelector('[data-action="action-settings#save"]').disabled`), "apply stays disabled until the re-read")
 	// Retry re-reads (the gate only holds the approval PUT): the ticked

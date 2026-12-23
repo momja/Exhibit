@@ -1016,8 +1016,10 @@ import { msg } from './messages.js';
       else setStatus('');
       // A reason that already names the thing ("Couldn't save "note"…",
       // the signed-out sentence) is the whole report, not a clause.
-      const standalone = unreachable || !!err.standalone || message.startsWith("Couldn't save");
-      return standalone ? { message, standalone: true } : { message };
+      // The key-named failure also opts into naming what saved first.
+      const keyNamed = message.startsWith("Couldn't save");
+      const standalone = unreachable || !!err.standalone || keyNamed;
+      return standalone ? { message, standalone: true, savedPrefix: keyNamed } : { message };
     }
     entries = entries.filter(e => !e.deleted);
     renderPreservingView();

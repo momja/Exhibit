@@ -436,10 +436,11 @@ function compose(report, savedLabels, savedAreas = []) {
   const saved = savedLabels.length ? formatList(savedLabels) : '';
   // A section whose plain reason is already the whole sentence (a
   // failed block reset names its origin) stands alone: no
-  // "Couldn't save <section>:" wrapper around it. Sections that saved
-  // first are still named before it.
+  // "Couldn't save <section>:" wrapper around it. Only a reason that
+  // opts in (`savedPrefix`, the key-named saved-data failures) is
+  // preceded by what did save.
   if (report.standalone) {
-    return saved ? msg('editorSession.savedThenReason', { saved, reason: report.message }) : report.message;
+    return saved && report.savedPrefix ? msg('editorSession.savedThenReason', { saved, reason: report.message }) : report.message;
   }
   if (report.pending && report.kind === 'actions') {
     if (savedAreas.length === 1 && savedAreas[0] === 'state-panel') {
