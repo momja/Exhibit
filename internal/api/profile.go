@@ -227,7 +227,7 @@ func (ro *Router) profilePage(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := renderPage(requestLocale(r), "profile", profilePageData{
 		Header:          profileHeader(creds.Clerk),
-		Favicon:         template.URL(jigsmithLogoDataURI),
+		Favicon:         template.URL(faviconDataURI),
 		Account:         acct,
 		AgentGrants:     agentGrants,
 		Devices:         newMobileDeviceViews(requestLocale(r), devices),

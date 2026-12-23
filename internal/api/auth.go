@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
 )
@@ -437,7 +438,7 @@ type loginPageData struct {
 func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int, next, username, errMsg string) {
 	data := loginPageData{
 		Header:   paintedAuthHeader(messages.Text(requestLocale(r), "server.api.auth.signIn")),
-		Favicon:  template.URL(jigsmithLogoDataURI),
+		Favicon:  template.URL(faviconDataURI),
 		Next:     next,
 		Username: username,
 		Error:    errMsg,
@@ -478,7 +479,7 @@ func (ro *Router) failLogin(w http.ResponseWriter, r *http.Request, msg string, 
 		message = messages.Text(loc, "server.api.auth.accountCannotSignIn")
 	}
 	page, err := renderPage(loc, "loginFailure", loginPageData{
-		Header: paintedAuthHeader(messages.Text(loc, "server.api.auth.signInFailed")), Favicon: template.URL(jigsmithLogoDataURI), Error: message,
+		Header: paintedAuthHeader(messages.Text(loc, "server.api.auth.signInFailed")), Favicon: template.URL(faviconDataURI), Error: message,
 	})
 	if err != nil {
 		slog.Error("render sign-in failure", slog.String("err", err.Error()))
@@ -564,15 +565,20 @@ func (ro *Router) playsDescent(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (ro *Router) clearCookie(w http.ResponseWriter, name string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     name,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   ro.cookieSecure(),
-		SameSite: http.SameSiteLaxMode,
-	})
+	for _, name := range []string{name, exhibitcompat.CookieName(name)} {
+		if name == "" {
+			continue
+		}
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   ro.cookieSecure(),
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 func (ro *Router) cookieSecure() bool {

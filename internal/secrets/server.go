@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 )
 
 const minServerSecretBytes = 16
@@ -14,7 +16,7 @@ const minServerSecretBytes = 16
 // LoadServer keeps the old generated key for instances without connectors.
 // Once enabled, backups of DATA_DIR must not also carry the connector key.
 func LoadServer(dataDir string, connectorsEnabled bool) (*Box, error) {
-	secret, file := os.Getenv("JIGSMITH_SECRET"), os.Getenv("JIGSMITH_SECRET_FILE")
+	secret, file := exhibitcompat.Getenv("JIGSMITH_SECRET"), exhibitcompat.Getenv("JIGSMITH_SECRET_FILE")
 	if file != "" {
 		if secret != "" {
 			return nil, errors.New("set only one of JIGSMITH_SECRET and JIGSMITH_SECRET_FILE")

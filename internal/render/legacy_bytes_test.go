@@ -62,6 +62,10 @@ import (
 // Only the owner's live artifact gained preview diagnostics (Exh-nyjz).
 // Its new listener uses the same viewer channel as the existing bridge
 // and discounts only the edits before an inline failure.
+//
+// All five moved when Exhibit became Jigsmith and every render gained the
+// window.exhibit alias (Exh-i55c). The three with an icon link also got the new
+// icon, and the two with the bar script learned to accept its old names.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -77,11 +81,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "9eff22eaac1a2bd0ec3eb84e451fc0fa0451b5bb8b3a641f42db9ffdc54fe3f7",
-		"widget":                   "173f81d4e9d926bbe5146ffe1b0b1b24afce51794817f7424a097e0e7c89d9fc",
-		"share-widget":             "c7d0f348cbe0b2a71d4cf0186fdfe82118808b649cc6c6ac4776a53c6e517c34",
-		"share":                    "0bee6fa6c589ec2873baaad62e38a5f2ea014f189340218b54e7b625123ea2cc",
-		"version":                  "856a095102bcc8c08f4f6d5cb754ce5981ea746637255d5e472b84ccb4576d86",
+		"artifact-and-direct-open": "e66309cdd86d75cab8d68dd1bd85df74dbc0ec6bff20936411aa32a3befde9fb",
+		"widget":                   "1e5c73ed1faed62c3eaad5c091d883596f1653f40c453c13c4cec131b5b0a03d",
+		"share-widget":             "e0b3b841cda7fd129694c5acd3aa3f93d667617015885823c819898e01ce2f30",
+		"share":                    "23fbe2da7f8533af19778571a01798a005ab3a4c949c57caae25c7bf4f0bdacf",
+		"version":                  "7996b87114f0c2f41c56c00cff7f433b4dc8762f82a334c664cc25d3618d1f73",
 	}
 	for name, response := range cases {
 		body := response.Body.String()

@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 
+	"strconv"
+
 	"github.com/momja/Jigsmith/internal/actionworker"
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/agentscope"
@@ -23,7 +25,6 @@ import (
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/secrets"
 	"github.com/momja/Jigsmith/internal/store"
-	"strconv"
 )
 
 func main() {

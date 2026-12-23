@@ -104,7 +104,7 @@ func (ro *Router) renderShareSignIn(w http.ResponseWriter, r *http.Request, shar
 	loc := requestLocale(r)
 	page, err := renderPage(loc, "shareSignIn", shareSignInData{
 		Header:    authPageHeader(messages.Text(loc, "server.api.sharelink.openSharedArtifact")),
-		Favicon:   template.URL(jigsmithLogoDataURI),
+		Favicon:   template.URL(faviconDataURI),
 		SignInURL: "/auth/login?next=" + url.QueryEscape(next),
 		PublicURL: ro.shareURL(shareID),
 	})

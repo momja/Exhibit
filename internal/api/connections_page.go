@@ -106,7 +106,7 @@ func (ro *Router) connectionOrigins(ctx context.Context, viewer int64, artifact 
 }
 
 func (ro *Router) connectionPageView(r *http.Request) (connectionPageView, error) {
-	v := connectionPageView{Header: subpageHeader(messages.Text(requestLocale(r), "server.api.connectionsPage.title")), Favicon: template.URL(jigsmithLogoDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled, loc: requestLocale(r)}
+	v := connectionPageView{Header: subpageHeader(messages.Text(requestLocale(r), "server.api.connectionsPage.title")), Favicon: template.URL(faviconDataURI), Enabled: ro.cfg.Relay.Enabled, Connections: []connectionCard{}, Grants: []connectors.Grant{}, pageCredentials: ro.pageCredentials(r), SchedulesEnabled: ro.cfg.Relay.SchedulesEnabled, loc: requestLocale(r)}
 	reviewingSetup := r.URL.Query().Has("setup")
 	if !reviewingSetup {
 		v.Advanced = r.URL.Query().Get("advanced") == "1"

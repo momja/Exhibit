@@ -51,6 +51,8 @@
 	 * underline, and takes --color-link-hover on hover. */
 	--color-link:#2e5482;
 	--color-link-hover:#233f62;
+	/* The logo's ink parts. Its other pigments never change (docs/brand). */
+	--logo-ink:#1f2a1c;
 
 	/* Neutrals used for small text clear 4.5:1 on panel, ground, subtle
 	 * and hover surfaces. Faint is also text (optional-field hints). */
@@ -241,6 +243,7 @@
 		--color-accent-tint-ink:#e4ddca;
 		--color-link:#9db6d6;
 		--color-link-hover:#b9cbe3;
+		--logo-ink:#f6efdc;
 
 		--color-ink:#efe8d6;
 		--color-ink-soft:#d6cfbd;

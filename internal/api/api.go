@@ -13,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/inference"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/auth"
@@ -480,6 +482,7 @@ func (ro *Router) setupRoutes() {
 	// says so: registered on the root, ahead of every group, a route added
 	// anywhere below inherits it without having to remember it.
 	ro.Use(limitRequestBody(ro.cfg.maxRequestBodyBytes()))
+	ro.Use(exhibitcompat.Requests)
 	ro.Use(mobileBoundary)
 	// Login gate for the server-rendered pages (av-30rj). A pass-through
 	// unless an identity provider is configured, so a single-user instance
@@ -912,9 +915,9 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 		// stateless verification — no shared table, no round trip.
 		Tokens: ro.tokens,
 		// The brand mark the render surface falls back to (nw-6184): the
-		// same compiled-in logo the app origin inlines and serves, so both
+		// same compiled-in favicon the app origin links and serves, so both
 		// origins wear one artwork.
-		FaviconSVG: jigsmithLogoSVG,
+		FaviconSVG: faviconSVG,
 		// Empty on every instance that has not asked to restrict framing,
 		// which leaves a share's frame-ancestors open (av-q3iy).
 		EmbedOrigins:            ro.cfg.EmbedOrigins,

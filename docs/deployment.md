@@ -894,11 +894,11 @@ Pick your two hostnames first. They have to differ, and the server exits at
 startup if they are missing or the same.
 
 ```bash
-APP=jigsmith                            # your app name
+APP=jigsmith                           # your app name
 fly apps create "$APP"
 fly volumes create exhibit_data --size 1 --region sea -a "$APP"
 
-fly certs add jigsmith.example.com   -a "$APP"    # the app
+fly certs add jigsmith.example.com  -a "$APP"    # the app
 fly certs add artifacts.example.com -a "$APP"    # the renderer
 # add the DNS records fly prints for each, then wait for both to go green:
 fly certs list -a "$APP"
@@ -982,6 +982,33 @@ Litestream, which streams the database to a bucket. Note it backs up the
 database only. Artifact bodies live on the same volume unless you set
 `BLOB_S3_BUCKET` (§7), so a restore from Litestream alone gives you every row
 and none of the files.
+
+#### Upgrading from Exhibit
+
+Jigsmith was called Exhibit. An existing deployment, its library and its saved
+artifacts keep working after the upgrade without edits. New names win when
+both are present.
+
+| Old name | What happens |
+|---|---|
+| `EXHIBIT_*` variables | Read when the `JIGSMITH_*` variable is unset or empty |
+| `/exhibit-mcp` in the image | Links to `/jigsmith-mcp` |
+| Sign-in cookies | Accepted until they expire |
+| `exhibit-ui-v1`, `exhibit-actions`, `exhibit-handlers`, `exhibitActions`, `exhibit-bar`, `--exhibit-bar` and `window.exhibit` in artifacts | Work like the new names, with no planned end |
+| Exported bundles with `exhibit.json` | Run with `jigsmith-run` |
+
+Three things need care:
+
+- **The secret.** To rename `EXHIBIT_SECRET`, set `JIGSMITH_SECRET` to exactly
+  the same value before removing the old one. A different value cannot decrypt
+  the saved connections and agent keys.
+- **Volumes.** Keep the volume you have, including a Fly volume named
+  `exhibit_data`. Docker Compose names volumes after the checkout directory, so
+  renaming that directory starts an empty library beside the old one. Set
+  `COMPOSE_PROJECT_NAME` to the old directory name (in lower case) to keep
+  using the same volume.
+- **The iOS app.** It has a new bundle identifier, so it installs beside the
+  old app. Sign in and add widgets again, then revoke the old device in Settings.
 
 ### 5.3 Optional remote MCP service
 
@@ -1467,7 +1494,7 @@ default, not on their old allowance.
 
 ### Anonymous-share attribution
 
-The optional bar uses the existing Jigsmith mark and “made with jigsmith”, pointing
+The optional bar uses the existing Jigsmith mark and “made with Jigsmith”, pointing
 at the public product origin. It discloses that Jigsmith serves the document,
 not its owner, instance configuration, or author identity. Owners can explicitly
 show the bar even on an instance whose default is off. Widgets and preview

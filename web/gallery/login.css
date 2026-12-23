@@ -76,8 +76,8 @@
 .login-scene-grain{position:absolute;inset:0;z-index:1;--grain-opacity:.2}
 
 .login-painted .app-header{background:none;border:0;box-shadow:none;padding-inline:var(--login-inset);padding-top:6px;height:var(--header-height)}
-.login-painted .app-header .logo{height:40px}
-.login-wordmark{font-size:1.25rem;font-weight:700;color:var(--color-on-painting);text-shadow:0 1px 8px var(--painting-text-shadow)}
+/* The logo's blue block would sink into the sky, so the logo gets a plate. */
+.login-painted .app-header .logo{box-sizing:content-box;padding:8px 12px;border-radius:var(--radius-md);background:var(--color-panel)}
 
 /* One left edge, --login-inset, for the logo, headline and card. The
  * stack is centred vertically in the space under the header, so the hill shows
@@ -86,8 +86,8 @@
 /* No box behind the text. A feathered shade over the sky (the scene's ::after,
  * above the painting and below the text) holds the cream type above 3:1 over
  * any part of the sky strip, so it does not depend on which pixels the art
- * (or Exh-vsw0's sliding sky layer) puts behind it. The wordmark and headline
- * are sized as large text (>=18.66px semibold/bold). */
+ * (or Exh-vsw0's sliding sky layer) puts behind it. The headline
+ * is sized as large text (>=18.66px semibold/bold). */
 .login-intro{max-width:34rem}
 /* The ending always starts the second line. Fraunces's italic y overhangs its
  * origin by about .12em, so indent it by that much: the ink, not the glyph box,
@@ -222,4 +222,4 @@
   .login-hosted .login-headline{font-size:clamp(32px,5vw,42px)}
 }
 
-@media (forced-colors:active){.login-scene{display:none}.login-intro,.login-wordmark{color:CanvasText;text-shadow:none}}
+@media (forced-colors:active){.login-scene{display:none}.login-intro{color:CanvasText;text-shadow:none}}

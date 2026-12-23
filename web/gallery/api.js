@@ -98,7 +98,7 @@
       var policy = root?.dataset.relayHostPolicyValue;
       if (frameId && typeof policy === 'string' && statePath[1] === encodeURIComponent(frameId)) {
         for (var name of Object.keys(opts.headers)) {
-          if (name.toLowerCase() === 'x-jigsmith-relay-policy') delete opts.headers[name];
+          if (/^x-(jigsmith|exhibit)-relay-policy$/i.test(name)) delete opts.headers[name];
         }
         opts.headers['X-Jigsmith-Relay-Policy'] = policy;
       }

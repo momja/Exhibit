@@ -870,9 +870,8 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 // notFoundPageData feeds the 404 page. RequestedPath is attacker-controlled
 // URL text — html/template's contextual escaping is the whole defence, so it
 // must reach the page as a template value and never as concatenated markup.
-// LogoImage is the hanging variant of the mark as an image source: the page
-// inlines the flat mark in its header and draws the hero from this data URI,
-// so the two artworks never share a document (logo.go).
+// LogoImage is the animated mark as an image source, which keeps its styles and
+// ids out of the page (logo.go).
 type notFoundPageData struct {
 	GalleryTheme  string
 	Header        appHeaderView
@@ -886,8 +885,8 @@ func renderNotFoundPage(loc messages.Locale, requestedPath, theme string) (strin
 	return renderPage(loc, "notfound", notFoundPageData{
 		GalleryTheme:  theme,
 		Header:        notFoundHeader(),
-		Favicon:       template.URL(jigsmithLogoDataURI),
-		LogoImage:     template.URL(jigsmithHangingLogoDataURI),
+		Favicon:       template.URL(faviconDataURI),
+		LogoImage:     template.URL(animatedMarkDataURI),
 		RequestedPath: requestedPath,
 		ArtifactPath:  strings.HasPrefix(requestedPath, "/artifacts/"),
 	})
@@ -1260,7 +1259,7 @@ func galleryTemplate(r *http.Request) string {
 
 func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
 	return renderPage(creds.locale(), name, galleryPageData{
-		Favicon:         template.URL(jigsmithLogoDataURI),
+		Favicon:         template.URL(faviconDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
 		Spaces:          spaces,
@@ -1287,7 +1286,7 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 	return renderPage(creds.locale(), "new", newPageData{
 		GalleryTheme:     theme,
 		Header:           subpageHeader(messages.Text(creds.locale(), "server.api.gallery.addArtifact")),
-		Favicon:          template.URL(jigsmithLogoDataURI),
+		Favicon:          template.URL(faviconDataURI),
 		AgentUnavailable: agentUnavailable,
 		pageCredentials:  creds,
 	})
@@ -1636,7 +1635,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		Header:              editorHeader(a.ID, navigation),
 		Return:              navigation,
 		NetworkWarnings:     scanner.Warnings(src, a.SourceURL),
-		Favicon:             template.URL(jigsmithLogoDataURI),
+		Favicon:             template.URL(faviconDataURI),
 		ID:                  a.ID,
 		Title:               a.Title,
 		Src:                 src,

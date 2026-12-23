@@ -1065,13 +1065,13 @@ var listeners = {}, docListeners = {}, posted = [], now = 1000;
 Date.now = function() { return now; };
 var parentWin = { postMessage: function(msg, target) { posted.push({ msg: msg, target: target }); } };
 var rootStyle = {}, root = { style: { setProperty: function(k, v) { rootStyle[k] = v; } } };
-var metaContent = null;
+var metaContent = null, metaName = 'jigsmith-bar';
 var document = {
   readyState: 'complete',
   documentElement: root,
   scrollingElement: { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 },
   querySelector: function(sel) {
-    if (sel !== 'meta[name="jigsmith-bar"]' || metaContent === null) return null;
+    if (!sel.split(', ').includes('meta[name="' + metaName + '"]') || metaContent === null) return null;
     return { getAttribute: function() { return metaContent; } };
   },
   addEventListener: function(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); }
@@ -1494,6 +1494,21 @@ console.log(JSON.stringify({ mode: sent()[0].mode, padding: rootStyle['scroll-pa
 		if got["padding"] != wantPadding {
 			t.Errorf("content %s: scroll-padding-bottom %q, want %q", content, got["padding"], wantPadding)
 		}
+	}
+}
+
+// Artifacts from before the rename opt in, and lay themselves out, with the
+// old names (Exh-i55c).
+func TestBarScriptAcceptsTheOldNames(t *testing.T) {
+	got := barHarness(t, `
+metaName = 'exhibit-bar';
+metaContent = 'overlay';
+run();
+fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 64 } });
+console.log(JSON.stringify({ mode: sent()[0].mode, old: rootStyle['--exhibit-bar'], now: rootStyle['--jigsmith-bar'] }));
+`)
+	if got["mode"] != "overlay" || got["old"] != "64px" || got["now"] != "64px" {
+		t.Errorf("got %v, want overlay and 64px under both names", got)
 	}
 }
 

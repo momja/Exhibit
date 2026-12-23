@@ -231,8 +231,8 @@ The project is checked in. Changing file membership requires
 [XcodeGen 2.44.1](https://github.com/yonaskolb/XcodeGen/releases/tag/2.44.1)
 and `ios/generate.sh`. Edit `project.yml` and regenerate in the same commit.
 Build products, simulator captures and test results belong outside the checkout.
-The icon and logo are compiled from `internal/api/logo.svg`. Paper, ink and
-panel colors follow `web/gallery/tokens.css`.
+The icon and logo follow the [brand guide](../docs/brand/BRANDING.md). Paper,
+ink and panel colors follow `web/gallery/tokens.css`.
 
 Override `JIGSMITH_BUNDLE_ID`, `JIGSMITH_APP_GROUP` and `DEVELOPMENT_TEAM`
 in the ignored `ios/Local.xcconfig` or in a build invocation. Register a

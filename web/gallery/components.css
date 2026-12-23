@@ -81,7 +81,12 @@ body{font-family:var(--font-sans)}
  * works both directly under body and inside a gallery controller root. */
 .app-header-slot{display:contents}
 .app-header{box-sizing:border-box;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;min-height:var(--header-height);flex-shrink:0;padding:0 16px;background:var(--color-panel);border-bottom:1px solid var(--color-hairline-strong);box-shadow:var(--shadow-header)}
-.app-header .logo{height:18px;width:auto;display:block;flex:0 0 auto}
+/* The lockup (its 120px minimum width is 22.4px high), or the favicon drawing
+ * where a narrow phone has no room for it. That drawing scales in whole
+ * multiples of 16px only. */
+.app-header .logo{color:var(--logo-ink);width:auto;flex:0 0 auto}
+.app-header .logo-lockup{height:26px;display:block}
+.app-header .logo-small{height:32px;display:none}
 .app-header a[hidden]{display:none}
 .app-header a{color:var(--brand-blue);text-decoration:none;font-size:0.875rem;display:inline-flex;align-items:center;gap:5px}
 .app-header-title{font-size:1.125rem;font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -114,7 +119,11 @@ body{font-family:var(--font-sans)}
   .app-header .header-link-label,.app-header-back-collapse .app-header-back-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
   .app-header-back-collapse{flex:0 0 var(--header-control-size);height:var(--header-control-size);justify-content:center}
 }
-@media (max-width:360px){.app-header{padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}}
+@media (max-width:360px){
+  .app-header{padding-left:max(8px,env(safe-area-inset-left,0px));padding-right:max(8px,env(safe-area-inset-right,0px))}
+  .app-header .logo-lockup{display:none}
+  .app-header .logo-small{display:block}
+}
 
 /* Save stays named at every width, with its outcome beside the action while
  * the editor scrolls and an in-view explanation when a save needs attention. */

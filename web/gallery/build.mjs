@@ -59,7 +59,7 @@ const files = [
   "inference-host.js", "complete-payload.js", "image-metadata.js", "ai-settings.js",
   "edit.css", "edit.js", "theme-update-controller.js", "theme-strip-controller.js", "state.js", "state-operations.js", "state-export.js", "assets.js", "assets-export.js", "storage-import.js", "download.js", "versions.js",
   "tags.js", "color-picker-controller.js", "capability-popover-controller.js",
-  "notfound.css", "notfound.js",
+  "notfound.css",
   // The account-settings surfaces: av-utap's /admin/users and av-qo05's
   // /profile. settings.css is named for the surface rather than for either
   // page, because the shell is what the two share — but the scripts are one

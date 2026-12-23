@@ -20,7 +20,7 @@ WORKDIR /app
 
 COPY web/ ./web/
 COPY scripts/ ./scripts/
-COPY internal/api/logo.svg ./internal/api/logo.svg
+COPY internal/api/logo*.svg ./internal/api/
 
 RUN sh scripts/build-assets.sh
 
@@ -97,6 +97,8 @@ RUN ln -s /opt/pi-bolt/pi /usr/local/bin/pi \
 
 COPY --from=builder /bin/server /server
 COPY --from=builder /bin/jigsmith-mcp /jigsmith-mcp
+# Deployments from before the rename start the MCP service by its old name.
+RUN ln -s /jigsmith-mcp /exhibit-mcp
 
 # Data volume for SQLite and blob storage
 VOLUME ["/data"]

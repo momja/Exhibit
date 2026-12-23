@@ -99,7 +99,7 @@ func pwaHeadConfiguredPages(t *testing.T) map[string]string {
 		Mode    string
 		Next    string
 		Descend bool
-	}{paintedAuthHeader("Sign in"), template.URL(jigsmithLogoDataURI), nil, "login", "/", false})
+	}{paintedAuthHeader("Sign in"), template.URL(faviconDataURI), nil, "login", "/", false})
 	require.NoError(t, err)
 	pages["clerk sign in"] = clerk
 	consent, err := renderPage(messages.EnglishUS, "oauthConsent", oauthConsentData{Header: authPageHeader("Connect an agent")})

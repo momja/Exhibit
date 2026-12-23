@@ -7,18 +7,19 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/momja/Jigsmith/internal/api"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/logging"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
-	"time"
 )
 
 // Preserve the default-admin bootstrap unless the operator explicitly
 // requests the old proxy-only mode. Pairing alone never turns off login.
 func legacyNoLogin() bool {
-	if os.Getenv("JIGSMITH_LEGACY_NO_LOGIN") != "1" {
+	if exhibitcompat.Getenv("JIGSMITH_LEGACY_NO_LOGIN") != "1" {
 		return false
 	}
 	if token := os.Getenv("AUTH_TOKEN"); token == "" || token == "dev-token" {

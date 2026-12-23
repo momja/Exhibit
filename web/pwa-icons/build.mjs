@@ -1,100 +1,56 @@
-// Rasterizes the flat Jigsmith mark (internal/api/logo.svg — the exact SVG
-// internal/api/logo.go embeds and inlines as the favicon/header mark) into
-// the PNG sizes the web app manifest and iOS home-screen tags need
-// (av-emh4). One source, two consumers: the Go binary and this build step
-// read the same file, so the vector artwork and the generated icons can
-// never drift apart.
+// Rasterizes the brand artwork that internal/api/logo.go embeds into the PNGs
+// the web app manifest, iOS home-screen tags and link previews need (av-emh4).
+// The Go binary and this build step read the same files, so the vector artwork
+// and the generated images can never drift apart.
 import sharp from "sharp";
-import { readFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const svgPath = path.join(here, "../../internal/api/logo.svg");
+const artwork = (fileName) => path.join(here, "../../internal/api", fileName);
 const outDir = path.join(here, "../../internal/api/assets/icons");
 
 mkdirSync(outDir, { recursive: true });
 
-const svg = readFileSync(svgPath);
-
-// The flat mark's own viewBox, read from the artwork so the maskable variant's
-// aspect ratio can never drift from it.
-const [, , VIEWBOX_WIDTH, VIEWBOX_HEIGHT] = svg
-  .toString()
-  .match(/viewBox="([^"]+)"/)[1]
-  .split(/\s+/)
-  .map(Number);
-
 const BACKGROUND = "#f1e9d6"; // paper: tokens.css --color-ground, and the manifest's background_color/theme_color
 
-// Plain (non-maskable) icons: the flat mark centred on a square canvas at its
-// native aspect ratio. The viewBox is tight to the frame, so the mark takes 80%
-// of the canvas and leaves a margin of paper around it.
-async function renderIcon(size, fileName) {
-  const inner = Math.round(size * 0.8);
-  const mark = await sharp(svg)
-    .resize(inner, inner, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+// The mark is 64 units square, and the brand guide keeps 14 of them clear on
+// every side.
+const MARK_WITH_CLEAR_SPACE = 64 / (64 + 2 * 14);
+
+// Android may crop a maskable icon to a centered circle 80% of its width
+// (web.dev/maskable-icon). This is the largest square inside that circle.
+const MARK_IN_SAFE_ZONE = 0.8 / Math.SQRT2;
+
+// The wordmark lockup, as a fraction of the preview card's width.
+const LOCKUP_ON_CARD = 0.6;
+
+async function renderOnPaper(fileName, svgFile, widthFraction, width, height = width) {
+  const svg = artwork(svgFile);
+  const contentWidth = Math.round(width * widthFraction);
+  // Draw the vector at its final size instead of scaling a smaller raster up.
+  const { width: naturalWidth, density } = await sharp(svg).metadata();
+  const content = await sharp(svg, { density: (density * contentWidth) / naturalWidth })
+    .resize({ width: contentWidth })
     .png()
     .toBuffer();
-  await sharp({ create: { width: size, height: size, channels: 4, background: BACKGROUND } })
-    .composite([{ input: mark, gravity: "center" }])
+  await sharp({ create: { width, height, channels: 3, background: BACKGROUND } })
+    .composite([{ input: content, gravity: "center" }])
     .png()
     .toFile(path.join(outDir, fileName));
 }
 
-// Maskable icon: Android's adaptive-icon mask can crop anything outside a
-// centered circle whose diameter is `safeFraction` of the canvas
-// (web.dev/maskable-icon), so the logo must be scaled down further than a
-// plain "contain" fit until its bounding box sits fully inside that circle.
-// For a box of width W and height H = aspect*W centered on the canvas, the
-// box's corner distance from center is (W/2)*sqrt(1+aspect^2); solving that
-// against the safe-zone radius gives the largest W that stays inside it.
-async function renderMaskableIcon(size, fileName, safeFraction = 0.8) {
-  const aspect = VIEWBOX_HEIGHT / VIEWBOX_WIDTH;
-  const radius = (safeFraction * size) / 2;
-  const contentWidth = Math.floor((2 * radius) / Math.sqrt(1 + aspect * aspect));
-  const contentHeight = Math.floor(contentWidth * aspect);
-
-  const logo = await sharp(svg).resize(contentWidth, contentHeight).png().toBuffer();
-
-  await sharp({
-    create: {
-      width: size,
-      height: size,
-      channels: 4,
-      background: BACKGROUND,
-    },
-  })
-    .composite([{ input: logo, gravity: "center" }])
-    .png()
-    .toFile(path.join(outDir, fileName));
-}
+await renderOnPaper("apple-touch-icon-180.png", "logo-mark.svg", MARK_WITH_CLEAR_SPACE, 180);
+await renderOnPaper("icon-192.png", "logo-mark.svg", MARK_WITH_CLEAR_SPACE, 192);
+await renderOnPaper("icon-512.png", "logo-mark.svg", MARK_WITH_CLEAR_SPACE, 512);
+await renderOnPaper("icon-512-maskable.png", "logo-mark.svg", MARK_IN_SAFE_ZONE, 512);
 
 // The link-preview image every share falls back to (av-rclm): when the
-// instance runs no snapshot browser, when a snapshot fails, and for every
-// link that does not resolve to a live share. The same size as a widget
-// snapshot (ImageWidth x ImageHeight in internal/ogsnap), so a preview card
-// keeps its shape whichever image it gets; the ground is tokens.css's
-// --color-ground (paper), which the logo's cream card reads against.
-async function renderPreviewCard(width, height, fileName) {
-  const logoHeight = Math.round(height * 0.6);
-  const logo = await sharp(svg)
-    .resize({ height: logoHeight })
-    .png()
-    .toBuffer();
-
-  await sharp({
-    create: { width, height, channels: 4, background: BACKGROUND },
-  })
-    .composite([{ input: logo, gravity: "center" }])
-    .png()
-    .toFile(path.join(outDir, fileName));
-}
-
-await renderIcon(180, "apple-touch-icon-180.png");
-await renderIcon(192, "icon-192.png");
-await renderIcon(512, "icon-512.png");
-await renderMaskableIcon(512, "icon-512-maskable.png");
-await renderPreviewCard(1056, 528, "og-default.png");
+// instance runs no snapshot browser, when a snapshot fails, and for every link
+// that does not resolve to a live share. The same size as a widget snapshot
+// (ImageWidth x ImageHeight in internal/ogsnap), so a preview card keeps its
+// shape whichever image it gets.
+await renderOnPaper("og-default.png", "logo.svg", LOCKUP_ON_CARD, 1056, 528);
 
 console.log("Rendered PWA icons ->", path.relative(process.cwd(), outDir));

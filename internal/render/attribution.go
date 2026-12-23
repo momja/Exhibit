@@ -134,7 +134,7 @@ func (rd *Renderer) attributedShare(body string, a *store.Artifact, meta, look s
  header{display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--ex-border);background:var(--ex-surface)}
  a{display:inline-flex;gap:7px;align-items:center;color:inherit;text-decoration:none;padding:4px 8px;border-radius:4px}
  a[href]{text-decoration:underline;text-underline-offset:2px}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:1px}
- img{width:16px;height:20px;object-fit:contain}iframe{display:block;border:0;width:100%%;height:100%%;min-height:0;background:#fff}
+ img{width:16px;height:16px}iframe{display:block;border:0;width:100%%;height:100%%;min-height:0;background:#fff}
  @media(prefers-color-scheme:dark){iframe{background:#17191e}}
  </style></head><body><header aria-label="%s"><a id="jigsmith-attribution" href="%s" rel="noreferrer"><img src="%s" alt="">%s</a></header><iframe title="%s" sandbox="allow-scripts allow-forms" allow="fullscreen *; clipboard-write *" onload="if(window.top===window&&(document.activeElement===document.body||document.activeElement===this)){this.focus()}" srcdoc="%s"></iframe><script>
  if(window.self!==window.top){const a=document.getElementById('jigsmith-attribution');a.removeAttribute('href');a.title=%s;}

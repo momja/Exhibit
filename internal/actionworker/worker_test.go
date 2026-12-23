@@ -56,6 +56,11 @@ func TestIsolatedWorker(t *testing.T) {
 	out, err := invoke("return {ok:true}")
 	require.NoError(t, err)
 	require.JSONEq(t, `{"ok":true}`, string(out))
+	// Artifacts from before the rename register under the old name (Exh-i55c).
+	in.Program = "globalThis.exhibitActions = { test() { return {old:true} } };"
+	out, err = r.Run(ctx, in)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"old":true}`, string(out))
 	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 	in.Program = "for(;;){}"

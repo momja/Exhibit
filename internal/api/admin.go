@@ -558,7 +558,6 @@ type adminPageData struct {
 	GalleryTheme string
 	Header       appHeaderView
 	Favicon      template.URL
-	LogoSVG      template.HTML
 	Users        []adminUserView
 	SelfID       int64
 	// Entitlements is the instance's own configuration (av-2p8z), so the page
@@ -622,8 +621,7 @@ func (ro *Router) adminUsersPage(w http.ResponseWriter, r *http.Request) {
 	page, err := renderPage(requestLocale(r), "admin", adminPageData{
 		GalleryTheme:        theme,
 		Header:              subpageHeader(messages.Text(requestLocale(r), "server.api.admin.accounts")),
-		Favicon:             template.URL(jigsmithLogoDataURI),
-		LogoSVG:             template.HTML(jigsmithLogoSVG),
+		Favicon:             template.URL(faviconDataURI),
 		Users:               views,
 		SelfID:              ownerIDFromCtx(r.Context()),
 		Entitlements:        ro.cfg.Entitlements,

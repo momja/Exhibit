@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/inference/standin"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/origin"
@@ -107,7 +108,7 @@ func New(title, page string, state map[string]string, origins []string, requirem
 }
 
 func (b *Bundle) validate() error {
-	if b.Manifest.Format != "jigsmith-relay" || b.Manifest.FormatVersion != FormatVersion {
+	if (b.Manifest.Format != "jigsmith-relay" && b.Manifest.Format != exhibitcompat.BundleFormat) || b.Manifest.FormatVersion != FormatVersion {
 		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedJigsmithRelayBundleFormat"))
 	}
 	if b.Manifest.Files != (Files{Page: "index.html", State: "state.json"}) {
@@ -269,6 +270,12 @@ func Read(filename string) (*Bundle, error) {
 		}
 	}
 	raw, err := read("jigsmith.json")
+	if err != nil {
+		// Bundles exported before the rename.
+		if old, oldErr := read(exhibitcompat.BundleManifest); oldErr == nil {
+			raw, err = old, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

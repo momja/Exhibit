@@ -69,7 +69,7 @@ func (e *engine) invoke(in Invocation) response {
 	if _, err = r.eval(program, "jigsmith-handlers.js"); err == nil {
 		var result string
 		result, err = r.evalString(`(function(input) {
-    const handlers = globalThis.jigsmithActions;
+    const handlers = globalThis.jigsmithActions || globalThis.exhibitActions; // the second for artifacts from before the rename
     if (!handlers || !Object.hasOwn(handlers, input.name)) throw new Error(`+messages.ScriptLiteral(messages.EnglishUS, "server.actions.missingHandler")+`);
     const value = handlers[input.name](input.arguments, input.context);
     if (!value || typeof value !== 'object' || typeof value.then === 'function')

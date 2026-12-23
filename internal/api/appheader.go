@@ -42,7 +42,7 @@ func galleryHeader(grid galleryGridData, isAdmin bool, clerk *clerkView) appHead
 		title = messages.Text(messages.EnglishUS, "server.api.appheader.library")
 	}
 	header := appHeaderView{
-		Title: title, HideTitle: true, Logo: template.HTML(jigsmithLogoSVG),
+		Title: title, HideTitle: true, Logo: headerLogo,
 		Search: &grid, Account: true, Clerk: clerk,
 	}
 	if isAdmin {
@@ -79,20 +79,20 @@ func profileHeader(clerk *clerkView) appHeaderView {
 
 func notFoundHeader() appHeaderView {
 	return appHeaderView{
-		Title: messages.Text(messages.EnglishUS, "server.api.appheader.jigsmith"), Logo: template.HTML(jigsmithLogoSVG),
+		Title: messages.Text(messages.EnglishUS, "server.api.appheader.jigsmith"), HideTitle: true, Logo: headerLogo,
 		Actions: []appHeaderAction{{Label: messages.Text(messages.EnglishUS, "server.api.appheader.addArtifact"), Icon: "ph-plus", Href: "/new", Primary: true}},
 	}
 }
 
 func authPageHeader(title string) appHeaderView {
-	return appHeaderView{Title: title, Logo: template.HTML(jigsmithLogoSVG)}
+	return appHeaderView{Title: title, Logo: headerLogo}
 }
 
-// paintedAuthHeader is the sign-in pages' header (Exh-90b2): the flat mark with
-// an messages.Text("server.api.appheader.jigsmith") wordmark over the painting. The title stays as the page's h1 for
-// assistive technology, since the visible headline is display copy.
+// paintedAuthHeader is the sign-in pages' header (Exh-90b2): the logo over the
+// painting. The title stays as the page's h1 for assistive technology, since the
+// visible headline is display copy.
 func paintedAuthHeader(title string) appHeaderView {
-	return appHeaderView{Title: title, HideTitle: true, Logo: template.HTML(jigsmithLogoSVG + `<span class="login-wordmark" aria-hidden="true">Jigsmith</span>`)}
+	return appHeaderView{Title: title, HideTitle: true, Logo: headerLogo}
 }
 
 // The viewer keeps its artifact bar (Exh-i8q4) as a header variant. Its facts and

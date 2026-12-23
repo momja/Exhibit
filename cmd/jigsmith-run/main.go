@@ -10,12 +10,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/momja/Jigsmith/internal/bundle"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
-	"strconv"
 )
 
 func main() {
@@ -57,7 +58,7 @@ func main() {
 	if *publicHost != "" {
 		hosts = append(hosts, *publicHost)
 	}
-	handler, err := bundle.NewServer(app, bundle.ServerOptions{AllowedHosts: hosts, StatePath: statePath, ConnectionsJSON: os.Getenv("JIGSMITH_CONNECTIONS")})
+	handler, err := bundle.NewServer(app, bundle.ServerOptions{AllowedHosts: hosts, StatePath: statePath, ConnectionsJSON: exhibitcompat.Getenv("JIGSMITH_CONNECTIONS")})
 	if err != nil {
 		log.Fatal(err)
 	}

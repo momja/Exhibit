@@ -175,3 +175,12 @@ func TestVendorRefusesUnsafeRemoteReferencesBeforeManagementIO(t *testing.T) {
 		assert.Equal(t, VendorRefused, ErrorCode(err))
 	}
 }
+
+// Connections made before the rename keep their old tags in Nango (Exh-i55c).
+func TestNangoReadsTheOldTags(t *testing.T) {
+	old := nangoConnection{Tags: map[string]string{"exhibit_owner": "tenant:exhibit:1"}}
+	assert.Equal(t, "tenant:exhibit:1", old.tag("owner"))
+	assert.Empty(t, old.tag("flow"))
+	old.Tags["jigsmith_owner"] = "tenant:exhibit:2"
+	assert.Equal(t, "tenant:exhibit:2", old.tag("owner"))
+}

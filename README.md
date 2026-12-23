@@ -1,7 +1,10 @@
 # Jigsmith
 
 <p align="center">
-  <img src="internal/api/logo.svg" width="128" alt="Jigsmith logo">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/jigsmith-logo-dark.svg">
+    <img src="docs/brand/jigsmith-logo.svg" alt="Jigsmith" width="360">
+  </picture>
 </p>
 
 > [!WARNING]
@@ -19,7 +22,7 @@ Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs
 
 <p>
   <img src="docs/screenshots/readme/artifact-detail.webp" width="49%" alt="An artifact running in its sandboxed frame, with the artifact toolbar below it">
-  <img src="docs/screenshots/readme/public-share.webp" width="49%" alt="A public share of an artifact, with the made with jigsmith bar above it">
+  <img src="docs/screenshots/readme/public-share.webp" width="49%" alt="A public share of an artifact, with the made with Jigsmith bar above it">
 </p>
 
 ## iPhone and iPad
@@ -177,7 +180,7 @@ events. Logs are structured text via `log/slog` to stdout.
 ```
 cmd/
   server/        main entry point
-  jigsmith-mcp/   Optional remote MCP service
+  jigsmith-mcp/  Optional remote MCP service
   mockllm/       serves internal/mockllm as a standalone process
 internal/
   agent/         Pi sidecar session manager + jigsmith tools extension (ext/jigsmith.ts)

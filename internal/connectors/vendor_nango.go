@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,7 +60,7 @@ func (e nangoEngine) Complete(ctx context.Context, flow VendorFlowRequest) (stri
 	}
 	ref := ""
 	for _, remote := range listing.Connections {
-		if remote.Provider != flow.Provider || remote.Tags["jigsmith_flow"] != flow.ID || remote.Tags["end_user_id"] != flow.OwnerTag || remote.Tags["jigsmith_owner"] != flow.OwnerTag {
+		if remote.Provider != flow.Provider || remote.tag("flow") != flow.ID || remote.Tags["end_user_id"] != flow.OwnerTag || remote.tag("owner") != flow.OwnerTag {
 			continue
 		}
 		if len(remote.Errors) > 0 {
@@ -97,7 +98,7 @@ func (e nangoEngine) pendingReferences(ctx context.Context, flow VendorFlowReque
 	}
 	var refs []string
 	for _, remote := range listing.Connections {
-		if remote.Provider == flow.Provider && remote.Tags["jigsmith_flow"] == flow.ID && remote.Tags["end_user_id"] == flow.OwnerTag && remote.Tags["jigsmith_owner"] == flow.OwnerTag {
+		if remote.Provider == flow.Provider && remote.tag("flow") == flow.ID && remote.Tags["end_user_id"] == flow.OwnerTag && remote.tag("owner") == flow.OwnerTag {
 			refs = append(refs, remote.ID)
 		}
 	}
@@ -119,6 +120,12 @@ type nangoConnection struct {
 	} `json:"credentials"`
 }
 
+// tag reads a tag Jigsmith put on a connection. Connections made before the
+// rename keep the old prefix in Nango.
+func (c nangoConnection) tag(name string) string {
+	return cmp.Or(c.Tags["jigsmith_"+name], c.Tags["exhibit_"+name])
+}
+
 func (e nangoEngine) connection(ctx context.Context, spec VendorConnectionSpec) (*nangoConnection, error) {
 	if !validVendorReference(spec.ExternalRef) {
 		return nil, vendorFailure(e.ID(), VendorRefused)
@@ -132,7 +139,7 @@ func (e nangoEngine) connection(ctx context.Context, spec VendorConnectionSpec) 
 	if json.Unmarshal(response.Body, &result) != nil || result.ID != spec.ExternalRef || result.Provider != spec.Provider {
 		return nil, vendorFailure(e.ID(), VendorRefused)
 	}
-	if result.Tags["jigsmith_owner"] != spec.OwnerTag || result.EndUser.ID != spec.OwnerTag {
+	if result.tag("owner") != spec.OwnerTag || result.EndUser.ID != spec.OwnerTag {
 		return nil, vendorFailure(e.ID(), VendorRefused)
 	}
 	return &result, nil

@@ -9,7 +9,7 @@
   "defaultOptions": {
     "targetForVariableExpansion": {
       "containerPath": "container:Jigsmith.xcodeproj",
-      "identifier": "04906FA625598B41562A3531",
+      "identifier": "178007150D2CD69C519E8A76",
       "name": "Jigsmith"
     }
   },
@@ -18,7 +18,7 @@
       "parallelizable": false,
       "target": {
         "containerPath": "container:Jigsmith.xcodeproj",
-        "identifier": "6DAC3051A11149672D0A0668",
+        "identifier": "B2E2589FB6C1F0B2590DB9E5",
         "name": "JigsmithTests"
       }
     },
@@ -26,7 +26,7 @@
       "parallelizable": false,
       "target": {
         "containerPath": "container:Jigsmith.xcodeproj",
-        "identifier": "355FD7125149B6528A09A66B",
+        "identifier": "E75A05FB8C5372AC86F1E101",
         "name": "JigsmithUITests"
       }
     }

@@ -600,7 +600,7 @@
     "description": "Accessible label for the 'made with Jigsmith' badge shown on a publicly shared tool."
   },
   "runtime.render.attribution.madeWith": {
-    "message": "made with jigsmith",
+    "message": "made with Jigsmith",
     "description": "Text of the small badge shown on a publicly shared tool. Written in lowercase on purpose; 'jigsmith' is the product name."
   },
   "runtime.render.attribution.openShare": {

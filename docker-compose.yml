@@ -75,8 +75,8 @@ services:
       - "8090:8090"
     environment:
       - JIGSMITH_URL=http://app:8080
-      - JIGSMITH_PUBLIC_URL=${JIGSMITH_PUBLIC_URL:-${APP_ORIGIN:-http://localhost:8080}}
-      - JIGSMITH_AI_KINDS=${JIGSMITH_AI_KINDS:-}
+      - JIGSMITH_PUBLIC_URL=${JIGSMITH_PUBLIC_URL:-${EXHIBIT_PUBLIC_URL:-${APP_ORIGIN:-http://localhost:8080}}}
+      - JIGSMITH_AI_KINDS=${JIGSMITH_AI_KINDS:-${EXHIBIT_AI_KINDS:-}}
       - MCP_PUBLIC_URL=${MCP_PUBLIC_URL:-http://localhost:8090/mcp}
       - MCP_ADDR=:8090
       - MAX_REQUEST_BODY_BYTES=${MAX_REQUEST_BODY_BYTES:-}

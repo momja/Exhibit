@@ -67,7 +67,7 @@ func sourceSupportsThemes(ctx context.Context, blobs blob.Store, id string) (boo
 			}
 			return false, z.Err()
 		case html.StartTagToken, html.SelfClosingTagToken:
-			if markedElement(z.Token()) {
+			if marked, _ := markedElement(z.Token()); marked {
 				return true, nil
 			}
 		}

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-16 -16 96 96" role="img" aria-label="Jigsmith"><style>.a { animation-duration:6s; animation-iteration-count:infinite }
+.j-red { animation-name:j-red }
+.j-shadow { animation-name:j-shadow }
+.j-top { animation-name:j-top }
+.j-base { animation-name:j-base }
+.j-thud { animation-name:j-thud }
+@keyframes j-red {
+  0%,28% { transform:translate(0px,0px) scale(1); animation-timing-function:cubic-bezier(.3,0,.2,1); }
+  36% { transform:translate(0px,0px) scale(1.07); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  48%,60% { transform:translate(0px,-13px) scale(1.07); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  70% { transform:translate(0px,0px) scale(1.07); animation-timing-function:cubic-bezier(.6,0,1,.6); }
+  75%,100% { transform:translate(0px,0px) scale(1); }
+}
+@keyframes j-shadow {
+  0%,28% { transform:translate(0px,0px) scale(1);opacity:0; animation-timing-function:cubic-bezier(.3,0,.2,1); }
+  36% { transform:translate(3px,4px) scale(1.07);opacity:0.2; animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  48%,60% { transform:translate(3px,-9px) scale(1.07);opacity:0.2; animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  70% { transform:translate(3px,4px) scale(1.07);opacity:0.2; animation-timing-function:cubic-bezier(.6,0,1,.6); }
+  75%,100% { transform:translate(0px,0px) scale(1);opacity:0; }
+}
+@keyframes j-top {
+  0%,36% { transform:scaleY(1.00000); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  60%,75% { transform:scaleY(2.35714); animation-timing-function:cubic-bezier(.2,.9,.3,1); }
+  81% { transform:scaleY(0.75000); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  88% { transform:scaleY(1.08571); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  93%,100% { transform:scaleY(1.00000); }
+}
+@keyframes j-base {
+  0%,36% { transform:scaleY(1.00000); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  60%,75% { transform:scaleY(0.59574); animation-timing-function:cubic-bezier(.2,.9,.3,1); }
+  81% { transform:scaleY(1.07447); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  88% { transform:scaleY(0.97447); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  93%,100% { transform:scaleY(1.00000); }
+}
+@keyframes j-thud {
+  0%,75% { transform:translate(0px,0px); animation-timing-function:cubic-bezier(.3,0,.2,1); }
+  77.5% { transform:translate(0px,1.2px); animation-timing-function:cubic-bezier(.65,0,.35,1); }
+  82%,100% { transform:translate(0px,0px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .a { animation:none }
+}
+@media (prefers-color-scheme: dark) {
+  .ink { fill:#f6efdc }
+}
+</style><filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.2"/></filter><g class="a j-thud"><path d="M0 36L8.82 36L3.32 48L36.68 48L31.18 36L40 36L40 64L0 64Z" fill="#f2b63c"/><g class="a j-top"><path class="ink" d="M43 0L64 0L64 14L43 14Z" fill="#1f2a1c"/></g><g transform="translate(0 64)"><g class="a j-base"><path transform="translate(0 -64)" d="M43 17L64 17L64 64L43 64Z" fill="#2f6fc4"/></g></g><g transform="translate(20 22.5)"><g class="a j-shadow" opacity="0"><path transform="translate(-20 -22.5)" d="M0 0L40 0L40 33L26.5 33L32 45L8 45L13.5 33L0 33Z" fill="#000" filter="url(#soft)"/></g></g><g transform="translate(20 22.5)"><g class="a j-red"><path transform="translate(-20 -22.5)" d="M0 0L40 0L40 33L26.5 33L32 45L8 45L13.5 33L0 33Z" fill="#d9432b"/></g></g></g></svg>

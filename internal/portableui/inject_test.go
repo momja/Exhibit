@@ -1,9 +1,10 @@
 package portableui
 
 import (
-	"github.com/momja/Jigsmith/internal/store"
 	"strings"
 	"testing"
+
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func TestHasUIDetectsTheExactToken(t *testing.T) {
@@ -144,7 +145,7 @@ func TestApplyResolvesLookThenInjects(t *testing.T) {
 	}
 }
 
-func HasUI(body string) bool { _, _, marked := scanDocument(body); return marked }
+func HasUI(body string) bool { _, _, marked, _ := scanDocument(body); return marked }
 func Inject(body, look, css string) string {
 	if css == "" {
 		return body

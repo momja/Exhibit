@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -176,6 +177,23 @@ func TestPreparedSourceProjectionHidesPreparationNoiseAndSource(t *testing.T) {
 		{Role: "user", Text: "make it green"},
 		{Role: "assistant", Text: "Done"},
 	}, ProjectSessionFile(file))
+}
+
+// Conversations recorded before the rename read back the same (Exh-i55c).
+func TestTranscriptReadsTheOldNames(t *testing.T) {
+	file := `{"type":"message","message":{"role":"user","content":"plan my week"}}
+{"type":"custom","customType":"jigsmith_source_read","data":{"callId":"1"}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"ask","name":"ask_user","arguments":{"questions":[{"id":"goal","question":"What should this do?"}]}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"ask","toolName":"ask_user","content":[],"details":{"jigsmith":"questions_answered","questions":[{"id":"goal","question":"What should this do?"}],"answers":[{"id":"goal","text":"Show the week"}]}}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"look","name":"choose_theme","arguments":{}}]}}
+{"type":"custom","customType":"jigsmith_theme_request","data":{"toolCallId":"look","token":"token-1"}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"look","toolName":"choose_theme","content":[],"details":{"jigsmith":"theme_chosen","status":"selected","theme":"grove"}}}
+`
+	want := ProjectSessionFile(file)
+	got := ProjectSessionFile(strings.ReplaceAll(file, "jigsmith", "exhibit"))
+	assert.Equal(t, want, got)
+	assert.True(t, slices.ContainsFunc(want, func(m TranscriptMessage) bool { return m.Questions != nil && len(m.Questions.Answers) == 1 }), "the answered questions are shown: %+v", want)
+	assert.True(t, slices.ContainsFunc(want, func(m TranscriptMessage) bool { return m.Theme != nil && m.Theme.Look == "grove" }), "the chosen theme is shown: %+v", want)
 }
 
 func TestSessionContentsBoundaries(t *testing.T) {

@@ -23,14 +23,15 @@ extension HomeSize {
     }
 }
 
-/// A tinted image uses its alpha mask. The full-color logo has an opaque
-/// square background, so preserve its internal contrast in accented mode.
+/// The logo redrawn for sizes under 48 points (docs/brand/BRANDING.md). A tinted
+/// image uses its alpha mask, which would make every block one color, so
+/// accented mode keeps the blocks' own contrast.
 struct WidgetMark: View {
     @Environment(\.widgetRenderingMode) private var mode
     let side: CGFloat
 
     var body: some View {
-        let mark = Image(.jigsmithLogo).resizable()
+        let mark = Image(.jigsmithIcon).resizable()
         Group {
             if mode == .fullColor {
                 mark

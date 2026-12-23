@@ -65,7 +65,7 @@ private struct JigsmithWidgetView: View {
 
     private func hint(_ title: LocalizedStringKey, message: LocalizedStringKey) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            WidgetMark(side: 22)
+            WidgetMark(side: 16)
             Text(title).font(.headline).lineLimit(2)
             Text(message).font(.caption).lineLimit(4)
                 .foregroundStyle(mode == .fullColor && showsBackground ? Color.mutedInk : Color.primary)

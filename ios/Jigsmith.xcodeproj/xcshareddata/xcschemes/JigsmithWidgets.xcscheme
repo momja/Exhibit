@@ -15,7 +15,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "04906FA625598B41562A3531"
+               BlueprintIdentifier = "178007150D2CD69C519E8A76"
                BuildableName = "Jigsmith.app"
                BlueprintName = "Jigsmith"
                ReferencedContainer = "container:Jigsmith.xcodeproj">
@@ -29,7 +29,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "70862CCF75D79B10C9C001E1"
+               BlueprintIdentifier = "EAF01697DA4D9C124D61C6BC"
                BuildableName = "JigsmithWidgets.appex"
                BlueprintName = "JigsmithWidgets"
                ReferencedContainer = "container:Jigsmith.xcodeproj">
@@ -46,7 +46,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "04906FA625598B41562A3531"
+            BlueprintIdentifier = "178007150D2CD69C519E8A76"
             BuildableName = "Jigsmith.app"
             BlueprintName = "Jigsmith"
             ReferencedContainer = "container:Jigsmith.xcodeproj">
@@ -69,7 +69,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "04906FA625598B41562A3531"
+            BlueprintIdentifier = "178007150D2CD69C519E8A76"
             BuildableName = "Jigsmith.app"
             BlueprintName = "Jigsmith"
             ReferencedContainer = "container:Jigsmith.xcodeproj">
@@ -100,7 +100,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "04906FA625598B41562A3531"
+            BlueprintIdentifier = "178007150D2CD69C519E8A76"
             BuildableName = "Jigsmith.app"
             BlueprintName = "Jigsmith"
             ReferencedContainer = "container:Jigsmith.xcodeproj">

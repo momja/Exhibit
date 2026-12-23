@@ -26,3 +26,4 @@ Read only the sections relevant to the change. Follow section links for details.
 - Trace ownership, trust boundaries and data flow in [architecture](architecture.md).
 - Check the [technical stack](technical_stack.md) for tooling and runtime constraints.
   Before adding a [migration](technical_stack.md#3-data-layer), check reserved versions.
+- Follow the [brand guide](brand/BRANDING.md) for the logo, its colors and artifact icons.

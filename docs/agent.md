@@ -20,7 +20,7 @@ browser chat UI ──POST prompt──► Go service ──JSONL stdin──►
       ▲                              │                          │
       └────────── SSE events ◄───────┘◄───JSONL stdout──────────┘
                                                                 │ tool calls
-                        jigsmith API (single write path) ◄───────┘
+                       jigsmith API (single write path) ◄───────┘
                         POST /api/artifacts · PATCH /api/artifacts/:id
 ```
 
@@ -819,7 +819,7 @@ Two controls decide it, and the API enforces both in one place
   session starts (a prepared one included, before anything is sent), tickets
   and the change's own answer carry `private_state`
   with a `privacy_revision`, and every page attached to the conversation hears
-  an `jigsmith_privacy` event with both. Every stream opens with one, read after
+  a `jigsmith_privacy` event with both. Every stream opens with one, read after
   the page subscribed, so whatever it missed — a gap, a replaced prefix, a
   change made before it attached — the toggle starts from the truth and later
   changes arrive with higher revisions. A page ignores a report older than the
@@ -1252,7 +1252,7 @@ saves is the date the tool shows.
   attachment itself: a response carrying `transcript_html` also says
   `running`, read under the same lock as the prefix, because the replay after
   it may no longer hold the running turn's start. The page then counts the
-  turn as running until it sees `agent_settled`, and after an
+  turn as running until it sees `agent_settled`, and after a
   `jigsmith_stream_gap` it assumes a turn may be running until the next settle,
   so a reloaded page never sends into a turn as a steer. After the process exits, the
   address reads as that conversation's stored transcript instead.

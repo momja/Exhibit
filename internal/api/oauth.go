@@ -19,11 +19,12 @@ import (
 
 	"golang.org/x/net/idna"
 
+	"strconv"
+
 	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/secrets"
 	"github.com/momja/Jigsmith/internal/store"
-	"strconv"
 )
 
 // The optional MCP authorization server issues library grants through the

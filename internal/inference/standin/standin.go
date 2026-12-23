@@ -13,11 +13,14 @@
 // on the inference runtime.
 package standin
 
-import "github.com/momja/Jigsmith/internal/messages"
+import (
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/messages"
+)
 
 // Script is the stand-in as plain JavaScript, idempotent, for splicing into an
 // existing preamble <script>.
-var Script = messages.ExpandScript(messages.EnglishUS, `
+var Script = exhibitcompat.Script + messages.ExpandScript(messages.EnglishUS, `
   (function() {
     var jigsmith = window.jigsmith = window.jigsmith || {};
     function unavailable() {

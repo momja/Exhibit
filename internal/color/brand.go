@@ -7,11 +7,11 @@ package color
 
 // Brand palette: the pigments of the hero painting (Exh-d5ku). The logo
 // artwork (internal/api/logo*.svg) spells the same literals, and a test pins
-// them together.
+// them together. docs/brand/BRANDING.md says where each may be used.
 const (
 	BrandBlue   = "#2f6fc4"
 	BrandYellow = "#f2b63c"
 	BrandRed    = "#d9432b"
-	BrandWhite  = "#f6efdc" // the frame's white cell
-	BrandInk    = "#1f2a1c" // frame and strokes
+	BrandWhite  = "#f6efdc" // cream: replaces ink on dark
+	BrandInk    = "#1f2a1c" // top-right block, wordmark, artifact icon frame
 )

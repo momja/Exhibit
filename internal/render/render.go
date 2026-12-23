@@ -21,6 +21,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/net/html"
 
+	"github.com/momja/Jigsmith/internal/actions"
 	"github.com/momja/Jigsmith/internal/artifacticon"
 	"github.com/momja/Jigsmith/internal/blob"
 	"github.com/momja/Jigsmith/internal/inference/standin"
@@ -47,10 +48,10 @@ type Config struct {
 	ConnectionProtected func(context.Context, int64, string, bool) (bool, error)
 	DocumentPolicy      func(context.Context, int64, string) (string, bool, error)
 	// FaviconSVG is the Jigsmith brand mark served at /favicon.ico (nw-6184).
-	// Artifact documents get their own tag-color mosaic icon link. This static
+	// Artifact documents get their own tag-colored icon link. This static
 	// fallback covers automatic browser probes and other render pages. The
-	// api package supplies its compiled-in logo
-	// (internal/api/logo.svg) — one artwork, both origins — and an empty
+	// api package supplies its compiled-in favicon
+	// (internal/api/logo-favicon.svg) — one artwork, both origins — and an empty
 	// value answers 404, so a Renderer built without it fails closed.
 	FaviconSVG string
 	// Tokens verifies the short-lived (artifact, owner) credential that /a/:id
@@ -95,8 +96,8 @@ type Config struct {
 	// PreviewImagePNG is the generic link-preview card (av-rclm): Jigsmith's
 	// logo at the size of a widget snapshot. It is what a share's og:image
 	// shows when there is no snapshot to show, and what /og.png serves. The
-	// api package supplies the PNG its asset build rasterized from the same
-	// logo as the favicon; empty leaves previews without an image.
+	// api package supplies the PNG its asset build rasterized from the
+	// brand logo; empty leaves previews without an image.
 	PreviewImagePNG []byte
 	// Snapshotter draws a live share's widget for its link preview
 	// (av-rclm). nil — every instance that runs no snapshot browser — means
@@ -144,7 +145,7 @@ func NoReferrer(next http.Handler) http.Handler {
 }
 
 // ServeFavicon answers automatic browser probes with the static brand mark.
-// Artifact documents explicitly link their tag-color mosaic icon instead.
+// Artifact documents explicitly link their tag-colored icon instead.
 func (rd *Renderer) ServeFavicon(w http.ResponseWriter, r *http.Request) {
 	if rd.cfg.FaviconSVG == "" {
 		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.notFound"), http.StatusNotFound)
@@ -769,7 +770,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	ownerView := !viewer.Anonymous && viewer.ViewerID == viewer.OwnerID
 	var actionBridge string
 	if !widget && !versionView && artifactChannel != "" && !doc.publicShare &&
-		strings.Contains(body, "jigsmith-actions") && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID) {
+		actions.Declared(body) && rd.cfg.UseActions != nil && rd.cfg.UseActions(r.Context(), a.OwnerID, a.ID) {
 		actionBridge = strings.Replace(actionBridgeScript, "%SHARED_STATE%", strconv.FormatBool(a.ShareStateMode == store.ShareStateShared), 1)
 	}
 	relay := rd.cfg.RelayEnabled && !widget && !versionView && !viewer.Anonymous && doc.headMeta == ""
@@ -1869,7 +1870,7 @@ const barScript = `
       // default band, where the page ends above the bar. Only an exact match
       // opts in: a misspelling must leave the artifact uncovered.
       var announceMode = function() {
-        var meta = document.querySelector('meta[name="jigsmith-bar"]');
+        var meta = document.querySelector('meta[name="jigsmith-bar"], meta[name="exhibit-bar"]');
         var content = meta ? String(meta.getAttribute('content') || '').trim() : '';
         var mode = content === 'overlay' ? 'overlay' : 'band';
         if (mode === 'overlay') {
@@ -1902,6 +1903,8 @@ const barScript = `
           clearTimeout(settleTimer);
         }
         document.documentElement.style.setProperty('--jigsmith-bar', n + 'px');
+        // Artifacts from before the rename lay themselves out with this one.
+        document.documentElement.style.setProperty('--exhibit-bar', n + 'px');
         // The host asks once, when its controls connect, in case this
         // document announced its mode before anyone was listening. Answered
         // only once parsed; a document still loading announces on its own.

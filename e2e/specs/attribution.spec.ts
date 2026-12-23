@@ -44,10 +44,10 @@ test('attribution viewport, theme, keyboard, hostile code and embed behavior', a
   await expect(tool.getByRole('button')).toBeVisible();
   // WebKit can restore focus inside the tool on reload. The bar must never
   // acquire it automatically; explicitly start a keyboard traversal at the link.
-  await expect(page.getByRole('link',{name:'made with jigsmith'})).not.toBeFocused();
-  await expect(page.getByRole('link',{name:'made with jigsmith'})).toHaveCSS('text-decoration-line','underline');
-  await page.getByRole('link',{name:'made with jigsmith'}).focus();
-  await expect(page.getByRole('link',{name:'made with jigsmith'})).toBeFocused();
+  await expect(page.getByRole('link',{name:'made with Jigsmith'})).not.toBeFocused();
+  await expect(page.getByRole('link',{name:'made with Jigsmith'})).toHaveCSS('text-decoration-line','underline');
+  await page.getByRole('link',{name:'made with Jigsmith'}).focus();
+  await expect(page.getByRole('link',{name:'made with Jigsmith'})).toBeFocused();
   await page.screenshot({path:`${evidence}/${info.project.name}-focus-${width}-${colorScheme}.png`});
   await page.keyboard.press(tab.forward);
   await expect(tool.getByRole('button')).toBeFocused();
@@ -64,7 +64,7 @@ test('attribution viewport, theme, keyboard, hostile code and embed behavior', a
  }
  // No network request to the product is needed to measure navigation.
  await page.route('https://app.jigsmith.io/**',route=>route.fulfill({contentType:'text/html',body:'<title>Product destination</title>'}));
- await page.getByRole('link',{name:'made with jigsmith'}).click();
+ await page.getByRole('link',{name:'made with Jigsmith'}).click();
  await expect(page).toHaveURL('https://app.jigsmith.io/');
  await page.goto('about:blank');
  await page.goto('http://127.0.0.1:18382/?src='+encodeURIComponent(url));

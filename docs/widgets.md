@@ -5,7 +5,7 @@ The API and older examples call it a `widget`. An artifact can also have a
 [Home Screen widget](home-widgets.md). Both use the artifact’s saved data.
 Each has its own revision. Editing or removing one leaves the other in place.
 
-<a id="jigsmith--artifact-widgets"></a>
+<a id="exhibit--artifact-widgets"></a>
 
 ![The library with glances](screenshots/av-fafu/01-gallery-widgets.png)
 

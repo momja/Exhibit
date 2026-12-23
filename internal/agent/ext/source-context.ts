@@ -4,6 +4,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 // Custom DATA entries are persisted by Pi and excluded from model context.
 // Only projectSourceRead creates messages: source stays exclusively tool data.
 export const SOURCE_READ_ENTRY = "jigsmith_source_read";
+// Conversations from before Jigsmith was renamed recorded reads under this name.
+const OLD_SOURCE_READ_ENTRY = "exhibit_source_read";
 export interface ArtifactSourceSnapshot {
 	artifactId: string;
 	sourceRevision?: string;
@@ -66,7 +68,7 @@ export function installSourceContext(pi: ExtensionAPI, options: {
 	function restore(ctx: any) {
 		reads.clear();
 		for (const entry of ctx.sessionManager.getBranch()) {
-			if (entry.type !== "custom" || entry.customType !== SOURCE_READ_ENTRY) continue;
+			if (entry.type !== "custom" || ![SOURCE_READ_ENTRY, OLD_SOURCE_READ_ENTRY].includes(entry.customType)) continue;
 			const data = entry.data;
 			if (data?.snapshot?.artifactId === options.artifactId() && typeof data.anchor === "string"
 				&& Array.isArray(data.snapshot.result?.content)) reads.set(data.anchor, data);

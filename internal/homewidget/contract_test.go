@@ -292,8 +292,13 @@ func TestReadingList(t *testing.T) {
 	if label != "+1 page read" || !strings.HasPrefix(d.Access().Writes[0], label+" · {") {
 		t.Fatalf("review and button must name the same operation: %q, %q", d.Access().Writes, label)
 	}
-	// An earlier schema-1 installation approved this exact sample.
-	if got := d.Scope(); got != "b3df88ee1b612a738ae399e35f41a22084750f1ef58423a1c4b3b73406ff3976" {
+	// An earlier schema-1 installation approved this exact sample, whose data
+	// key then carried the product's old name.
+	approved, err := Parse(bytes.ReplaceAll(read(t, "examples/reading.json"), []byte("jigsmith.reading-list.v1"), []byte("exhibit.reading-list.v1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := approved.Scope(); got != "b3df88ee1b612a738ae399e35f41a22084750f1ef58423a1c4b3b73406ff3976" {
 		t.Fatalf("formatting the control changed an existing grant: %s", got)
 	}
 	ref := p.Layouts["small"][1].Control.ActionRef

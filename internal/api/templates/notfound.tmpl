@@ -1,10 +1,8 @@
 {{/* Not-found page (av-at2v). Data: notFoundPageData (gallery.go).
 
-     The Jigsmith mark is a picture frame on a nail, so a 404 is that frame
-     knocked askew and left rocking (the swing lives in notfound.css; the
-     click/hover replay in notfound.js). The wall label under it and the copy
-     beside it carry the museum conceit; the two buttons and the search box
-     are the app's real controls, not props. */}}
+     The joint has come apart: the hero is the animated mark, whose red piece
+     lifts out of its socket and taps back in. The two buttons and the search
+     box are the app's real controls, not props. */}}
 {{define "notfound"}}<!DOCTYPE html>
 <html lang="{{lang}}" data-gallery-theme="{{.GalleryTheme}}">
 <head>
@@ -23,13 +21,9 @@
 <body>
 {{template "appHeader" .Header}}
 <main class="jigsmith-404">
-  {{/* The hero is the hanging variant of the mark, drawn from the base64 data URI
-       as an image: the header already inlines the flat mark, and the
-       hero is a distinct artwork (nail, wire, shadow) that stays out of the page
-       markup. alt="" because the frame is decorative; the adjacent heading explains the error. */}}
-  <figure class="jigsmith-404__stage">
-    <img class="jigsmith-404__frame" src="{{.LogoImage}}" width="293" height="363" alt="">
-  </figure>
+  {{/* An image, so the artwork's styles and ids stay out of this page. alt=""
+       because it is decorative: the heading beside it explains the error. */}}
+  <img class="jigsmith-404__mark" src="{{.LogoImage}}" width="336" height="336" alt="">
   <div class="jigsmith-404__copy">
     <h2 class="jigsmith-404__headline font-headline">{{msg "templates.notFound.headline"}}</h2>
     {{if .ArtifactPath}}<p>{{msg "templates.notFound.artifactAccount"}} <a href="/settings">{{msg "templates.notFound.checkAccount"}}</a></p>{{end}}
@@ -54,6 +48,5 @@
     </form>
   </div>
 </main>
-<script src="{{asset "gallery/notfound.js"}}"></script>
 </body>
 </html>{{end}}

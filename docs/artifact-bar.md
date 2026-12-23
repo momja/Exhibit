@@ -344,7 +344,7 @@ against the prototype in WebKit; the rest are design requirements.
    the viewport is 320×256 and the full band would take 30% of it: below a
    short-viewport threshold (around 450px tall) start compact. Device
    verification at maximum Dynamic Type belongs to the QA pass in
-   [Exh-bs9j](/home/maxomdal/Jigsmith/.tickets/Exh-bs9j.md).
+   [Exh-bs9j](../.tickets/Exh-bs9j.md).
 5. **Motion (`prefers-reduced-motion`).** Transitions are already near zero.
    The frame resize then becomes a jump on every state change; under reduced
    motion keep the band at its full height and let only the bar shrink, so the

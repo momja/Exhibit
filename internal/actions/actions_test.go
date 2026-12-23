@@ -77,3 +77,14 @@ func TestMalformedCollectionStopsAtFirstRecord(t *testing.T) {
 	small := measure(4)
 	require.Less(t, measure(32768), small+100, "allocations should not scale with the count of unexamined records")
 }
+
+// Artifacts from before the rename declare actions with the old ids (Exh-i55c).
+func TestReadAcceptsTheOldIDs(t *testing.T) {
+	old := strings.NewReplacer("jigsmith-actions", "exhibit-actions", "jigsmith-handlers", "exhibit-handlers").Replace(source)
+	require.True(t, Declared(old))
+	want, err := Read(strings.NewReader(source))
+	require.NoError(t, err)
+	got, err := Read(strings.NewReader(old))
+	require.NoError(t, err)
+	require.Equal(t, want, got)
+}

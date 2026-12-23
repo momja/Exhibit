@@ -295,7 +295,7 @@ func cloneThemeRequest(request *ThemeRequest) *ThemeRequest {
 }
 
 type themeResultDetails struct {
-	Jigsmith string `json:"jigsmith"`
+	toolStatus
 	Status  string `json:"status"`
 	Theme   string `json:"theme"`
 	Expired bool   `json:"expired"`
@@ -306,12 +306,12 @@ type themeResultDetails struct {
 func themeResult(details themeResultDetails) (ThemeRequest, bool) {
 	switch details.Status {
 	case "selected":
-		if details.Jigsmith != "theme_chosen" || !validThemeLook(details.Theme) {
+		if details.value() != "theme_chosen" || !validThemeLook(details.Theme) {
 			return ThemeRequest{}, false
 		}
 		return ThemeRequest{Look: details.Theme}, true
 	case "cancelled":
-		if details.Jigsmith != "theme_chosen" {
+		if details.value() != "theme_chosen" {
 			return ThemeRequest{}, false
 		}
 		return ThemeRequest{Cancelled: true, Expired: details.Expired}, true
