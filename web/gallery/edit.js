@@ -431,7 +431,7 @@ function artifactDirty() {
   // submitted is unsaved — reverting to the old text does not make it
   // saved while the server may hold the edit.
   return artifactChanges(draft, savedArtifact).length > 0 ||
-    artifactWrites.keys().some(key => artifactWrites.isDirty(key, draft[key])) ||
+    ARTIFACT_FIELDS.some(field => artifactWrites.isDirty(field.key, draft[field.key])) ||
     pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck ||
     forgotten.length > 0 || !!widgetPanel?.isDirty() || derivedListsDiffer(draft);
 }
@@ -660,8 +660,8 @@ async function save(origin) {
   if (artifactWrites.hasOutstanding() || pendingSiteCheck) {
     const hadRecords = artifactWrites.hasOutstanding();
     lookAppliedByRecovery = false;
-    const result = await artifactWrites.prepareSave({ force: pendingSiteCheck });
-    if (result.signedOut) {
+    const result = await artifactWrites.read();
+    if (result.reason === 'signed-out') {
       return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
     }
     if (!result.ok && result.reason === 'conflict') {
@@ -669,19 +669,19 @@ async function save(origin) {
     }
     if (!result.ok) {
       if (!hadRecords) return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
-      return failure(unreachableForFields(artifactWrites.keys()), submittedAreas[0] || 'source-panel', undefined, true);
+      return failure(unreachableForFields(result.keys), submittedAreas[0] || 'source-panel', undefined, true);
     }
     reconciled = {
-      data: result.data,
-      warnings: result.data?.network_warnings || [],
+      data: result.raw,
+      warnings: result.raw?.network_warnings || [],
       bodyLanded: result.outcomes.get('body') === 'landed',
-      landedLook: result.landed.get('artifactLook'),
+      landedLook: result.outcomes.get('artifactLook') === 'landed' ? result.values.get('artifactLook') : undefined,
       lookApplied: lookAppliedByRecovery,
     };
-    if (pendingSiteCheck && !reconciled.bodyLanded && Array.isArray(result.data?.network_footprint)) {
+    if (pendingSiteCheck && !reconciled.bodyLanded && Array.isArray(result.raw?.network_footprint)) {
       pendingSiteCheck = false;
-      installSourceFootprint(result.data);
-      pendingSourceWarnings = result.data.network_warnings || pendingSourceWarnings;
+      installSourceFootprint(result.raw);
+      pendingSourceWarnings = result.raw.network_warnings || pendingSourceWarnings;
     }
   }
   const submitted = artifactDraft();
@@ -1082,8 +1082,8 @@ const widgetPanel = (function() {
     // An unsettled earlier write is decided by one bounded read first;
     // a landed one simply confirms, with no second PUT.
     if (widgetWrites.hasOutstanding()) {
-      const result = await widgetWrites.prepareSave();
-      if (result.signedOut) return refused(msg('editorSession.signedOut'), true);
+      const result = await widgetWrites.read();
+      if (result.reason === 'signed-out') return refused(msg('editorSession.signedOut'), true);
       if (!result.ok && result.reason === 'conflict') return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
       if (!result.ok) return refused(msg('editorSession.unreachable'));
       if (src.value === savedWidget) {
@@ -1300,8 +1300,8 @@ const widgetPanel = (function() {
 function artifactDirtyAreas() {
   const draft = artifactDraft();
   const areas = new Set(artifactChanges(draft, savedArtifact).map(c => c.field.area));
-  for (const key of artifactWrites.keys()) {
-    if (artifactWrites.isDirty(key, draft[key])) areas.add(artifactFieldByKey[key].area);
+  for (const field of ARTIFACT_FIELDS) {
+    if (artifactWrites.isDirty(field.key, draft[field.key])) areas.add(field.area);
   }
   if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck) areas.add('source-panel');
   if (draft.forgotten.length > 0 || derivedListsDiffer(draft)) areas.add('security-panel');

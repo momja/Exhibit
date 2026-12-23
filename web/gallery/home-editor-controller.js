@@ -484,17 +484,17 @@ export default class extends Controller {
   async recoverFromConflict() {
     if (this.recoveryWrites.hasOutstanding()) {
       this.landedSave = false;
-      const result = await this.recoveryWrites.prepareSave();
+      const result = await this.recoveryWrites.read();
       if (result.ok) {
         if (result.outcomes.get('body') === 'landed' && this.landedSave) return true;
-        if (this.base && revisionsDiffer(this.base, result.data)) {
-          this.compareNewer(result.data);
+        if (this.base && revisionsDiffer(this.base, result.raw)) {
+          this.compareNewer(result.raw);
           return true;
         }
         return false;
       }
       if (result.reason === 'conflict') {
-        this.compareNewer(result.data);
+        this.compareNewer(result.raw);
         return true;
       }
       return false;
@@ -533,13 +533,13 @@ export default class extends Controller {
     let current;
     if (this.recoveryWrites.hasOutstanding()) {
       this.landedSave = false;
-      const result = await this.recoveryWrites.prepareSave();
+      const result = await this.recoveryWrites.read();
       if (!result.ok) {
-        if (result.reason === 'conflict') this.compareNewer(result.data);
+        if (result.reason === 'conflict') this.compareNewer(result.raw);
         else if (!this.lifetime.signal.aborted) failedRead();
         return;
       }
-      current = result.data;
+      current = result.raw;
       if (result.outcomes.get('body') === 'landed' && this.landedSave) return;
     } else {
       try {
@@ -585,14 +585,14 @@ export default class extends Controller {
     try {
       if (this.recoveryWrites.hasOutstanding()) {
         this.landedSave = false;
-        const result = await this.recoveryWrites.prepareSave();
+        const result = await this.recoveryWrites.read();
         if (!result.ok) {
-          if (result.reason === 'conflict' && this.dirty()) return this.compareNewer(result.data);
-          throw new Error(result.signedOut ? msg('editorSession.signedOut') : msg('home.editor.requestFailed'));
+          if (result.reason === 'conflict' && this.dirty()) return this.compareNewer(result.raw);
+          throw new Error(result.reason === 'signed-out' ? msg('editorSession.signedOut') : msg('home.editor.requestFailed'));
         }
         // A landed read already adopted its representation (keeping
         // any newer typing as the draft); anything else adopts here.
-        if (result.outcomes.get('body') !== 'landed' || !this.landedSave) this.adopt(result.data, this.dirty());
+        if (result.outcomes.get('body') !== 'landed' || !this.landedSave) this.adopt(result.raw, this.dirty());
       }
       else {
         const current = await this.request(this.url);
@@ -737,8 +737,8 @@ export default class extends Controller {
     await this.run(async () => {
       this.element.inert = true;
       try {
-        const result = await this.recoveryWrites.prepareDiscard();
-        if (!result.ok) {
+        const result = await this.recoveryWrites.read();
+        if (!result.raw) {
           // Beside the visible button: in choices mode that is the
           // Discard button itself; in the editor the save line shows.
           const text = msg('home.editor.discardCheckFailed');
@@ -753,9 +753,11 @@ export default class extends Controller {
           this.focusCompanion = besideChoices ? this.discardStatusTarget : null;
           return;
         }
+        // Discard decides nothing: the server wins, records gone.
+        this.recoveryWrites.reset();
         this.confirmTarget.checked = false;
         this.layoutRepick = false;
-        this.adopt(result.data);
+        this.adopt(result.raw);
         this.setSaveStatus('');
         clearSaveIssue('home-screen');
         this.update();
@@ -820,14 +822,14 @@ export default class extends Controller {
     this.landedSave = false;
     const saved = await this.run(async () => {
       if (this.recoveryWrites.hasOutstanding()) {
-        const result = await this.recoveryWrites.prepareSave();
+        const result = await this.recoveryWrites.read();
         if (!result.ok) {
-          if (result.signedOut) {
+          if (result.reason === 'signed-out') {
             settledOutcome = refused(msg('editorSession.signedOut'), this.saveTarget, true);
           } else if (result.reason === 'conflict') {
             // A real conflict compares — never a false "changed
             // elsewhere" over the owner's own submitted text.
-            this.compareNewer(result.data);
+            this.compareNewer(result.raw);
             this.suppressNextOpen = true;
             settledOutcome = { message: msg('home.editor.changedSinceStarted'), standalone: true, focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
           } else {

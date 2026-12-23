@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWriteRecovery, differsFromAny, isUnsettledStatus, reconcileUnknown } from './unknown-outcome.js';
+import { createWriteRecovery, isUnsettledStatus, reconcileUnknown } from './unknown-outcome.js';
 
 test('a read matching the submitted value means the lost write landed', () => {
   assert.equal(reconcileUnknown({ base: 'off', submitted: 'on', server: 'on' }), 'landed');
@@ -14,19 +14,11 @@ test('a read matching neither is a real conflict', () => {
   assert.equal(reconcileUnknown({ base: 'off', submitted: 'on', server: 'other' }), 'conflict');
 });
 
-test('on screen is unsaved while it differs from base or from submitted', () => {
-  // The lost-approval untick: back at base, but not at what was submitted.
-  assert.equal(differsFromAny('off', ['off', 'on']), true);
-  assert.equal(differsFromAny('on', ['off', 'on']), true);
-  assert.equal(differsFromAny('on', ['on', 'on']), false);
-});
-
 test('the caller equality decides, so objects reconcile by value', () => {
   const same = (a, b) => a.modify === b.modify && a.grants.join() === b.grants.join();
   const base = { modify: false, grants: [] };
   const submitted = { modify: true, grants: [] };
   assert.equal(reconcileUnknown({ base, submitted, server: { modify: true, grants: [] } }, same), 'landed');
-  assert.equal(differsFromAny({ modify: false, grants: [] }, [base, submitted], same), true);
 });
 
 test('unsettled statuses are 409 and 5xx only', () => {
@@ -65,7 +57,7 @@ test('a recorded write is dirty until a read decides it, even reverted to base',
   assert.equal(writes.isDirty('body', 'B'), false, 'base and submitted agree: nothing owed');
 });
 
-test('prepareSave adopts a landed write with the server representation and clears it', async () => {
+test('read adopts a landed write with the server representation and clears it', async () => {
   const adopted = [];
   const w = createWriteRecovery({
     read: async () => 'B',
@@ -74,7 +66,7 @@ test('prepareSave adopts a landed write with the server representation and clear
     equals: (key, a, b) => String(a).trim() === String(b).trim(),
   });
   w.record('body', 'A', ' B ');
-  const result = await w.prepareSave();
+  const result = await w.read();
   assert.equal(result.ok, true);
   assert.equal(result.outcomes.get('body'), 'landed');
   assert.deepEqual(adopted, [{ key: 'body', value: 'B', outcome: 'landed' }]);
@@ -82,10 +74,10 @@ test('prepareSave adopts a landed write with the server representation and clear
   assert.equal(w.isDirty('body', ' B '), false);
 });
 
-test('prepareSave clears a not-landed write and reports the base standing', async () => {
+test('read clears a not-landed write and reports the base standing', async () => {
   const { writes, adopted } = harness('A');
   writes.record('body', 'A', 'B');
-  const result = await writes.prepareSave();
+  const result = await writes.read();
   assert.equal(result.ok, true);
   assert.equal(result.outcomes.get('body'), 'not-landed');
   assert.deepEqual(adopted, [{ key: 'body', value: 'A', outcome: 'not-landed' }]);
@@ -101,17 +93,17 @@ test('a conflict keeps the record and adopts nothing, so the next save refuses a
     adopt: (...args) => adopted.push(args),
   });
   writes.record('body', 'A', 'B');
-  const first = await writes.prepareSave();
+  const first = await writes.read();
   assert.equal(first.ok, false);
   assert.equal(first.reason, 'conflict');
   assert.equal(first.conflictKey, 'body');
-  assert.equal(first.data, 'C', 'the deciding read is handed back for comparison');
+  assert.equal(first.raw, 'C', 'the deciding read is handed back for comparison');
   assert.deepEqual(adopted, [], 'a conflict installs nothing');
   assert.equal(writes.hasOutstanding(), true, 'the record survives for the next save');
-  const second = await writes.prepareSave();
+  const second = await writes.read();
   assert.equal(second.reason, 'conflict', 'checked again, refused again');
   server = 'B';
-  const third = await writes.prepareSave();
+  const third = await writes.read();
   assert.equal(third.ok, true, 'once the server holds the submitted value it lands');
 });
 
@@ -123,7 +115,7 @@ test('a failed or unreadable read keeps the record and writes nothing', async ()
       adopt: () => { throw new Error('must not adopt'); },
     });
     writes.record('body', 'A', 'B');
-    const result = await writes.prepareSave();
+    const result = await writes.read();
     assert.equal(result.ok, false);
     assert.equal(result.reason, 'read-failed');
     assert.equal(writes.hasOutstanding(), true);
@@ -133,7 +125,7 @@ test('a failed or unreadable read keeps the record and writes nothing', async ()
     decode: raw => ({ values: { body: raw } }),
   });
   writes.record('body', 'A', 'B');
-  assert.equal((await writes.prepareSave()).reason, 'read-failed');
+  assert.equal((await writes.read()).reason, 'read-failed');
   assert.equal(writes.hasOutstanding(), true);
 });
 
@@ -143,9 +135,9 @@ test('a 401 from the deciding read is reported as signed out, record kept', asyn
     decode: raw => ({ values: { body: raw } }),
   });
   writes.record('body', 'A', 'B');
-  const result = await writes.prepareSave();
+  const result = await writes.read();
   assert.equal(result.ok, false);
-  assert.equal(result.signedOut, true);
+  assert.equal(result.reason, 'signed-out');
   assert.equal(writes.hasOutstanding(), true);
 });
 
@@ -159,7 +151,7 @@ test('the deciding read is bounded: expiry aborts it and keeps the record', asyn
     decode: raw => ({ values: { body: raw } }),
   });
   writes.record('body', 'A', 'B');
-  const result = await writes.prepareSave();
+  const result = await writes.read();
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'read-failed');
   assert.equal(aborted, true, 'the abort really reached the fetch');
@@ -173,7 +165,7 @@ test('a read that ignores the abort still cannot hold the save past the bound', 
     decode: raw => ({ values: { body: raw } }),
   });
   writes.record('body', 'A', 'B');
-  const result = await writes.prepareSave();
+  const result = await writes.read();
   assert.equal(result.reason, 'read-failed');
   assert.equal(writes.hasOutstanding(), true);
 });
@@ -186,8 +178,8 @@ test('concurrent prepares share one read', async () => {
     decode: raw => ({ values: { body: raw } }),
   });
   writes.record('body', 'A', 'B');
-  const first = writes.prepareSave();
-  const second = writes.prepareSave();
+  const first = writes.read();
+  const second = writes.read();
   await new Promise(resolve => setImmediate(resolve));
   release();
   const [a, b] = await Promise.all([first, second]);
@@ -196,17 +188,16 @@ test('concurrent prepares share one read', async () => {
   assert.equal(a.ok, true);
 });
 
-test('prepareSave with nothing outstanding reads nothing unless forced', async () => {
+test('read with nothing outstanding still reads once and decides nothing', async () => {
   const { writes, reads } = harness('A');
-  assert.equal((await writes.prepareSave()).ok, true);
-  assert.equal(reads(), 0);
-  const forced = await writes.prepareSave({ force: true });
-  assert.equal(forced.ok, true);
-  assert.equal(forced.settled, 0);
+  const result = await writes.read();
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.keys, []);
+  assert.equal(result.outcomes.size, 0);
   assert.equal(reads(), 1);
 });
 
-test('prepareDiscard reads once, hands back the server answer, and clears every record', async () => {
+test('a conflict read hands back the server answer and keeps the record for reset', async () => {
   const adopted = [];
   const writes = createWriteRecovery({
     read: async () => 'C',
@@ -214,30 +205,52 @@ test('prepareDiscard reads once, hands back the server answer, and clears every 
     adopt: (...args) => adopted.push(args),
   });
   writes.record('body', 'A', 'B');
-  const result = await writes.prepareDiscard();
-  assert.equal(result.ok, true, 'a conflict is not a failure for discard: the server wins');
-  assert.equal(result.data, 'C');
-  assert.deepEqual(adopted, [], 'discard adopts through the caller rebuilding from the answer');
-  assert.equal(writes.hasOutstanding(), false);
+  const result = await writes.read();
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'conflict');
+  assert.equal(result.raw, 'C', 'discard rebuilds from this answer');
+  assert.deepEqual(adopted, [], 'a conflict adopts nothing');
+  assert.equal(writes.hasOutstanding(), true);
+  writes.reset();
+  assert.equal(writes.hasOutstanding(), false, 'discard decides nothing: the caller resets');
 });
 
-test('prepareDiscard keeps the records when its read fails', async () => {
+test('a failed read keeps the records', async () => {
   const writes = createWriteRecovery({
     read: async () => { throw new TypeError('Failed to fetch'); },
     decode: raw => ({ values: { body: raw } }),
   });
   writes.record('body', 'A', 'B');
-  const result = await writes.prepareDiscard();
+  const result = await writes.read();
   assert.equal(result.ok, false);
+  assert.equal(result.raw, null);
   assert.equal(writes.hasOutstanding(), true, 'the draft is still owed a decision');
+});
+
+test('records made while a read is in flight survive it', async () => {
+  let release;
+  const writes = createWriteRecovery({
+    read: () => new Promise(resolve => { release = () => resolve('B'); }),
+    decode: raw => ({ values: { body: raw } }),
+  });
+  writes.record('body', 'A', 'B');
+  const pending = writes.read();
+  await new Promise(resolve => setImmediate(resolve));
+  writes.record('other', 'x', 'y');
+  writes.record('body', 'B', 'C');
+  release();
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.equal(writes.isDirty('other', 'x'), true, 'a key recorded during the read is not decided by it');
+  assert.equal(writes.isDirty('body', 'B'), true, 'a re-recorded key keeps its new record');
 });
 
 test('recording a fresh write after a settlement replaces base and submitted', async () => {
   const { writes } = harness('A');
   writes.record('body', 'A', 'B');
-  await writes.prepareSave();
+  await writes.read();
   writes.record('body', 'A', 'C');
-  assert.deepEqual(writes.keys(), ['body']);
+  assert.equal(writes.hasOutstanding(), true);
   assert.equal(writes.isDirty('body', 'A'), true);
   writes.record('body', 'A', 'B');
   writes.reset();

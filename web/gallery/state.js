@@ -257,10 +257,10 @@ import { createWriteRecovery } from './unknown-outcome.js';
   // write is ever resent: its receipt cannot say what the server
   // holds now.
   async function reconcileUnknownWrites() {
-    if (!writes.hasOutstanding()) return 0;
-    const result = await writes.prepareSave();
-    if (result.ok) return result.settled;
-    if (result.signedOut) throw signedOutError();
+    if (!writes.hasOutstanding()) return false;
+    const result = await writes.read();
+    if (result.ok) return true;
+    if (result.reason === 'signed-out') throw signedOutError();
     if (result.reason === 'conflict') throw conflictError();
     throw unreachableData();
   }
@@ -1165,15 +1165,18 @@ import { createWriteRecovery } from './unknown-outcome.js';
     panel.inert = true;
     let result;
     try {
-      result = await writes.prepareDiscard();
+      result = await writes.read();
     } finally {
       panel.inert = false;
     }
-    if (!result.ok) {
+    if (!result.raw) {
       setStatus(msg('state.discardCheckFailed'));
       return;
     }
-    entries = Object.keys(result.data).sort().map(key => parseEntry(key, result.data[key]));
+    // Discard decides nothing: whatever the read found (conflict
+    // included), the server wins and the records are gone.
+    writes.reset();
+    entries = Object.keys(result.raw).sort().map(key => parseEntry(key, result.raw[key]));
     loaded = true;
     cancelEditsNow();
   }
