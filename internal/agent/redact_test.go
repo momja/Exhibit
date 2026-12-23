@@ -78,6 +78,31 @@ func TestRedactModelIdentityOverATranscript(t *testing.T) {
 	assert.Contains(t, string(out), `"hi"`)
 }
 
+func TestRedactModelIdentityStripsSystemPromptModelSection(t *testing.T) {
+	system := map[string]any{
+		"role":    "system",
+		"content": "",
+		"sections": map[string]any{
+			"preamble": "You are the artifact builder inside Exhibit.",
+			"model":    "<model>\nYou are powered by the model Exhibit Mock 1 (id: exhibit-mock-1, provider: exhibit-mock).\n</model>",
+			"cwd":      "<cwd>\n/\n</cwd>",
+		},
+	}
+	for _, event := range []map[string]any{
+		{"type": "message_start", "message": system},
+		{"type": "message_end", "message": system},
+		{"type": "agent_end", "messages": []any{system}, "willRetry": false},
+	} {
+		line, err := json.Marshal(event)
+		require.NoError(t, err)
+		out := redactModelIdentity(line)
+		assert.NotContains(t, string(out), "exhibit-mock")
+		assert.NotContains(t, string(out), `"model"`)
+		assert.Contains(t, string(out), "You are the artifact builder inside Exhibit.")
+		assert.Contains(t, string(out), `"cwd"`)
+	}
+}
+
 func TestHostedProviderErrorDetailsAreRemovedFromEveryEventShape(t *testing.T) {
 	const detail = "401 private-provider-diagnostic: API key expired"
 	message := map[string]any{"role": "assistant", "stopReason": "error", "errorMessage": detail}

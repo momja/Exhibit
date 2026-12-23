@@ -48,6 +48,11 @@ var platformAgentFailureMessage = messages.Text(messages.EnglishUS, "server.agen
 // happens to have a "model" field is left intact, because it is the artifact's
 // data and not a fact about this instance.
 //
+// Pi 1.10's structured system message also names the model in a system-prompt
+// section (`sections.model`). That section is removed from system message
+// envelopes so hosted event streams keep the rest of the prompt without
+// exposing the provider or model.
+//
 // A document that does not parse comes back unchanged: callers only reach this
 // with JSON they have already decoded once, so an unparseable one here would be
 // a bug rather than untrusted input, and mangling the stream is the worse
@@ -95,6 +100,14 @@ func stripModelIdentity(v any) bool {
 				if _, ok := t[f]; ok {
 					delete(t, f)
 					changed = true
+				}
+			}
+			if t["role"] == "system" {
+				if sections, ok := t["sections"].(map[string]any); ok {
+					if _, ok := sections["model"]; ok {
+						delete(sections, "model")
+						changed = true
+					}
 				}
 			}
 			if t["role"] == "assistant" && t["stopReason"] == "error" {
