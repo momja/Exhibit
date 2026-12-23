@@ -244,8 +244,15 @@ func TestThemeUpdateLostAnswerBrowser(t *testing.T) {
 	id := createArtifact(t, h.router, map[string]any{"title": "Notes", "body": "<main>Notes</main>"})
 	b := newModalBrowser(t, 390)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#presentation-panel"))
+	// A start that fails outright says so, and can be tried again.
+	b.eval(`window.request = window.fetch;
+		window.fetch = (...call) => String(call[0]?.url ?? call[0]).endsWith('/themes/update') ?
+			Promise.resolve(new Response('bad gateway', { status: 502 })) : request(...call)`)
+	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
+	b.wait(`document.querySelector('[data-theme-update-target=status]').textContent.includes('could not start') &&
+		!document.querySelector('[data-theme-update-target=button]').disabled`)
+
 	b.eval(`{
-		const request = window.fetch;
 		window.fetch = async (...call) => {
 			const response = await request(...call);
 			if (!String(call[0]?.url ?? call[0]).endsWith('/themes/update')) return response;
@@ -256,8 +263,11 @@ func TestThemeUpdateLostAnswerBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("[data-theme-update-target=button]")))
 	b.wait(`window.accepted && document.querySelector('[data-theme-update-target=button]').disabled &&
 		document.querySelector('#theme-agent-hint').innerText.includes('You can leave')`)
+	// Without a key there is nothing to try again with once the run ends.
+	require.Less(t, doJSON(t, h.router, "DELETE", "/api/agent/key", nil).Code, 300)
 	finish()
 	b.wait(`document.querySelector('[data-theme-update-target=status]').textContent.includes('did not add theme support')`)
+	b.check(`document.querySelector('[data-theme-update-target=button]').disabled`)
 }
 
 // A connection that keeps dropping, or a server that cannot be reached, must

@@ -82,10 +82,14 @@ func (ro *Router) startArtifactAgent(w http.ResponseWriter, r *http.Request, act
 		writeAgentCreateError(w, r, "create artifact agent session", err)
 		return
 	}
-	// The session is already visible to other pages as a background job, so a
-	// page that leaves during startup must not cancel it. Prompt has its own
-	// time limit.
-	if err := s.Prompt(context.WithoutCancel(r.Context()), prompt, nil, nil, ""); err != nil {
+	promptCtx := r.Context()
+	if action == updateThemesAction {
+		// Other pages can already see this job and say that leaving is safe, so
+		// the page that started it must not cancel it by leaving. Prompt has
+		// its own time limit.
+		promptCtx = context.WithoutCancel(promptCtx)
+	}
+	if err := s.Prompt(promptCtx, prompt, nil, nil, ""); err != nil {
 		// The session is useless without its prompt; don't leave the
 		// subprocess running until the idle reaper notices.
 		ro.cfg.Agent.Close(s.OwnerID, s.ID)

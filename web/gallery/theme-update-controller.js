@@ -65,12 +65,12 @@ export default class extends Controller {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
       if (run !== this.run) return;
-      if (!response.ok) throw new Error(result.error || response.statusText);
-      this.watch(artifactJobURLs(result), result.sse_ticket);
-    } catch (error) {
       // Another tab's job, or this one's if only the answer was lost, may be
       // running. Report the error once the server says none is.
-      if (run === this.run) this.awaitResult(error.message);
+      if (!response.ok) this.awaitResult(result.error || msg('agentJob.startFailed'));
+      else this.watch(artifactJobURLs(result), result.sse_ticket);
+    } catch {
+      if (run === this.run) this.awaitResult(msg('agentJob.startFailed'));
     }
   }
 
@@ -222,6 +222,6 @@ export default class extends Controller {
 
   finish(message) {
     this.stopWatching(message);
-    if (this.hasButtonTarget) this.buttonTarget.disabled = false;
+    if (this.hasActionTarget) this.buttonTarget.disabled = !('available' in this.actionTarget.dataset);
   }
 }
