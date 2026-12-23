@@ -1,4 +1,6 @@
 import { modalFor } from './modal.js';
+
+// Compare privacy changes and preview errors on the same monotonic clock.
 import { diagnosticsTime } from './modify-diagnostics.js';
 
 /* Private mode in Modify (Exh-uf6a).

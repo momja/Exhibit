@@ -97,9 +97,9 @@ if (saved) {
 	require.NotContains(t, strings.Join(tools, ""), privateSecret)
 
 	toggle()
-	b.wait(`!!document.querySelector('#modify-private-dialog[open]')`)
+	b.wait(`document.querySelector('#modify-mode dialog:modal')?.textContent.includes('check preview errors')`)
 	review.capture("diagnostics-explained", 1200)
-	b.run(chromedp.Click(chromedp.CSS("#modify-private-dialog [data-modal-dismiss]")))
+	b.run(chromedp.Click(chromedp.CSS("#modify-mode dialog:modal [data-modal-dismiss]")))
 	b.wait(`!!document.querySelector('#modify-private-toggle[aria-pressed="true"][aria-busy="false"]')`)
 	b.eval(`window.recalculated = false;
 		window.addEventListener('message', e => { if (e.data === 'recalculated') window.recalculated = true; });
