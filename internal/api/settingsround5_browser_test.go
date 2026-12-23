@@ -207,7 +207,7 @@ func TestVersionRestoreLocksPageBrowser(t *testing.T) {
 	// in its correct state (unfrozen, restore available again, the
 	// running header notice gone, Save still off because nothing is dirty).
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
-	page.wait(`document.getElementById('versions-status').textContent.includes('restore refused by server')`)
+	page.wait(`document.querySelector('.versions-restore-failure')?.textContent.includes('restore refused by server')`)
 	page.wait(`!document.querySelector('main').inert && !document.getElementById('title').disabled &&
 		!document.querySelector('[data-action="restore"]').disabled &&
 		document.getElementById('save-button').disabled === true &&
@@ -321,7 +321,7 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 	// value was never replaced by the draft.
 	page.wait(`(() => { const c = document.getElementById('state-cancel'); return c && !c.hidden && c.getClientRects().length > 0; })()`)
 	require.Contains(t, page.text("#state-status"), "Saved data is now protected. Copy your edits, then discard them.")
-	require.Contains(t, page.text("[data-unsaved-changes-target=\"saveMessageText\"]"), "Saved data is now protected. Copy your edits, then discard them.")
+	require.NotContains(t, page.text("[data-unsaved-changes-target=\"saveMessageText\"]"), "Saved data is now protected. Copy your edits, then discard them.", "the protection message appears once: beside the rows while this section shows")
 	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id2)
 	require.NoError(t, err)
 	require.Equal(t, `"server value"`, state["demo"])

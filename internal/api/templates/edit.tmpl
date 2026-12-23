@@ -438,7 +438,7 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
            aria-describedby="artifact-theme-hint" data-library-look="{{.LibraryLook}}" data-look="{{.Look}}">
         <label class="appearance-choice library-choice">
           <input type="radio" name="artifact-look" value="" aria-label="{{msg "templates.edit.useLibraryTheme"}}" aria-describedby="library-theme-name"{{if not .Look}} checked{{end}}>
-          <span class="theme-preview" data-gallery-theme="{{.LibraryLook}}">
+          <span class="theme-preview">
             <span class="library-choice-label"><i class="ph ph-books" aria-hidden="true"></i> {{msg "templates.edit.library"}}</span>
             <strong id="library-theme-name">{{themeName .LibraryLook}}</strong>
           </span>

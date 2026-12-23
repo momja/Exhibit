@@ -311,7 +311,7 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
 		page.wait(`window.__gated === true`)
 		page.eval(`window.__releaseGate()`)
-		page.wait(`document.querySelector('#versions-status').textContent.includes("Couldn't reach Exhibit to restore this version. Try again.")`)
+		page.wait(`document.querySelector('.versions-restore-failure')?.textContent.includes("Couldn't reach Exhibit to restore this version. Try again.")`)
 		require.Contains(t, titleValue(page), "Restore held Draft")
 		require.Equal(t, "versions-panel", currentSection(page))
 		require.Equal(t, "restore", activeID(page), "focus recovered to the Restore button that started it")
@@ -549,8 +549,9 @@ func TestRestoreFailureOutranksOlderSaveIssueBrowser(t *testing.T) {
 	require.Contains(t, page.text("#versions-status"), "Couldn't reach Exhibit to restore this version. Try again.", "Versions keeps its own status too")
 }
 
-// Rule 4: protection arriving over a failed saved-data write is one
-// message everywhere at once.
+// Rule 4: protection arriving over a failed saved-data write
+// replaces the conflict as the one report (in the header under a
+// shared Save, not repeated beside the rows).
 func TestProtectionArrivalReplacesSaveFailureBrowser(t *testing.T) {
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
@@ -566,7 +567,7 @@ func TestProtectionArrivalReplacesSaveFailureBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
 	const want = "Saved data is now protected. Copy your edits, then discard them."
 	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent === ` + jsQuote(want))
-	require.Equal(t, want, page.text("#state-status"))
+	require.Equal(t, "", page.text("#state-status"), "the protection message appears once, in the header under a shared Save")
 	require.NotContains(t, page.text(`[data-unsaved-changes-target="saveMessageText"]`), "Changed elsewhere")
 	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
 	require.NoError(t, err)

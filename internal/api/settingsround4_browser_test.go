@@ -80,10 +80,10 @@ func TestHeaderSaveStopsAtFirstFailureBrowser(t *testing.T) {
 	require.Equal(t, 200, bumped.Code, bumped.Body.String())
 
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't save")`)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("changed elsewhere")`)
 	report := page.text(`[data-unsaved-changes-target="saveMessageText"]`)
-	require.Contains(t, report, "Couldn't save Artifact source:")
-	require.Contains(t, report, "Source changed elsewhere.")
+	require.Equal(t, "The source changed elsewhere. Copy your edits, then reload.", report,
+		"a conflict stands alone without the \"Couldn't save <section>:\" wrapper")
 	// The one report: no footer copy remains in the document at all.
 	_, err := chromedp.Run(tab, chromedp.Evaluate[bool](`!document.getElementById('status')`))
 	require.NoError(t, err)

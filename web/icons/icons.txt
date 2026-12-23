@@ -38,6 +38,7 @@ ph-upload-simple
 ph-eye
 ph-eye-slash
 ph-floppy-disk
+ph-frame-corners
 ph-gear
 ph-globe
 ph-globe-hemisphere-west

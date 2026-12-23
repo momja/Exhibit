@@ -122,8 +122,12 @@ func TestActionsRefreshFailureKeepsLastKnownPolicyBrowser(t *testing.T) {
 					"pause":   "Actions paused. Select Retry to update this section.",
 					"title":   "Couldn't refresh Actions. Your access choices are still here.",
 				}[mode]
+				// The refresh failure is reported once: beside Retry
+				// under Actions' own button, in the header under the
+				// shared Save (the title mode).
 				page.wait(`window.__refreshSeen >= 1 && !document.querySelector('main').inert &&
-					document.querySelector('[data-action-settings-target="status"]')?.textContent.includes(` + jsQuote(want) + `)`)
+					(document.querySelector('[data-action-settings-target="status"]')?.textContent.includes(` + jsQuote(want) + `) ||
+					 document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes(` + jsQuote(want) + `))`)
 				wantChecked := mode != "pause" // pause unticks Modify before submitting
 				require.Equal(t, wantChecked, page.evalBool(`document.querySelector('#actions-panel input[name="modify"]').checked`), "the submitted choice is still here")
 				require.True(t, page.evalBool(`!!document.querySelector('[data-action-settings-target="summary"]') && !document.querySelector('[data-settings-row="actions-panel"]').hidden`), "the Actions row did not disappear")
