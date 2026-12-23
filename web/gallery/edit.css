@@ -403,8 +403,12 @@ input.state-input{max-width:340px}
 
 /* The header's save-attention message floats below the bar and would
  * cover the section heading at the top of the page: make room for it in
- * the page flow while it is showing. */
-body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-top) + var(--save-message-height,0px))}
+ * the page flow while it is showing. Wide, the message is a panel beside
+ * the content and the heading sits clear of it, so no room is made and
+ * no empty band is left above the page. */
+@media(max-width:859px){
+  body:has(.editor-save-message:not([hidden])) main{padding-top:calc(var(--page-top) + var(--save-message-height,0px))}
+}
 
 .state-transfers .form-help{margin-top:var(--space-3)}
 

@@ -19,7 +19,9 @@ exportButton?.addEventListener('click', async () => {
     status.textContent = '';
   } catch (error) {
     failed = true;
-    status.textContent = msg('assetsExport.failed', { error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message });
+    status.textContent = error instanceof TypeError
+      ? msg('assetsExport.unreachable')
+      : msg('assetsExport.failed', { error: error.message });
     status.classList.add('error');
   } finally {
     exportButton.disabled = false;

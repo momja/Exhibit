@@ -1,11 +1,11 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { modalFor } from './modal.js';
-import { hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus, focusEditorIssue } from './editor-session.js';
+import { hasEditorChanges, saveEditorChanges, discardEditorChanges, waitForEditorSave, editorSaveStatus, focusEditorIssue, showEditorIssue } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 export default class UnsavedChangesController extends Controller {
-  static targets = ['dialog', 'status', 'saveButton', 'saveMessage', 'saveMessageText', 'leaveStatus'];
+  static targets = ['dialog', 'status', 'saveButton', 'saveMessage', 'saveMessageText', 'showIssue', 'leaveStatus'];
 
   connect() {
     this.modal = modalFor(this.dialogTarget);
@@ -39,7 +39,7 @@ export default class UnsavedChangesController extends Controller {
 
   refresh() {
     const dirty = hasEditorChanges();
-    const { saving, issue, shown, frozen, locked } = editorSaveStatus();
+    const { saving, issue, shown, frozen, locked, showIssue } = editorSaveStatus();
     this.statusTarget.dataset.state = saving ? 'saving' : dirty ? (issue ? 'attention' : 'dirty') : 'saved';
     this.statusTarget.textContent = saving ? msg('unsaved.saving') : dirty ? (issue ? msg('unsaved.review') : msg('unsaved.unsaved')) : msg('unsaved.saved');
     const button = this.saveButtonTarget;
@@ -53,11 +53,18 @@ export default class UnsavedChangesController extends Controller {
     // clean page: dropping the choices is exactly what made it clean.
     this.saveMessageTextTarget.textContent = !saving && shown ? shown : '';
     this.saveMessageTarget.hidden = saving || !shown;
+    // A report kept while its owner worked elsewhere waits behind Show:
+    // opening its section is that press's own doing, not the save's.
+    if (this.hasShowIssueTarget) this.showIssueTarget.hidden = saving || !showIssue;
     // A freeze's running message is progress, not a warning: the busy
     // timer replaces the warning triangle while it speaks.
     const icon = this.saveMessageTarget.querySelector('i');
     if (icon) { icon.classList.toggle('ph-warning', !frozen); icon.classList.toggle('ph-timer', !!frozen); }
     this.measureSaveMessage();
+  }
+
+  showIssue() {
+    showEditorIssue();
   }
 
   async save() {

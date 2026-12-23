@@ -32,7 +32,7 @@ import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { registerEditorSection, editorChanged, saveEditorChanges, clearSaveIssue, lockEditorSave } from './editor-session.js';
-import { focusAndReveal, recoverFocus } from './focus-reveal.js';
+import { recoverFocus } from './focus-reveal.js';
 import { modalFor } from './modal.js';
 
 // --- CodeMirror islands ----------------------------------------------------
@@ -296,7 +296,7 @@ originLists.addEventListener('click', function(e) {
   // heading) instead of dropping it on <body>.
   if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove' || btn.dataset.action === 'forget') {
     const peers = [...document.querySelectorAll(`[data-action="${btn.dataset.action}"]`)];
-    pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action };
+    pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action, starter: btn };
   }
   switch (btn.dataset.action) {
     case 'remove': allowlist = allowlist.filter(o => o !== origin); break;
@@ -316,16 +316,21 @@ document.addEventListener('htmx:after:swap', function(e) {
   const next = peers[pendingOriginFocus.index] || peers[pendingOriginFocus.index - 1];
   const kind = pendingOriginFocus.kind;
   const origin = pendingOriginFocus.origin;
+  const starter = pendingOriginFocus.starter;
   pendingOriginFocus = null;
+  const heading = document.getElementById('security-panel-title');
+  let target = heading;
   if (kind === 'forget') {
     // Ask again moves the site back to awaiting: focus the Allow
     // button now carrying this origin, or the section heading.
     const row = [...document.querySelectorAll('.allowlist-row')].find(candidate => candidate.dataset.origin === origin);
-    focusAndReveal(row?.querySelector('[data-action="allow"]') || document.getElementById('security-panel-title'));
+    target = row?.querySelector('[data-action="allow"]') || heading;
   }
-  else if (next) focusAndReveal(next);
-  else if (kind === 'remove') focusAndReveal(document.getElementById('al-add-input'));
-  else focusAndReveal(document.getElementById('security-panel-title'));
+  else if (next) target = next;
+  else if (kind === 'remove') target = document.getElementById('al-add-input');
+  // The swap landed after an await: focus returns only for the button
+  // that started this, never from typing elsewhere meanwhile.
+  recoverFocus(target, heading, starter);
 });
 
 document.getElementById('al-add-btn').addEventListener('click', function() {
@@ -448,7 +453,12 @@ function failure(message, area, focus, standalone = false) {
   return { message, standalone, area, focus: focus || (() => document.getElementById(area + '-title') || document.getElementById('title')) };
 }
 
-async function save() {
+// The press that started the current shared save: a network review that
+// arrives by swap may only take focus back for it.
+let saveStarter = null;
+
+async function save(origin) {
+  saveStarter = origin?.starter || null;
   const submitted = artifactDraft();
   const submittedPrivacyEdits = agentStatePrivateEdits;
   const title = document.getElementById('title').value.trim();
@@ -633,12 +643,17 @@ function showApproval() {
 }
 
 // The review arrives by htmx swap ahead of the code editor: reveal its
-// heading and put focus there, so the decision is the first thing seen.
+// heading and put focus there, so the decision is the first thing seen —
+// but only out of the save that started it. A person who has moved to
+// another control meanwhile keeps it (and their section): the pending
+// report's Show button in the header is their route to the review.
 document.getElementById('scan-result')?.addEventListener('htmx:after:swap', function() {
-  focusAndReveal(this.querySelector('[data-network-review-heading]'));
+  if (document.querySelector?.('dialog[open]')) return;
+  recoverFocus(this.querySelector('[data-network-review-heading]'), null, saveStarter);
 });
 
 async function approveOrigins() {
+  const starter = document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
   // The one live result for this operation sits beside its buttons.
   // A lost connection must say the outcome is unconfirmed here — the
@@ -670,10 +685,11 @@ async function approveOrigins() {
   savedArtifact.allowlist = [...merged];
   Object.assign(savedArtifact, originGroups(merged, savedArtifact.blocked));
   renderSecurityPanel();
-  finishEdit(true);
+  finishEdit(true, starter);
 }
 
-function finishEdit(returnFocus = false) {
+function finishEdit(returnFocus = false, starter) {
+  const start = starter ?? document.activeElement;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
@@ -682,7 +698,7 @@ function finishEdit(returnFocus = false) {
   // clears even if other sections are still dirty.
   clearSaveIssue();
   editorChanged();
-  if (returnFocus) focusAndReveal(document.getElementById('source-panel-title'));
+  if (returnFocus) recoverFocus(document.getElementById('source-panel-title'), null, start);
 }
 
 function esc(s) {

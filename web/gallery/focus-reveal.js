@@ -77,10 +77,21 @@ function landed(target) {
 
 function reveal(target, alsoVisible) {
   if (typeof target.getBoundingClientRect !== 'function' || typeof window === 'undefined' || typeof window.scrollBy !== 'function') return;
+  // Measured here, after the caller has let any header message settle to
+  // its final height: when control plus companion fit together below the
+  // header, both stay fully on screen and no second pass moves either.
+  const fits = !alsoVisible || combinedHeight(target, alsoVisible) <= window.innerHeight - headerOffset() - 16;
   scrollIntoView(target, alsoVisible);
   // A second pass for the target alone: if control plus message cannot
   // both fit, the focused control itself must still end up on screen.
-  scrollIntoView(target, null);
+  if (!fits) scrollIntoView(target, null);
+}
+
+function combinedHeight(target, alsoVisible) {
+  const a = target.getBoundingClientRect();
+  if (alsoVisible.isConnected === false || typeof alsoVisible.getBoundingClientRect !== 'function' || !hasRects(alsoVisible)) return a.bottom - a.top;
+  const b = alsoVisible.getBoundingClientRect();
+  return Math.max(a.bottom, b.bottom) - Math.min(a.top, b.top);
 }
 
 function scrollIntoView(target, alsoVisible) {

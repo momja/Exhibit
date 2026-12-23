@@ -35,7 +35,6 @@ async function importFile(kind, file, button, input, status) {
   clearSiblingStatuses(kind, status);
   status.textContent = msg('storageImport.importing');
   status.classList.remove('error');
-  let failed = false;
   try {
     const url = '/api/artifacts/' + encodeURIComponent(ID) + '/' + kind + '/import';
     const options = { method: 'POST', body: file, headers: { 'Content-Type': kind === 'state' ? 'application/json' : 'application/zip' } };
@@ -58,15 +57,20 @@ async function importFile(kind, file, button, input, status) {
       document.body.dispatchEvent(new Event('exhibit:assets-changed'));
     }
   } catch (error) {
-    failed = true;
-    status.textContent = msg(kind === 'state' ? 'storageImport.failedState' : 'storageImport.failedAssets', {
-      error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message,
-    });
+    status.textContent = error instanceof TypeError
+      ? msg(kind === 'state' ? 'storageImport.unreachableState' : 'storageImport.unreachableAssets')
+      : msg(kind === 'state' ? 'storageImport.failedState' : 'storageImport.failedAssets', { error: error.message });
     status.classList.add('error');
   } finally {
     input.value = '';
     input.disabled = false;
     button.disabled = false;
-    if (failed) recoverFocus(button, null, button);
+    // Either outcome drops focus when the button was disabled for the
+    // flight (and a successful assets import swaps the rows in): recover
+    // it for the Import button alone, never from typing elsewhere. For
+    // saved data the fieldset is still disabled here and the wrapping
+    // state operation recovers focus once it re-enables it, so it gets
+    // no heading fallback to land on first.
+    recoverFocus(button, kind === 'assets' ? document.getElementById('assets-panel-title') : null, button);
   }
 }

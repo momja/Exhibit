@@ -876,6 +876,10 @@
     "message": "Settings",
     "description": "Link to the Settings page."
   },
+  "templates.common.showIssue": {
+    "message": "Show",
+    "description": "Button in the header save message on an artifact's edit page. Opens the section the message is about and focuses what needs attention there. Shown only when a save finished while the person was working in another section."
+  },
   "templates.common.share": {
     "message": "Share",
     "description": "Button in the tool's bottom bar that opens the share panel."
@@ -4024,7 +4028,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable section comparing earlier saves of the widget."
   },
   "templates.home.compatibility": {
-    "message": "I checked that this widget still matches the updated artifact. Each device will need a new access review.",
+    "message": "I checked that the widget still works with the new source. Each device must approve access again.",
     "description": "Checkbox in the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. Tick to confirm the widget still fits the updated artifact source."
   },
   "templates.home.conflictTitle": {
@@ -4220,7 +4224,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that puts the chosen example layout into the editor."
   },
   "templates.home.useServer": {
-    "message": "Discard my draft and use the server version",
+    "message": "Discard my draft and use the latest version",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that throws away unsaved changes and loads the newer save."
   },
   "templates.settingsNav.unsaved": {
@@ -4264,7 +4268,7 @@
     "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing a blank definition editor to write JSON in."
   },
   "templates.actionSettings.pending": {
-    "message": "Not applied yet.",
+    "message": "Access changes aren't applied yet.",
     "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied."
   },
   "templates.edit.widgetRestoreDefault": {

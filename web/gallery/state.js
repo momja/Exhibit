@@ -25,7 +25,7 @@
 
 import { apiFetch } from './api-module.js';
 import { waitForStateOperation, withStateOperation } from './state-operations.js';
-import { announceEditorNotice, registerEditorSection, editorChanged } from './editor-session.js';
+import { announceEditorNotice, clearSaveIssue, registerEditorSection, editorChanged } from './editor-session.js';
 import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
@@ -629,6 +629,10 @@ import { msg } from './messages.js';
     render();
     if (strandedDraft) {
       // One message in both places: beside the rows and in the header.
+      // Protection supersedes any failed or pending saved-data write's
+      // report, so that issue is withdrawn rather than left to resurface
+      // when this notice goes.
+      clearSaveIssue('state');
       setStatus(msg('state.protectedDraft'));
       if (became) announceEditorNotice(msg('state.protectedDraft'));
     }
@@ -934,7 +938,7 @@ import { msg } from './messages.js';
     if (strandedDraft) {
       const message = msg('state.protectedDraft');
       if (!shared) setStatus(message);
-      return { message, focus: () => document.getElementById('state-panel-title') };
+      return { message, standalone: true, focus: () => document.getElementById('state-panel-title') };
     }
     const doomed = entries.filter(e => e.deleted && e.saved !== null);
     const changed = entries.filter(e => !e.deleted && isChanged(e));
@@ -954,13 +958,26 @@ import { msg } from './messages.js';
         const value = serialize(entry);
         const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null } });
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
-        if (!resp.ok) throw new Error(msg('state.saveError', { key: entry.key }));
+        if (!resp.ok) {
+          // A server failure names no refusal: retrying is the remedy.
+          // A real refusal keeps the server's own reason.
+          if (resp.status >= 500) throw new Error(msg('state.saveKeyFailed', { key: entry.key }));
+          const refused = await resp.json().catch(() => ({}));
+          throw new Error(refused.error || msg('state.saveError', { key: entry.key }));
+        }
         entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
     } catch (err) {
-      const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
       renderPreservingView();
+      if (strandedDraft) {
+        // Protection arrived over this write: one message everywhere,
+        // never the conflict it displaced.
+        const message = msg('state.protectedDraft');
+        setStatus(message);
+        return { message, standalone: true, focus: () => document.getElementById('state-panel-title') };
+      }
+      const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
       if (!shared) setStatus('✗ ' + message);
       else setStatus('');
       return { message };

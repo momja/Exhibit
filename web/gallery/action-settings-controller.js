@@ -1,6 +1,6 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { announceEditorNotice, clearEditorNotice, editorChanged, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
-import { focusAndReveal, recoverFocus } from './focus-reveal.js';
+import { recoverFocus } from './focus-reveal.js';
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
 
@@ -32,6 +32,15 @@ export default class extends Controller {
     // A refresh can remove the actions (and with them the summary
     // carrier) entirely: no summary connects to say so, so watch the
     // swap itself and drop pending choices that no longer have a home.
+    // Remember the focused control before a swap replaces it, so its
+    // landing can be recovered onto the replacement control (or the
+    // heading) instead of dropping to <body>.
+    this.element.addEventListener('htmx:before:swap', () => {
+      const active = document.activeElement;
+      this.focusBeforeSwap = active && this.element.contains(active)
+        ? { el: active, action: active.dataset?.action || null, name: active.name || null, value: active.value ?? null }
+        : null;
+    });
     this.element.addEventListener('htmx:after:swap', () => {
       // A refresh that removes the summary entirely (the manifest is
       // gone) lands no summary to release the approval lock either.
@@ -82,15 +91,49 @@ export default class extends Controller {
       : this.refreshContext === 'saved' ? msg('actionSettings.refreshFailedSaved')
       : msg('actionSettings.refreshFailed');
     if (this.hasStatusTarget) this.statusTarget.textContent = message;
+    // The generation behind these controls is unknown until a re-read
+    // lands: no second submission may be made from the stale one, but
+    // the checkboxes stay editable as pending choices.
+    if (this.generationUnknown) this.setApplyButtonsDisabled(true);
     if (this.hasRetryTarget) {
       this.retryTarget.hidden = false;
-      recoverFocus(this.retryTarget, this.hasStatusTarget ? this.statusTarget : null, this.retryTarget);
+      recoverFocus(this.retryTarget, null, this.operationStarter || this.retryTarget, this.hasStatusTarget ? this.statusTarget : null);
     }
   }
 
   retryRefresh() {
+    this.operationStarter = document.activeElement;
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
+  }
+
+  // An accepted submission is already true on the server, whatever the
+  // refresh does: the carrier, the index row and the apply button stop
+  // saying the old state at once. The fresh markup says the same when
+  // the re-read lands.
+  showAcceptedStatus(status) {
+    const word = status === 'approved' ? msg('settingsNav.approved') : msg('settingsNav.paused');
+    if (this.hasSummaryTarget) {
+      this.summaryTarget.dataset.actionStatus = status;
+      this.summaryTarget.textContent = word;
+    }
+    const row = document.querySelector?.('[data-settings-row="actions-panel"]');
+    if (row) {
+      const value = row.querySelector('.settings-nav-value');
+      if (value) value.textContent = word;
+      row.classList?.toggle('is-attention', false);
+      const icon = row.querySelector('[data-settings-attention]');
+      if (icon) icon.hidden = true;
+    }
+    if (status === 'approved') {
+      const applyButton = this.element.querySelector('[data-action="action-settings#save"]');
+      if (applyButton) applyButton.textContent = msg('actionSettings.saveAccess');
+    }
+  }
+
+  setApplyButtonsDisabled(disabled) {
+    this.element.querySelectorAll('[data-action="action-settings#save"], [data-action="action-settings#pause"]')
+      .forEach(button => { button.disabled = disabled; });
   }
 
   clearDroppedNotice() {
@@ -177,9 +220,13 @@ export default class extends Controller {
   // Each new summary carrier arrives with the source and approval
   // generation for its own set of controls after an htmx swap.
   summaryTargetConnected(summary) {
+    const focusBeforeSwap = this.focusBeforeSwap;
+    this.focusBeforeSwap = null;
     // A successful policy response: any refresh-failure offer is
-    // spent, and a fresh summary supersedes an older dropped notice.
+    // spent, the generation is known again, and a fresh summary
+    // supersedes an older dropped notice.
     this.refreshContext = null;
+    this.generationUnknown = false;
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
     this.clearDroppedNotice();
     // What the server just rendered is the confirmed state.
@@ -223,13 +270,28 @@ export default class extends Controller {
       // Land on the apply button beside its confirmation, revealing
       // both together: the heading and the confirmation line are a
       // panel apart, and at phone height only one pair can be on
-      // screen. Falls back to the heading when no button remains.
+      // screen. Falls back to the heading when no button remains. The
+      // refresh landed after an await, so this is a recovery for the
+      // control that started it, never a steal from typing elsewhere.
       if (document.body.dataset.currentSettingsSection === 'actions-panel') {
+        const heading = this.element.closest('section')?.querySelector('h2');
         const applyButton = this.element.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
-        if (applyButton) focusAndReveal(applyButton, this.hasStatusTarget ? this.statusTarget : null);
-        else focusAndReveal(this.element.closest('section')?.querySelector('h2'), this.hasStatusTarget ? this.statusTarget : null);
+        recoverFocus(applyButton || heading, heading, this.operationStarter, this.hasStatusTarget ? this.statusTarget : null);
       }
       this.confirmation = '';
+    } else if (focusBeforeSwap && (typeof document === 'undefined' || !document.activeElement || document.activeElement === document.body)) {
+      // The swap removed the focused control (Retry itself, or a choice
+      // mid-refresh): land on its replacement, or the section heading,
+      // never on <body>. A person typing elsewhere keeps their focus.
+      const heading = this.element.closest('section')?.querySelector('h2');
+      let replacement = null;
+      if (focusBeforeSwap.action && focusBeforeSwap.action !== 'action-settings#retryRefresh') {
+        replacement = this.element.querySelector(`[data-action="${focusBeforeSwap.action}"]`);
+      } else if (focusBeforeSwap.name) {
+        replacement = [...this.element.querySelectorAll('input')].find(input =>
+          input.name === focusBeforeSwap.name && String(input.value) === String(focusBeforeSwap.value));
+      }
+      recoverFocus(replacement || heading, heading, focusBeforeSwap.el);
     }
   }
 
@@ -255,6 +317,9 @@ export default class extends Controller {
     // header notice, since the frozen page's live regions are silenced.
     this.releasePendingLock();
     this.pendingUnlock = lockEditorSave({ freeze: msg('actionSettings.applying') });
+    // The press that started this submission owns its focus recovery.
+    this.operationStarter = document.activeElement;
+    const pendingBefore = this.pendingChoices;
     const clicked = panel.querySelector(suspend ? '[data-action="action-settings#pause"]' : '[data-action="action-settings#save"]');
     const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
@@ -266,6 +331,9 @@ export default class extends Controller {
     const submitted = this.choices();
     const wasStatus = summary.dataset.actionStatus;
     let failed = false;
+    // null: the server refused, generation still known. true: accepted,
+    // generation unknown until the refresh lands. 'lost': unanswered.
+    let accepted = null;
     this.statusTarget.textContent = msg('actionSettings.applying');
     try {
       const response = await apiFetch('/api/artifacts/' + encodeURIComponent(artifact) + '/actions/approval', {
@@ -287,15 +355,29 @@ export default class extends Controller {
 
         return;
       }
-      // Clear only the submitted choices. Anything ticked since (only
-      // possible programmatically now the fieldset is locked) stays
-      // pending against the newly confirmed state.
+      accepted = true;
+      this.generationUnknown = true;
       const now = this.choices();
-      this.pendingChoices = this.sameChoices(now, submitted) ? null : now;
+      if (suspend) {
+        // Pausing suspends the policy without applying choices: choices
+        // that were pending stay pending across the refresh (the server
+        // cannot hold them, so the page simply keeps them).
+        this.pendingChoices = pendingBefore || (this.confirmed && !this.sameChoices(now, this.confirmed) ? now : null);
+      } else {
+        // The submitted choices are the confirmed ones from here on,
+        // before the refresh is even asked for: a later edit compares
+        // against them, so an untick after a failed refresh is unsaved
+        // work, not a return to the pre-approval state. Anything ticked
+        // since (only possible programmatically now the fieldset is
+        // locked) stays pending against this confirmed state.
+        this.confirmed = submitted;
+        this.pendingChoices = this.sameChoices(now, submitted) ? null : now;
+      }
       this.confirmation = suspend ? msg('actionSettings.paused')
         : wasStatus === 'approved' ? msg('actionSettings.accessSaved') : msg('actionSettings.approved');
       this.lastConfirmation = this.confirmation;
       this.statusTarget.textContent = this.confirmation;
+      this.showAcceptedStatus(suspend ? 'paused' : 'approved');
       this.applyPending();
       // A successful approval protects saved data at once, before any
       // refresh: the server has applied it whatever the re-read does.
@@ -305,23 +387,37 @@ export default class extends Controller {
     } catch {
       if (!summary.isConnected) return;
       failed = true;
+      accepted = 'lost';
+      this.generationUnknown = true;
       this.statusTarget.textContent = msg('actionSettings.unconfirmed');
-
     } finally {
+      // A refusal changes nothing on the server: controls come back.
+      // An accepted or lost submission leaves the generation unknown,
+      // so the apply buttons stay disabled until a re-read lands; the
+      // checkboxes are editable again either way.
       buttons.forEach(button => { button.disabled = false; });
+      if (accepted !== null) this.setApplyButtonsDisabled(true);
       if (this.hasAccessTarget) this.accessTarget.disabled = false;
       if (failed || !summary.isConnected) {
         // No refresh is coming to release the lock.
         this.releasePendingLock();
       }
-      // The apply button was disabled for the flight, dropping focus
-      // to <body>: on failure put it back on the button that failed
-      // (with its message). On success the refreshed summary lands
-      // focus beside the confirmation when it connects.
       if (failed && summary.isConnected) {
-        const applyButton = panel.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
-        recoverFocus(clicked || applyButton, panel.closest?.('section')?.querySelector?.('h2'), clicked || applyButton,
-          this.hasStatusTarget ? this.statusTarget : null);
+        if (accepted === 'lost') {
+          // The answer was lost: the submission may have landed. Offer
+          // the same re-read Retry as a failed refresh — never a re-PUT.
+          if (this.hasRetryTarget) {
+            this.retryTarget.hidden = false;
+            recoverFocus(this.retryTarget, null, this.operationStarter || clicked, this.hasStatusTarget ? this.statusTarget : null);
+          }
+        } else {
+          // The apply button was disabled for the flight, dropping focus
+          // to <body>: on refusal put it back on the button that failed
+          // (with its message), for the starter alone.
+          const applyButton = panel.querySelector('[data-action="action-settings#save"], [data-action="action-settings#pause"]');
+          recoverFocus(clicked || applyButton, panel.closest?.('section')?.querySelector?.('h2'), this.operationStarter || clicked || applyButton,
+            this.hasStatusTarget ? this.statusTarget : null);
+        }
       }
     }
   }

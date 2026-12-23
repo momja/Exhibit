@@ -28,7 +28,7 @@
  */
 import { msg } from './messages.js';
 import { announceEditorNotice, lockEditorSave } from './editor-session.js';
-import { focusAndReveal } from './focus-reveal.js';
+import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 
 (function () {
   const panel = document.getElementById('versions-panel');
@@ -49,11 +49,15 @@ import { focusAndReveal } from './focus-reveal.js';
 
   // The slot's contents are swapped in by htmx, so an opened viewer may sit well
   // above the row whose View was pressed.
+  let viewStarter = null;
   function viewerShown() {
     // Bring the preview itself into view (it swaps in above a long list)
-    // and land focus on what it is, so looking starts at the version.
+    // and land focus on what it is, so looking starts at the version —
+    // for the View press that started it. A person who has moved to
+    // another control while the swap was in flight keeps theirs.
+    if (!mayRecoverFocus(viewStarter)) return;
     if (slot.scrollIntoView) slot.scrollIntoView({ block: 'start' });
-    slot.querySelector('.version-viewer-what')?.focus({ preventScroll: true });
+    recoverFocus(slot.querySelector('.version-viewer-what'), null, viewStarter);
   }
   slot.addEventListener('htmx:after:swap', viewerShown);
   // htmx 4 reports the swap on the triggering element, not the target:
@@ -67,7 +71,7 @@ import { focusAndReveal } from './focus-reveal.js';
   let viewedSeq = null;
   panel.addEventListener('click', function (e) {
     const viewBtn = e.target.closest('[data-action="view"]');
-    if (viewBtn) viewedSeq = viewBtn.dataset.seq;
+    if (viewBtn) { viewedSeq = viewBtn.dataset.seq; viewStarter = viewBtn; }
     if (e.target.closest('[data-action="close-version-viewer"]')) {
       slot.innerHTML = '';
       const back = viewedSeq && panel.querySelector(`[data-action="view"][data-seq="${viewedSeq}"]`);
@@ -106,14 +110,18 @@ import { focusAndReveal } from './focus-reveal.js';
     }).catch(function (err) {
       unlock();
       btn.disabled = false;
-      const message = err instanceof TypeError ? msg('editorSession.unreachable') : err.message;
-      setStatus(msg('versions.restore.failed', { error: message }), true);
+      const message = err instanceof TypeError
+        ? msg('versions.restoreUnreachable')
+        : msg('versions.restore.failed', { error: err.message });
+      setStatus(message, true);
       // On the index the Versions status is hidden away: report the
-      // failure in the header message too, where the owner is.
+      // failure in the header message too (the session shows the most
+      // recent report), where the owner is, without taking focus.
+      // Beside its own button, focus returns only for that button.
       if (panel.hidden || typeof panel.getClientRects !== 'function' || !panel.getClientRects().length) {
-        announceEditorNotice(msg('versions.restore.failed', { error: message }));
+        announceEditorNotice(message);
       } else {
-        focusAndReveal(btn);
+        recoverFocus(btn, panel.querySelector('h2'), btn);
       }
     });
   });

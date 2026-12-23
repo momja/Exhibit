@@ -3,7 +3,7 @@
  */
 import { apiFetch } from './api-module.js';
 import { modalFor } from './modal.js';
-import { focusAndReveal } from './focus-reveal.js';
+import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
 
 const panel = document.getElementById('tags-panel');
@@ -23,6 +23,8 @@ function connectTags(panel) {
   let originalName = '';
   let originalColor = '';
   let focusTagID = null;
+  let focusStarter = null;
+  let refreshActive = null;
 
   function status(message = msg('tags.statusHint')) {
     byId('tag-status').textContent = message;
@@ -43,8 +45,9 @@ function connectTags(panel) {
     for (const id of ['tag-add-error', 'tag-list-error', 'tag-create-error']) setError(id, '');
   }
 
-  function refresh(tagID) {
+  function refresh(tagID, starter) {
     focusTagID = tagID;
+    focusStarter = starter || document.activeElement;
     needsRefresh = true;
     setPanelPending(true);
     document.body.dispatchEvent(new CustomEvent('exhibit:tags-changed'));
@@ -66,6 +69,7 @@ function connectTags(panel) {
   let createDraft = null;
   panel.addEventListener('htmx:before:request', event => {
     if (event.target !== fields) return;
+    refreshActive = document.activeElement;
     needsRefresh = true;
     createOpen = !!byId('tag-create-details')?.open;
     const nameEl = byId('tag-add-name');
@@ -81,7 +85,7 @@ function connectTags(panel) {
     needsRefresh = true;
     setPanelPending(false);
     refreshNotice.hidden = false;
-    byId('tag-refresh').focus();
+    recoverFocus(byId('tag-refresh'), panel.querySelector('h2'), focusStarter || refreshActive);
   }
   panel.addEventListener('htmx:error', event => {
     if (event.target === fields) refreshFailed();
@@ -124,7 +128,9 @@ function connectTags(panel) {
     const select = byId('tag-add-select');
     if (!pencil && [...(select?.options || [])].some(option => option.value === focusTagID)) select.value = focusTagID;
     syncAdd();
-    (pencil || select || byId('tag-add-name'))?.focus();
+    const starter = focusStarter;
+    focusStarter = null;
+    recoverFocus(pencil || select || byId('tag-add-name'), panel.querySelector('h2'), starter);
     focusTagID = null;
   });
 
@@ -185,7 +191,7 @@ function connectTags(panel) {
     finally { if (!needsRefresh) setPanelPending(false); }
   }
 
-  async function detach(tagID) {
+  async function detach(tagID, starterBtn) {
     let failed = false;
     await runPanel(msg('tags.removing'), async () => {
       const response = await request('/api/tags/' + encodeURIComponent(tagID) + '/artifacts/' + encodeURIComponent(artifactID), 'DELETE');
@@ -196,14 +202,15 @@ function connectTags(panel) {
         return;
       }
       status(msg('tags.removed'));
-      refresh(tagID);
+      refresh(tagID, starterBtn);
     });
     // The panel lock disabled the remove button mid-flight and reset
-    // it on failure: put focus back on it (with its error, if any).
+    // it on failure: put focus back on it (with its error, if any) —
+    // for the press that started this alone.
     if (failed) {
-      focusAndReveal(
+      recoverFocus(
         panel.querySelector(`[data-action="detach-tag"][data-tag-id="${tagID}"]`),
-        byId('tag-list-error'));
+        panel.querySelector('h2'), starterBtn, byId('tag-list-error'));
     }
   }
 
@@ -213,26 +220,31 @@ function connectTags(panel) {
 
   async function addExisting() {
     if (panelPending) return;
+    const confirmBtn = byId('tag-add-confirm');
     const tagID = byId('tag-add-select')?.value;
     if (!tagID) {
       setError('tag-add-error', msg('tags.chooseExisting'));
       byId('tag-add-select')?.focus();
       return;
     }
+    let failed = false;
     await runPanel(msg('tags.adding'), async () => {
       const response = await attach(tagID);
       if (!response?.ok) {
+        failed = true;
         setError('tag-add-error', await errorOf(response, msg('tags.addFailed')));
         status();
         return;
       }
       status(msg('tags.added'));
-      refresh(tagID);
+      refresh(tagID, confirmBtn);
     });
+    if (failed) recoverFocus(confirmBtn, panel.querySelector('h2'), confirmBtn, byId('tag-add-error'));
   }
 
   async function createAndAdd() {
     if (panelPending) return;
+    const confirmBtn = byId('tag-create-confirm');
     const name = byId('tag-add-name');
     if (name.value.trim() && name.getAttribute('aria-invalid') === 'true') { name.focus(); return; }
     setError('tag-create-error', '');
@@ -259,14 +271,14 @@ function connectTags(panel) {
           setError('tag-add-error', error ? msg('tags.createdNotAdded', { error }) : msg('tags.chooseToRetry'));
           status('');
           // The new tag must become available, and the nearby error must survive.
-          refresh(created.id);
+          refresh(created.id, confirmBtn);
           return;
         }
         status(msg('tags.createdAdded'));
-        refresh(created.id);
+        refresh(created.id, confirmBtn);
       } finally { byId('tag-create-label').textContent = msg('tags.createAndAdd'); }
     });
-    if (focusName) byId('tag-add-name').focus();
+    if (focusName) recoverFocus(byId('tag-add-name'), null, confirmBtn);
   }
 
   function syncSave() {
@@ -310,6 +322,7 @@ function connectTags(panel) {
 
   async function mutateTag(method, details) {
     if (!modal.open || editor.pending) return;
+    const starter = document.activeElement;
     const deleting = method === 'DELETE';
     const labelID = deleting ? 'tag-delete-label' : 'tag-edit-save-label';
     const errorID = deleting ? 'tag-delete-error' : 'tag-edit-error';
@@ -335,8 +348,8 @@ function connectTags(panel) {
       if (saved) {
         status(deleting ? msg('tags.deleted') : msg('tags.saved'));
         editor.close();
-        refresh(editingTagID);
-      } else if (focusName) byId('tag-edit-name').focus();
+        refresh(editingTagID, starter);
+      } else if (focusName) recoverFocus(byId('tag-edit-name'), null, starter);
     } finally {
       modal.removeAttribute('aria-busy');
       byId(labelID).textContent = deleting ? msg('tags.deleteButton') : msg('tags.saveButton');
@@ -355,7 +368,7 @@ function connectTags(panel) {
 
   panel.addEventListener('click', event => {
     const action = event.target.closest?.('[data-action]');
-    if (action?.dataset.action === 'detach-tag') return detach(action.dataset.tagId);
+    if (action?.dataset.action === 'detach-tag') return detach(action.dataset.tagId, action);
     if (action?.dataset.action === 'edit-tag') return openEditModal(action.dataset.tagId, action.dataset.tagName, action.dataset.tagColor, action);
     if (event.target.closest?.('#tag-add-confirm')) return addExisting();
     if (event.target.closest?.('#tag-create-confirm')) return createAndAdd();
