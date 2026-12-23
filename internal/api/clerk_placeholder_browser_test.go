@@ -88,15 +88,17 @@ const clerkPlaceholderHoldIdle = `window.requestIdleCallback = callback => {
  (window.clerkIdleCallbacks ||= []).push(callback); return window.clerkIdleCallbacks.length;
 }; window.startClerk = () => window.clerkIdleCallbacks.splice(0).forEach(callback => callback());`
 
-// Hold the 15-second timeouts, so a scenario fires the latest one once it has
-// stalled rather than waiting it out.
-const clerkPlaceholderHoldTimeouts = `(() => {
- const setTimeout = window.setTimeout, held = [];
+// Track the pending 15-second timeouts, so a scenario fires the latest one once
+// it has stalled rather than waiting it out.
+const clerkPlaceholderTrackTimeouts = `(() => {
+ const {setTimeout, clearTimeout} = window, pending = new Map();
  window.setTimeout = (callback, delay, ...args) => {
-  if (delay !== 15000) return setTimeout(callback, delay, ...args);
-  held.push(callback); return 0;
+  const id = setTimeout(callback, delay, ...args);
+  if (delay === 15000) pending.set(id, callback);
+  return id;
  };
- window.fireTimeout = () => held.at(-1)();
+ window.clearTimeout = id => { pending.delete(id); clearTimeout(id); };
+ window.fireTimeout = () => [...pending.values()].at(-1)();
 })();`
 
 // Include position AND size of neighbors, the bar, and the account slot. A
@@ -188,7 +190,7 @@ func TestClerkPlaceholderFailureBrowser(t *testing.T) {
 				_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderHoldIdle})
 				require.NoError(t, err)
 				if strings.HasSuffix(failure, "-timeout") {
-					_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderHoldTimeouts})
+					_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderTrackTimeouts})
 					require.NoError(t, err)
 				}
 				require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(width, 844), chromedp.Navigate(app.URL+"/?account-test="+failure), chromedp.Poll[chromedp.Void](`window.clerkIdleCallbacks?.length > 0`), chromedp.Evaluate[chromedp.Void](`window.before = `+clerkPlaceholderGeometry+`; startClerk();`)))

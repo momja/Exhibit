@@ -45,6 +45,9 @@ async function loadNavigation({ approved = true, readOnly = false, publicNavigat
       return tab;
     },
     AbortController,
+    // The change stream below stays open, so its 45-second idle deadline would
+    // keep this file running long after its tests finish.
+    setTimeout: (fn, delay, ...args) => delay === 45000 ? 0 : setTimeout(fn, delay, ...args),
     fetch: async (url, options) => {
       // The page holds its saved-data change stream open (Exh-1axc). It is
       // not a navigation call, so leave it open and out of the log.
