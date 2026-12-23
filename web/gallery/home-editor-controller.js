@@ -42,7 +42,7 @@ export default class extends Controller {
     this.path = '/api/artifacts/' + encodeURIComponent(this.idValue);
     this.url = this.path + '/home-widget';
     this.unregister = registerEditorSection('home-screen', {
-      isDirty: () => this.dirty(), save: origin => this.save(origin), discard: () => this.discard(),
+      isDirty: () => this.dirty(), save: origin => this.save(origin), discard: () => this.discardNow(),
       idle: () => this.readback || this.currentOperation || null,
     });
     document.body.addEventListener('exhibit:artifact-saved', () => {
@@ -233,27 +233,43 @@ export default class extends Controller {
     this.validate();
   }
 
-  async request(path, options = {}) {
+  // timeoutMs bounds one read the caller cannot wait on forever
+  // (the read-back after a source save, like Actions' policy
+  // refresh): expiry aborts the fetch and surfaces as the same
+  // unreachable failure a dropped connection would.
+  async request(path, options = {}, timeoutMs = 0) {
     const { signal } = this.lifetime;
-    let response;
+    let effective = signal;
+    let timer = null;
+    if (timeoutMs) {
+      const controller = new AbortController();
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+      effective = typeof AbortSignal !== 'undefined' && AbortSignal.any
+        ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    }
     try {
-      response = await apiFetch(path, { ...options, signal });
-    } catch (error) {
-      if (signal.aborted) throw error;
-      const unreachable = new Error(msg('editorSession.unreachable'));
-      unreachable.network = true;
-      throw unreachable;
+      let response;
+      try {
+        response = await apiFetch(path, { ...options, signal: effective });
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const unreachable = new Error(msg('editorSession.unreachable'));
+        unreachable.network = true;
+        throw unreachable;
+      }
+      const data = await response.json().catch(() => null);
+      signal.throwIfAborted();
+      if (!response.ok) {
+        const message = data?.error || msg('home.editor.requestFailed');
+        const error = response.status === 409 ? new SaveConflict(message) : new Error(message);
+        error.status = response.status;
+        throw error;
+      }
+      if (!data) throw new Error(msg('home.editor.unreadable'));
+      return data;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    const data = await response.json().catch(() => null);
-    signal.throwIfAborted();
-    if (!response.ok) {
-      const message = data?.error || msg('home.editor.requestFailed');
-      const error = response.status === 409 ? new SaveConflict(message) : new Error(message);
-      error.status = response.status;
-      throw error;
-    }
-    if (!data) throw new Error(msg('home.editor.unreadable'));
-    return data;
   }
 
   // Every operation reports on its own line, beside its own trigger:
@@ -400,7 +416,12 @@ export default class extends Controller {
     const submitted = this.unknownHome.body;
     const outcome = reconcileUnknown({ base: this.base.body || '', submitted, server: current.body || '' });
     this.unknownHome = null;
-    if (outcome === 'landed') this.adopt(current, this.sourceTarget.value !== submitted);
+    if (outcome === 'landed') {
+      this.adopt(current, this.sourceTarget.value !== submitted);
+      // The lost save did land: its old failure line is spent.
+      this.saveFailure = null;
+      this.setSaveStatus('');
+    }
     return outcome;
   }
 
@@ -421,11 +442,12 @@ export default class extends Controller {
     if (this.lifetime.signal.aborted || !this.element.isConnected) return;
     let current;
     try {
-      current = await this.request(this.url);
+      current = await this.request(this.url, {}, 10000);
     } catch {
       if (this.lifetime.signal.aborted) return;
-      // The save landed but the widget could not be checked: say so in
-      // the header, with the row left exactly as it was.
+      // The save landed but the widget could not be checked (or the
+      // read-back passed its 10s bound): say so in the header, with
+      // the row left exactly as it was.
       const text = msg('home.editor.checkWidgetFailed');
       this.widgetNotice = text;
       announceEditorNotice(text);
@@ -561,6 +583,11 @@ export default class extends Controller {
       : source ? msg('home.editor.newerSource', { version }) : msg('home.editor.newerWidget', { version });
     this.remoteTarget.textContent = current.body || msg('home.editor.none');
     this.statusTarget.textContent = msg('home.editor.draftKept');
+    // Whoever calls this (header save, read-back, lost PUT), the
+    // comparison is the section's state now: shown, with the
+    // ordinary Save disabled behind it, immediately.
+    this.update();
+    editorChanged();
   }
 
   keep() {
@@ -591,8 +618,38 @@ export default class extends Controller {
     this.validate();
   }
 
-  discard() {
+  // This section's own Discard control. After a lost first save the
+  // base holds no widget, so discarding to it would show an empty
+  // draft while the server holds the widget: read the server first
+  // and show what it holds. Discard itself still writes nothing.
+  async discard(event) {
+    if (!this.base || this.busy) return;
+    if (!this.unknownHome) { this.discardNow(); return; }
+    const starter = event?.currentTarget || document.activeElement;
+    let current;
+    try {
+      current = await this.request(this.url);
+    } catch {
+      this.setSaveStatus(msg('editorSession.unreachable'));
+      if (starter) recoverFocus(starter, this.element.querySelector('h2'), starter);
+      return;
+    }
+    this.unknownHome = null;
+    this.confirmTarget.checked = false;
+    this.layoutRepick = false;
+    this.adopt(current);
+    this.setSaveStatus('');
+    clearSaveIssue('home-screen');
+    this.update();
+    this.statusTarget.textContent = msg('home.editor.discarded');
+    focusAndReveal(this.element.querySelector('h2'));
+  }
+
+  // The leave dialog's Discard: local only, no read — leaving needs
+  // none, and nothing is written either way.
+  discardNow() {
     if (!this.base) return;
+    this.unknownHome = null;
     this.setSaveStatus('');
     clearSaveIssue('home-screen');
     this.confirmTarget.checked = false;
@@ -639,7 +696,7 @@ export default class extends Controller {
         if (outcome === 'conflict') {
           this.compareNewer(current);
           this.suppressNextOpen = true;
-          return { message: msg('home.editor.changedSinceStarted'), focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
+          return { message: msg('home.editor.changedSinceStarted'), standalone: true, focus: () => ({ el: this.element.querySelector('[data-action="home-editor#keep"]'), also: this.hasDifferenceTarget ? this.differenceTarget : null }) };
         }
         if (outcome === 'landed' && !this.dirty()) {
           if (local) this.setSaveStatus(msg('home.editor.saved'));
@@ -694,6 +751,7 @@ export default class extends Controller {
         this.setSaveStatus(local ? message : '');
         outcome = {
           message,
+          standalone: true,
           focus: () => ({
             el: this.element.querySelector('[data-action="home-editor#keep"]'),
             also: this.hasDifferenceTarget ? this.differenceTarget : null,

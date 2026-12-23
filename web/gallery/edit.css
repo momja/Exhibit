@@ -425,6 +425,9 @@ input.state-input{max-width:340px}
   .settings-nav-text{flex-wrap:nowrap;gap:2px var(--space-2)}
   .settings-nav-label{font-size:.875rem;white-space:nowrap}
   .settings-nav-value{font-size:.8125rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  /* Privacy leads this row's value and must never be the part cut
+     off: at phone widths the review text wraps to a second line. */
+  [data-settings-row="security-panel"] .settings-nav-value{white-space:normal;overflow:visible;text-overflow:clip}
   .settings-nav-unsaved{font-size:.6875rem}
 }
 /* Saved-data key row at 320: caret, then name with its type below it,

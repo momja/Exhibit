@@ -93,7 +93,6 @@ body{font-family:var(--font-sans)}
 .app-header .btn{min-height:var(--header-control-size)}
 .app-header .btn.icon-btn{width:var(--header-control-size);height:var(--header-control-size)}
 @media (max-width:767px){
-  .editor-save-message .editor-save-show{padding-left:12px;padding-right:12px}
   .app-header,.app-header-actions{gap:8px}
   /* Fixed, not sticky: a sticky bar rides down with iOS rubber-band overscroll (Exh-b6r6). */
   .app-header-slot{display:block;min-height:var(--app-header-height,calc(var(--header-height) + env(safe-area-inset-top,0px)))}
@@ -112,6 +111,10 @@ body{font-family:var(--font-sans)}
 .app-header .account-control-feedback{top:calc(50% + var(--header-height)/2 + var(--space-2))}
 @media (max-width:600px){
   .app-header-actions .btn:not(.icon-btn){width:var(--header-control-size);padding:0;justify-content:center;font-size:1.0625rem}
+  /* The Show button names its destination, so it sizes to its text
+     with breathing room instead of the square icon-button box above
+     (same specificity, later rule: the 12px inline padding wins). */
+  .app-header-actions .btn.editor-save-show{width:auto;padding-inline:12px;justify-content:center}
   .app-header .header-link-label,.app-header-back-collapse .app-header-back-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
   .app-header-back-collapse{flex:0 0 var(--header-control-size);height:var(--header-control-size);justify-content:center}
 }

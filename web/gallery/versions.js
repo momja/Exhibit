@@ -114,24 +114,35 @@ import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js
       const message = err instanceof TypeError
         ? msg('versions.restoreUnreachable')
         : msg('versions.restore.failed', { error: err.message });
-      setStatus(message, true);
       // Beside the row (or viewer) whose Restore was pressed, where
       // the button is: the end-of-list status can sit far below it.
-      const note = document.createElement('div');
-      note.className = 'versions-restore-failure text-sm';
-      note.textContent = message;
+      // The failure appears once: beside its button when the panel
+      // is showing (the end-of-list line is cleared, not repeated —
+      // at the last row the two sat in adjacent lines saying the
+      // same thing), or in the header when the panel is hidden away
+      // on the index, where the owner is, without taking focus.
+      // Beside its own button, focus returns only for that button.
       const row = btn.closest('.version-row');
       const bar = btn.closest('.version-viewer-bar');
-      if (row) row.after(note);
-      else if (bar) bar.after(note);
-      // On the index the Versions status is hidden away: report the
-      // failure in the header message too (the session shows the most
-      // recent report), where the owner is, without taking focus.
-      // Beside its own button, focus returns only for that button.
-      if (panel.hidden || typeof panel.getClientRects !== 'function' || !panel.getClientRects().length) {
-        announceEditorNotice(message);
-      } else {
+      const placed = row || bar;
+      const panelVisible = !panel.hidden && (typeof panel.getClientRects !== 'function' || panel.getClientRects().length > 0);
+      if (placed && panelVisible) {
+        const note = document.createElement('div');
+        note.className = 'versions-restore-failure text-sm';
+        note.setAttribute('role', 'alert');
+        note.textContent = message;
+        placed.after(note);
+        setStatus('');
         recoverFocus(btn, panel.querySelector('h2'), btn);
+      } else {
+        if (placed) {
+          const note = document.createElement('div');
+          note.className = 'versions-restore-failure text-sm';
+          note.textContent = message;
+          placed.after(note);
+        }
+        setStatus(message, true);
+        announceEditorNotice(message);
       }
     });
   });

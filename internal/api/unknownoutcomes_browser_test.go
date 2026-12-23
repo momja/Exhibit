@@ -166,49 +166,6 @@ func TestLostAnswerOutcomesBrowser(t *testing.T) {
 			},
 		},
 		{
-			name: "saved data lost then second edit",
-			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int) {
-				id := createArtifact(t, r, map[string]any{"title": "Lost data", "body": "<html><body>hi</body></html>"})
-				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"v1"`}, true))
-				openEdit(t, page.page, appURL, id, "#state-panel", width)
-				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
-				page.eval(`(() => { const i = document.querySelector('.state-row input'); i.value = 'v2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`)
-				installDropAfterCommit(page, "/state", "PUT")
-				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
-				page.wait(`window.__dropped === 1`)
-				state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
-				require.NoError(t, err)
-				require.Equal(t, `"v2"`, state["note"], "the lost write landed")
-				page.eval(`(() => { const i = document.querySelector('.state-row input'); i.value = 'v3'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`)
-				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
-				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
-				state, err = r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
-				require.NoError(t, err)
-				require.Equal(t, `"v3"`, state["note"], "the second edit saved against the settled base, no false conflict")
-			},
-		},
-		{
-			name: "saved data put back after lost put",
-			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int) {
-				id := createArtifact(t, r, map[string]any{"title": "Lost data back", "body": "<html><body>hi</body></html>"})
-				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"v1"`}, true))
-				openEdit(t, page.page, appURL, id, "#state-panel", width)
-				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
-				page.eval(`(() => { const i = document.querySelector('.state-row input'); i.value = 'v2'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`)
-				installDropAfterCommit(page, "/state", "PUT")
-				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
-				page.wait(`window.__dropped === 1`)
-				// Put the old text back: still unsaved while the server may hold v2.
-				page.eval(`(() => { const i = document.querySelector('.state-row input'); i.value = 'v1'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`)
-				page.wait(`!document.querySelector('#state-save').hidden && document.querySelector('[data-unsaved-changes-target="status"]').textContent !== 'Saved'`)
-				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
-				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
-				state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
-				require.NoError(t, err)
-				require.Equal(t, `"v1"`, state["note"])
-			},
-		},
-		{
 			name: "home widget lost landed",
 			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int) {
 				id := createArtifact(t, r, map[string]any{"title": "Lost home", "body": "<html><body>hi</body></html>"})
@@ -239,6 +196,360 @@ func TestLostAnswerOutcomesBrowser(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// loseWrite makes the next matching write lose its answer: landed
+// forwards it for real and drops the response; never aborts it before
+// the server sees it. A write log is installed either way so a later
+// phase can prove it sent nothing.
+func (p round4Page) evalString(js string) string {
+	p.t.Helper()
+	v, err := chromedp.Run(p.page, chromedp.Evaluate[string](js))
+	require.NoError(p.t, err)
+	return v
+}
+
+func loseWrite(page round4Page, substr, method string, landed bool) {
+	page.t.Helper()
+	if landed {
+		// One wrapper: log every write, forward the first matching
+		// one for real, then drop its answer.
+		page.eval(`
+			window.__writes = [];
+			window.__dropped = 0;
+			const origLose = window.fetch.bind(window);
+			window.fetch = async (url, opts = {}) => {
+				const u = String(url?.url ?? url);
+				const m = (opts?.method || url?.method || 'GET').toUpperCase();
+				if (m !== 'GET') window.__writes.push(m + ' ' + u);
+				if (u.includes(` + jsQuote(substr) + `) && m === ` + jsQuote(method) + ` && window.__dropped === 0) {
+					await origLose(url, opts);
+					window.__dropped++;
+					throw new TypeError('Failed to fetch');
+				}
+				return origLose(url, opts);
+			};
+		`)
+	} else {
+		installGate(page, substr, method, "nowAbort")
+	}
+}
+
+func loseDone(page round4Page, landed bool) {
+	page.t.Helper()
+	if !landed {
+		page.eval(`window.__gateSub = '__never__'`)
+	}
+}
+
+func waitLost(page round4Page, landed bool) {
+	page.t.Helper()
+	if landed {
+		page.wait(`window.__dropped === 1`)
+	} else {
+		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Exhibit")`)
+	}
+}
+
+func totalWrites(page round4Page) int {
+	page.t.Helper()
+	return writeCount(page, "/api/", "PUT") + writeCount(page, "/api/", "DELETE") + writeCount(page, "/api/", "PATCH")
+}
+
+func serverNote(t *testing.T, r *Router, id string) (string, bool) {
+	t.Helper()
+	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	require.NoError(t, err)
+	v, ok := state["note"]
+	return v, ok
+}
+
+func otherWriterSource(t *testing.T, r *Router, id, body string) {
+	t.Helper()
+	rev := getArtifactMetadata(t, r, id)["source_revision"]
+	res := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": body, "expected_source_revision": rev})
+	require.Equal(t, 200, res.Code, res.Body.String())
+}
+
+func setBody(page round4Page, body string) {
+	page.t.Helper()
+	page.eval(`(() => { const t = document.getElementById('body'); t.value = ` + jsQuote(body) + `; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+}
+
+func setNote(page round4Page, value string) {
+	page.t.Helper()
+	page.eval(`(() => { const i = document.querySelector('.state-row input'); i.value = ` + jsQuote(value) + `; i.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+}
+
+func pressSave(t *testing.T, page round4Page) {
+	t.Helper()
+	require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
+}
+
+// Round 9's three rules, each against the server, at 320 and 1280,
+// for a write that landed and one that never arrived: Discard never
+// writes; Save reads first after a lost answer and then makes one
+// ordinary save; a conflict stays a conflict until the owner reloads.
+func TestLostAnswerThreeRulesBrowser(t *testing.T) {
+	type scenario struct {
+		name string
+		body string // the source every scenario starts and shape-checks with
+		run  func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool)
+	}
+	const srcA = "<html><body>alpha</body></html>"
+	scenarios := []scenario{
+		{
+			name: "a delete lost discard writes nothing",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "a1", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				page.eval(`document.querySelector('.state-row .ph-trash').closest('button').click()`)
+				page.wait(`!!document.querySelector('.state-undo')`)
+				loseWrite(page, "/state", "DELETE", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				before, hadBefore := serverNote(t, r, id)
+				writes := totalWrites(page)
+				page.eval(`document.querySelector('#state-cancel').click()`)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				require.Equal(t, writes, totalWrites(page), "Discard sent no write")
+				after, hadAfter := serverNote(t, r, id)
+				require.Equal(t, hadBefore, hadAfter, "Discard left the server as the lost write left it")
+				require.Equal(t, before, after)
+				if hadAfter {
+					require.Equal(t, "A", page.evalString(`document.querySelector('.state-row input')?.value`))
+				} else {
+					require.True(t, page.evalBool(`!document.querySelector('.state-row')`))
+				}
+			},
+		},
+		{
+			name: "a edit lost discard via leave dialog writes nothing",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "a2", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				setNote(page, "B")
+				loseWrite(page, "/state", "PUT", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				want := `"A"`
+				if landed {
+					want = `"B"`
+				}
+				v, ok := serverNote(t, r, id)
+				require.True(t, ok)
+				require.Equal(t, want, v)
+				page.eval(`document.querySelector('.app-header-actions a')?.click()`)
+				page.wait(`!!document.querySelector('dialog[open] [data-action="unsaved-changes#discard"]')`)
+				page.eval(`document.querySelector('[data-action="unsaved-changes#discard"]').click()`)
+				require.Eventually(t, func() bool {
+					path, err := chromedp.Run(page.page, chromedp.Evaluate[string](`location.pathname`))
+					return err == nil && !strings.Contains(path, "/edit")
+				}, 12*time.Second, 200*time.Millisecond, "the leave Discard left the editor")
+				v, ok = serverNote(t, r, id)
+				require.True(t, ok)
+				require.Equal(t, want, v, "leaving by Discard replayed nothing")
+			},
+		},
+		{
+			name: "a delete lost undo discard writes nothing",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "a3", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				page.eval(`document.querySelector('.state-row .ph-trash').closest('button').click()`)
+				page.wait(`!!document.querySelector('.state-undo')`)
+				loseWrite(page, "/state", "DELETE", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				page.eval(`document.querySelector('.state-undo').click()`)
+				page.wait(`!!document.querySelector('.state-row input')`)
+				before, hadBefore := serverNote(t, r, id)
+				writes := totalWrites(page)
+				page.eval(`document.querySelector('#state-cancel').click()`)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				require.Equal(t, writes, totalWrites(page), "Discard after Undo sent no write")
+				after, hadAfter := serverNote(t, r, id)
+				require.Equal(t, hadBefore, hadAfter)
+				require.Equal(t, before, after)
+			},
+		},
+		{
+			name: "b title only lost other writer source survives",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "Orig", "body": srcA})
+				openEdit(t, page.page, appURL, id, "", width)
+				page.eval(`(() => { const t = document.getElementById('title'); t.value = 'Mine'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+				loseWrite(page, "/api/artifacts/", "PATCH", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				otherWriterSource(t, r, id, "<html><body>theirs</body></html>")
+				pressSave(t, page)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				page.eval(`document.querySelector('#save-button')?.click()`)
+				require.NoError(t, chromedp.Do(page.page, chromedp.Sleep(500*time.Millisecond)))
+				require.Contains(t, getArtifactBody(t, r, id), "theirs", "their source survived both saves")
+				require.Equal(t, "Mine", getArtifactTitle(t, r, id))
+			},
+		},
+		{
+			name: "b permission only lost other writer source survives",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "Perm", "body": srcA})
+				openEdit(t, page.page, appURL, id, "#security-panel", width)
+				page.eval(`document.getElementById('dl-select').click()`)
+				page.wait(`!document.querySelector('#save-button').disabled`)
+				loseWrite(page, "/api/artifacts/", "PATCH", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				otherWriterSource(t, r, id, "<html><body>theirs</body></html>")
+				pressSave(t, page)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				page.eval(`document.querySelector('#save-button')?.click()`)
+				require.NoError(t, chromedp.Do(page.page, chromedp.Sleep(500*time.Millisecond)))
+				require.Contains(t, getArtifactBody(t, r, id), "theirs", "their source survived both saves")
+				require.Equal(t, true, getArtifactMetadata(t, r, id)["downloads_approved"])
+			},
+		},
+		{
+			name: "c source lost other writer refuses every save",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "c", "body": srcA})
+				openEdit(t, page.page, appURL, id, "#source-panel", width)
+				setBody(page, "<html><body>mine</body></html>")
+				loseWrite(page, "/api/artifacts/", "PATCH", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				otherWriterSource(t, r, id, "<html><body>theirs</body></html>")
+				for i := 0; i < 3; i++ {
+					pressSave(t, page)
+					page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('changed elsewhere') && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Needs review'`)
+					require.Contains(t, getArtifactBody(t, r, id), "theirs", "save %d kept their source", i+1)
+				}
+				// Putting the old text back is still not Saved while the
+				// record stands: the server holds a third value.
+				setBody(page, srcA)
+				pressSave(t, page)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Needs review'`)
+				require.NoError(t, chromedp.Do(page.page, chromedp.Sleep(400*time.Millisecond)))
+				require.NotEqual(t, "Saved", headerStatus(page))
+				require.Contains(t, getArtifactBody(t, r, id), "theirs")
+			},
+		},
+		{
+			name: "d source lost typed more and data deletion one save",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "d", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#source-panel", width)
+				setBody(page, "<html><body>mine</body></html>")
+				loseWrite(page, "/api/artifacts/", "PATCH", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				setBody(page, "<html><body>mine newer</body></html>")
+				page.eval(`document.querySelector('[data-settings-row="state-panel"]').click()`)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				page.eval(`document.querySelector('.state-row .ph-trash').closest('button').click()`)
+				page.wait(`!!document.querySelector('.state-undo')`)
+				pressSave(t, page)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+				require.Contains(t, getArtifactBody(t, r, id), "mine newer", "one Save press sent the newer text")
+				_, had := serverNote(t, r, id)
+				require.False(t, had, "the staged deletion ran in the same Save")
+			},
+		},
+		{
+			name: "e data lost other writer value conflict then discard shows theirs",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "e", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				setNote(page, "B")
+				loseWrite(page, "/state", "PUT", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"C"`}, true))
+				pressSave(t, page)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('changed elsewhere')`)
+				require.NotEqual(t, "Saved", headerStatus(page), "never Saved against their value")
+				v, ok := serverNote(t, r, id)
+				require.True(t, ok)
+				require.Equal(t, `"C"`, v)
+				page.eval(`document.querySelector('#state-cancel').click()`)
+				page.wait(`document.querySelector('.state-row input')?.value === 'C'`)
+				require.Equal(t, "C", page.evalString(`document.querySelector('.state-row input')?.value`), "Discard shows their value")
+			},
+		},
+		{
+			name: "f discard while offline keeps draft",
+			body: srcA,
+			run: func(t *testing.T, r *Router, page round4Page, appURL string, width int, landed bool) {
+				id := createArtifact(t, r, map[string]any{"title": "f", "body": srcA})
+				require.NoError(t, r.cfg.Store.ImportState(t.Context(), defaultOwnerID, id, map[string]string{"note": `"A"`}, true))
+				openEdit(t, page.page, appURL, id, "#state-panel", width)
+				page.wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+				setNote(page, "B")
+				loseWrite(page, "/state", "PUT", landed)
+				pressSave(t, page)
+				waitLost(page, landed)
+				loseDone(page, landed)
+				before, _ := serverNote(t, r, id)
+				if landed {
+					installGate(page, "/state", "GET", "nowAbort")
+				} else {
+					// Retarget the gate the lost write used: a second
+					// wrapper would redeclare its fetch binding.
+					page.eval(`window.__gateSub = '/state'; window.__gateMethod = 'GET'; window.__gateMode = 'nowAbort'`)
+				}
+				writes := totalWrites(page)
+				page.eval(`document.querySelector('#state-cancel').click()`)
+				page.wait(`document.querySelector('#state-status').textContent.includes("Couldn't check what was saved")`)
+				require.Equal(t, writes, totalWrites(page), "the failed Discard wrote nothing")
+				require.Equal(t, "B", page.evalString(`document.querySelector('.state-row input')?.value`), "the draft is still here")
+				after, _ := serverNote(t, r, id)
+				require.Equal(t, before, after)
+			},
+		},
+	}
+	for _, sc := range scenarios {
+		for _, variant := range []struct {
+			name   string
+			landed bool
+		}{{"landed", true}, {"never arrived", false}} {
+			t.Run(sc.name+" "+variant.name, func(t *testing.T) {
+				for _, width := range []int{320, 1280} {
+					t.Run(fmt.Sprint(width), func(t *testing.T) {
+						r, _ := newScopedTestRouter(t)
+						tab, appURL := round4Tab(t, r)
+						page := round4Page{t, tab}
+						sc.run(t, r, page, appURL, width, variant.landed)
+					})
+				}
+			})
+		}
 	}
 }
 
@@ -335,7 +646,7 @@ func TestDelayedPolicyRefreshThenDiscardBrowser(t *testing.T) {
 	page.eval(`window.__releaseAll()`)
 	const want = "Saved data is now protected. Copy your edits, then discard them."
 	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent === ` + jsQuote(want))
-	require.Equal(t, want, page.text("#state-status"))
+	require.Equal(t, "", page.text("#state-status"), "the protection message appears once, in the header, not repeated beside the rows")
 	page.eval(`document.querySelector('#state-cancel').click()`)
 	page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved' && document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent === ''`)
 	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)

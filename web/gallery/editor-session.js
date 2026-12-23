@@ -420,6 +420,17 @@ export function saveEditorChanges(pressedButton) {
     // leave dialog open the focus call would land behind it instead;
     // the dialog closes first and then asks for this same focus.
     if (deferredFocus && !document.querySelector('dialog[open]')) focusIssue(issue);
+    else if (!document.querySelector('dialog[open]') && document.activeElement === document.body) {
+      // No report took focus and the starter is gone/<body> holds it
+      // (disabled or replaced as the save settled, with edits maybe
+      // left behind): land on the starter if it can still take
+      // focus, else the showing section's heading or the title
+      // field. recoverFocus still refuses to move a person working
+      // elsewhere — but nobody is, or focus would not be on <body>.
+      const shown = document.body?.dataset?.currentSettingsSection;
+      const heading = shown ? document.getElementById(shown)?.querySelector('h2') : null;
+      recoverFocus(starter, heading || document.getElementById('title'), starter);
+    }
   });
   editorChanged();
   return saving;
@@ -437,6 +448,7 @@ function normalize(name, section, outcome) {
     message: outcome.message || msg('editorSession.unsavedAttention'),
     focus: outcome.focus || null,
     standalone: !!outcome.standalone,
+    savedPrefix: !!outcome.savedPrefix,
     area,
     sectionId: sectionOf(area, name) || (AREA_ALIASES[name] && document.getElementById(AREA_ALIASES[name]) ? AREA_ALIASES[name] : null),
   };

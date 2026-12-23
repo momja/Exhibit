@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { announceEditorIssue, announceEditorNotice, beginPolicyRefresh, clearEditorNotice, clearSaveIssue, editorChanged, endPolicyRefresh, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
+import { announceEditorIssue, announceEditorNotice, beginPolicyRefresh, clearEditorNotice, clearSaveIssue, editorChanged, editorSaveStatus, endPolicyRefresh, hasEditorChanges, lockEditorSave, registerEditorSection } from './editor-session.js';
 import { recoverFocus } from './focus-reveal.js';
 import { differsFromAny } from './unknown-outcome.js';
 import { apiFetch } from './api-module.js';
@@ -22,6 +22,13 @@ export default class extends Controller {
       this.lastShownSection = id;
       if (changed) this.clearDroppedNotice();
       this.clearUnsavedEditsNotice();
+      // The failed-refresh reason shows once: while the header
+      // carries it (behind Show, or as the Save report), the local
+      // line beside Retry stays empty instead of repeating it.
+      if (id && this.element.closest?.('section')?.id === id && this.refreshIssue &&
+          this.hasStatusTarget && editorSaveStatus().issue === this.refreshIssue) {
+        this.statusTarget.textContent = '';
+      }
     };
     this.onIndexShown = () => { this.lastShownSection = null; };
     document.body.addEventListener('exhibit:settings-index-shown', this.onIndexShown);
@@ -144,6 +151,10 @@ export default class extends Controller {
       : this.refreshContext === 'paused' ? msg('actionSettings.refreshFailedPaused')
       : this.refreshContext === 'saved' ? msg('actionSettings.refreshFailedSaved')
       : msg('actionSettings.refreshFailed');
+    // Remembered until a re-read lands: a header Save with pending
+    // choices reports this failure, not the pending reminder (see
+    // save() below), and Retry stays offered with its reason.
+    this.refreshIssue = message;
     if (this.hasStatusTarget) this.statusTarget.textContent = message;
     // While Actions is hidden (the phone index, or another section),
     // that line is invisible: the same failure rides the header
@@ -313,6 +324,7 @@ export default class extends Controller {
     // spent, the generation is known again, and a fresh summary
     // supersedes an older dropped notice.
     this.refreshContext = null;
+    this.refreshIssue = null;
     this.generationUnknown = false;
     this.disarmRefreshTimer();
     endPolicyRefresh();
@@ -403,6 +415,19 @@ export default class extends Controller {
       this.statusTarget.textContent = msg('actionSettings.unsavedEdits');
       return;
     }
+    // Under the shared header Save, a failed refresh outranks the
+    // pending-choices reminder: the header reports the refresh
+    // failure (once — the local line steps aside), the section
+    // opens on Retry with its reason in the header above it.
+    if (event?.shared && this.refreshIssue) {
+      if (this.hasStatusTarget) this.statusTarget.textContent = '';
+      return {
+        message: this.refreshIssue,
+        standalone: true,
+        focus: () => (this.hasRetryTarget && !this.retryTarget.hidden ? this.retryTarget
+          : this.element.closest?.('section')?.querySelector('h2') || null),
+      };
+    }
     return this.update(false, event?.currentTarget);
   }
 
@@ -452,9 +477,11 @@ export default class extends Controller {
         failed = true;
         const result = await response.json().catch(() => ({}));
         if (!summary.isConnected) return;
-        this.statusTarget.textContent = response.status === 409
-          ? msg('actionSettings.conflict')
-          : result.error || msg('actionSettings.saveFailed');
+        this.statusTarget.textContent = response.status === 401
+          ? msg('editorSession.signedOut')
+          : response.status === 409
+            ? msg('actionSettings.conflict')
+            : result.error || msg('actionSettings.saveFailed');
 
         return;
       }
