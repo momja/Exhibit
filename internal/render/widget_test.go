@@ -3,12 +3,12 @@ package render
 import (
 	"context"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 )
 
 // newWidgetRenderer builds a Renderer holding one artifact that has both a body
@@ -21,16 +21,7 @@ func newWidgetRenderer(t *testing.T, id, body, widget string) *Renderer {
 func newWidgetRendererWithStore(t *testing.T, id, body, widget string) (*Renderer, *store.SQLiteStore) {
 	t.Helper()
 
-	dbf, err := os.CreateTemp(t.TempDir(), "widget-*.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbf.Close()
-	st, err := store.OpenSQLite(dbf.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	bl, err := blob.NewFSStore(t.TempDir())
 	if err != nil {

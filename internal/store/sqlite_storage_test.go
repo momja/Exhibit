@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -404,10 +403,15 @@ func TestDeletingALargeAccountStaysUnderTheVariableLimit(t *testing.T) {
 
 	// 20k blob ids: over the limit as one IN-list, and cheap as rows.
 	const artifacts = 10000
-	for i := range artifacts {
-		id := fmt.Sprintf("a%d", i)
-		putSized(t, s, id, member.ID, id+"-body", 10, id+"-widget", 1)
-	}
+	_, err = s.db.ExecContext(ctx, `
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO artifacts (id, owner_id, title, source_blob_id, widget_blob_id, tier)
+		SELECT 'a' || i, ?, 'a' || i, 'a' || i || '-body', 'a' || i || '-widget', 1 FROM n`, artifacts, member.ID)
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, `
+		INSERT INTO blob_sizes (blob_id, bytes)
+		SELECT source_blob_id, 10 FROM artifacts UNION ALL SELECT widget_blob_id, 1 FROM artifacts`)
+	require.NoError(t, err)
 	require.Equal(t, int64(artifacts*11), usage(t, s, member.ID))
 
 	blobIDs, err := s.DeleteAccount(ctx, member.ID)

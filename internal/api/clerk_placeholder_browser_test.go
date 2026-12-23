@@ -88,6 +88,13 @@ const clerkPlaceholderHoldIdle = `window.requestIdleCallback = callback => {
  (window.clerkIdleCallbacks ||= []).push(callback); return window.clerkIdleCallbacks.length;
 }; window.startClerk = () => window.clerkIdleCallbacks.splice(0).forEach(callback => callback());`
 
+// Run the controller's own 15-second timeout in one, so the timeout scenarios
+// do not wait it out.
+const clerkPlaceholderShortTimeout = `(() => {
+ const setTimeout = window.setTimeout;
+ window.setTimeout = (callback, delay, ...args) => setTimeout(callback, delay === 15000 ? 1000 : delay, ...args);
+})();`
+
 // Include position AND size of neighbors, the bar, and the account slot. A
 // stable slot alone would miss a growing header or a shrinking search field.
 const clerkPlaceholderGeometry = `(() => [...document.querySelectorAll(
@@ -180,6 +187,10 @@ func TestClerkPlaceholderFailureBrowser(t *testing.T) {
 				defer cancel()
 				_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderHoldIdle})
 				require.NoError(t, err)
+				if strings.HasSuffix(failure, "-timeout") {
+					_, err = chromedp.Call(ctx, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: clerkPlaceholderShortTimeout})
+					require.NoError(t, err)
+				}
 				require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(width, 844), chromedp.Navigate(app.URL+"/?account-test="+failure), chromedp.Poll[chromedp.Void](`window.clerkIdleCallbacks?.length > 0`), chromedp.Evaluate[chromedp.Void](`window.before = `+clerkPlaceholderGeometry+`; startClerk();`)))
 				if failure == "render-timeout" {
 					require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`window.finishReload`), chromedp.Evaluate[chromedp.Void](`finishReload()`)))

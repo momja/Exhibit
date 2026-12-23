@@ -3,12 +3,12 @@ package render
 import (
 	"context"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/momja/Exhibit/internal/blob/blobtest"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 )
 
 // av-52ll. The render surface is the read path that matters most — it is the
@@ -20,16 +20,7 @@ func TestServeArtifactFromABucket(t *testing.T) {
 	bl := blobtest.S3OrSkip(t)
 	ctx := context.Background()
 
-	dbf, err := os.CreateTemp(t.TempDir(), "render-s3-*.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbf.Close()
-	st, err := store.OpenSQLite(dbf.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	const id, blobID = "bucket-artifact", "bucket-artifact-blob"
 	const body = "<html><head></head><body><h1>served from a bucket</h1></body></html>"
