@@ -291,8 +291,8 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
 
 {{define "themeSwatch"}}
 <span class="theme-preview" data-gallery-theme="{{.ID}}" aria-hidden="true">
-  <strong>{{.Name}}</strong>
-  <span class="specimen-colors"></span>
+  <span class="theme-sample theme-sample-light"><strong>{{.Name}}</strong><i class="ph ph-sun"></i><span class="specimen-colors"></span></span>
+  <span class="theme-sample theme-sample-dark"><strong>{{.Name}}</strong><i class="ph ph-moon"></i><span class="specimen-colors"></span></span>
 </span>
 <i class="ph ph-check" aria-hidden="true"></i>
 {{end}}

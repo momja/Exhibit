@@ -1,13 +1,12 @@
-/* The gallery and its Settings thumbnails share each palette. Folio uses
- * tokens.css. The other looks set the same tokens on the page or miniature.
+/* Folio uses tokens.css. The other looks set the same tokens on the page.
+ * theme-picker.css repeats the few colors its thumbnails show.
  * Each dark palette follows the system preference independently of the look. */
 
 /* Studio light: cool slate paper, blue accent, compact sans hierarchy.
  * Feedback tokens (danger/warn/success/info/note) are intentionally
  * untouched: they already hold WCAG AA on these lighter surfaces, and a
  * second red would be a second thing to keep in agreement. */
-:root[data-gallery-theme="studio"],
-.theme-preview[data-gallery-theme="studio"]{
+:root[data-gallery-theme="studio"]{
 	--brand-blue:#1d4ed8;
 	--brand-blue-hover:#1a3478;
 	--color-accent:var(--brand-blue);
@@ -56,8 +55,7 @@
  * display. Shares the artifact Grove accent (#2f6b2a), inks and surfaces;
  * the hover fill is a touch deeper than the artifact surface so muted text
  * keeps its ratio there. */
-:root[data-gallery-theme="grove"],
-.theme-preview[data-gallery-theme="grove"]{
+:root[data-gallery-theme="grove"]{
 	--brand-blue:#2f6b2a;
 	--brand-blue-hover:#163d16;
 	--color-accent:var(--brand-blue);
@@ -103,8 +101,7 @@
 /* Tide light: sea-mist surfaces, deep-teal accent, clean sans throughout
  * (display is the text face). Shares the artifact Tide accent (#0c6f7e),
  * inks and surfaces. */
-:root[data-gallery-theme="tide"],
-.theme-preview[data-gallery-theme="tide"]{
+:root[data-gallery-theme="tide"]{
 	--brand-blue:#0c6f7e;
 	--brand-blue-hover:#064a54;
 	--color-accent:var(--brand-blue);
@@ -147,10 +144,9 @@
 }
 
 /* Kiln light: sun-baked clay surfaces, fired-terracotta accent, editorial
- * transitional-serif display. Shares the artifact Kiln accent (#b0512c),
- * inks and surfaces. */
-:root[data-gallery-theme="kiln"],
-.theme-preview[data-gallery-theme="kiln"]{
+ * transitional-serif display. Shares the artifact Kiln inks; its accent and
+ * surfaces are a shade deeper. */
+:root[data-gallery-theme="kiln"]{
 	--brand-blue:#a74e29;
 	--brand-blue-hover:#743415;
 	--color-accent:var(--brand-blue);
@@ -195,8 +191,7 @@
 
 /* Iris light: pale-lavender surfaces, violet accent, monospaced display.
  * Shares the artifact Iris accent (#6d28d9), inks and surfaces. */
-:root[data-gallery-theme="iris"],
-.theme-preview[data-gallery-theme="iris"]{
+:root[data-gallery-theme="iris"]{
 	--brand-blue:#6d28d9;
 	--brand-blue-hover:#3f1485;
 	--color-accent:var(--brand-blue);
@@ -240,8 +235,7 @@
 }
 
 /* Nightshade pairs berry actions, violet labels and teal links on lilac. */
-:root[data-gallery-theme="nightshade"],
-.theme-preview[data-gallery-theme="nightshade"]{
+:root[data-gallery-theme="nightshade"]{
 	--brand-blue:#a31765;
 	--brand-blue-hover:#6a1049;
 	--color-accent:var(--brand-blue);
@@ -288,8 +282,7 @@
 /* Tinted shadows are for light surfaces. All dark palettes inherit the
  * common dark elevation and overlay tokens from tokens.css. */
 @media (prefers-color-scheme:light){
-:root[data-gallery-theme="studio"],
-.theme-preview[data-gallery-theme="studio"]{
+:root[data-gallery-theme="studio"]{
 	--shadow-header:0 1px 0 rgba(15,23,42,.12);
 	--shadow-card:0 1px 0 rgba(15,23,42,.08),0 0 0 1px rgba(15,23,42,.06);
 	--shadow-card-hover:0 3px 10px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.08);
@@ -299,8 +292,7 @@
 	--overlay:rgba(20,31,46,.45);
 }
 
-:root[data-gallery-theme="grove"],
-.theme-preview[data-gallery-theme="grove"]{
+:root[data-gallery-theme="grove"]{
 	--shadow-header:0 1px 0 rgba(30,45,25,.12);
 	--shadow-card:0 1px 0 rgba(30,45,25,.10),0 0 0 1px rgba(30,45,25,.07);
 	--shadow-card-hover:0 3px 10px rgba(30,45,25,.14),0 0 0 1px rgba(30,45,25,.09);
@@ -310,8 +302,7 @@
 	--overlay:rgba(34,48,31,.45);
 }
 
-:root[data-gallery-theme="tide"],
-.theme-preview[data-gallery-theme="tide"]{
+:root[data-gallery-theme="tide"]{
 	--shadow-header:0 1px 0 rgba(15,45,55,.12);
 	--shadow-card:0 1px 0 rgba(15,45,55,.10),0 0 0 1px rgba(15,45,55,.07);
 	--shadow-card-hover:0 3px 10px rgba(15,45,55,.14),0 0 0 1px rgba(15,45,55,.09);
@@ -321,8 +312,7 @@
 	--overlay:rgba(18,48,56,.45);
 }
 
-:root[data-gallery-theme="kiln"],
-.theme-preview[data-gallery-theme="kiln"]{
+:root[data-gallery-theme="kiln"]{
 	--shadow-header:0 1px 0 rgba(70,35,10,.12);
 	--shadow-card:0 1px 0 rgba(70,35,10,.10),0 0 0 1px rgba(70,35,10,.07);
 	--shadow-card-hover:0 3px 10px rgba(70,35,10,.14),0 0 0 1px rgba(70,35,10,.09);
@@ -332,8 +322,7 @@
 	--overlay:rgba(53,33,21,.45);
 }
 
-:root[data-gallery-theme="iris"],
-.theme-preview[data-gallery-theme="iris"]{
+:root[data-gallery-theme="iris"]{
 	--shadow-header:0 1px 0 rgba(40,25,80,.12);
 	--shadow-card:0 1px 0 rgba(40,25,80,.10),0 0 0 1px rgba(40,25,80,.07);
 	--shadow-card-hover:0 3px 10px rgba(40,25,80,.14),0 0 0 1px rgba(40,25,80,.09);
@@ -342,8 +331,7 @@
 	--shadow-raised:0 1px 2px rgba(25,15,55,.14);
 	--overlay:rgba(36,26,61,.45);
 }
-:root[data-gallery-theme="nightshade"],
-.theme-preview[data-gallery-theme="nightshade"]{
+:root[data-gallery-theme="nightshade"]{
 	--shadow-header:0 1px 0 rgba(59,33,72,.12);
 	--shadow-card:0 1px 0 rgba(59,33,72,.10),0 0 0 1px rgba(59,33,72,.07);
 	--shadow-card-hover:0 3px 10px rgba(59,33,72,.14),0 0 0 1px rgba(59,33,72,.09);
@@ -357,8 +345,7 @@
 @media (prefers-color-scheme:dark){
 /* Studio dark: neutral-cool slate ground, brighter blue accent. Same rule as
  * above — feedback hues stay shared; only the surfaces, inks and accent move. */
-:root[data-gallery-theme="studio"],
-.theme-preview[data-gallery-theme="studio"]{
+:root[data-gallery-theme="studio"]{
 	--brand-blue:#7c9bf0;
 	--brand-blue-hover:#b9cdfb;
 	--color-on-accent:#0b1220;
@@ -398,8 +385,7 @@
 
 /* Grove dark: deep canopy ground, light fern accent. Shares the artifact
  * Grove accent (#8fc47e), inks and surfaces. */
-:root[data-gallery-theme="grove"],
-.theme-preview[data-gallery-theme="grove"]{
+:root[data-gallery-theme="grove"]{
 	--brand-blue:#8fc47e;
 	--brand-blue-hover:#e2f2dc;
 	--color-on-accent:#101a0e;
@@ -440,8 +426,7 @@
 /* Tide dark: deep-water ground, light aqua accent. The accent is deepened a
  * step from the artifact Tide accent (#62cfdb to #55c2cf) so the hover step
  * stays perceptible; inks and surfaces are shared. */
-:root[data-gallery-theme="tide"],
-.theme-preview[data-gallery-theme="tide"]{
+:root[data-gallery-theme="tide"]{
 	--brand-blue:#55c2cf;
 	--brand-blue-hover:#dcf3f4;
 	--color-on-accent:#062b31;
@@ -481,8 +466,7 @@
 
 /* Kiln dark: ember ground, light terracotta accent. Shares the artifact
  * Kiln accent (#e8935f), inks and surfaces. */
-:root[data-gallery-theme="kiln"],
-.theme-preview[data-gallery-theme="kiln"]{
+:root[data-gallery-theme="kiln"]{
 	--brand-blue:#e8935f;
 	--brand-blue-hover:#fce3cd;
 	--color-on-accent:#2b130a;
@@ -522,8 +506,7 @@
 
 /* Iris dark: ultraviolet ground, light violet accent. Shares the artifact
  * Iris accent (#b79cff), inks and surfaces. */
-:root[data-gallery-theme="iris"],
-.theme-preview[data-gallery-theme="iris"]{
+:root[data-gallery-theme="iris"]{
 	--brand-blue:#b79cff;
 	--brand-blue-hover:#e9ddff;
 	--color-on-accent:#1c1038;
@@ -562,8 +545,7 @@
 }
 
 /* Nightshade at night uses pink actions, lavender labels and cyan links. */
-:root[data-gallery-theme="nightshade"],
-.theme-preview[data-gallery-theme="nightshade"]{
+:root[data-gallery-theme="nightshade"]{
 	--brand-blue:#ff79c6;
 	--brand-blue-hover:#ffdcf1;
 	--color-on-accent:#21222c;

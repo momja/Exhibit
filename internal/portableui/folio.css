@@ -1,5 +1,6 @@
 @layer exhibit-ui{
 /* Folio: warm paper, ink, restrained editorial type (serif display).
+   Paper by day, the app's navy dusk with a gold accent after dark.
    The default look; also the fallback for an empty or unknown choice. */
 :where(.exhibit-ui-v1){
 --ex-surface:#faf5e9;--ex-surface-2:#fffdf6;
@@ -11,9 +12,9 @@
 --ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 @media (prefers-color-scheme:dark){
 :where(.exhibit-ui-v1){
---ex-surface:#201a12;--ex-surface-2:#2a2318;
---ex-ink:#ece2cb;--ex-muted:#ac9f85;
+--ex-surface:#14182e;--ex-surface-2:#1d2240;
+--ex-ink:#efe8d6;--ex-muted:#a09b8d;
 --ex-accent:#e6b34c;--ex-on-accent:#241a08;
---ex-border:#443a27;--ex-focus:#9db9ff}
+--ex-border:#3d4472;--ex-focus:#9db9ff}
 }
 }

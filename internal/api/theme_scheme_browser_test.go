@@ -50,15 +50,19 @@ func TestThemeSystemAppearanceBrowser(t *testing.T) {
 		return values
 	}
 
-	// Read every miniature before its look is active on the surrounding page.
+	// Every miniature shows both appearances, whichever one the system uses.
 	b.run(chromedp.Navigate(app.URL + "/settings"))
-	previews := map[string]map[string]string{}
-	for _, scheme := range []string{"light", "dark"} {
-		setScheme(scheme)
-		previews[scheme] = map[string]string{}
+	previews := map[string]map[string]string{"light": {}, "dark": {}}
+	for _, system := range []string{"light", "dark"} {
+		setScheme(system)
 		for _, look := range store.Looks() {
-			preview := fmt.Sprintf(".theme-preview[data-gallery-theme=%q]", look)
-			previews[scheme][look] = background("#appearance " + preview)
+			for sample, colors := range previews {
+				color := background(fmt.Sprintf("#appearance .theme-preview[data-gallery-theme=%q] .theme-sample-%s", look, sample))
+				if system == "light" {
+					colors[look] = color
+				}
+				require.Equal(t, colors[look], color, "%s %s preview must not follow the system", look, sample)
+			}
 		}
 	}
 

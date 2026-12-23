@@ -3598,8 +3598,8 @@
     "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Section heading. A theme restyles Exhibit’s pages and tools that support themes."
   },
   "templates.profile.appearanceHelp": {
-    "message": "Applies to the gallery and artifacts that support themes.",
-    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Says what the chosen theme changes: the gallery pages and tools that support themes."
+    "message": "Applies to the gallery and artifacts that support themes. Each theme shows its light and dark modes. Your device decides which one you see.",
+    "description": "In the Appearance section of Settings, where the person picks a color theme for their library. Says what the chosen theme changes: the gallery pages and artifacts that support themes. Each choice previews the theme in light mode above dark mode, and the device’s system setting picks between them."
   },
   "templates.profile.appearanceNeedsScript": {
     "message": "Turn on JavaScript to save your appearance.",
