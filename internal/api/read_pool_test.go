@@ -1,4 +1,4 @@
-package store_test
+package api_test
 
 import (
 	"context"
@@ -70,9 +70,15 @@ func TestSavedDataRefreshDoesNotWaitForWriter(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &preview))
 	require.NotEmpty(t, preview.Policy)
 
-	release := store.HoldWriter(t, s)
-	defer release()
-	w = get("/api/artifacts/tool/state", preview.Policy)
+	// The backfill calls back inside its transaction, so the writer is busy
+	// for the whole request.
+	refreshed := false
+	require.NoError(t, s.BackfillConnectionCredentials(ctx, func(*store.ConnectionRecord) error {
+		w = get("/api/artifacts/tool/state", preview.Policy)
+		refreshed = true
+		return nil
+	}, func(key string) (string, error) { return key, nil }))
+	require.True(t, refreshed)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.JSONEq(t, `{"k":"saved"}`, w.Body.String())
 }

@@ -53,6 +53,11 @@ render or poll waits on it. `RetainSharedConnectionDataPolicies` is the one
 exception: it asks `reads` whether there is anything to retain, then checks
 again inside its transaction.
 
+Two separate reads can see different commits. When one read decides who may
+see another's rows, run both in one transaction, as `GetStateAsViewer` does.
+Otherwise an owner can go private and save in between, and a recipient gets
+the private value.
+
 FTS5 indexes title, visible source text and tags. Update the search text
 with each source change. Store one decision per artifact and normalized
 origin. Only approved origins enter the default CSP. Blocks silence prompts.

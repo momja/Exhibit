@@ -702,7 +702,9 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// share_state_mode, so 'shared' inlines the owner's board for everybody
 	// looking at it and 'own' inlines each viewer's own. It is the same
 	// function the write path resolves through, which is what keeps a shared
-	// artifact from being read off one set of rows and written to another.
+	// artifact from being read off one set of rows and written to another. The
+	// store applies it as it reads the rows, because the owner may have switched
+	// modes since this handler resolved the artifact.
 	//
 	// A version view is the exception to all of the above and the simplest case:
 	// its data is not anybody's live rows but the snapshot that version left
@@ -714,8 +716,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	case versionView:
 		state = doc.state
 	case !viewer.Anonymous:
-		s, err := rd.cfg.Store.GetState(r.Context(), store.OwnerID(a.OwnerID), a.ID,
-			a.StatePrincipal(store.ViewerID(viewer.ViewerID)))
+		s, err := rd.cfg.Store.GetRenderState(r.Context(), store.OwnerID(a.OwnerID), a.ID, store.ViewerID(viewer.ViewerID))
 		if err != nil {
 			slog.WarnContext(r.Context(), "render state read failed",
 				slog.String("artifact_id", a.ID), slog.String("err", err.Error()))

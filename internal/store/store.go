@@ -566,7 +566,11 @@ type RenderStore interface {
 	RenderReader
 	GetArtifact(ctx context.Context, ownerID int64, id string) (*Artifact, error)
 	GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error)
-	GetState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
+	// GetRenderState reads the rows a render token's viewer is on. The token is
+	// the authorization, so unlike GetStateAsViewer it asks for no grant. The
+	// store applies the sharing mode as it reads: the artifact row the renderer
+	// already holds may be older than the state.
+	GetRenderState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
 	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
 	// GetLibraryLook is the owner's library-default look (mct-4egj). It
 	// lives on the render surface explicitly so a look read is a normal

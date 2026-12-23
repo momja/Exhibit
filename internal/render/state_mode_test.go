@@ -201,3 +201,29 @@ func TestTheResyncReceiverIsShippedInTheRenderedDocument(t *testing.T) {
 		t.Fatalf("StorageEvent must be constructed without storageArea: %s", doc)
 	}
 }
+
+// staleArtifactStore makes the owner go private and save just after the
+// renderer has read the artifact as shared.
+type staleArtifactStore struct {
+	*store.SQLiteStore
+	t *testing.T
+}
+
+func (s staleArtifactStore) GetArtifact(ctx context.Context, ownerID int64, id string) (*store.Artifact, error) {
+	a, err := s.SQLiteStore.GetArtifact(ctx, ownerID, id)
+	if err := s.UpdateArtifact(ctx, ownerID, id, map[string]any{"share_state_mode": store.ShareStateOwn}); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.SetState(ctx, store.OwnerID(ownerID), id, store.ViewerID(ownerID), "note", "PRIVATE"); err != nil {
+		s.t.Fatal(err)
+	}
+	return a, err
+}
+
+func TestRenderDoesNotInlineStateSavedAfterTheOwnerWentPrivate(t *testing.T) {
+	rd, st := newModedRenderer(t, "abc", "<html><head></head><body>hi</body></html>", store.ShareStateShared)
+	rd.cfg.Store = staleArtifactStore{SQLiteStore: st, t: t}
+	if doc := renderFor(t, rd, "abc", otherViewer); strings.Contains(doc, "PRIVATE") {
+		t.Fatalf("the owner's private state reached another viewer: %s", doc)
+	}
+}

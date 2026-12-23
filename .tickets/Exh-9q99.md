@@ -55,3 +55,9 @@ Tests: all 318 store tests pass, with and without the race detector. The race ru
 Review round 1 (GPT-6.3-Astra, f9227a84) found that a browser refresh of saved data still waited for the writer. Its policy token makes the server read the artifact's connection grants, each granted account and its daily count. Those three reads now use the read pool; charging the quota is still one atomic write. An HTTP test holds the writer during a refresh and fails if any of the three goes back.
 
 OpenSQLite now refuses paths that are not plain files. In-memory and file: URI databases cannot be shared by two pools the way they are opened here, and nothing in the repo uses them. The pool tests acquire connections with a deadline.
+
+**2026-12-23T02:17:08Z**
+
+Review round 2 (GPT-6.3-Astra, 8013ccdf) found a privacy regression. GetStateAsViewer chose whose rows to read, could wait for the writer, and read the rows afterwards. An owner who switched to private state and saved in between had that private value returned to a recipient. Access, sharing mode and rows now come from one transaction: on the read pool normally, or on the writer together with retaining data policies. That also closes the gap where a first connection grant landed between the policy check and the read. The renderer chose rows from an artifact it had read earlier, so it had the same gap; GetRenderState now applies the current mode as it reads. Both have a regression test that interleaves the private save.
+
+The HTTP refresh test moved to internal/api, because importing that package from internal/store made the migration-versions job need built frontend assets.

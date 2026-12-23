@@ -1340,7 +1340,37 @@ func getStateQuery() string {
 }
 
 func (s *SQLiteStore) GetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (map[string]string, error) {
-	rows, err := s.reads.QueryContext(ctx,
+	return readState(ctx, s.reads, ownerID, artifactID, userID)
+}
+
+// GetRenderState is GetState with the row owner chosen by the sharing mode in
+// force when the rows are read.
+func (s *SQLiteStore) GetRenderState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error) {
+	tx, err := s.reads.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // a read has nothing to commit
+	a := Artifact{OwnerID: int64(ownerID)}
+	err = tx.QueryRowContext(ctx, "SELECT share_state_mode FROM artifacts WHERE id=? AND owner_id=?",
+		artifactID, int64(ownerID)).Scan(&a.ShareStateMode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return readState(ctx, tx, ownerID, artifactID, a.StatePrincipal(viewerID))
+}
+
+type rowsQueryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// readState accepts a transaction so a caller can read the rows from the same
+// snapshot that chose whose rows they are.
+func readState(ctx context.Context, q rowsQueryer, ownerID OwnerID, artifactID string, userID ViewerID) (map[string]string, error) {
+	rows, err := q.QueryContext(ctx,
 		getStateQuery(),
 		artifactID, int64(userID), int64(ownerID))
 	if err != nil {
@@ -1397,8 +1427,8 @@ func (s *SQLiteStore) ClearState(ctx context.Context, ownerID OwnerID, artifactI
 // artifact the viewer neither owns nor holds a grant on is ErrNotFound, which
 // is what a nonexistent id answers too.
 //
-// The writes below use it, so it asks the writer. Reads call
-// resolveStateTarget on the read pool.
+// The writes below use it, so it asks the writer. GetStateAsViewer calls
+// resolveStateTarget in the transaction that reads the rows.
 func (s *SQLiteStore) stateTarget(ctx context.Context, viewerID ViewerID, artifactID string) (OwnerID, ViewerID, error) {
 	return resolveStateTarget(ctx, s.db, viewerID, artifactID)
 }
@@ -1420,18 +1450,60 @@ func resolveStateTarget(ctx context.Context, q rowQueryer, viewerID ViewerID, ar
 // GetStateAsViewer reads the rows this viewer is on. An artifact they cannot
 // reach reads empty rather than erroring, matching GetState's answer for
 // another owner's id: absence and inaccessibility must look the same.
+//
+// Access, whose rows to read, and the rows themselves come from one snapshot.
+// Separate reads could straddle an owner switching to private state, and hand
+// a recipient what the owner saved afterwards.
 func (s *SQLiteStore) GetStateAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (map[string]string, error) {
-	owner, principal, err := resolveStateTarget(ctx, s.reads, viewerID, artifactID)
+	state, retain, err := s.stateSnapshot(ctx, viewerID, artifactID)
+	if err == nil && retain {
+		state, err = s.stateRetainingPolicies(ctx, viewerID, artifactID)
+	}
 	if errors.Is(err, ErrNotFound) {
 		return map[string]string{}, nil
 	}
+	return state, err
+}
+
+// stateSnapshot reads on the pool. When retain is true it returns no state:
+// the viewer may only have it once its data policies are retained.
+func (s *SQLiteStore) stateSnapshot(ctx context.Context, viewerID ViewerID, artifactID string) (state map[string]string, retain bool, err error) {
+	tx, err := s.reads.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback() //nolint:errcheck // a read has nothing to commit
+	owner, principal, err := resolveStateTarget(ctx, tx, viewerID, artifactID)
+	if err != nil {
+		return nil, false, err
+	}
+	if retain, err = hasSharedConnectionDataPolicies(ctx, tx, artifactID); err != nil || retain {
+		return nil, retain, err
+	}
+	state, err = readState(ctx, tx, owner, artifactID, principal)
+	return state, false, err
+}
+
+// stateRetainingPolicies commits the viewer's data policies together with
+// reading the state they cover, which takes the writer.
+func (s *SQLiteStore) stateRetainingPolicies(ctx context.Context, viewerID ViewerID, artifactID string) (map[string]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.RetainSharedConnectionDataPolicies(ctx, int64(viewerID), artifactID); err != nil {
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	owner, principal, err := resolveStateTarget(ctx, tx, viewerID, artifactID)
+	if err != nil {
 		return nil, err
 	}
-	return s.GetState(ctx, owner, artifactID, principal)
+	if err := retainSharedConnectionDataPoliciesTx(ctx, tx, int64(viewerID), artifactID); err != nil {
+		return nil, err
+	}
+	state, err := readState(ctx, tx, owner, artifactID, principal)
+	if err != nil {
+		return nil, err
+	}
+	return state, tx.Commit()
 }
 
 // SetStateAsViewer is the write av-awr4 found missing. Without it 'own' mode —
