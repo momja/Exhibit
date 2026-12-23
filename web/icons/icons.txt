@@ -107,3 +107,5 @@ ph-chats-circle
 ph-arrows-out-simple
 ph-caret-left
 ph-caret-up
+ph-sun
+ph-moon

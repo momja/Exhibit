@@ -1,4 +1,5 @@
-/* Each swatch prints its name in the type and ink of the look it selects. */
+/* Each swatch prints its name in the type and ink of the look it selects,
+   once in its light appearance and once in its dark one. */
 .theme-settings{scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-5))}
 .theme-settings .settings-h3{margin-bottom:.8rem}
 .theme-description{text-wrap:balance;font-size:.875rem;line-height:1.4;color:var(--color-muted);margin-bottom:.25rem}
@@ -8,18 +9,59 @@
 .appearance-choice{display:block;position:relative;min-width:5rem;cursor:pointer}
 .appearance-choice input{position:absolute;inset:0;z-index:1;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .theme-preview{
-  --sample-paper:var(--color-ground);
-  --sample-ink:var(--color-ink);
-  --sample-accent:var(--brand-blue);
-  --sample-secondary:var(--color-muted);
-  --sample-type:var(--font-display);
-  display:flex;flex-direction:column;justify-content:center;gap:.25rem;height:3rem;
-  padding:.3rem .5rem;border-radius:4px;border:1px solid var(--color-border);
-  background:var(--sample-paper);color:var(--sample-ink)
+  display:flex;flex-direction:column;justify-content:center;height:100%;
+  overflow:hidden;border-radius:4px;border:1px solid var(--color-border)
 }
-.theme-preview strong{white-space:nowrap;font:600 1.05rem/1.1 var(--sample-type)}
-.specimen-colors{display:block;width:.95rem;height:.32rem;background:var(--sample-accent);box-shadow:1.03rem 0 var(--sample-secondary),2.06rem 0 var(--sample-ink)}
-.theme-preview[data-gallery-theme="nightshade"] .specimen-colors{--sample-secondary:var(--color-label);--sample-ink:var(--color-link)}
+/* Each half fixes its own color-scheme, so light-dark() below resolves to that
+   half's appearance whatever the system setting is. */
+.theme-sample{
+  display:grid;grid-template-columns:1fr auto;align-content:center;align-items:center;gap:.25rem .5rem;
+  height:2.75rem;padding:.3rem .5rem;background:var(--sample-paper);color:var(--sample-ink)
+}
+.theme-sample-light{color-scheme:light}
+.theme-sample-dark{color-scheme:dark}
+.theme-sample strong{white-space:nowrap;font:600 1.05rem/1.1 var(--sample-type)}
+.theme-sample .ph{font-size:.8125rem;line-height:1;color:var(--sample-secondary)}
+.specimen-colors{display:block;width:.95rem;height:.32rem;background:var(--sample-accent);box-shadow:1.03rem 0 var(--sample-secondary),2.06rem 0 var(--sample-tertiary,var(--sample-ink))}
+/* Copied from each look in tokens.css and themes.css, whose values follow the
+   system setting and so cannot show both appearances at once.
+   TestThemePreviewsMatchPalettes keeps the copies equal. */
+.theme-preview[data-gallery-theme="folio"]{
+  --sample-paper:light-dark(#f1e9d6,#14182e);--sample-ink:light-dark(#1f2a1c,#efe8d6);
+  --sample-accent:light-dark(#1f2a1c,#efe8d6);--sample-secondary:light-dark(#5a6453,#a09b8d);
+  --sample-type:Fraunces,Georgia,serif
+}
+.theme-preview[data-gallery-theme="studio"]{
+  --sample-paper:light-dark(#e9edf4,#0e131b);--sample-ink:light-dark(#141f2e,#e8edf3);
+  --sample-accent:light-dark(#1d4ed8,#7c9bf0);--sample-secondary:light-dark(#4e5f76,#93a1b8);
+  --sample-type:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif
+}
+.theme-preview[data-gallery-theme="grove"]{
+  --sample-paper:light-dark(#e7ecda,#101812);--sample-ink:light-dark(#22301f,#e6edda);
+  --sample-accent:light-dark(#2f6b2a,#8fc47e);--sample-secondary:light-dark(#5f6d58,#9aa48c);
+  --sample-type:"Palatino Linotype",Palatino,"Iowan Old Style",Georgia,serif
+}
+.theme-preview[data-gallery-theme="tide"]{
+  --sample-paper:light-dark(#e6eef0,#0d181c);--sample-ink:light-dark(#123038,#e3f0f2);
+  --sample-accent:light-dark(#0c6f7e,#55c2cf);--sample-secondary:light-dark(#4e6c75,#93aeb6);
+  --sample-type:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif
+}
+.theme-preview[data-gallery-theme="kiln"]{
+  --sample-paper:light-dark(#f5e8d4,#190f0a);--sample-ink:light-dark(#352115,#f4e6d5);
+  --sample-accent:light-dark(#a74e29,#e8935f);--sample-secondary:light-dark(#7d6353,#b79c85);
+  --sample-type:Didot,"Bodoni MT",Baskerville,Georgia,serif
+}
+.theme-preview[data-gallery-theme="iris"]{
+  --sample-paper:light-dark(#e7e4f1,#131022);--sample-ink:light-dark(#241a3d,#eae4f9);
+  --sample-accent:light-dark(#6d28d9,#b79cff);--sample-secondary:light-dark(#6a5f86,#aba0c9);
+  --sample-type:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace
+}
+.theme-preview[data-gallery-theme="nightshade"]{
+  --sample-paper:light-dark(#efe9f3,#282a36);--sample-ink:light-dark(#282a36,#f8f8f2);
+  --sample-accent:light-dark(#a31765,#ff79c6);--sample-secondary:light-dark(#6b3c9e,#bd93f9);
+  --sample-tertiary:light-dark(#006477,#8be9fd);
+  --sample-type:ui-rounded,"Avenir Next","Trebuchet MS",var(--font-sans)
+}
 .appearance-choice > .ph-check{display:none;position:absolute;right:3px;bottom:3px;font-size:.69rem;line-height:1;padding:2px;border-radius:50%;background:var(--color-ink);color:var(--color-panel)}
 .appearance-choice input:checked ~ .ph-check{display:block}
 .appearance-choice input:checked + .theme-preview{outline:2px solid var(--color-ink);outline-offset:-1px}
@@ -27,7 +69,7 @@
 /* Following the library is a relationship, so its tile names the current
    theme and stays distinct from an explicit choice of that same palette. */
 .library-choice{min-width:5.75rem}
-.library-choice .theme-preview{gap:.1rem;background:var(--color-panel)}
+.library-choice .theme-preview{gap:.1rem;padding:.3rem .5rem;color:var(--color-ink);background:var(--color-panel)}
 .library-choice-label{display:flex;gap:.25rem;align-items:center;font-size:.8125rem;font-weight:600}
 .library-choice-label .ph{font-size:1rem}
 .library-choice strong{padding-inline-end:1rem;color:var(--color-muted);font:500 .8125rem/1.15 var(--font-sans)}
