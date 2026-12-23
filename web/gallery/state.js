@@ -176,6 +176,49 @@ import { msg } from './messages.js';
     return error;
   }
 
+  // The key-named 5xx failure: flagged where it is created, never
+  // recognised later by reading the (translated) message text.
+  function saveKeyError(key) {
+    const error = new Error(msg('state.saveKeyFailed', { key: key }));
+    error.keyNamed = true;
+    return error;
+  }
+
+  // A write whose answer never arrived, remembered on its entry:
+  // {kind: 'put'|'delete', value, expectedRaw, writeId}. Until a
+  // resend settles it, the entry is unsaved work whenever what is on
+  // screen differs from the last confirmed value OR from this
+  // submitted one — putting the old text back (or undoing a lost
+  // delete) does not make it saved while the server may hold the
+  // submitted write.
+  function unknownUnsaved(entry) {
+    if (!entry.unknownWrite) return false;
+    if (entry.unknownWrite.kind === 'delete') return !entry.deleted;
+    return serialize(entry) !== entry.unknownWrite.value;
+  }
+
+  // Resend each unanswered write exactly as first sent, under its own
+  // name: the server answers a repeat harmlessly (its receipt), which
+  // settles the entry's base to the submitted value. Only then may a
+  // newer edit go out, against that settled base — sending the newer
+  // value first would 409 against the old expected value and invent
+  // a conflict with ourselves. No GET, no second mechanism.
+  async function settleUnknownWrites() {
+    for (const entry of entries) {
+      const unknown = entry.unknownWrite;
+      if (!unknown) continue;
+      const resp = unknown.kind === 'delete'
+        ? await api('DELETE', stateDeleteURL(entry.key), { expected: { value: unknown.expectedRaw }, write: unknown.writeId })
+        : await api('PUT', stateURL(), { key: entry.key, value: unknown.value, expected: { value: unknown.expectedRaw }, write: unknown.writeId });
+      if (resp.status === 401) throw signedOutError();
+      if (resp.status === 409) throw new Error(msg('state.conflictSave'));
+      if (!resp.ok) throw unknown.kind === 'delete' ? new Error(msg('state.deleteError', { key: entry.key })) : saveKeyError(entry.key);
+      entry.unknownWrite = null;
+      if (unknown.kind === 'delete') { entry.raw = null; entry.saved = null; }
+      else { entry.raw = unknown.value; entry.saved = unknown.value; }
+    }
+  }
+
   function isChanged(entry) {
     return entry.saved === null || serialize(entry) !== entry.saved;
   }
@@ -255,7 +298,7 @@ import { msg } from './messages.js';
   }
 
   function stateDirty() {
-    return entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry));
+    return entries.some(entry => entry.deleted ? entry.saved !== null : (isChanged(entry) || unknownUnsaved(entry)));
   }
 
   // The local Save/Discard pair exists only while the working copy differs
@@ -966,33 +1009,51 @@ import { msg } from './messages.js';
       if (!shared) setStatus(message);
       return { message, standalone: true, focus: () => document.getElementById('state-panel-title') };
     }
-    const doomed = entries.filter(e => e.deleted && e.saved !== null);
-    const changed = entries.filter(e => !e.deleted && isChanged(e));
-    if (!doomed.length && !changed.length) { setStatus(msg('state.nothingToSave')); return true; }
     setStatus(msg('state.saving'));
     try {
+      // Settle unanswered writes from earlier attempts first (see
+      // settleUnknownWrites), then judge what is still to send
+      // against the bases that settle establishes.
+      await settleUnknownWrites();
+      const doomed = entries.filter(e => e.deleted && e.saved !== null);
+      const changed = entries.filter(e => !e.deleted && isChanged(e));
+      if (!doomed.length && !changed.length) { setStatus(msg('state.saved')); return true; }
       // Deletes first: a key removed and re-added in one session must end up
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
       for (const entry of doomed) {
-        const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '') });
+        let resp;
+        try {
+          resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '\u0000delete') });
+        } catch (e) {
+          entry.unknownWrite = { kind: 'delete', value: '', expectedRaw: entry.raw, writeId: entry.writeId };
+          throw e;
+        }
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
         if (resp.status === 401) throw signedOutError();
         if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
+        entry.unknownWrite = null;
         entry.saved = null; // A later conflict must not repeat this deletion.
       }
       for (const entry of changed) {
         const value = serialize(entry);
-        const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null }, write: writeNameFor(entry, value) });
+        let resp;
+        try {
+          resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null }, write: writeNameFor(entry, value) });
+        } catch (e) {
+          entry.unknownWrite = { kind: 'put', value, expectedRaw: entry.raw ?? null, writeId: entry.writeId };
+          throw e;
+        }
         if (resp.status === 409) throw new Error(msg('state.conflictSave'));
         if (resp.status === 401) throw signedOutError();
         if (!resp.ok) {
           // A server failure names no refusal: retrying is the remedy.
           // A real refusal keeps the server's own reason.
-          if (resp.status >= 500) throw new Error(msg('state.saveKeyFailed', { key: entry.key }));
+          if (resp.status >= 500) throw saveKeyError(entry.key);
           const refused = await resp.json().catch(() => ({}));
           throw new Error(refused.error || msg('state.saveError', { key: entry.key }));
         }
+        entry.unknownWrite = null;
         entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
@@ -1014,10 +1075,10 @@ import { msg } from './messages.js';
       const message = unreachable ? msg('editorSession.unreachableData') : err.message;
       if (!shared) setStatus('✗ ' + message);
       else setStatus('');
-      // A reason that already names the thing ("Couldn't save "note"…",
+      // A reason that already names the thing (the key-named failure,
       // the signed-out sentence) is the whole report, not a clause.
       // The key-named failure also opts into naming what saved first.
-      const keyNamed = message.startsWith("Couldn't save");
+      const keyNamed = !!err.keyNamed;
       const standalone = unreachable || !!err.standalone || keyNamed;
       return standalone ? { message, standalone: true, savedPrefix: keyNamed } : { message };
     }
@@ -1029,8 +1090,20 @@ import { msg } from './messages.js';
 
   // Cancel rebuilds the working copy from what the server last confirmed, so
   // it lands exactly where a page reload would: pending deletes forgotten,
-  // added keys dropped, edited values back to stored.
+  // added keys dropped, edited values back to stored. With an unanswered
+  // write outstanding it first resends that write (settleUnknownWrites)
+  // so the rebuild starts from the server's real value, not the stale
+  // pre-submit one; if the resend cannot settle, the draft stays put
+  // rather than claiming a discard the server never confirmed.
   function cancelEdits() {
+    if (entries.some(e => e.unknownWrite)) {
+      settleUnknownWrites().then(() => cancelEditsNow()).catch(() => {});
+      return;
+    }
+    cancelEditsNow();
+  }
+
+  function cancelEditsNow() {
     strandedDraft = false;
     // Discarding the protected draft withdraws the protection notice
     // everywhere, header included.
@@ -1047,6 +1120,7 @@ import { msg } from './messages.js';
     if (!ok) return;
     operationsInFlight++;
     setStatus(msg('state.erasing'));
+    try { await settleUnknownWrites(); } catch { setStatus(msg('state.eraseFailed')); operationsInFlight--; syncSaveBar(); return; }
     let resp;
     try {
       const all = Object.fromEntries(entries.filter(e => e.saved !== null).map(e => [e.key, e.raw]));
