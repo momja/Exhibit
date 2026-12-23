@@ -64,8 +64,8 @@
     "description": "Warning about data leaving the device and the owner paying with their allowance."
   },
   "templates.accessReview.aiShared": {
-    "message": "Other viewers must agree separately and use their own allowance or key.",
-    "description": "AI consent for shared artifacts."
+    "message": "People you add must agree separately and use their own allowance or key.",
+    "description": "AI consent and billing for people added by name. A public link alone does not grant AI access."
   },
   "templates.accessReview.shared": {
     "message": "This artifact is shared. Site permissions apply to everyone. Each person links their own account.",

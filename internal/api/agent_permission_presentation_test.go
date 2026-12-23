@@ -104,7 +104,7 @@ func TestPermissionSharingDisclosures(t *testing.T) {
 		return scope
 	}
 	const public = "Anyone with the link can see saved results"
-	const named = "Other viewers must agree separately"
+	const named = "People you add must agree separately"
 	const shared = "Others can see saved results"
 	require.NotContains(t, visible("ai"), named)
 	require.NotContains(t, visible("relay"), shared)
