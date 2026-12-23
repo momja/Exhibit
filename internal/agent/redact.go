@@ -34,7 +34,7 @@ import (
 // (av-hyo6), and dropping it would cost a future feature to hide nothing.
 
 // modelIdentityFields are the keys removed from a Pi message envelope.
-var modelIdentityFields = []string{"api", "provider", "model"}
+var modelIdentityFields = []string{"api", "provider", "model", "responseModel"}
 
 var platformAgentFailureMessage = messages.Text(messages.EnglishUS, "server.agent.platformFailure")
 
@@ -47,6 +47,13 @@ var platformAgentFailureMessage = messages.Text(messages.EnglishUS, "server.agen
 // envelope and nothing else. A tool argument or a piece of artifact state that
 // happens to have a "model" field is left intact, because it is the artifact's
 // data and not a fact about this instance.
+//
+// Pi 1.10's structured system message also names the model in a system-prompt
+// section (`sections.model`). That section is removed from system message
+// envelopes so hosted event streams keep the rest of the prompt without
+// exposing the provider or model. Pi also emits cache-warming usage entries
+// with provider/model outside a message envelope, and retry notices that can
+// carry provider diagnostics; those event shapes are filtered directly.
 //
 // A document that does not parse comes back unchanged: callers only reach this
 // with JSON they have already decoded once, so an unparseable one here would be
@@ -66,12 +73,16 @@ func redactModelIdentity(doc []byte) []byte {
 	// nested inside it. Cover retry and compaction failures as well as messages.
 	if event, ok := v.(map[string]any); ok {
 		switch event["type"] {
-		case "auto_retry_start", "compaction_end":
+		case "auto_retry_start", "compaction_end", "summarization_retry_scheduled":
 			changed = redactProviderError(event, "errorMessage") || changed
 		case "auto_retry_end":
 			changed = redactProviderError(event, "finalError") || changed
 		case "extension_error":
 			changed = redactProviderError(event, "error") || changed
+		case "entry_appended":
+			if entry, ok := event["entry"].(map[string]any); ok && entry["type"] == "usage" {
+				changed = stripFields(entry, "provider", "model") || changed
+			}
 		}
 	}
 	if !changed {
@@ -91,10 +102,16 @@ func stripModelIdentity(v any) bool {
 	switch t := v.(type) {
 	case map[string]any:
 		if _, isMessage := t["role"]; isMessage {
-			for _, f := range modelIdentityFields {
-				if _, ok := t[f]; ok {
-					delete(t, f)
-					changed = true
+			if stripFields(t, modelIdentityFields...) {
+				changed = true
+			}
+			if t["role"] == "system" {
+				if content, ok := t["content"].(string); ok && content == "" {
+					if sections, ok := t["sections"].(map[string]any); ok {
+						if stripFields(sections, "model") {
+							changed = true
+						}
+					}
 				}
 			}
 			if t["role"] == "assistant" && t["stopReason"] == "error" {
@@ -111,6 +128,17 @@ func stripModelIdentity(v any) bool {
 			if stripModelIdentity(child) {
 				changed = true
 			}
+		}
+	}
+	return changed
+}
+
+func stripFields(fields map[string]any, names ...string) bool {
+	changed := false
+	for _, name := range names {
+		if _, ok := fields[name]; ok {
+			delete(fields, name)
+			changed = true
 		}
 	}
 	return changed

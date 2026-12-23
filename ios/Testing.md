@@ -32,7 +32,7 @@ QA="$(mktemp -d /tmp/exhibit-review/ios.XXXXXX)"
 export QA
 python3 -m venv "$QA/tools"
 "$QA/tools/bin/python" -m pip install 'fonttools[woff]' 'moto[server]==5.1.19'
-npm install --prefix "$QA/pi" --ignore-scripts --engine-strict @earendil-works/pi-coding-agent@1.6.0
+npm install --prefix "$QA/pi" --ignore-scripts --engine-strict @earendil-works/pi-coding-agent@1.10.0
 export PATH="$QA/tools/bin:$QA/pi/node_modules/.bin:$PATH"
 export PI_BIN="$(command -v pi)"
 pi --version
@@ -45,7 +45,7 @@ test -x "$CHROMIUM_TEST_BINARY"
 ```
 
 Use the Playwright build printed by the install command if several revisions
-are present. This uses [Pi 1.6.0 for source installs](../docs/agent.md#pi-runtime-compatibility).
+are present. This uses [Pi 1.10.0 for source installs](../docs/agent.md#pi-runtime-compatibility).
 The launcher finds `pi` on `PATH` and runs it with a disposable home.
 Only the model endpoint is simulated. The manager, prompts, tools, artifact,
 versions, quota checks and save routes are real. Run `-mock-model=false` to
