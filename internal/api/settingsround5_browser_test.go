@@ -332,7 +332,8 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 
 // 5B-4: a failed approval leaves every control in its correct state —
 // unfrozen, the pending tick intact, Save available (the tick is still
-// unsaved work), no stale running notice in the header.
+// unsaved work), no stale running notice in the header. The refusal
+// here is a definite 400: a 5xx is not a refusal (see the next test).
 func TestFailedApprovalLeavesControlsCorrectBrowser(t *testing.T) {
 	r, _ := newScopedTestRouter(t)
 	id := hostedTracker(t, r)
@@ -347,7 +348,7 @@ func TestFailedApprovalLeavesControlsCorrectBrowser(t *testing.T) {
 		window.fetch = (url, opts = {}) => {
 			if (String(url).includes('/actions/approval') && (opts.method || '').toUpperCase() === 'PUT') {
 				return Promise.resolve(new Response(JSON.stringify({ error: 'approval refused by server' }),
-					{ status: 503, headers: { 'Content-Type': 'application/json' } }));
+					{ status: 400, headers: { 'Content-Type': 'application/json' } }));
 			}
 			return original(url, opts);
 		};
@@ -362,6 +363,57 @@ func TestFailedApprovalLeavesControlsCorrectBrowser(t *testing.T) {
 	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.Equal(t, "", policy.Approval, "nothing was approved on the way through")
+}
+
+// D1: an approval the server commits but answers 503 may have been
+// applied, so the page must never look clean: the submitted controls
+// stay unresolved, Apply is held, Retry offers a re-read, and unticking
+// afterwards is still unsaved work against the landed state.
+func TestApproval503AfterCommitKeepsAccessUnresolvedBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := hostedTracker(t, r)
+	tab, appURL := round4Tab(t, r)
+	page := round4Page{t, tab}
+	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900),
+		chromedp.Navigate(appURL+"/artifacts/"+id+"/edit#actions-panel")))
+	page.wait(`!!document.querySelector('#actions-panel input[name="modify"]')`)
+	page.eval(`document.querySelector('#actions-panel input[name="modify"]').click()`)
+	page.eval(`
+		const original = window.fetch.bind(window);
+		window.fetch = async (url, opts = {}) => {
+			if (String(url).includes('/actions/approval') && (opts.method || '').toUpperCase() === 'PUT') {
+				const committed = await original(url, opts);
+				if (!committed.ok) return committed;
+				return new Response(JSON.stringify({ error: 'Service Unavailable' }),
+					{ status: 503, headers: { 'Content-Type': 'application/json' } });
+			}
+			return original(url, opts);
+		};
+	`)
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="action-settings#save"]`))))
+	page.wait(`document.querySelector('[data-action-settings-target="status"]').textContent.includes('confirm your access changes')`)
+	policy, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.True(t, policy.Modify, "the approval really committed before the 503")
+	require.NotEmpty(t, policy.Approval)
+	page.wait(`!document.querySelector('main').inert &&
+		document.querySelector('[data-action="action-settings#save"]').disabled &&
+		!document.querySelector('[data-action-settings-target="retry"]').hidden &&
+		document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
+	// Unticking Modify now must stay unsaved work: the server holds it on.
+	page.eval(`document.querySelector('#actions-panel input[name="modify"]').click()`)
+	page.wait(`!document.querySelector('#actions-panel input[name="modify"]').checked &&
+		document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
+	// Retry re-reads: Modify comes back ticked from the server and the
+	// untick is reapplied over it, still pending; the server is unchanged.
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action-settings-target="retry"]`))))
+	page.wait(`document.querySelector('[data-action-settings-target="summary"]')?.dataset.approval &&
+		!document.querySelector('[data-action-settings-target="pending"]').hidden &&
+		!document.querySelector('#actions-panel input[name="modify"]').checked &&
+		document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
+	policy, err = r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.True(t, policy.Modify, "the re-read changed nothing on the server")
 }
 
 // 5B-1/4: generation holds only Save. While a glance or Home Screen
