@@ -398,3 +398,66 @@ func TestRunningThemeJobInIndexRowBrowser(t *testing.T) {
 		return true
 	}, 30*time.Second, 100*time.Millisecond, "the agent session scratch directory is removed before TempDir cleanup")
 }
+
+// A permission-only save is fenced by the reviewed source revision:
+// the source moved elsewhere after Any site was confirmed, so the
+// save writes nothing, the draft stays, and the server keeps the
+// new source without the grant.
+func TestPermissionSaveFencedByReviewedSourceBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := createArtifact(t, r, map[string]any{"title": "Fenced", "body": "<html><body><p>reviewed</p></body></html>"})
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+	openEdit(t, tab, appURL, id, "#security-panel", 390)
+	page.eval(`(() => { const s = document.getElementById('net-mode-select'); s.value = 'true'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+	page.wait(`document.getElementById('network-unrestricted-modal').open`)
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#network-unrestricted-confirm"))))
+	page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Unsaved'`)
+	// Another writer replaces the source that was reviewed.
+	bumped := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"body": "<html><body><p>elsewhere</p></body></html>"})
+	require.Equal(t, 200, bumped.Code, bumped.Body.String())
+	pressSave(t, page)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The source changed elsewhere')`)
+	art, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.False(t, art.NetworkUnrestricted, "the grant was not applied to the unreviewed source")
+	require.Contains(t, getArtifactBody(t, r, id), "elsewhere")
+	require.Equal(t, "true", page.evalString(`document.getElementById('net-mode-select').value`), "the draft grant stays on screen")
+}
+
+// Approving a new source site must not discard Permissions edits
+// made before the approval: the server ends with the confirmed
+// list, and the page stays unsaved with the removal and addition.
+func TestApproveOriginsKeepsPendingPermissionsEditsBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	id := createArtifact(t, r, map[string]any{"title": "Approve keeps", "body": "<html><body><p>plain</p></body></html>"})
+	granted := doJSON(t, r, "PATCH", "/api/artifacts/"+id, map[string]any{"network_allowlist": []string{"https://a.example.com"}})
+	require.Equal(t, 200, granted.Code, granted.Body.String())
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+	openEdit(t, tab, appURL, id, "#source-panel", 390)
+	setBody(page, "<html><head><script src=\"https://b.example.com/x.js\"></script></head><body><p>plain</p></body></html>")
+	pressSave(t, page)
+	page.wait(`!!document.querySelector('[data-network-review-heading]')`)
+	page.eval(`document.querySelector('[data-settings-row="security-panel"]').click()`)
+	page.wait(`!!document.querySelector('#allowlist-rows [data-origin="https://a.example.com"]')`)
+	page.eval(`document.querySelector('#allowlist-rows [data-origin="https://a.example.com"] [data-action="remove"]').click()`)
+	page.eval(`document.getElementById('al-add-input').value = 'https://c.example.com'; document.getElementById('al-add-btn').click()`)
+	page.wait(`!!document.querySelector('#allowlist-rows [data-origin="https://c.example.com"]')`)
+	page.eval(`document.querySelector('[data-settings-row="source-panel"]').click()`)
+	page.wait(`!!document.querySelector('#scan-result .al-origin[value="https://b.example.com"]')`)
+	page.eval(`document.querySelector('#scan-result .al-origin[value="https://b.example.com"]').checked = true;
+		document.querySelector('#scan-result button[onclick*="approveOrigins"]').click()`)
+	page.wait(`document.getElementById('scan-result').style.display === 'none' &&
+		!!document.querySelector('#allowlist-rows [data-origin="https://c.example.com"]')`)
+	art, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Contains(t, art.NetworkAllowlist, "https://a.example.com", "the confirmed list keeps the site whose removal is still pending")
+	require.Contains(t, art.NetworkAllowlist, "https://b.example.com")
+	require.NotContains(t, art.NetworkAllowlist, "https://c.example.com", "the pending addition was not silently saved")
+	require.True(t, page.evalBool(`!!document.querySelector('#allowlist-rows [data-origin="https://b.example.com"]') &&
+		!!document.querySelector('#allowlist-rows [data-origin="https://c.example.com"]') &&
+		!document.querySelector('#allowlist-rows [data-origin="https://a.example.com"]')`),
+		"the page shows the rebased working copy: B allowed, C added, A still removed")
+	require.Equal(t, "Unsaved", headerStatus(page), "the pending edits remain unsaved")
+}

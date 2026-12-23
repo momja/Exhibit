@@ -495,3 +495,39 @@ func TestReadbackComparesOtherWritersWidgetBrowser(t *testing.T) {
 	require.NoError(t, chromedp.Do(tab, chromedp.Sleep(600*time.Millisecond)))
 	require.Contains(t, serverHomeBody(t, r, id), "Coffee items")
 }
+
+// Keeping a draft after a real 409 against a genuine third widget
+// value resolves the conflict: the next Save PUTs the draft against
+// the compared definition's revisions and the server ends with it.
+func TestKeepEditingThirdWidgetValueSavesBrowser(t *testing.T) {
+	r, _ := newScopedTestRouter(t)
+	tab, appURL := settingsTab(t, r)
+	page := settingsPage{t, tab}
+
+	id := createArtifact(t, r, map[string]any{"title": "Third value", "body": "<html><body><p>v1</p></body></html>"})
+	putHomeWidget(t, r, id)
+	openEdit(t, tab, appURL, id, "#home-screen", 390)
+	page.wait(`!!document.querySelector('[data-home-editor-target="editorBody"]:not([hidden])')`)
+	editDefinition(page, "Open items", "Mine items")
+	page.wait(`!document.querySelector('[data-home-editor-target="save"]').disabled`)
+	// Another writer saves a third value of the widget.
+	doc := doJSON(t, r, "GET", "/api/artifacts/"+id+"/home-widget", nil)
+	var revs struct {
+		HomeRevision   string `json:"home_widget_revision"`
+		SourceRevision string `json:"source_revision"`
+	}
+	require.NoError(t, json.Unmarshal(doc.Body.Bytes(), &revs))
+	put := doJSON(t, r, "PUT", "/api/artifacts/"+id+"/home-widget", map[string]any{
+		"body":                          strings.Replace(round5Definition, "Open items", "Theirs items", 1),
+		"expected_home_widget_revision": revs.HomeRevision, "expected_source_revision": revs.SourceRevision,
+	})
+	require.Equal(t, 200, put.Code, put.Body.String())
+	pressSave(t, page)
+	page.wait(`!document.querySelector('[data-home-editor-target="conflict"]').hidden`)
+	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="home-editor#keep"]`))))
+	page.wait(`document.querySelector('[data-home-editor-target="conflict"]').hidden && !document.querySelector('[data-home-editor-target="save"]').disabled`)
+	pressSave(t, page)
+	page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
+	require.Contains(t, serverHomeBody(t, r, id), "Mine items", "the kept draft, not the third value, is what the server holds")
+	require.NotContains(t, serverHomeBody(t, r, id), "Theirs items")
+}
