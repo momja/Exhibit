@@ -80,7 +80,8 @@ func TestRealPiThinkingLevelFromEnvironment(t *testing.T) {
 			m.cfg.PiBin = pi
 			m.cfg.APIBaseURL = app.URL
 			m.cfg.ThinkingLevel = level
-			opts := CreateOpts{OwnerID: 7, Provider: "anthropic", Model: "claude-sonnet-4-5", APIKey: "not-used"}
+			const model = "claude-sonnet-4-6"
+			opts := CreateOpts{OwnerID: 7, Provider: "anthropic", Model: model, APIKey: "not-used"}
 			opts.ThinkingLevel, opts.PlatformPaid = tt.ownerLevel, tt.hosted
 			if tt.resume {
 				require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(t.Context(), &store.Artifact{
@@ -88,7 +89,7 @@ func TestRealPiThinkingLevelFromEnvironment(t *testing.T) {
 				}))
 				saved := strings.Join([]string{
 					`{"type":"session","version":3,"id":"conversation","timestamp":"2026-10-25T00:00:00Z","cwd":"/"}`,
-					`{"type":"model_change","id":"model","parentId":null,"timestamp":"2026-10-25T00:00:00Z","provider":"anthropic","modelId":"claude-sonnet-4-5"}`,
+					fmt.Sprintf(`{"type":"model_change","id":"model","parentId":null,"timestamp":"2026-10-25T00:00:00Z","provider":"anthropic","modelId":%q}`, model),
 					`{"type":"thinking_level_change","id":"thinking","parentId":"model","timestamp":"2026-10-25T00:00:00Z","thinkingLevel":"high"}`,
 					`{"type":"message","id":"user","parentId":"thinking","timestamp":"2026-10-25T00:00:00Z","message":{"role":"user","content":[{"type":"text","text":"Earlier request"}],"timestamp":1792886400000}}`,
 				}, "\n") + "\n"

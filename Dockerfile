@@ -47,14 +47,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/server 
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/exhibit-mcp ./cmd/exhibit-mcp
 
 # --- Native Pi download stage ---
-# Pi Bolt 1.3.1 contains Pi 1.6.0. Pin the version AND release-archive hashes;
+# Pi Bolt 1.6.0 contains Pi 1.10.0. Pin the version AND release-archive hashes;
 # update them together after the real-Pi agent/API compatibility suites pass.
 # amd64 uses the baseline build so the image does not require AVX2. Both builds
 # have JIT off; Exhibit loads its unchanged TypeScript extensions at runtime.
 FROM debian:bookworm-slim AS pi-bolt
 
 ARG TARGETARCH
-ARG PI_BOLT_VERSION=1.3.1
+ARG PI_BOLT_VERSION=1.6.0
 
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
@@ -64,13 +64,13 @@ RUN set -eu; \
 	pi_bolt_arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
 	case "$pi_bolt_arch" in \
 		amd64) pi_bolt_archive=pi-bolt-linux-x64-baseline; \
-			pi_bolt_sha256=a94d397e1ed4754fbf43c6867131c0d12411c2744633c3dfe1117c7f0a43f75d ;; \
+			pi_bolt_sha256=33fed8b00ac3873043ae61c4f743e3fc5c4e9394324e1e283d377cedcde87bf8 ;; \
 		arm64) pi_bolt_archive=pi-bolt-linux-arm64; \
-			pi_bolt_sha256=ddbf1d8c237cbb5d74f2f860dbbdf1ecba7878ed153070fe12f364e48f684660 ;; \
+			pi_bolt_sha256=a417657b95679aa54d923b97a1a9ac2829a8f04ffeda954c8f0f8abd5dd54fa7 ;; \
 		*) echo "Unsupported Pi Bolt architecture: $pi_bolt_arch" >&2; exit 1 ;; \
 	esac; \
 	curl --fail --show-error --location --retry 3 \
-		"https://github.com/opensec-git/Pi-Bolt/releases/download/bolt-v${PI_BOLT_VERSION}/${pi_bolt_archive}.tar.xz" \
+		"https://github.com/opensec-git/Pi-Bolt/releases/download/pi-bolt-v${PI_BOLT_VERSION}/${pi_bolt_archive}.tar.xz" \
 		-o /tmp/pi-bolt.tar.xz; \
 	echo "$pi_bolt_sha256  /tmp/pi-bolt.tar.xz" | sha256sum --check --strict; \
 	mkdir -p /opt/pi-bolt; \

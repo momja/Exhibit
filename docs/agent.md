@@ -901,7 +901,7 @@ service's publishing seams passes Pi's protocol through verbatim — the SSE
 broadcast. (A stored conversation holds the same fields, but is served only as
 a projection that names fields explicitly; see Conversations below.) Captured
 from a real
-`pi --mode rpc` turn (Pi 0.87.1, the version the Dockerfile pins):
+`pi --mode rpc` turn (Pi 0.87.1; a historical capture):
 
 ```json
 {"type":"turn_end","message":{"role":"assistant","content":[…],
@@ -912,10 +912,11 @@ from a real
 It appears on `message_start`, `message_end`, `turn_end` and `agent_end`. So
 "the UI names no model" would have been a claim about one page while the
 network tab said otherwise. In platform mode `internal/agent/redact.go` strips
-`api`/`provider`/`model` from Pi's **message envelopes** — objects carrying a
-`role`, and nothing else, so a `model` field inside artifact data or a tool
-argument is left alone. BYOK is unfiltered: there the identifiers describe a
-key the caller typed.
+`api`/`provider`/`model`/`responseModel` from Pi's **message envelopes** —
+objects carrying a `role` — and removes the structured system prompt's
+`sections.model` entry (Pi 1.9.1+), which otherwise names the provider and
+model; a `model` field inside artifact data or a tool argument is left alone.
+BYOK is unfiltered: there the identifiers describe a key the caller typed.
 
 The `usage` block beside them (token counts and cost) is deliberately kept: it
 names no model, and it is what metering reads (av-2yws, below).
@@ -1507,8 +1508,8 @@ when `MOCK_LLM_URL` is set.
 
 ### Pi runtime compatibility
 
-The Dockerfile pins [**Pi Bolt 1.3.1**](https://github.com/opensec-git/Pi-Bolt/releases/tag/bolt-v1.3.1),
-which contains **Pi 1.6.0**. It runs natively on glibc Linux without Node or npm.
+The Dockerfile pins [**Pi Bolt 1.6.0**](https://github.com/opensec-git/Pi-Bolt/releases/tag/pi-bolt-v1.6.0),
+which contains **Pi 1.10.0**. It runs natively on glibc Linux without Node or npm.
 The build verifies SHA-256 hashes pinned alongside the version, uses the baseline
 non-AVX2 archive for amd64 and the ARM64 archive for arm64, and retains the whole
 release directory (assets, native helpers and license notices). The default
@@ -1518,14 +1519,14 @@ that would require coordinating installed paths/timestamps with materialization.
 
 The image exposes both `pi` and `pi-bolt`, preserving the default `PI_BIN=pi`.
 Source installs should use the same release from the
-[upstream installation instructions](https://github.com/opensec-git/Pi-Bolt/blob/bolt-v1.3.1/README.md#quick-start),
+[upstream installation instructions](https://github.com/opensec-git/Pi-Bolt/blob/pi-bolt-v1.6.0/README.md#quick-start),
 keep its adjacent assets, and either put it on `PATH` as `pi` or set
 `PI_BIN=/absolute/path/to/pi-bolt`. Integration tests discover `pi` on `PATH`,
-so provide that name when running them. Standard Pi 1.6.0 on Node ≥22.19.0
+so provide that name when running them. Standard Pi 1.10.0 on Node ≥22.19.0
 remains an option for source installs (`npm install -g --ignore-scripts
---engine-strict @earendil-works/pi-coding-agent@1.6.0`).
+--engine-strict @earendil-works/pi-coding-agent@1.10.0`).
 
-The [upstream Pi release notes](https://github.com/earendil-works/pi/blob/v1.6.0/packages/coding-agent/CHANGELOG.md)
+The [upstream Pi release notes](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/CHANGELOG.md)
 and the real-agent suites cover Exhibit's RPC and session contracts:
 
 - Pi 1.0 requires `--model` when passing `--provider`. When the configured
@@ -1582,10 +1583,21 @@ and the real-agent suites cover Exhibit's RPC and session contracts:
   shown to the model differs. Pi 1.6.0 hands extensions `readonly` render
   arrays that a component reuses while it is unchanged; Exhibit registers no
   message or tool renderers, so it copies nothing before drawing.
+- Pi 1.9.1 adds a `model` section to the structured system prompt naming the
+  provider and model. Pi 1.10.0 sends that prompt as a `role: "system"` message
+  with `sections`, including on `message_start`, `message_end` and `agent_end`.
+  Platform mode removes `sections.model` in `internal/agent/redact.go` so the
+  event stream keeps the rest of the prompt without exposing the model;
+  stored session files remain Pi's original bytes.
+- Pi 1.9.0 changed codemode's prompt and `api()` lookup, and Pi 1.10.0 changed
+  `reachesTools` to return no tools. Exhibit calls
+  `createCodemodeExtension({models: false})` and registers no `reachesTools`
+  consumer, so the sandbox contract and export stay unchanged.
 
-No RPC, tool, or transcript format adapter change was needed for Pi Bolt.
-Before changing the pin again, build assets and run the API and agent suites
-with the intended Pi installed on `PATH`:
+No RPC, tool, or transcript format adapter change was needed for Pi Bolt;
+Pi 1.10.0's structured system prompt needed only the platform-mode event
+redaction above. Before changing the pin again, build assets and run the API and
+agent suites with the intended Pi installed on `PATH`:
 
 ```sh
 sh scripts/build-assets.sh
