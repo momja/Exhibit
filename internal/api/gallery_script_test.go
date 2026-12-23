@@ -36,6 +36,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"detail.refetch.test.mjs",
 		"detail.recipient.test.mjs",
 		"api.session.test.mjs",
+		"api-module.test.mjs",
 		"clerk-client.test.mjs",
 		"detail.statesync.test.mjs",
 		"state-feed.test.mjs",
