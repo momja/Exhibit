@@ -66,6 +66,36 @@ func (s *Session) receivePermission(line []byte) bool {
 	return true
 }
 
+// A page can end on a destination the scanner found but Exhibit cannot
+// approve. Keep the seek key here, never in a tool result or a request URL.
+// Recent continuations can be retried without retaining an entire inventory.
+type permissionPages struct {
+	last uint64
+	keys [8]string
+}
+
+func (s *Session) NextPermissionPage(after string) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := &s.permissionPages
+	p.last++
+	p.keys[p.last%uint64(len(p.keys))] = after
+	return p.last
+}
+
+func (s *Session) PermissionPage(page uint64) (string, bool) {
+	if page == 0 {
+		return "", true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := &s.permissionPages
+	if page > p.last || p.last-page >= uint64(len(p.keys)) {
+		return "", false
+	}
+	return p.keys[page%uint64(len(p.keys))], true
+}
+
 // HasAgentActions remembers only whether this immutable source offers a
 // Modify checkbox. Paging through sites or refreshing a permission card
 // should not reread the whole document. Never cache the owner's decision.

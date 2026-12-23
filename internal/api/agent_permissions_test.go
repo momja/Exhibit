@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -14,10 +16,19 @@ import (
 
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
+
+// Inventory may need a remote source read. Ordinary permission decisions
+// must be able to finish while that storage is unavailable.
+type unavailablePermissionBlob struct{ blob.Store }
+
+func (unavailablePermissionBlob) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, fs.ErrNotExist
+}
 
 func TestAgentPermissionRoutes(t *testing.T) {
 	const path = "/api/artifacts/one/agent-permissions"
@@ -44,8 +55,8 @@ func TestAgentPermissionRoutes(t *testing.T) {
 
 func TestAgentPermissionQuery(t *testing.T) {
 	for _, invalid := range []string{
-		"other=x", "offset=1", "after=bad", "after=https://example.test&after=https://example.test", "origin=", "origin=%zz",
-		"origin=https://example.test&origin=https://elsewhere.test", "origin=https://example.test&after=https://example.test",
+		"other=x", "page=-1", "page=0", "page=9007199254740992", "page=1&page=2", "origin=", "origin=%zz",
+		"origin=https://example.test&origin=https://elsewhere.test", "origin=https://example.test&page=1",
 		"origin=http://example.test", "origin=https://*.example.test", "origin=https://user:pass@example.test",
 		"origin=https://example.test/path", "origin=https://example.test%3F", "origin=https://example.test%23",
 		"origin=https://" + strings.Repeat("x", store.MaxPermissionOriginBytes), strings.Repeat("x", 2000),
@@ -53,14 +64,14 @@ func TestAgentPermissionQuery(t *testing.T) {
 		_, _, ok := permissionQuery(invalid)
 		require.False(t, ok, invalid)
 	}
-	site, after, ok := permissionQuery("origin=https%3A%2F%2FEXAMPLE.test.%3A443%2F")
+	site, page, ok := permissionQuery("origin=https%3A%2F%2FEXAMPLE.test.%3A443%2F")
 	require.True(t, ok)
 	require.Equal(t, "https://example.test", site)
-	require.Empty(t, after)
-	site, after, ok = permissionQuery("after=https%3A%2F%2Fexample.test")
+	require.Zero(t, page)
+	site, page, ok = permissionQuery("page=2")
 	require.True(t, ok)
 	require.Empty(t, site)
-	require.Equal(t, "https://example.test", after)
+	require.Equal(t, uint64(2), page)
 }
 
 type permissionTurn struct {
@@ -248,6 +259,8 @@ func TestPiPermissionRechecksOwnerRevisionAndSource(t *testing.T) {
 		"body": "<h1>Another version</h1>", "expected_source_revision": state.Artifact.SourceRevision,
 	})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	ro.cfg.Actions = testActionRunner(t)
+	ro.cfg.Blob = unavailablePermissionBlob{ro.cfg.Blob}
 	w = doJSON(t, ro, http.MethodPost, camera.path, cameraAnswer)
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), "permission_changed")
@@ -310,6 +323,8 @@ func TestPiPermissionReconcileAfterRevocation(t *testing.T) {
 	require.Equal(t, http.StatusConflict, doJSON(t, ro, http.MethodPost, turn.path, original).Code)
 	retry := turn.decision(t, "reconcile")
 	retry["revision"] = 2
+	ro.cfg.Actions = testActionRunner(t)
+	ro.cfg.Blob = unavailablePermissionBlob{ro.cfg.Blob}
 	w = doJSON(t, ro, http.MethodPost, turn.path, retry)
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	turn.settle(t)
@@ -368,7 +383,7 @@ func TestPiPermissionInventoryPrivate(t *testing.T) {
 		require.NotContains(t, result, forbidden)
 	}
 	for _, want := range []string{
-		`"next_after":"https://site31.example"`, `"network_unrestricted":true`, `"shared_data":true`, `"share_attribution":"hide"`,
+		`"next_page":1`, `"network_unrestricted":true`, `"shared_data":true`, `"share_attribution":"hide"`,
 		`"private_state":true`, `"agent_state_private":true`, `"state_write":"private"`, `"action_policy":"private"`,
 		`"direct_open":false`, `"camera":{"approved":true,"status":"unavailable"}`, `"connections_linked":true`,
 		`"scheduled_refresh":true`, `"ai_pending":true`, `"ai_available":false`,
@@ -478,4 +493,43 @@ func TestPiPermissionAIAndRelayConsent(t *testing.T) {
 	owner, err = db.GetRelayGrant(ctx, defaultOwnerID, id)
 	require.NoError(t, err)
 	require.False(t, owner.Allowed)
+}
+
+func TestPiPermissionPagingPastOmittedOrigins(t *testing.T) {
+	h := newPiHarness(t)
+	ro, ctx := h.router, t.Context()
+	const allowed = "https://z.example"
+	id := createArtifact(t, ro, map[string]any{"title": "Recipe book", "body": "<h1>Recipes</h1>"})
+	a, err := ro.cfg.Store.GetArtifact(ctx, defaultOwnerID, id)
+	require.NoError(t, err)
+	setup := &store.ArtifactSetup{Agent: "Library builder"}
+	// The source scanner includes remote HTTP references even though
+	// Exhibit cannot approve them. They sort before approved HTTPS sites.
+	for i := range store.PermissionPageSize {
+		setup.Sites = append(setup.Sites, fmt.Sprintf("http://hidden%02d.example", i))
+	}
+	_, err = ro.cfg.Store.CommitVersion(ctx, defaultOwnerID, id, store.VersionChange{
+		CheckOnly: true, ExpectedSourceRevision: &a.SourceRevision, Setup: setup,
+	})
+	require.NoError(t, err)
+	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, allowed, store.DecisionAllow, "user"))
+	s := ro.cfg.Agent.Get(defaultOwnerID, startSessionFor(t, ro, id))
+	read := func(page uint64) permissionReport {
+		t.Helper()
+		after, ok := s.PermissionPage(page)
+		require.True(t, ok)
+		var report permissionReport
+		require.NoError(t, ro.permissionSitePage(ctx, s, &report, after))
+		raw, err := json.Marshal(report)
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "hidden")
+		return report
+	}
+	first := read(0)
+	require.Empty(t, first.Sites)
+	require.True(t, first.Omitted)
+	require.NotZero(t, first.NextPage)
+	next := read(first.NextPage)
+	require.Equal(t, []permissionSite{{Origin: allowed, Decision: store.DecisionAllow, Direct: true}}, next.Sites)
+	require.Zero(t, next.NextPage)
 }

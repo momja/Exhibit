@@ -50,12 +50,15 @@ for the remaining runtime requirements.
 
 ## Tool and owner contracts
 
-- `get_permissions()` returns at most 32 sites. Use the returned
-  `next_after` as `after` to continue from the last listed origin, or pass
-  `origin` alone to check one destination.
+- `get_permissions()` returns at most 32 sites. Pass the returned
+  `next_page` as `page` to continue in the same conversation, even after
+  an empty page. The session remembers the eight most recent positions.
+  Start over if a position has expired. Pass `origin` alone to check one
+  destination.
   An origin is an exact HTTPS origin or an allowed HTTP loopback origin.
-  Credentials, paths, queries, fragments and wildcards are rejected. Malformed
-  or oversized legacy entries can set `omitted`. The list excludes historical
+  Credentials, paths, queries, fragments and wildcards are rejected. Origins
+  over 320 bytes are excluded. Unsupported entries on a page set `omitted`
+  without returning the rejected destinations. The list excludes historical
   blocks and runtime reports. A known destination can be checked directly
   without enumerating unrelated decisions.
 - `approved` records consent. `status` can be `approved`, `ask`, `review`,
@@ -69,7 +72,9 @@ for the remaining runtime requirements.
   `ask` can produce one owner decision. An item already covered by Review
   access goes back to the existing review. Under Any site, a scanned site
   already has direct access. Modify can still ask for an explicit grant for
-  server requests to an eligible site. A status of `review` and all
+  server requests to an eligible site. A site required by a configured
+  service keeps its existing review with the service name. A status of
+  `review` and all
   entries in `reviews` only offer navigation. **Continue** makes no changes
   and returns no claim of approval. Recheck after the person returns.
   The App actions handoff appears only if the current program declares

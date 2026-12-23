@@ -942,6 +942,7 @@ type Session struct {
 	diagnostics         *diagnosticsRequest
 	agentActionsSource  string
 	hasAgentActions     bool
+	permissionPages     permissionPages
 	interactions        map[string]Interaction
 	decisionGate        chan struct{} // admission/commit gate; acquired with context
 	aborting            bool

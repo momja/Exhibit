@@ -579,7 +579,7 @@ Owner clients can still revoke access with an empty list.
 
 `GET /api/artifacts/:id/agent-permissions` requires the exact live browser
 Modify credential for the existing artifact. Supply one optional `origin`
-or use `after` with the previous page's `next_after` origin. The private,
+or pass a recent `next_page` as `page` in the same session. The private,
 uncached response lists up to 32 sites from the approved origins and
 current setup requests. It also reports stored consent, effective
 limitations and available manual reviews. It includes the saved source revision and version

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/require"
 )
@@ -52,7 +53,7 @@ func TestPiPermissionOwnerHandoffs(t *testing.T) {
 	session := startSessionFor(t, ro, id)
 	s := ro.cfg.Agent.Get(defaultOwnerID, session)
 	assess := func() *permissionAssessment {
-		p, err := ro.assessPermissions(ctx, s, "", "")
+		p, err := ro.permissionInventory(ctx, s, "")
 		require.NoError(t, err)
 		return p
 	}
@@ -158,7 +159,7 @@ func TestPiPermissionActionsRequireAnAgentAction(t *testing.T) {
 	id := hostedTracker(t, ro)
 	s := ro.cfg.Agent.Get(defaultOwnerID, startSessionFor(t, ro, id))
 	assess := func() *permissionAssessment {
-		p, err := ro.assessPermissions(t.Context(), s, "", "")
+		p, err := ro.permissionInventory(t.Context(), s, "")
 		require.NoError(t, err)
 		return p
 	}
@@ -214,4 +215,36 @@ func TestPiPermissionAnySiteWithSetup(t *testing.T) {
 	require.NoError(t, ro.cfg.Store.SetOriginDecision(ctx, defaultOwnerID, id, site, store.DecisionBlock, "user"))
 	check("denied")
 	require.NotContains(t, turn.card(t), `value="allow"`)
+}
+
+func TestPiPermissionAnySiteKeepsServiceReview(t *testing.T) {
+	h := newPiHarness(t)
+	ro, ctx := h.router, t.Context()
+	enableCalendarConnections(ro)
+	const site = "https://calendar.example.test"
+	token := libraryGrantForSave(t, ro)
+	created := doWithToken(t, ro, http.MethodPost, "/api/artifacts", token, map[string]any{
+		"body": `<h1>Agenda</h1><img src="https://calendar.example.test/photo">`,
+		"setup": map[string]any{"connections": []map[string]any{{
+			"provider": "team-calendar", "reason": "Show scheduled meetings.",
+		}}},
+	})
+	id := readLibrarySave(t, created, http.StatusCreated).Artifact.ID
+	require.NoError(t, ro.cfg.Store.UpdateArtifact(ctx, defaultOwnerID, id, map[string]any{"network_unrestricted": true}))
+	review := ownerReview(t, ro, id)
+	require.Contains(t, review.Setup.Sites, site)
+	require.Equal(t, "Google Calendar", review.Items[1].Services)
+	s := ro.cfg.Agent.Get(defaultOwnerID, startSessionFor(t, ro, id))
+	v, err := ro.permissionInventory(ctx, s, site)
+	require.NoError(t, err)
+	require.Equal(t, "review", v.Permissions["site"].Status)
+	card, err := ro.permissionCard(ctx, s, agent.Interaction{
+		Kind: agent.InteractionPermission, State: agent.InteractionPending,
+		Permission: agent.PermissionRequest{
+			Kind: "site", Origin: site, ReviewOnly: true, Version: v.Version, SourceRevision: v.SourceRevision,
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "/artifacts/"+id+"?review_access="+review.Setup.ID, card.ReviewURL)
+	require.Empty(t, card.Review)
 }

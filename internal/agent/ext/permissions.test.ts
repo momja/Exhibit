@@ -20,7 +20,7 @@ const report = {
 	state_write: sentinel,
 	source_revision: source,
 	version: 3,
-	next_after: origin,
+	next_page: 1,
 	accounts: [sentinel],
 };
 
@@ -60,10 +60,10 @@ test("permissions are a bounded, allowlisted projection of the session artifact"
 	assert.deepEqual(data.permissions.clipboard, { approved: false, status: "ask" });
 	assert.equal(data.private_state, true);
 	assert.equal(data.modify_actions, "private");
-	assert.equal(data.next_after, origin);
+	assert.equal(data.next_page, 1);
 	assert.deepEqual(data.reviews, ["sharing", "actions"]);
-	await inspect({ after: data.next_after });
-	assert.ok(paths[1].endsWith("?after=https%3A%2F%2Fapi.example.com"));
+	await inspect({ page: data.next_page });
+	assert.ok(paths[1].endsWith("?page=1"));
 });
 
 test("a request only reads, then waits on the exact typed suggestion and projects just the decision", async () => {
@@ -110,7 +110,7 @@ test("invalid targets, unsafe reasons and API failures stay out of the dialog an
 	for (const bad of ["", "https://*.example.org", "https://name:key@example.com", origin + "/secret", origin + "#", origin + "?secret", "file:///"]) {
 		await assert.rejects(inspect({ origin: bad }), /exact origin/);
 	}
-	for (const args of [{ after: 1 }, { after: "https://site.test/private" }, { after: origin, origin }]) await assert.rejects(inspect(args));
+	for (const args of [{ page: 0 }, { page: 1.5 }, { page: -1 }, { page: 1, origin }]) await assert.rejects(inspect(args));
 	for (const args of [{ permission: "site" }, { permission: "ai", origin }, { permission: "network_unrestricted" },
 		{ permission: "private_state" }, { permission: "clipboard", reason: "token=" + sentinel }, { permission: "site", origin, reason: "<script>" }]) {
 		await assert.rejects(ask(args), error => !error.message.includes(sentinel));
@@ -118,4 +118,15 @@ test("invalid targets, unsafe reasons and API failures stay out of the dialog an
 	assert.equal(paths.length, 0);
 	assert.equal(calls.length, 0);
 	await assert.rejects(setup(new Error(sentinel)).inspect({}), error => !error.message.includes(sentinel));
+});
+
+test("empty permission pages retain a bounded continuation without exposing omitted destinations", async () => {
+	const { inspect, paths } = setup({ ...report, sites: [], omitted: true, next_page: 7 });
+	const { content } = await inspect({});
+	const page = JSON.parse(content[0].text.split("\n\n").at(-1));
+	assert.equal(page.omitted, true);
+	assert.deepEqual(page.sites, []);
+	assert.equal(page.next_page, 7);
+	await inspect({ page: page.next_page });
+	assert.ok(paths[1].endsWith("?page=7"));
 });

@@ -48,7 +48,13 @@ func (ro *Router) permissionCard(ctx context.Context, s *agent.Session, interact
 	if req.ReviewOnly {
 		reviewKind = "" // Navigation has no decision to sign or commit.
 	}
-	v, err := ro.assessPermissions(ctx, s, req.Origin, reviewKind)
+	var v *permissionAssessment
+	var err error
+	if req.ReviewOnly && req.Kind == "actions" {
+		v, err = ro.permissionInventory(ctx, s, "")
+	} else {
+		v, err = ro.assessPermissions(ctx, s, req.Origin, reviewKind)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +167,9 @@ func (ro *Router) agentPermissionAction(w http.ResponseWriter, r *http.Request, 
 				}
 				return agent.PermissionSaved(v.Permissions[req.Kind].Approved), nil
 			case "allow":
+				if req.ReviewOnly {
+					return empty, store.ErrSetupConflict
+				}
 				card, err := ro.permissionCard(ctx, s, current)
 				if err != nil {
 					return empty, err

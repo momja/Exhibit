@@ -136,3 +136,22 @@ func TestPermissionPromptScope(t *testing.T) {
 	}
 	require.Contains(t, buildSystemPrompt("custom", nil, CreateOpts{ArtifactID: "a"}), "request_permission")
 }
+
+func TestPermissionPageIsBoundedAndLocalToTheSession(t *testing.T) {
+	var s, other Session
+	first := s.NextPermissionPage("http://omitted.example")
+	_, ok := other.PermissionPage(first)
+	require.False(t, ok)
+	for i := 1; i < len(s.permissionPages.keys); i++ {
+		s.NextPermissionPage(fmt.Sprintf("https://site%d.example", i))
+	}
+	got, ok := s.PermissionPage(first)
+	require.True(t, ok)
+	require.Equal(t, "http://omitted.example", got)
+	last := s.NextPermissionPage("https://last.example")
+	_, ok = s.PermissionPage(first)
+	require.False(t, ok)
+	got, ok = s.PermissionPage(last)
+	require.True(t, ok)
+	require.Equal(t, "https://last.example", got)
+}

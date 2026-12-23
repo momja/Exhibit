@@ -98,8 +98,8 @@ type PermissionSite struct {
 
 // Page only allowed origins and site requests declared for this exact source.
 // Never enumerate runtime observations or a history of declined destinations.
-// A block is visible only on a current request or an exact lookup. Bound each
-// value even if a legacy row is malformed, retaining its slot for paging.
+// A block is visible only on a current request or an exact lookup. Exclude
+// oversized entries before paging so every seek key is bounded.
 func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id, after string) ([]PermissionSite, error) {
 	// Merge the two ordered sets before looking up decisions. The join runs
 	// only for this page, including when many declared sites are approved.
@@ -107,15 +107,16 @@ func (s *SQLiteStore) PermissionSites(ctx context.Context, ownerID int64, id, af
 			SELECT o.origin FROM artifact_network_origins o
 			JOIN artifacts a ON a.id=o.artifact_id
 			WHERE a.id=?1 AND a.owner_id=?2 AND o.decision='allow' AND o.origin>?5
+				AND length(CAST(o.origin AS BLOB))<=?3
 			UNION
 			SELECT p.origin FROM artifact_setup_sites p
 			JOIN artifact_setups s ON s.artifact_id=p.artifact_id
 			JOIN artifacts a ON a.id=s.artifact_id AND a.source_blob_id=s.source_blob_id
 			WHERE a.id=?1 AND a.owner_id=?2 AND p.origin>?5
+				AND length(CAST(p.origin AS BLOB))<=?3
 			ORDER BY 1 LIMIT ?4
 		)
-		SELECT CASE WHEN length(CAST(page.origin AS BLOB))<=?3 THEN page.origin ELSE '' END,
-			COALESCE(o.decision,'')
+		SELECT page.origin,COALESCE(o.decision,'')
 		FROM page LEFT JOIN artifact_network_origins o ON o.artifact_id=?1 AND o.origin=page.origin
 		ORDER BY page.origin`, id, ownerID, MaxPermissionOriginBytes, PermissionPageSize+1, after)
 	if err != nil {
