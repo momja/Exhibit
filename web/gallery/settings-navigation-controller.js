@@ -3,18 +3,10 @@ import { dirtyEditorAreas } from './editor-session.js';
 import { focusAndReveal, headerOffset } from './focus-reveal.js';
 import { formatList, msg } from './messages.js';
 
-// The settings shell: an index beside (wide) or above (narrow) the one
-// showing section. This controller alone knows the breakpoint, history
-// and navigation focus. Rows are real #fragment links; opening pushes an
-// entry, Back/Forward re-show, unknown fragments fall back to the source
-// section wide and the index narrow. Showing a section sets
-// body.dataset.currentSettingsSection, then dispatches a bubbling
-// exhibit:section-shown ({id, changed, fallback}); `changed` is whether
-// the effective section differs from the last one shown, so consumers
-// never track it themselves. Sections are hidden, never re-rendered:
-// unsaved edits survive moving around.
-// The one way sections update their index row: navigation owns how a
-// value/attention pair is represented, the section owns what it is.
+// The settings shell: this controller alone knows the breakpoint,
+// history, URL fragment and navigation focus. Showing a section
+// sets currentSettingsSection, then dispatches section-shown with
+// {id, changed, fallback}; changed compares effective sections.
 const ROW_VALUE_IDS = {
   'presentation-panel': 'presentation-summary-text',
   'security-panel': 'security-summary-text',
@@ -54,10 +46,8 @@ export default class SettingsNavigationController extends Controller {
     window.addEventListener('hashchange', () => this.syncFromURL(true), { signal });
     document.body.addEventListener('exhibit:show-section', event => {
       const id = event.detail?.id;
-      // A failed Title save belongs to the index itself: on a phone
-      // the title field lives there, so show the index (the caller
-      // then focuses the field). Wide, the index is already beside
-      // the showing section and the title is reachable as it stands.
+// A failed Title save belongs to the index narrow (the field
+// lives there); wide, the index already sits beside the section.
       if (id === null) {
         if (!this.wide.matches) this.showIndex();
         return;
@@ -75,21 +65,15 @@ export default class SettingsNavigationController extends Controller {
 
     this.element.classList.add('settings-nav-on');
     this.current = this.sectionFromURL();
-    // A theme update keeps running when settings is left and reopened by
-    // its ordinary link (no fragment): show Appearance, where its status
-    // lives, instead of the index or the wide default. A fragment naming
-    // another section is the owner's explicit choice and stands.
+// A running theme update reopens on Appearance, not the default.
     if (!this.current && !location.hash.slice(1) && this.available.has('presentation-panel') &&
         this.element.querySelector('[data-theme-update-target="action"]')?.dataset.sessionId) {
       this.current = 'presentation-panel';
     }
-    // This entry starts here: nothing this session pushed sits behind it,
-    // so its own state records that a section on it has no index behind.
-    // htmx history is off on this page (the edit template's htmx-config),
-    // so no foreign state is ours to preserve or to trip over.
+// This entry starts here: record that a section on it has no
+// index entry behind it (htmx history is off on this page).
     this.atIndexEntry = !this.current;
-    // Record the server's validated return destination in the URL (the
-    // body carries it) so reloads keep it; this entry's state is ours alone.
+// Record the validated return destination so reloads keep it.
     const entryURL = new URL(location.href);
     if (document.body.dataset.editorReturnUrl) entryURL.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
     history.replaceState({ exhibitSection: this.current, exhibitBehindIndex: false }, '', entryURL);
@@ -106,9 +90,8 @@ export default class SettingsNavigationController extends Controller {
     this.previousShown = null;
   }
 
-  // Actions joins the available sections only when its panel carries the
-  // status carrier the server renders with real content. Returns whether
-  // availability changed, so a showing section that vanished falls back.
+// Actions is available only with rendered content; returns
+// whether availability changed, so a vanished section falls back.
   syncActionsVisibility() {
     if (!this.sectionIDs.has('actions-panel')) return false;
     const hasContent = !!document.querySelector('#actions-panel-body [data-action-status]');
@@ -141,26 +124,18 @@ export default class SettingsNavigationController extends Controller {
   }
 
   openSection(id, focus) {
-    // Showing the section already showing must not push a duplicate entry:
-    // a failed save that jumps to the source you are already reading would
-    // otherwise leave a phantom entry for Back to land on. On a wide
-    // screen the source is already showing implicitly (no fragment), so
-    // asking for it is the same no-op, not a new entry.
+// Showing the effective section already showing pushes no entry:
+// a failed save jumping here would leave a phantom for Back.
     if (this.effective(this.current) === id && (this.current === id || !this.current)) {
       this.show(id, { focus });
       return;
     }
     const url = new URL(location.href);
     url.hash = id;
-    // Our entries carry only our own state, and record whether the entry
-    // behind this one is the index, so the phone Settings control can
-    // tell a plain Back from a replace on any later resize.
     history.pushState({ exhibitSection: id, exhibitBehindIndex: this.atIndexEntry }, '', url);
     this.show(id, { focus });
   }
 
-  // Show the index as the current entry (no new history): the phone
-  // Settings control's replace, for a failure that belongs here.
   showIndex() {
     const url = new URL(location.href);
     url.hash = '';
@@ -178,9 +153,8 @@ export default class SettingsNavigationController extends Controller {
       history.back();
       return;
     }
-    // No index behind this entry (a deep link, a resize to a phone, a
-    // jump from a failed save): replace it with the index so Settings
-    // always lands there and never leaves the page.
+// No index behind this entry: replace it with the index, so
+// Settings never leaves the page.
     const url = new URL(location.href);
     url.hash = '';
     history.replaceState({ exhibitSection: null, exhibitBehindIndex: false }, '', url);
@@ -190,10 +164,7 @@ export default class SettingsNavigationController extends Controller {
   syncFromURL(refocus) {
     const next = this.sectionFromURL();
     const previous = this.current;
-    // A hashchange our own pushState caused never arrives; one from Back,
-    // Forward or a pasted fragment lands here. Returning to the index
-    // puts focus back on the row that was open, mirroring the Settings
-    // back control; arriving at a section focuses its heading.
+// Back/Forward/pasted fragments land here; our pushState does not.
     this.show(next, refocus ? (next ? { focus: true } : { focusRow: previous }) : {});
     if (next) this.alignSection();
   }
@@ -211,9 +182,8 @@ export default class SettingsNavigationController extends Controller {
     }
   }
 
-  // Every section starts at the same offset below the pinned header,
-  // however it was reached: a native fragment jump measures before the
-  // controller has hidden the other sections, so align explicitly.
+// Align explicitly: a native fragment jump measures before the
+// other sections hide.
   alignSection() {
     const shown = this.effective(this.current);
     const section = this.sections.find(candidate => candidate.id === shown);
@@ -224,10 +194,7 @@ export default class SettingsNavigationController extends Controller {
 
   apply() {
     const shown = this.effective(this.current);
-    // A section that became unavailable (Actions lost its content) falls
-    // back instead of stranding the current pointer on a hidden panel,
-    // and the fragment follows: it names where the user actually is
-    // now, not the section that vanished.
+// A section that became unavailable falls back, fragment included.
     if (this.current && !this.available.has(this.current)) {
       this.current = null;
       const effective = this.effective(null);
@@ -240,9 +207,7 @@ export default class SettingsNavigationController extends Controller {
     for (const section of this.sections) section.hidden = section.id !== shown;
     const index = this.indexTarget;
     if (index) index.hidden = !this.wide.matches && !!shown;
-    // The title field autosizes against scrollHeight, which is wrong
-    // while the index is hidden: say when it becomes visible so it can
-    // resize itself then, and on every later reveal.
+// scrollHeight lies while the index hides: announce each reveal.
     if (index && !index.hidden) index.dispatchEvent(new CustomEvent('exhibit:settings-index-shown', { bubbles: true }));
     for (const link of this.element.querySelectorAll('[data-settings-section]')) {
       if (link.dataset.settingsSection === shown) link.setAttribute('aria-current', 'true');
@@ -287,9 +252,6 @@ export default class SettingsNavigationController extends Controller {
   }
 
   markUnsaved() {
-    // Areas are fragment ids ('security-panel'), the title's own marker
-    // ('title'), or a registered section name for the two sections that
-    // save entirely on their own ('state', 'home-screen').
     const dirty = new Set();
     for (const area of dirtyEditorAreas()) {
       dirty.add(area === 'state' ? 'state-panel' : area === 'home-screen' ? 'home-screen' : area);
@@ -311,11 +273,7 @@ export default class SettingsNavigationController extends Controller {
     if (icon) icon.hidden = !attention;
   }
 
-  // Row values the server could not know at render time, or that change
-  // when a region refreshes: tags and stored files after their htmx swaps,
-  // hosted-action status after its policy refresh. Anything else is kept
-  // current where the value itself changes (theme, permissions, saved
-  // data, glance, Home Screen each write their own row).
+// Row values recomputed only from successful swaps (below).
   syncRowValues(event) {
     // A failed swap (an error fragment swapped in place, or nothing
     // swapped) is not evidence the collection is empty: keep the

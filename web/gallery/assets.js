@@ -1,5 +1,6 @@
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
+import { transferStatus } from './transfer-status.js';
 
 // Delegation keeps delete controls working after imports swap in fresh rows
 // from the server-rendered asset panel partial.
@@ -13,17 +14,15 @@ document.getElementById('assets-panel')?.addEventListener('click', async event =
     const sibling = document.getElementById(id);
     if (sibling) sibling.textContent = '';
   }
-  status.textContent = msg('assets.deleting');
-  status.classList.remove('error');
+  transferStatus(status, msg('assets.deleting'));
   try {
     const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/assets/' + encodeURIComponent(button.dataset.deleteAsset), { method: 'DELETE' });
     if (!response.ok) throw new Error(msg('common.httpStatus', { status: response.status }));
-    status.textContent = msg('assets.deleted');
+    transferStatus(status, msg('assets.deleted'));
     document.body.dispatchEvent(new Event('exhibit:assets-changed'));
   } catch (error) {
     button.disabled = false;
-    status.textContent = msg('assets.deleteFailed', { error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message });
-    status.classList.add('error');
+    transferStatus(status, msg('assets.deleteFailed', { error: error instanceof TypeError ? msg('editorSession.unreachable') : error.message }), true);
   }
 });
 

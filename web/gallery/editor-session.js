@@ -1,19 +1,6 @@
-// Sections own their working copies; this session only coordinates:
-// which sections have work, what operation is running, what the
-// header shows, and where Show reveals it. save() returns true, or
-// one outcome { message, focus?, area?, pending?, standalone?,
-// savedPrefix?, kind? } captured when it fails — never read back
-// from a shared element afterwards. pending reports outstanding work
-// (a review, unapplied choices) without stopping later sections; a
-// pending review outranks pending choices. idle(), when offered,
-// settles in-flight work before the section is asked to save.
-//
-// At most two reports are kept, oldest first: one issue (a section's
-// failure, withdrawn when its section is clean or named to
-// clearSaveIssue) and one notice (page-level, withdrawn on the next
-// edit or navigation). announce* returns a dismiss handle for its
-// own report. The header shows the newest (a freeze outranks both),
-// and Show belongs only to the displayed report.
+// Coordination only: which sections have work, what is running, and
+// the one header report (plus one notice) with its Show landing.
+// save() returns true or one captured outcome; idle() settles first.
 import { focusAndReveal, mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 import { formatList, msg } from './messages.js';
 
@@ -60,11 +47,8 @@ export function editorSaveStatus() {
   };
 }
 
-// A notice belongs to the operation that produced it: the next edit
-// anywhere, or navigation to a different effective section, withdraws
-// it. Navigation says so via detail.changed; a re-show of the section
-// already showing (changed:false) withdraws nothing. Bound by the
-// unsaved-changes controller for the edit page's connected lifetime.
+// A notice belongs to its operation: the next edit, or navigation
+// to a different effective section (detail.changed), withdraws it.
 export function bindNoticeWithdrawal() {
   const withdrawNotice = () => {
     const notice = noticeReport();
@@ -84,19 +68,15 @@ export function bindNoticeWithdrawal() {
   };
 }
 
-// A page-level result no single section can show beside its controls
-// (the Actions section itself vanished under the notice): the header's
-// live message carries it, and focus lands where the user actually is.
+// A page-level result no section can show beside its controls:
+// the header carries it, focus lands where the user actually is.
 export function announceEditorNotice(message, focusTarget, starter) {
   const report = { kind: 'notice', message, focusTarget: focusTarget || null };
   addReport(report);
   document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
   if (report.focusTarget && typeof queueMicrotask === 'function') {
-    // A microtask, not a frame: it runs once the current swap/navigation
-    // cascade has settled (so a target function sees the final section),
-    // and it cannot be starved the way a backgrounded page's animation
-    // frame can — a notice whose focus waits for a frame that never
-    // comes strands the keyboard on <body>.
+// A microtask, not a frame: it runs after the swap/navigation
+// cascade settles and cannot be starved by a backgrounded page.
     queueMicrotask(() => {
       if (!reports.includes(report)) return;
       const el = typeof report.focusTarget === 'function' ? report.focusTarget() : report.focusTarget;
@@ -109,21 +89,9 @@ export function announceEditorNotice(message, focusTarget, starter) {
   return dismissFor(report);
 }
 
-// The one operation lock, in two strengths. Every holder stops Save
-// (and saveEditorChanges refuses underneath it, so neither header
-// Save nor Save and leave can bypass it), and typing during the run
-// must not re-enable Save. A plain lock — a generation, which can run
-// for minutes — holds only Save: the owner keeps reading, navigating
-// and typing, and newer typing is preserved by the sections'
-// own submitted-buffer checks. A freeze lock — a version restore, or
-// an approval until its policy refresh lands, both seconds long and
-// both replacing what is on the page — additionally freezes editing:
-// one attribute, `main.inert`, covers every control including
-// partials swapped in during the freeze, with no per-control state
-// to restore wrongly afterwards. <main> being inert also silences
-// its live regions, so the freeze's running message goes to the
-// header's page-level notice instead. Callers recover focus after
-// unlocking (a failed restore/approval lands back on its button).
+// The one operation lock, in two strengths: a plain lock holds
+// only Save; a freeze also inerts <main> (its message rides the
+// header notice, since inert silences <main>'s live regions).
 export function lockEditorSave(options) {
   const freeze = typeof options?.freeze === 'string' && options.freeze ? options.freeze : null;
   saveLocks++;
@@ -155,12 +123,8 @@ export function lockEditorSave(options) {
   };
 }
 
-// A decision made inside a section (finishing the network review without
-// allowing) resolves a pending report without a full save, but never a
-// genuine failure: only its own section going clean does that. Naming a
-// section withdraws its issue outright: its cause is resolved (a Home
-// Screen check passed, a conflict was kept or taken from the server), so
-// the header must stop demanding the fix it describes.
+// Naming a section withdraws its issue outright: its cause is
+// resolved, so the header must stop demanding that fix.
 export function clearSaveIssue(name) {
   const issue = issueReport();
   if (!issue) return;
@@ -170,10 +134,8 @@ export function clearSaveIssue(name) {
   }
 }
 
-// A failure no section is dirty for (a failed Actions refresh while
-// Actions is hidden): the header carries it behind Show until its
-// owner withdraws it by name (clearSaveIssue) when the re-read lands.
-// `sticky` keeps a clean section from auto-withdrawing it.
+// Behind Show until its owner withdraws it by name: a failure
+// no dirty section owns (a failed Actions refresh while hidden).
 export function announceEditorIssue({ name, message, area, focus }) {
   const report = { kind: 'issue', name, pending: false, message, focus: focus || null, area,
     sectionId: sectionOf(area, name), deferredSection: true, sticky: true };
@@ -263,21 +225,14 @@ function focusIssue(report) {
   if (heading) focusAndReveal(heading);
 }
 
-// Land focus on the kept report's target. Called by the session after a
-// header Save, and by the leave dialog after it closes on a failed Save
-// and leave — there, focusing early would land behind the modal, and
-// closing must not hand focus back to the link that opened it.
+// Land on the kept report's target: after a header Save, or by
+// the leave dialog once it has closed (never behind the modal).
 export function focusEditorIssue() {
   const issue = issueReport();
   if (issue) focusIssue(issue);
 }
 
-// The header message's Show button: the report was kept while its owner
-// was working elsewhere, so opening its section and focusing its target
-// happens only now, as this direct press's own response.
 export function showEditorIssue() {
-  // Show belongs to the displayed report: a newer notice above the
-  // issue leaves it hidden, with nothing to show.
   const issue = reports[reports.length - 1];
   if (!issue || issue.kind !== 'issue') return;
   const sectionId = issue.sectionId;
@@ -293,14 +248,9 @@ let deferredFocus = false;
 export function saveEditorChanges(pressedButton) {
   if (saving) return saving;
   deferredFocus = false;
-  // The control that started this save, captured at the press: every
-  // completion below (section switches, focus landings, a Home Screen
-  // read-back) may only take focus or section from it — never from a
-  // person who has since moved to another editable control. Callers
-  // that have the press event pass its button: on Safari a tapped
-  // button never takes focus, so activeElement would still name the
-  // field being typed in (focus-reveal also refuses to treat a focused
-  // text field as recoverable, starter or not).
+// The press that started this save, captured at the press: every
+// completion may only take focus/section from it. Callers pass
+// their button: on Safari a tapped button never takes focus.
   const starter = pressedButton ?? document.activeElement;
   // Locked by a running generation: refuse outright rather than saving
   // sections whose working copies the generation is about to replace.
@@ -347,10 +297,8 @@ export function saveEditorChanges(pressedButton) {
       if (outcome === true) continue;
       const failed = normalize(name, section, outcome);
       if (failed.pending) {
-        // Genuine failures outrank pendings, and a pending network
-        // review outranks pending access choices: keep the first pending
-        // in priority order (review-shaped outcomes say so), but keep
-        // attempting the remaining sections either way.
+// Failures outrank pendings; a pending review outranks pending
+// access choices. Keep attempting later sections either way.
         if (!pending || (pending.kind !== 'review' && failed.kind === 'review')) pending = failed;
         continue;
       }
@@ -364,20 +312,16 @@ export function saveEditorChanges(pressedButton) {
     }
     const report = failure || pending;
     if (report) {
-      // Completion never takes focus or section from someone working
-      // elsewhere: if focus has moved off the starter to another control,
-      // the report waits in the header behind its Show button instead of
-      // opening the failing section under the person typing.
+// If focus moved off the starter, the report waits behind Show
+// instead of opening the failing section over the typist.
       const moved = !mayRecoverFocus(starter);
       addReport({ ...report, kind: 'issue', message: compose(report, savedLabels, savedAreas), deferredSection: moved });
       if (!moved) {
         const sectionId = sectionOf(report.area, report.name);
         if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
         else if (report.area === 'title') document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: null } }));
-        // Focus is deferred to the finally below: while this save is
-        // still running the header message is hidden, so measuring
-        // where focus lands now would use the wrong header height and
-        // the showing message would then shift the target under it.
+// Focus deferred to the finally: measuring now would use the
+// header height before the report shows at its final height.
         deferredFocus = true;
       }
     }
@@ -385,17 +329,12 @@ export function saveEditorChanges(pressedButton) {
   }).finally(() => {
     saving = null;
     editorChanged();
-    // The header now shows the report at its final height. With the
-    // leave dialog open the focus call would land behind it instead;
-    // the dialog closes first and then asks for this same focus.
+// With the leave dialog open, focus lands behind it; the dialog
+// closes first, then asks for this same focus.
     if (deferredFocus && !document.querySelector('dialog[open]')) focusIssue(issueReport());
     else if (!document.querySelector('dialog[open]') && document.activeElement === document.body) {
-      // No report took focus and the starter is gone/<body> holds it
-      // (disabled or replaced as the save settled, with edits maybe
-      // left behind): land on the starter if it can still take
-      // focus, else the showing section's heading or the title
-      // field. recoverFocus still refuses to move a person working
-      // elsewhere — but nobody is, or focus would not be on <body>.
+// No report: land on the starter, else the showing heading or
+// the title field. recoverFocus still refuses a working typist.
       const shown = document.body?.dataset?.currentSettingsSection;
       const heading = shown ? document.getElementById(shown)?.querySelector('h2') : null;
       recoverFocus(starter, heading || document.getElementById('title'), starter);
@@ -425,11 +364,8 @@ function normalize(name, section, outcome) {
 
 function compose(report, savedLabels, savedAreas = []) {
   const saved = savedLabels.length ? formatList(savedLabels) : '';
-  // A section whose plain reason is already the whole sentence (a
-  // failed block reset names its origin) stands alone: no
-  // "Couldn't save <section>:" wrapper around it. Only a reason that
-  // opts in (`savedPrefix`, the key-named saved-data failures) is
-  // preceded by what did save.
+// A standalone reason is already the whole sentence: no wrapper.
+// Only an opt-in reason is preceded by what did save.
   if (report.standalone) {
     return saved && report.savedPrefix ? msg('editorSession.savedThenReason', { saved, reason: report.message }) : report.message;
   }

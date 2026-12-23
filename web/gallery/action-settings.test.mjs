@@ -183,9 +183,7 @@ test('with no Actions section left to show it in, the dropped notice is the page
 
 test('a new pending tick clears the previous approval confirmation', async () => {
   const { controller, grants, status } = await setup();
-  controller.confirmation = 'Actions approved.';
-  controller.lastConfirmation = 'Actions approved.';
-  status.textContent = 'Actions approved.';
+  controller.setStatus('Actions approved.', 'confirmation');
   grants[1].checked = true;
   controller.syncPending();
   assert.equal(status.textContent, '', 'the stale confirmation does not sit over unapplied choices');

@@ -1,23 +1,5 @@
 // The one place that decides where focus goes and makes sure it is
-// visible. Operations finish by recovering focus through here, after
-// their controls have their final enabled state: a control disabled or
-// replaced mid-operation drops focus to <body>, and putting it back
-// before the operation ends just loses it again.
-//
-// focusAndReveal focuses without the browser's own scrolling (which hid
-// headings under the pinned header), then scrolls by hand so the control
-// sits below the header and above the viewport foot. When a message
-// speaks for the control (a failed Check and its explanation), pass it
-// as `alsoVisible` so both land on screen together instead of scrolling
-// the button to the very bottom edge and leaving its text below it.
-//
-// Landing is verified, not assumed: a hidden textarea behind
-// CodeMirror, a control inside a hidden block, or a disabled button
-// cannot take focus, and calling focus() on one anyway strands the
-// keyboard on <body> while looking done. The candidates, in order, are
-// the element itself when it can really take focus, the visible editor
-// mounted over a hidden textarea, and the section heading — so every
-// caller gets a real landing without knowing which case it is in.
+// visible, landing only on a control that can really take focus.
 export function focusAndReveal(el, alsoVisible) {
   for (const { target, focus } of candidates(el)) {
     if (!usable(target)) continue;
@@ -29,11 +11,8 @@ export function focusAndReveal(el, alsoVisible) {
   return false;
 }
 
-// Candidates are {target, focus}: target is measured and checked for
-// landing, focus is how it takes focus. A mounted editor is promised
-// through its textarea's artifactEditor handle (ArtifactEditor.mount),
-// so the visible CodeMirror surface is reached by the editor's own
-// focus() without knowing its internal DOM.
+// Candidates are {target, focus}: a mounted editor is reached
+// through its textarea's artifactEditor handle, never its DOM.
 function candidates(el) {
   const list = [];
   const add = candidate => {
@@ -55,9 +34,8 @@ function hasRects(el) {
 function usable(el) {
   if (!el || el.isConnected === false || typeof el.focus !== 'function' ||
       el.hidden || !hasRects(el)) return false;
-  // :disabled covers a control in a disabled fieldset (except in its
-  // first legend) natively; fall back to the property where a DOM
-  // cannot answer matches().
+// :disabled covers a disabled fieldset natively; property fallback
+// where a DOM cannot answer matches().
   const disabled = typeof el.matches === 'function' ? el.matches(':disabled') : el.disabled;
   return !disabled;
 }
@@ -70,13 +48,10 @@ function landed(target) {
 
 function reveal(target, alsoVisible) {
   if (typeof target.getBoundingClientRect !== 'function' || typeof window === 'undefined' || typeof window.scrollBy !== 'function') return;
-  // Measured here, after the caller has let any header message settle to
-  // its final height: when control plus companion fit together below the
-  // header, both stay fully on screen and no second pass moves either.
+// Measured after the header message settles: control plus companion
+// stay on screen together when they fit below the header.
   const fits = !alsoVisible || combinedHeight(target, alsoVisible) <= window.innerHeight - headerOffset() - 16;
   scrollIntoView(target, alsoVisible);
-  // A second pass for the target alone: if control plus message cannot
-  // both fit, the focused control itself must still end up on screen.
   if (!fits) scrollIntoView(target, null);
 }
 
@@ -95,26 +70,21 @@ function scrollIntoView(target, alsoVisible) {
     top = Math.min(top, other.top);
     bottom = Math.max(bottom, other.bottom);
   }
-  // Taller than the space under the header (a code editor): align its
-  // top with the header limit, where its caret starts, instead of
-  // scrolling its far bottom edge into view and hiding the top.
+// Taller than the viewport: align its top, where the caret starts.
   if (bottom - top > window.innerHeight - topLimit - 16) window.scrollBy(0, top - topLimit);
   else if (top < topLimit) window.scrollBy(0, top - topLimit);
   else if (bottom > window.innerHeight - 16) window.scrollBy(0, bottom - (window.innerHeight - 16));
 }
 
-// How far below the viewport top a section heading must sit to clear the
-// pinned chrome. The settings navigation aligns sections with this.
+// Clearance below the pinned header for a section heading.
 export function headerOffset() {
   const header = document.querySelector('.app-header')?.getBoundingClientRect().height || 0;
   const message = document.querySelector('.editor-save-message:not([hidden])');
   return header + (message ? message.getBoundingClientRect().height : 0) + 12;
 }
 
-// Is this a control a person types into? CodeMirror's content is
-// contenteditable inside its .cm-editor; hidden textareas behind it are
-// not the active element while editing. Checkbox, radio, file and
-// button inputs are not text entry: they hold no caret to lose.
+// Text entry: typing holds a caret (CodeMirror content included);
+// checkbox/radio/file/button inputs do not.
 function isTextEntry(el) {
   if (!el || typeof el !== 'object') return false;
   if (el.isContentEditable) return true;
@@ -127,28 +97,14 @@ function isTextEntry(el) {
   return false;
 }
 
-// May a finishing operation move focus at all? Only when nobody real
-// holds it: the keyboard is on <body> (the control that had it was
-// disabled or removed mid-flight), on the control that started the
-// operation, or on something inside that control. A person typing
-// anywhere else through the end of a generation keeps their place —
-// stealing their focus to a button makes the next Space press that
-// button again.
-//
-// A focused text-entry control is always someone working, even when it
-// is the recorded starter: on Safari/iOS tapping a button never focuses
-// it, so the field being typed in is still active at the press and
-// would otherwise be recorded as the starter. Completion may land back
-// on that same field (`target`), never steal from it. If the operation
-// removed or disabled the field, focus is on <body> (or stranded without
-// rects on the hidden element) and recovery works as usual.
+// May a finishing operation move focus? Only when nobody real
+// holds it: <body>, the starter, or a stranded ghost. A focused
+// text field is someone working, even as the recorded starter.
 export function mayRecoverFocus(starter, target) {
   const active = document.activeElement;
   if (!active || active === document.body) return true;
-  // Focus stranded on an element that is no longer rendered (its section
-  // was hidden by a swap/navigation cascade) is nobody working either:
-  // the browser drops it to <body> only lazily, and a recovery landing
-  // must not be blocked by the ghost of the control it replaces.
+// Focus stranded on a no-longer-rendered element is nobody
+// working either: the browser drops it to <body> only lazily.
   if (typeof active.getClientRects === 'function' && active.getClientRects().length === 0) return true;
   if (isTextEntry(active)) return target === active || (typeof target?.contains === 'function' && target.contains(active));
   if (starter) {
@@ -158,16 +114,9 @@ export function mayRecoverFocus(starter, target) {
   return false;
 }
 
-// Put focus on `el` now that an operation has settled, or on `fallback`
-// when the operation hid or disabled the element that had it (a Save
-// button that just saved clean, a Discard that hid itself) — subject
-// to mayRecoverFocus for the control that started the operation
-// (`starter`, defaulting to `el`): a finishing operation never takes
-// focus from a person working somewhere else.
+// Put focus on `el` (or the mounted editor over it), else on the
+// caller's `fallback` — never focusAndReveal's heading fallback.
 export function recoverFocus(el, fallback, starter, alsoVisible) {
-  // The target itself or the mounted editor over it — never
-  // focusAndReveal's heading fallback behind the caller's back: the
-  // caller's own `fallback` is the only other landing allowed.
   const handle = el?.artifactEditor;
   const direct = usable(el) ? el : handle?.dom;
   if (!mayRecoverFocus(starter ?? el, direct ?? fallback)) return false;

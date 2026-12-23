@@ -1,31 +1,8 @@
-/* Artifact edit page script. Served from the app origin at
- * /assets/gallery/edit.js. The page's inline bootstrap <script> defines the
- * per-request globals this file reads (and reassigns) before it loads:
- *   TOKEN / READ_ONLY - this visitor's API credential, decided server-side
- *                       per request (av-5imk); spent via api.js's apiFetch
- *   ID                - the artifact id
- *   INITIAL_SOURCE_FOOTPRINT - origins referenced by the saved artifact source
- *   allowlist         - approved network origins (mutable working copy)
- *   unapproved        - origins the current body references that carry no
- *                        decision at all (mutable working copy)
- *   blocked           - origins with an explicit block decision, i.e. a
- *                        "don't ask again" answer (mutable working copy).
- *                        They never reach the CSP; allowing one here moves it
- *                        into the allowlist and Save's PATCH upserts it as an
- *                        allow decision; forgetting one deletes the decision
- *                        outright (av-kmwj) so the runtime prompt may ask
- *                        again. Block decisions this page doesn't touch are
- *                        never cleared by Save (exhibit-x87).
- *   downloadsApproved  - persisted first-use download approval (mutable)
- *   clipboardApproved  - persisted first-use clipboard approval (mutable)
- *   linksApproved      - persisted first-use external-link approval (mutable)
- *   cameraApproved     - persisted first-use camera approval (mutable)
- *   microphoneApproved - persisted first-use microphone approval (mutable)
- *   geolocationApproved - persisted first-use location approval (mutable)
- *   inferenceApproved  - persisted first-use AI approval (mutable, Exh-zue3)
- *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
- *   agentStatePrivate  - saved data kept from agents by default (mutable, Exh-uf6a)
- */
+/* Artifact edit page script. The inline bootstrap defines TOKEN/ID and
+ * the mutable working copies (allowlist, unapproved, blocked, the grant
+ * flags, networkUnrestricted, agentStatePrivate) this file edits in
+ * memory; nothing hits the API until Save. INITIAL_SOURCE_FOOTPRINT is
+ * the saved source's origin scan. */
 
 import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
@@ -37,19 +14,8 @@ import { recoverFocus } from './focus-reveal.js';
 import { createWriteRecovery, isUnsettledStatus } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
 
-// --- CodeMirror islands ----------------------------------------------------
-// Both source fields get the same editor: the artifact's own body and its
-// gallery widget are both single-file HTML documents, and there is no reason
-// one of them should be a bare textarea. The editor keeps textarea.value in
-// sync, so the save paths below are oblivious to it — and if the bundle failed
-// to load, both plain textareas still work. Line wrapping stays off so
-// long/deeply-nested lines scroll horizontally instead of reflowing.
-//
-// Mounting is deferred until a panel is actually open. CodeMirror measures the
-// DOM when it is constructed, and a closed <details> is display:none, so
-// mounting into one yields an editor with zero-width gutters and a misplaced
-// cursor when it is later revealed. Waiting for the first open sidesteps the
-// whole problem — and a panel the user never opens costs nothing.
+// CodeMirror islands over the body and widget textareas, mounted
+// only once their section shows (CodeMirror measures on mount).
 const editors = {};
 
 function mountEditorWhenOpen(panelID, textareaID) {
@@ -65,17 +31,12 @@ function mountEditorWhenOpen(panelID, textareaID) {
   // measures a laid-out editor. The dataset check covers a section shown
   // before this script loaded (a deep link), in any load order.
   document.body.addEventListener('exhibit:section-shown', event => {
-    // No rAF deferral: the navigation controller forces a layout read
-    // before dispatching, so the editor measures true dimensions now —
-    // and a backgrounded page that never paints must still mount.
     if (event.detail?.id === panelID) mount();
   });
   if (document.body.dataset.currentSettingsSection === panelID) mount();
 }
 
-// Replaces a field's contents from code. The textarea alone is not enough once
-// an editor is mounted over it: the sync only runs editor -> textarea, so a
-// bare textarea.value assignment would leave the visible document stale.
+// Code must reach the mounted editor too, not just the textarea.
 function setSource(textareaID, text) {
   const textarea = document.getElementById(textareaID);
   if (textarea) textarea.value = text;
@@ -85,44 +46,23 @@ function setSource(textareaID, text) {
 mountEditorWhenOpen('source-panel', 'body');
 mountEditorWhenOpen('widget-panel', 'widget-src');
 
-// Deep links (#tags-panel, #security-panel, …) are the settings
-// navigation controller's job: it reads the fragment at connect and shows
-// the named section. There is nothing to do here beyond that.
 
-// --- security panel: allowlist + capabilities (working copy, applied on Save) ---
-// All edits here mutate the in-memory allowlist/unapproved/downloadsApproved/
-// clipboardApproved copies and re-render; nothing hits the API until the one
-// Save button fires the single PATCH below. This mirrors the panel's own
-// posture summary, which is also derived from these working copies.
+// Security panel: edits mutate working copies only; Save PATCHes.
 
-// Touched fields for the grants the *host frame* can also change while this
-// page is open (av-r0dk, av-mv3k, av-f446): their bootstrap value goes stale
-// the moment the viewer approves in another tab, so an unconditional write
-// on Save would revoke a newer grant nobody asked to revoke. Only a select
-// the user actually touched ships. One set, keyed by draft field name (see
-// the field table at the recovery below).
+// Touched-only grants: another tab may change them while this page
+// is open, so only a select the user touched ships.
 const touchedFields = new Set();
-// The same holds for the Agents row (Exh-uf6a, in touchedFields above):
-// another tab may change it, and a save whose answer was lost may have
-// changed it already, so the baseline cannot say whether the row's value
-// is on the server. A touched row ships until a save confirms it. Its
-// edits are counted, so a save's answer knows whether the owner touched
-// the row meanwhile, even back to where it was.
+// The Agents row ships while touched: a lost answer may have
+// changed it already, so its edits are counted (see save()).
 let agentStatePrivateEdits = 0;
-// Empty follows the library. Theme changes share the editor's Save and
-// Discard controls, including when the user edits again during a save.
 let themeChoices = document.getElementById('artifact-themes');
 let artifactLook = themeChoices?.dataset.look || '';
 let libraryLook = themeChoices?.dataset.libraryLook || 'folio';
 
-// The server names each theme on its radio, in the page's language. Reuse
-// that name rather than building one from the ID.
 function themeName(look) {
   return themeChoices?.querySelector(`input[value="${look}"]`)?.getAttribute('aria-label') || look;
 }
 
-// A running theme job outranks every other Appearance value — at
-// start, on reconnect and on return — including "Not supported".
 function themeJobRunning() {
   const controls = document.getElementById('theme-update-controls');
   const progress = controls?.querySelector('[data-theme-update-target="progress"]');
@@ -148,8 +88,6 @@ function chooseTheme(event) {
 themeChoices?.addEventListener('change', chooseTheme);
 renderPresentationPanel();
 
-// A theme can be saved while a previous source save is refreshing the
-// picker. An older response may already be buffered when hx-sync aborts it.
 const themeControls = document.getElementById('theme-update-controls');
 let pendingThemeRefresh;
 themeControls.addEventListener('htmx:before:request', event => {
@@ -162,8 +100,6 @@ themeControls.addEventListener('htmx:finally:request', event => {
   if (event.detail.ctx === pendingThemeRefresh) pendingThemeRefresh = null;
 });
 
-// Saving source can add or remove the opt-in. Keep a newer selection made
-// during the request if the refreshed document still offers themes.
 themeControls.addEventListener('htmx:after:swap', () => {
   themeChoices = document.getElementById('artifact-themes');
   themeChoices?.addEventListener('change', chooseTheme);
@@ -180,9 +116,6 @@ themeControls.addEventListener('htmx:after:swap', () => {
   editorChanged();
 });
 
-// The AI row (Exh-zue3) renders only where the instance offers AI. The
-// feature controls are switches: checked means always allow, off means the
-// artifact asks first (the line above the list says so).
 const aiSelect = document.getElementById('ai-select');
 if (aiSelect) aiSelect.checked = inferenceApproved;
 aiSelect?.addEventListener('change', function(e) {
@@ -198,7 +131,6 @@ document.getElementById('cam-select').checked = cameraApproved;
 document.getElementById('mic-select').checked = microphoneApproved;
 document.getElementById('geo-select').checked = geolocationApproved;
 
-// The Agents row (Exh-uf6a) always renders: any instance can have connected agents.
 const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {
@@ -236,14 +168,10 @@ document.getElementById('geo-select').addEventListener('change', function(e) {
   renderSecurityPanel();
 });
 
-// Network access (Exh-rxbp). "Any site" switches the allowlist off, so the
-// select never widens on its own: choosing it opens the confirmation dialog
-// and the select stays on "Only allowed sites" unless the owner confirms.
-// Narrowing back needs no confirmation. Like every other control here, the
-// answer is a working copy until Save, and ships only when it was touched.
+// "Any site" opens a confirmation dialog first; the select stays
+// put until the owner confirms. Narrowing needs none.
 const netModeSelect = document.getElementById('net-mode-select');
 const netModeHint = document.getElementById('net-mode-hint');
-// The origin decisions, which "Any site" keeps but makes moot, so hides.
 const originDecisions = document.getElementById('origin-decisions');
 const netModeDialog = document.getElementById('network-unrestricted-modal');
 const netModeModal = netModeDialog && modalFor(netModeDialog);
@@ -270,8 +198,7 @@ netModeSelect.addEventListener('change', function(e) {
     return;
   }
   if (networkUnrestricted) return;
-  // Hold the visible answer at the current value until the dialog says yes:
-  // a dismissed dialog must leave nothing to undo.
+// Hold the visible answer until the dialog says yes.
   renderNetworkMode();
   netModeModal.show(netModeSelect);
 });
@@ -286,20 +213,15 @@ originLists.addEventListener('htmx:config:request', function(e) {
   e.detail.ctx.request.body.set('draft', JSON.stringify({allowlist, blocked, unapproved}));
 });
 
-// "Forget" drops a block decision instead of overriding it: the origin returns
-// to undecided, so the runtime network prompt (av-kmwj) may ask about it again.
-// PATCH cannot express that — it replaces the allow set and deliberately leaves
-// block rows alone — so Save deletes these through the per-origin route.
-// Collected here and applied there, like every other edit on this page.
+// Forget deletes the block decision (via its own route at Save),
+// returning the origin to undecided.
 let forgotten = [];
 let pendingOriginFocus = null;
 originLists.addEventListener('click', function(e) {
   const btn = e.target.closest('button[data-action]');
   if (!btn) return;
   const origin = btn.closest('.allowlist-row').dataset.origin;
-  // The lists re-render from the server draft after this click: remember
-  // where focus belonged so the swap can put it on the next Allow (or the
-  // heading) instead of dropping it on <body>.
+// Remember where focus belonged across the re-render swap.
   if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove' || btn.dataset.action === 'forget') {
     const peers = [...document.querySelectorAll(`[data-action="${btn.dataset.action}"]`)];
     pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action, starter: btn };
@@ -315,9 +237,7 @@ originLists.addEventListener('click', function(e) {
 document.addEventListener('htmx:after:swap', function(e) {
   if (!pendingOriginFocus || !e.target.closest?.('#security-panel')) return;
   const peers = [...document.querySelectorAll(`[data-action="${pendingOriginFocus.kind}"]`)];
-  // Two regions refresh in parallel (awaiting sites, then the lists): only
-  // act once the clicked origin is actually gone from its peer list, or
-  // the first swap would focus a stale button the second is replacing.
+// Act only once the clicked origin is gone from its peer list.
   if (peers.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
   const next = peers[pendingOriginFocus.index] || peers[pendingOriginFocus.index - 1];
   const kind = pendingOriginFocus.kind;
@@ -327,15 +247,11 @@ document.addEventListener('htmx:after:swap', function(e) {
   const heading = document.getElementById('security-panel-title');
   let target = heading;
   if (kind === 'forget') {
-    // Ask again moves the site back to awaiting: focus the Allow
-    // button now carrying this origin, or the section heading.
     const row = [...document.querySelectorAll('.allowlist-row')].find(candidate => candidate.dataset.origin === origin);
     target = row?.querySelector('[data-action="allow"]') || heading;
   }
   else if (next) target = next;
   else if (kind === 'remove') target = document.getElementById('al-add-input');
-  // The swap landed after an await: focus returns only for the button
-  // that started this, never from typing elsewhere meanwhile.
   recoverFocus(target, heading, starter);
 });
 
@@ -360,8 +276,6 @@ function originGroups(allowed, denied, forgotten = []) {
 }
 
 function applySavedAllowlist(previous, confirmed) {
-  // Rebase the working copy onto the confirmed save without losing edits
-  // made while the request was pending.
   const removed = new Set(previous.filter(origin => !allowlist.includes(origin)));
   const added = allowlist.filter(origin => !previous.includes(origin));
   allowlist = [...new Set([...confirmed.filter(origin => !removed.has(origin)), ...added])];
@@ -373,9 +287,7 @@ function renderSecurityPanel() {
 
   let value;
   let attention = false;
-  // Unrestricted beats awaiting sites: with Any site on there is no review
-  // left to do, so counting one would be a false value. Privacy leads, so
-  // it survives the row's truncation at phone width.
+// Unrestricted beats awaiting sites; privacy leads the value.
   const privatePrefix = agentStatePrivate ? msg('settingsNav.agentDataPrivate') + ' · ' : '';
   if (networkUnrestricted) {
     value = privatePrefix + msg('settingsNav.anySite');
@@ -396,12 +308,10 @@ function renderSecurityPanel() {
   editorChanged();
 }
 
-// Keep the approval gate across retries when a later widget save fails.
 let pendingSourceFootprint = [];
 let pendingSourceWarnings = [];
-// A landed source whose site footprint a read could not return:
-// the source is saved (installed below), but the review it may
-// need is still outstanding until a later read checks it.
+// Source saved, site check outstanding: stays dirty until a
+// later read returns the footprint.
 let pendingSiteCheck = false;
 let savedArtifact;
 
@@ -418,29 +328,21 @@ function artifactDraft() {
 
 function artifactDirty() {
   const draft = artifactDraft();
-  // Sources can be many megabytes. Compare their strings directly rather
-  // than serializing another copy on every input event. Until an unsettled
-  // save is decided by a read, a field differing from EITHER base or
-  // submitted is unsaved — reverting to the old text does not make it
-  // saved while the server may hold the edit.
+// Until an unsettled save is decided, a field differing from
+// either base or submitted is unsaved.
   return artifactChanges(draft, savedArtifact).length > 0 ||
     ARTIFACT_FIELDS.some(field => artifactWrites.isDirty(field.key, draft[field.key])) ||
     pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck ||
     forgotten.length > 0 || !!widgetPanel?.isDirty() || derivedListsDiffer(draft);
 }
 
-// The derived origin lists move only with the allowlist, a footprint
-// install or a forget — all counted above — but compare them anyway so
-// the index and the header can never disagree about a decision.
 function derivedListsDiffer(draft) {
   return JSON.stringify(draft.unapproved) !== JSON.stringify(savedArtifact.unapproved) ||
     JSON.stringify(draft.blocked) !== JSON.stringify(savedArtifact.blocked);
 }
 
 function discardArtifact() {
-  // Discard never writes and never reads: reached only from the leave
-  // dialog, which leaves straight after. Clearing the records just
-  // stops the discarded draft counting as unsaved work.
+// Discard never writes and never reads (leave dialog only).
   artifactWrites.reset();
   touchedFields.clear();
   const draft = savedArtifact;
@@ -470,25 +372,16 @@ function discardArtifact() {
   renderSecurityPanel();
 }
 
-// A failure outcome for the shared session: the reason captured here,
-// the index row it belongs to, and where focus should land once the
-// session has opened that row. The session composes the one header
-// report from these; nothing is mirrored into a footer line.
+// A failure outcome: reason, index area, and where focus lands.
 function failure(message, area, focus, standalone = false) {
   return { message, standalone, area, focus: focus || (() => document.getElementById(area + '-title') || document.getElementById('title')) };
 }
 
-// The press that started the current shared save: a network review that
-// arrives by swap may only take focus back for it.
 let saveStarter = null;
 
-// One field table for the whole artifact draft: wire name, index area,
-// and the exceptional behaviour (touched-only grants, a field whose
-// answer may omit it). Changes, dirty areas, the payload, recovery
-// records and adoption all derive from it, so the confirmed snapshot
-// is the only base — no second overlay of submitted values. A touched
-// field ships whenever its select was changed, even back to the
-// confirmed value; others ship only when they differ from the snapshot.
+// One field table: wire name, index area, touched-only and
+// keep-base-when-absent exceptions. Changes, payload, dirty
+// areas, recovery and adoption all derive from it.
 const ARTIFACT_FIELDS = [
   { key: 'title', wire: 'title', area: 'title', equals: (a, b) => String(a ?? '').trim() === String(b ?? '').trim() },
   { key: 'body', wire: 'body', area: 'source-panel' },
@@ -506,8 +399,6 @@ const ARTIFACT_FIELDS = [
 ];
 const artifactFieldByKey = Object.fromEntries(ARTIFACT_FIELDS.map(f => [f.key, f]));
 
-// What this save would send, field by field: { field, value } with the
-// wire value (the title trimmed, with the untitled fallback).
 function artifactChanges(draft, base) {
   const changes = [];
   for (const field of ARTIFACT_FIELDS) {
@@ -525,19 +416,14 @@ function artifactChanges(draft, base) {
   return changes;
 }
 
-// The server normalises origins (scheme/host lowercased, default port
-// and path dropped, trailing dot stripped): compare allowlists as
-// the sets they describe, not by order or spelling.
+// The server normalises origins: compare allowlists as sets.
 function normalizeOriginForCompare(s) {
   try {
     const u = new URL(String(s));
     return u.protocol.toLowerCase() + '//' + u.host.toLowerCase().replace(/\.$/, '');
   } catch { return String(s ?? '').trim().toLowerCase(); }
 }
-// Textareas (and CodeMirror over them) normalise line endings, so a
-// source the server holds with CRLF endings is the same source:
-// compare bodies with endings normalised, or a save that never
-// arrived reads as someone else's change.
+// Compare bodies with line endings normalised.
 function normalizeBody(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n');
 }
@@ -549,11 +435,8 @@ function sameFieldValue(draftKey, a, b) {
   }
   return JSON.stringify(a) === JSON.stringify(b);
 }
-// Unsettled PATCHes are owned by the recovery module: it decides each
-// sent field against one bounded read and installs landed fields into
-// the confirmed snapshot (with source revision, footprint and theme)
-// before the next write can fail. The read carries the body only when
-// the source is to be decided (or a site check is outstanding).
+// Unsettled PATCHes: one bounded read decides each sent field
+// and installs landed fields before the next write.
 let lookAppliedByRecovery = false;
 const artifactWrites = createWriteRecovery({
   read: async (signal, keys) => {
@@ -578,9 +461,7 @@ const artifactWrites = createWriteRecovery({
   adopt: (key, serverValue, { outcome, submitted, raw }) => {
     if (outcome !== 'landed') return;
     const field = artifactFieldByKey[key];
-    // A landed touched grant is confirmed: the next ordinary save must
-    // not ship it again (and thereby restore a revocation made since
-    // the deciding read), unless the owner touched it again meanwhile.
+// A landed touched grant is confirmed unless retouched meanwhile.
     if (field.touched && artifactDraft()[field.key] === submitted) touchedFields.delete(field.key);
     savedArtifact[field.key] = field.key === 'body' ? normalizeBody(serverValue)
       : Array.isArray(serverValue) ? [...serverValue] : serverValue;
@@ -609,9 +490,7 @@ const artifactWrites = createWriteRecovery({
 });
 
 
-// The transport-failure sentence names what this save actually
-// carried: the title, the permissions, the source, or (several
-// things at once, or just the appearance) the owner's changes.
+// The transport sentence names what this save carried.
 function unreachableForFields(keys) {
   const fields = keys.map(k => artifactFieldByKey[k]).filter(Boolean);
   if (fields.length === 1 && fields[0].key === 'title') return msg('editorSession.unreachableTitle');
@@ -627,10 +506,8 @@ function unknownConflictMessage(draftKey) {
   return msg('edit.permissionsChangedElsewhere');
 }
 
-// Install the footprint a read returned as the current source
-// footprint (the Permissions lists derive from it) and remember it
-// for review when it changed: a landed source ends exactly like
-// an ordinary source save, without probing rendered markup.
+// A landed source ends like an ordinary one: footprint installed,
+// review remembered when it changed.
 function installSourceFootprint(data) {
   const next = [...data.network_footprint];
   const norm = list => [...new Set(list.map(normalizeOriginForCompare))].sort();
@@ -641,14 +518,10 @@ function installSourceFootprint(data) {
 
 async function save(origin) {
   saveStarter = origin?.starter || null;
-  // Areas are captured when this save is submitted, not when it fails:
-  // typing elsewhere during the request must not rename the failure.
   const submittedAreas = artifactDirtyAreas();
   if (!document.getElementById('body').value.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
-  // An unsettled PATCH (lost answer, 5xx, 409, or an unreadable success
-  // that needed a representation) is decided by one bounded read first;
-  // clear answers fall through into the one ordinary save below, computed
-  // from what is on screen now against the base that read establishes.
+// An unsettled PATCH is decided by one bounded read first, then
+// carried on as one ordinary save of what is on screen now.
   let reconciled = null;
   if (artifactWrites.hasOutstanding() || pendingSiteCheck) {
     const hadRecords = artifactWrites.hasOutstanding();
@@ -685,15 +558,11 @@ async function save(origin) {
   for (const { field, value } of changes) payload[field.wire] = value;
   if (changes.some(c => c.field.key === 'body'))
     payload.expected_source_revision = document.getElementById('body').dataset.revision;
-  // Remember every sent field, against the snapshot it was computed from.
   const recordUnsettled = () => {
     for (const { field, value } of changes) artifactWrites.record(field.key, base[field.key], value);
   };
   if (Object.keys(payload).length === 0) {
-    // Nothing left to send (the unsettled save landed, or never did and
-    // the draft matches the base, or only the glance/forgotten blocks
-    // are outstanding): no empty PATCH — finish through the same
-    // success path over what the server is confirmed to hold.
+// Nothing left to send: finish through the same success path.
     const data = reconciled
       ? { artifact: reconciled.data, network_warnings: reconciled.warnings }
       : { artifact: { title: savedArtifact.title, network_allowlist: savedArtifact.allowlist, agent_state_private: savedArtifact.agentStatePrivate, source_revision: document.getElementById('body').dataset.revision } };
@@ -711,9 +580,8 @@ async function save(origin) {
     recordUnsettled();
     return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
   }
-  // One classification for the PATCH answer: an ok status with no
-  // source revision named is unreadable (unsettled, decided by the
-  // next read), never adopted from the submitted draft.
+// An ok status naming no source revision is unreadable:
+// unsettled, decided by the next read.
   const classified = await readMutationResponse(resp, data =>
     !('body' in payload) || (data && typeof data === 'object' && data.artifact && typeof data.artifact.source_revision === 'string'));
   const area = 'network_allowlist' in payload ? 'security-panel' : (submittedAreas[0] || 'source-panel');
@@ -734,42 +602,27 @@ async function save(origin) {
     return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
   }
   if (classified.kind === 'refused') {
-    // The session wraps this in "Couldn't save <section>:", so the
-    // reason itself stays unwrapped. An origin refusal can only come
-    // from a submitted allowlist, so the area follows the payload.
+// The session wraps the reason; the area follows the payload.
     return failure(classified.reason || resp.statusText, area);
   }
   return applySavedArtifact(classified.data, payload, submitted, submittedPrivacyEdits, reconciled);
 }
 
-// The one success path for an artifact save: a PATCH answer and a
-// reconciled lost-save read both land here, so footprint review,
-// source-changed refreshes, the artifact-saved event (Home
-// read-back), theme application and the document title happen
-// identically whichever way the save was confirmed. `reconciled`
-// carries what the read decided about the lost save, when there was
-// one: a landed source counts as the source change this save makes.
+// The one success path: PATCH answers and reconciled reads
+// land here identically (review, theme, title, events).
 async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdits, reconciled = null) {
-  // An answer that cannot be read names no revision; the last one known stays.
   const savedRevision = data.artifact?.source_revision;
   if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
-  // The confirmed snapshot adopts the server's representation field by
-  // field (the table's keepBaseWhenAbsent fields keep the old base
-  // instead): an answer that does not name a field confirms nothing
-  // about it, and no submitted overlay is laid over a reconciled read.
+// The confirmed snapshot adopts field by field; a field the
+// answer omits confirms nothing (keepBaseWhenAbsent excepted).
   const confirmed = { ...submitted };
   for (const field of ARTIFACT_FIELDS) {
-    // The look stays the submitted snapshot: the theme refresh compares
-    // it against the picked look to decide whether to adopt the
-    // refreshed panel's look, and a landed look was already installed
-    // by the recovery read that confirmed it.
+// The look stays the submitted snapshot (see theme refresh).
     if (field.key === 'artifactLook') continue;
     const value = data.artifact?.[field.wire];
     if (value !== undefined) confirmed[field.key] = Array.isArray(value) ? [...value] : value;
     else if (field.keepBaseWhenAbsent) confirmed[field.key] = savedArtifact[field.key];
   }
-  // PATCH overrides blocks only for submitted allow decisions. A queued Forget
-  // remains an unsaved operation until its own DELETE succeeds below.
   const savedAllowlist = confirmed.allowlist;
   const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
   if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
@@ -778,17 +631,10 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
     pendingSiteCheck = false;
   }
   const sourceChanged = !!reconciled?.bodyLanded || ('body' in payload && normalizeBody(submitted.body) !== normalizeBody(savedArtifact.body));
-  // A PATCH without a body answers with no warnings and no
-  // footprint (the server scans only a submitted source), so only
-  // a save that concerned the source may replace the pending
-  // warnings — a title-only save must not clear a site review
-  // still waiting from an earlier source save.
+// Only a source save may replace the pending warnings.
   const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
   const savedTitle = confirmed.title;
-  // The row shows what the server now holds, which another tab or a save
-  // whose answer was lost may have changed, unless the owner touched the row
-  // while this save was on its way. An answer that does not say confirms
-  // nothing: a touched row stays to be saved.
+// Privacy row: adopt what the server holds unless retouched.
   const heldPrivate = data.artifact?.agent_state_private;
   const privacyConfirmed = typeof heldPrivate === 'boolean';
   savedArtifact = { ...confirmed, forgotten: [], ...originGroups(savedAllowlist, savedBlocks) };
@@ -826,10 +672,8 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   if (sourceSave) pendingSourceWarnings = 'body' in payload ? (data.network_warnings || []) : (reconciled?.warnings || pendingSourceWarnings);
   document.body.dispatchEvent(new CustomEvent('exhibit:network-warnings-changed'));
-  // Blocks the user chose to forget, applied after the PATCH so a failed save
-  // leaves every decision exactly as it was. A forget that fails is reported
-  // rather than swallowed: the row is already gone from the panel, so silence
-  // would show an origin as undecided that the next render still suppresses.
+// Forgotten blocks are deleted after the PATCH; a failure is
+// reported, never swallowed.
   const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
   renderSecurityPanel();
   if (forgottenFailure) return failure(forgottenFailure, 'security-panel', undefined, true);
@@ -838,40 +682,26 @@ async function applySavedArtifact(data, payload, submitted, submittedPrivacyEdit
     if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
   }
   if ('agent_state_private' in payload && !privacyConfirmed) {
-    // The PATCH saved, but its answer does not say whether the Agents
-    // setting changed: the touched row stays dirty (above) and this is
-    // the one report, in the session's standalone shape.
+// Saved, but the answer does not confirm the Agents row: it
+// stays touched and dirty, reported standalone.
     return failure(msg("edit.agentPrivacyUnconfirmed"), 'security-panel', undefined, true);
   }
   if (pendingSiteCheck) {
-    // The source saved and is installed, but its site permissions
-    // could not be checked: say so instead of hiding the review,
-    // and stay dirty until a later Save re-checks.
+// Source installed, site check outstanding: say so, stay dirty.
     return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
   }
-  // If the edited body changed the network footprint, the server re-ran the
-  // scan and returned it. Re-run the explicit-approval flow so the user can
-  // review/enable new origins — the same gate ingest uses. The allowlist is
-  // never seeded from the scan; only the origins the user selects are written.
+// A changed footprint re-runs the explicit-approval review.
   if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) {
     showApproval();
     editorChanged();
-    // Saved as far as it can go: a pending review, reported by the
-    // session ahead of pending access choices. Focus lands via the
-    // review heading's own swap listener when the review arrives.
     return { pending: true, kind: 'review', message: msg('editorSession.reviewNetwork'), area: 'source-panel', focus: () => document.querySelector('[data-network-review-heading]') };
   }
   finishEdit();
   return true;
 }
 
-// Deletes each forgotten block decision through the per-origin route. Returns
-// the failure sentence (naming the origin) on the first failure, leaving the
-// rest in `forgotten` so a retried Save picks up where this one stopped.
+// Delete forgotten blocks; stop at the first failure.
 async function forgetBlockedOrigins(submitted) {
-  // An origin the user forgot and then re-added to the allowlist is not
-  // forgotten — the PATCH just wrote it as an allow decision, and deleting it
-  // here would silently undo the newer of the two answers.
   for (const origin of submitted.forgotten) {
     if (savedArtifact.allowlist.includes(origin)) {
       forgotten = forgotten.filter(o => o !== origin);
@@ -897,11 +727,7 @@ function showApproval() {
   // path is also reached from a plain Save, whose outcome carries both.
 }
 
-// The review arrives by htmx swap ahead of the code editor: reveal its
-// heading and put focus there, so the decision is the first thing seen —
-// but only out of the save that started it. A person who has moved to
-// another control meanwhile keeps it (and their section): the pending
-// report's Show button in the header is their route to the review.
+// Reveal the review heading only for the save that started it.
 document.getElementById('scan-result')?.addEventListener('htmx:after:swap', function() {
   if (document.querySelector?.('dialog[open]')) return;
   recoverFocus(this.querySelector('[data-network-review-heading]'), null, saveStarter);
@@ -910,16 +736,11 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
 async function approveOrigins(event) {
   const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
-  // The one live result for this operation sits beside its buttons.
-  // A lost connection must say the outcome is unconfirmed here — the
-  // old code never caught the rejection and sat on "Applying…".
+// Union with the server's current allowlist (read just before
+// writing); a failed read writes nothing.
   const status = document.getElementById('network-approval-status');
   const say = text => { if (status) status.textContent = text; };
   say(msg("edit.applying"));
-  // Union the ticked sites with the allowlist the server holds right
-  // now — read just before writing, never with this page's working
-  // copy, which another tab may have revoked since. If the read fails
-  // nothing is written.
   let current;
   try {
     const read = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
@@ -971,8 +792,7 @@ function finishEdit(returnFocus = false, starter) {
 
 async function deleteArtifact() {
   if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
-  // Beside the button only: the API's own error wording if it sent one,
-  // never raw JSON and never the browser's "Failed to fetch".
+// Beside the button only: the server's error wording, never raw JSON.
   const local = document.getElementById('delete-status');
   const say = text => { if (local) local.textContent = text; };
   say(msg("edit.deleting"));
@@ -992,12 +812,7 @@ async function deleteArtifact() {
   window.location.href = '/';
 }
 
-// --- gallery widget panel (av-fafu) ----------------------------------------
-// The widget is a separate document with its own endpoint. The page's Save
-// waits for this panel's save before reporting success. On success the panel
-// fires exhibit:widget-saved and htmx re-fetches the cardWidget fragment into
-// the preview slot — no page reload (which would drop the editor buffer) and
-// no markup rebuilt here that the template already owns.
+// Gallery widget panel: shared Save waits for its save.
 const widgetPanel = (function() {
   const src = document.getElementById('widget-src');
   const status = document.getElementById('widget-status');
@@ -1011,10 +826,8 @@ const widgetPanel = (function() {
     document.body.dispatchEvent(new CustomEvent('exhibit:widget-saved'));
   }
 
-  // Unsettled glance writes share the recovery module: a lost PUT or
-  // removal is decided by one bounded GET (a missing widget's 404 is
-  // a value, not a failure). Comparisons trim: the server holds the
-  // trimmed document, the buffer is as typed.
+// Unsettled glance writes share the recovery module; a missing
+// widget's 404 is a value, not a failure. Comparisons trim.
   const widgetWrites = createWriteRecovery({
     read: async (signal) => {
       const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/widget', { signal });
@@ -1037,8 +850,6 @@ const widgetPanel = (function() {
     equals: (key, a, b) => String(a ?? '').trim() === String(b ?? '').trim(),
   });
 
-  // The summary line is the only thing outside this panel that reports whether
-  // the artifact has a widget, so keep it honest as the panel changes it.
   function setHasWidget(has) {
     hasWidget = has;
     updateSettingsRow('widget-panel', { value: has ? msg('settingsNav.custom') : msg('settingsNav.defaultGlance') });
@@ -1047,9 +858,6 @@ const widgetPanel = (function() {
   }
 
   async function saveWidget() {
-    // The glance saves only through the shared header Save, so a
-    // failure's plain reason returns to the session and the local
-    // line stays empty — the header carries the one report.
     const refused = (message, standalone = false) => {
       status.textContent = '';
       return { message, standalone, focus: () => src };
@@ -1094,17 +902,13 @@ const widgetPanel = (function() {
       if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
       return refused(data?.error || msg("edit.saveFailed", { reason: r.statusText }));
     }
-    // A success naming no revision confirms nothing: unsettled, to be
-    // decided by the next read instead of adopting the submitted text.
+// A success naming no revision confirms nothing: unsettled.
     if (!data || typeof data.widget_revision !== 'string') {
       recordUnsettled();
       return refused(msg('editorSession.unreachable'));
     }
     src.dataset.revision = data.widget_revision;
     savedWidget = submitted;
-    // A widget shares the artifact's allowlist, so an origin missing from it
-    // is already blocked at render — a fact to report, not a pending
-    // approval. The allowlist panel above is where it would be granted.
     status.textContent = src.value !== submitted ? msg("edit.savedWithEdits")
       : (data.unapproved_origins || []).length
         ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
@@ -1117,9 +921,6 @@ const widgetPanel = (function() {
 
   removeBtn.addEventListener('click', async function() {
     if (!confirm(msg("edit.removeThisArtifactSCustomWidget"))) return;
-    // Only replace what was sent: HTML typed while the DELETE is in
-    // flight is newer than the submitted buffer and stays here, dirty
-    // against the now-default saved glance instead of being wiped.
     const submitted = src.value;
     status.textContent = msg("edit.removing");
     let r;
@@ -1152,18 +953,11 @@ const widgetPanel = (function() {
     editorChanged();
   });
 
-  // --- Generate with the agent ---------------------------------------------
-  // The button carries no prompt: POST returns a session id, and the whole
-  // instruction lives server-side. Progress comes from the session's ordinary
-  // SSE stream — the same route and the same exhibit_widget_saved event the
-  // chat surface uses — so this adds no streaming machinery of its own and the
-  // request never hangs waiting on a model.
+// Generate with the agent: progress over the session SSE stream.
   if (generateBtn && !generateBtn.disabled) {
-    // An agent turn is slow but not unbounded; give up rather than spin forever.
     const GENERATE_TIMEOUT_MS = 180000;
 
     generateBtn.addEventListener('click', async function() {
-      // Generation replaces the whole document: unsaved HTML needs a word first.
       if (src.value !== savedWidget && !confirm(msg("edit.widgetReplaceConfirm"))) return;
       const generationBuffer = src.value;
       const unlockSave = lockEditorSave();
@@ -1241,7 +1035,6 @@ const widgetPanel = (function() {
             apiFetch(job.close, { method: 'DELETE' }).catch(function(){});
             return;
           }
-          // The usage-policy guardrail (av-gust) refused the request.
           if (ev.type === 'exhibit_guard_blocked') {
             finish(ev.message || msg("edit.theAgentFinishedWithoutSavingA"));
             return;
@@ -1267,11 +1060,8 @@ const widgetPanel = (function() {
   };
 })();
 
-// Which settings rows hold the artifact registration's unsaved edits:
-// exactly the areas the field table's changes (touched grants
-// included), an unsettled write's dirty fields, a pending review or a
-// staged forget name, so the index marks one row for one change (and
-// the title field itself for a title change).
+// Dirty areas derive from the field table, unsettled writes,
+// a pending review, staged forgets and the widget panel.
 function artifactDirtyAreas() {
   const draft = artifactDraft();
   const areas = new Set(artifactChanges(draft, savedArtifact).map(c => c.field.area));
@@ -1317,5 +1107,4 @@ autosizeTitle();
 // Existing approval controls are rendered by the legacy footprint panel.
 Object.assign(window, {approveOrigins, finishEdit});
 
-// A version preview's window.exhibit.ai calls (Exh-zue3): owner-only, metered.
 connectInferenceHost({ artifactId: () => ID, title: () => null });
