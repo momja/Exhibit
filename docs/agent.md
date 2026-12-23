@@ -901,7 +901,7 @@ service's publishing seams passes Pi's protocol through verbatim — the SSE
 broadcast. (A stored conversation holds the same fields, but is served only as
 a projection that names fields explicitly; see Conversations below.) Captured
 from a real
-`pi --mode rpc` turn (Pi 0.87.1, the version the Dockerfile pins):
+`pi --mode rpc` turn (Pi 0.87.1; a historical capture):
 
 ```json
 {"type":"turn_end","message":{"role":"assistant","content":[…],
@@ -912,10 +912,11 @@ from a real
 It appears on `message_start`, `message_end`, `turn_end` and `agent_end`. So
 "the UI names no model" would have been a claim about one page while the
 network tab said otherwise. In platform mode `internal/agent/redact.go` strips
-`api`/`provider`/`model` from Pi's **message envelopes** — objects carrying a
-`role`, and nothing else, so a `model` field inside artifact data or a tool
-argument is left alone. BYOK is unfiltered: there the identifiers describe a
-key the caller typed.
+`api`/`provider`/`model`/`responseModel` from Pi's **message envelopes** —
+objects carrying a `role` — and removes the structured system prompt's
+`sections.model` entry (Pi 1.9.1+), which otherwise names the provider and
+model; a `model` field inside artifact data or a tool argument is left alone.
+BYOK is unfiltered: there the identifiers describe a key the caller typed.
 
 The `usage` block beside them (token counts and cost) is deliberately kept: it
 names no model, and it is what metering reads (av-2yws, below).
