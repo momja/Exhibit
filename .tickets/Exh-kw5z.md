@@ -16,4 +16,3 @@ Add a new conversation interaction kind and agent tool that shows the theme choi
 ## Acceptance Criteria
 
 The agent can open a theme interaction card in Modify; the card reuses the Settings theme swatches; selecting a theme saves the owner library look and reports the safe outcome to the agent; cancel leaves the theme unchanged; history shows the outcome; tests cover the API, agent extension, template, controller and browser flow.
-

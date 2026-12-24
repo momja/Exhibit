@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,7 @@ func newThemeSession(t *testing.T) (*Session, *questionStdin) {
 	t.Helper()
 	s, input := newQuestionSession(t)
 	s.expireInteractions("")
-	payload, _ := json.Marshal(map[string]string{"toolCallId": "tool-theme"})
+	payload, _ := json.Marshal(map[string]string{"toolCallId": "tool-theme", "token": "token-theme-1"})
 	line, _ := json.Marshal(map[string]string{"type": "extension_ui_request", "method": "input", "id": "theme-1", "title": themeDialogTitle, "placeholder": string(payload)})
 	s.handleLine(line)
 	return s, input
@@ -133,12 +134,23 @@ func TestCommittedThemeExpiryKeepsTheSavedChoice(t *testing.T) {
 	assert.True(t, interaction.Theme.Expired)
 }
 
-type capturedTranscriptStore struct{ saved *store.Transcript }
+type capturedTranscriptStore struct {
+	saved   *store.Transcript
+	choices string
+}
 
 func (c *capturedTranscriptStore) SaveTranscript(_ context.Context, _ int64, transcript store.Transcript) error {
 	copy := transcript
 	copy.Resumable = transcript.SessionFile != ""
+	copy.ThemeChoices = c.choices
 	c.saved = &copy
+	return nil
+}
+func (c *capturedTranscriptStore) SetTranscriptThemeChoices(_ context.Context, _ int64, _, _, choices string) error {
+	c.choices = choices
+	if c.saved != nil {
+		c.saved.ThemeChoices = choices
+	}
 	return nil
 }
 func (*capturedTranscriptStore) GetTranscript(context.Context, int64, string, string) (*store.Transcript, error) {
@@ -159,37 +171,45 @@ func (*capturedTranscriptStore) InstanceAgentSpend(context.Context, time.Time) (
 }
 
 func TestResumedSessionRestoresCommittedThemeChoices(t *testing.T) {
-	resume := &store.Transcript{ThemeChoices: `[{"toolCallId":"old","occurrence":1,"look":"grove"}]`}
+	resume := &store.Transcript{ThemeChoices: `[{"token":"old-token","look":"grove"}]`}
 	restored := initialCommittedThemes(resume)
 	require.Len(t, restored, 1)
-	assert.Equal(t, committedTheme{ToolCallID: "old", Occurrence: 1, Look: store.LookGrove}, restored[0])
-	merged := append(restored, committedTheme{ToolCallID: "new", Occurrence: 2, Look: store.LookIris})
-	assert.JSONEq(t, `[{"toolCallId":"old","occurrence":1,"look":"grove"},{"toolCallId":"new","occurrence":2,"look":"iris"}]`, encodeCommittedThemes(merged))
+	assert.Equal(t, committedTheme{Token: "old-token", Look: store.LookGrove}, restored[0])
+	merged := append(restored, committedTheme{Token: "new-token", Look: store.LookIris})
+	assert.JSONEq(t, `[{"token":"old-token","look":"grove"},{"token":"new-token","look":"iris"}]`, encodeCommittedThemes(merged))
 }
 
-func TestCommittedThemeOutcomeBindsToItsToolCallOccurrence(t *testing.T) {
+func TestCommittedThemeOutcomeBindsToTheExecutedToolCall(t *testing.T) {
 	file := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"shared","name":"choose_theme","arguments":{}}]}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"shared","details":{"exhibit":"theme_chosen","status":"cancelled","expired":false}}}
 {"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"shared","name":"choose_theme","arguments":{}}]}}
+{"type":"custom","customType":"exhibit_theme_request","data":{"toolCallId":"shared","token":"tok-2"}}
 {"type":"message","message":{"role":"toolResult","toolCallId":"shared","details":{"exhibit":"theme_chosen","status":"cancelled","expired":true}}}
 `
-	assert.Equal(t, 2, initialThemeToolCounts(&store.Transcript{SessionFile: file})["shared"])
-	rows := projectSessionFile(file, []committedTheme{{ToolCallID: "shared", Occurrence: 2, Look: store.LookGrove}})
+	rows := projectSessionFile(file, []committedTheme{{Token: "tok-2", Look: store.LookGrove}})
 	require.Len(t, rows, 2)
 	require.NotNil(t, rows[0].Theme)
 	assert.True(t, rows[0].Theme.Cancelled)
-	assert.Empty(t, rows[0].Theme.Look, "the cancelled first occurrence stays cancelled")
+	assert.Empty(t, rows[0].Theme.Look, "the aborted first call stays closed")
 	require.NotNil(t, rows[1].Theme)
-	assert.Equal(t, store.LookGrove, rows[1].Theme.Look)
+	assert.Equal(t, store.LookGrove, rows[1].Theme.Look, "the token binds to the executed call")
 }
 
 func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	s, input := newThemeSession(t)
+	capture := &capturedTranscriptStore{}
+	s.mgr = &Manager{st: capture}
+	s.OwnerID, s.ID = 1, "session-theme"
+	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	s.grant = grant
 	input.fail = true
 	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
 			return ThemeCompletion(store.LookGrove)
 		}), ErrInteractionDeliveryPending)
+	// The committed choice is durable before Pi settles or Stop can kill it.
+	assert.Contains(t, capture.choices, `"token":"token-theme-1"`)
+	assert.Contains(t, capture.choices, `"look":"grove"`)
 	s.expireInteractions("tool-theme")
 	live, _ := s.Interaction("theme-1")
 	require.NotNil(t, live.Theme)
@@ -200,17 +220,15 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	// choice failed delivery and Stop ended the turn. The stored conversation
 	// keeps the authoritative outcome beside Pi's file.
 	const liveFile = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool-theme","name":"choose_theme","arguments":{}}]}}
+{"type":"custom","customType":"exhibit_theme_request","data":{"toolCallId":"tool-theme","token":"token-theme-1"}}
 {"type":"message","message":{"role":"toolResult","toolCallId":"tool-theme","details":{"exhibit":"theme_chosen","status":"cancelled","expired":true}}}
 `
-	s.mgr = &Manager{st: &capturedTranscriptStore{}}
-	s.OwnerID, s.ID = 1, "session-theme"
 	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(liveFile), 0o600))
 	s.persistTranscript("artifact-1", 0, 0)
-	capture := s.mgr.st.(*capturedTranscriptStore)
 	require.NotNil(t, capture.saved)
 	assert.Equal(t, liveFile, capture.saved.SessionFile, "Pi's session bytes stay untouched")
-	assert.Contains(t, capture.saved.ThemeChoices, `"toolCallId":"tool-theme"`)
+	assert.Contains(t, capture.saved.ThemeChoices, `"token":"token-theme-1"`)
 	assert.Contains(t, capture.saved.ThemeChoices, `"look":"grove"`)
 	rows := Messages(capture.saved)
 	require.Len(t, rows, 1)

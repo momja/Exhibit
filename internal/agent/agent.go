@@ -122,6 +122,7 @@ type agentStore interface {
 	SaveTranscript(ctx context.Context, ownerID int64, t store.Transcript) error
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
 	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
+	SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, choices string) error
 	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (store.UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (store.UsageTotals, error)
@@ -560,7 +561,6 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		resumeNotice:      resumeNotice,
 		usageRecorded:     recorded,
 		committedThemes:   initialCommittedThemes(resume),
-		themeToolCounts:   initialThemeToolCounts(resume),
 		readDone:          make(chan struct{}),
 		processExited:     make(chan struct{}),
 		grant:             grant,
@@ -950,7 +950,6 @@ type Session struct {
 	permissionPages     permissionPages
 	interactions        map[string]Interaction
 	committedThemes     []committedTheme // chosen looks, persisted beside the transcript
-	themeToolCounts     map[string]int   // choose_theme occurrences seen per provider toolCallId
 	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
 	interactionsStopped bool   // remains fenced after Stop until an explicit prompt
@@ -1918,7 +1917,6 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	title := s.title
 	committedThemes := append([]committedTheme(nil), s.committedThemes...)
 	s.mu.Unlock()
-	themeChoices := encodeCommittedThemes(committedThemes)
 	var statePrivate *bool
 	if s.grant != nil {
 		statePrivate = s.grant.StateChoice()
@@ -1935,8 +1933,11 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// instead of writing across the tenant boundary.
 	err = s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
-		StatePrivate: statePrivate, ThemeChoices: themeChoices,
+		StatePrivate: statePrivate,
 	})
+	if err == nil && len(committedThemes) > 0 {
+		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, encodeCommittedThemes(committedThemes))
+	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return

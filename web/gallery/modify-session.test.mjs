@@ -2605,6 +2605,17 @@ test("a theme choice is saved without pretending the artifact version changed", 
   h.dispose();
 });
 
+test('a theme summary in an attachment announces the library look change', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_html: '<section class="agent-questions agent-theme"></section>', running: false, stream_sequence: 0 }));
+  const events = [];
+  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  assert.deepEqual(events, ['art-1']);
+  h.dispose();
+});
+
 test('an expired committed theme still notifies the page', async () => {
   const h = await harness();
   await h.session.submit(draft('Change the theme'));

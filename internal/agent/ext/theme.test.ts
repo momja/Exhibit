@@ -4,17 +4,26 @@ import { registerTheme } from "./theme.ts";
 
 function themeTool() {
 	let tool;
-	registerTheme({ registerTool(def) { tool = def; } });
-	return tool;
+	const entries = [];
+	registerTheme({
+		registerTool(def) { tool = def; },
+		appendEntry(customType, data) { entries.push({ customType, data }); }
+	});
+	return { tool, entries };
 }
 
-test("choose_theme shows the settings card and returns the selected canonical theme", async () => {
-	const tool = themeTool();
+test("choose_theme records the call occurrence and shows the settings card", async () => {
+	const { tool, entries } = themeTool();
 	const controller = new AbortController();
+	let token;
 	const pending = tool.execute("call-1", {}, controller.signal, null, {
 		ui: { input(title, payload, { signal }) {
 			assert.equal(title, "exhibit:theme:v1");
-			assert.deepEqual(JSON.parse(payload), { toolCallId: "call-1" });
+			const body = JSON.parse(payload);
+			token = body.token;
+			assert.equal(body.toolCallId, "call-1");
+			assert.match(token, /^[0-9a-f-]{36}$/);
+			assert.deepEqual(entries, [{ customType: "exhibit_theme_request", data: { toolCallId: "call-1", token } }]);
 			assert.equal(signal, controller.signal);
 			return Promise.resolve(JSON.stringify({ status: "selected", theme: "studio" }));
 		} }
@@ -29,7 +38,7 @@ test("choose_theme shows the settings card and returns the selected canonical th
 
 test("cancel, abort and malformed replies leave the theme unchanged", async () => {
 	for (const [reply, aborted, expired] of [[JSON.stringify({ status: "cancelled" }), false, false], [undefined, true, true], ["not json", false, false], [JSON.stringify({ status: "selected", theme: "not a theme" }), false, false]]) {
-		const tool = themeTool();
+		const { tool } = themeTool();
 		const controller = new AbortController();
 		if (aborted) controller.abort();
 		const result = await tool.execute("call-1", {}, controller.signal, null, {

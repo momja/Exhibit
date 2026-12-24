@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
@@ -14,9 +15,13 @@ export function registerTheme(pi: ExtensionAPI) {
 			"A cancelled card leaves their theme unchanged and is not permission to pick one.",
 		parameters: Type.Object({}),
 		async execute(toolCallId, _params, signal, _onUpdate, ctx) {
+			// Bind this dialog to the exact tool-call occurrence in Pi's session
+			// file, even when a provider reuses tool-call ids across turns.
+			const token = randomUUID();
+			pi.appendEntry("exhibit_theme_request", { toolCallId, token });
 			// input() supports AbortSignal in RPC mode; Exhibit recognizes this
 			// private title and renders the settings swatches in chat.
-			const reply = await ctx.ui.input("exhibit:theme:v1", JSON.stringify({ toolCallId }), { signal });
+			const reply = await ctx.ui.input("exhibit:theme:v1", JSON.stringify({ toolCallId, token }), { signal });
 			const cancelled = reply === undefined || signal?.aborted === true;
 			const expired = cancelled && signal?.aborted === true;
 			let look = "";

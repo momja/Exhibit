@@ -91,18 +91,29 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 	var msgs []piMessage
 	for _, line := range bytes.Split([]byte(file), []byte("\n")) {
 		var entry struct {
-			Type       string    `json:"type"`
-			CustomType string    `json:"customType"`
-			Message    piMessage `json:"message"`
+			Type       string          `json:"type"`
+			CustomType string          `json:"customType"`
+			Message    piMessage       `json:"message"`
+			Data       json.RawMessage `json:"data"`
 		}
 		if json.Unmarshal(line, &entry) != nil {
 			continue
 		}
-		if entry.Type == "custom" && entry.CustomType == "exhibit_source_read" {
+		switch {
+		case entry.Type == "custom" && entry.CustomType == "exhibit_source_read":
 			// A host-prepared read is recorded explicitly, never attributed to
 			// the model as a tool it chose to call. Snapshot bytes stay private.
 			msgs = append(msgs, piMessage{Role: "prepared_source"})
-		} else if entry.Type == "message" {
+		case entry.Type == "custom" && entry.CustomType == themeRequestEntry:
+			var data struct {
+				ToolCallID string `json:"toolCallId"`
+				Token      string `json:"token"`
+			}
+			if json.Unmarshal(entry.Data, &data) == nil && data.ToolCallID != "" && validThemeToken(data.Token) {
+				token, _ := json.Marshal(data.Token)
+				msgs = append(msgs, piMessage{Role: "theme_request", ToolCallID: data.ToolCallID, Content: token})
+			}
+		case entry.Type == "message":
 			msgs = append(msgs, entry.Message)
 		}
 	}
@@ -129,8 +140,18 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 	}
 	pending := map[string]pendingTool{}
 	themeRowsByCall := map[string][]int{}
+	themeRowsByToken := map[string]int{}
 	for _, m := range msgs {
 		switch m.Role {
+		case "theme_request":
+			rows := themeRowsByCall[m.ToolCallID]
+			if len(rows) == 0 {
+				continue
+			}
+			var token string
+			if json.Unmarshal(m.Content, &token) == nil && validThemeToken(token) {
+				themeRowsByToken[token] = rows[len(rows)-1]
+			}
 		case "toolResult":
 			call, ok := pending[m.ToolCallID]
 			if !ok {
@@ -183,15 +204,9 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 		}
 	}
 	for _, outcome := range committed {
-		rows := themeRowsByCall[outcome.ToolCallID]
-		if len(rows) == 0 {
-			continue
+		if row, ok := themeRowsByToken[outcome.Token]; ok {
+			out[row].Theme = &ThemeRequest{Look: outcome.Look}
 		}
-		index := outcome.Occurrence - 1
-		if index < 0 || index >= len(rows) {
-			continue
-		}
-		out[rows[index]].Theme = &ThemeRequest{Look: outcome.Look}
 	}
 	return out
 }
@@ -335,36 +350,4 @@ func toolLabel(name string, args map[string]any) string {
 		return messages.Text(loc, "server.agent.tool.askingYou")
 	}
 	return name
-}
-
-// initialThemeToolCounts reads existing choose_theme calls from a resumed
-// session file so occurrence numbers continue across processes.
-func initialThemeToolCounts(resume *store.Transcript) map[string]int {
-	if resume == nil || resume.SessionFile == "" {
-		return nil
-	}
-	counts := map[string]int{}
-	countThemeToolCalls(resume.SessionFile, counts)
-	return counts
-}
-
-func countThemeToolCalls(file string, counts map[string]int) {
-	for _, line := range bytes.Split([]byte(file), []byte("\n")) {
-		var entry struct {
-			Type    string    `json:"type"`
-			Message piMessage `json:"message"`
-		}
-		if json.Unmarshal(line, &entry) != nil || entry.Type != "message" || entry.Message.Role != "assistant" {
-			continue
-		}
-		var blocks []piBlock
-		if json.Unmarshal(entry.Message.Content, &blocks) != nil {
-			continue
-		}
-		for _, block := range blocks {
-			if block.Type == "toolCall" && block.Name == "choose_theme" && block.ID != "" {
-				counts[block.ID]++
-			}
-		}
-	}
 }

@@ -393,16 +393,40 @@ test("a confirmed source reload keeps its rendered version for later settlement 
     intent: "modify",
     surface: "conversation",
     versionSeq: 7,
-    routes: [route(HEAD_URL, artifactAt(7))],
-    adapter: kind => kind === "source" ? "requested" : "unchanged"
+    routes: [route(HEAD_URL, artifactAt(8))],
+    adapter: kind => {
+      if (kind === "source") {
+        mounted.frame.dataset.renderedVersion = "8";
+        return "requested";
+      }
+      return "unchanged";
+    }
   });
-  mounted.frame.dataset.renderedVersion = "7";
   await mounted.outcome.showResult(done({ artifactSaved: true }));
   assert.deepEqual(mounted.requests.map(request => request.kind), ["source"]);
   await mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
   await mounted.outcome.refreshExternalChange();
   assert.deepEqual(mounted.requests.map(request => request.kind), ["source", "theme"],
     "settlement must not start another source reload for the version already rendered");
+});
+
+test("a theme refresh that confirms the save version prevents a duplicate source reload", async () => {
+  const mounted = await mount({
+    intent: "modify",
+    surface: "conversation",
+    versionSeq: 7,
+    routes: [route(HEAD_URL, artifactAt(7))],
+    adapter: kind => {
+      if (kind === "theme") mounted.frame.dataset.renderedVersion = "7";
+      return "requested";
+    }
+  });
+
+  await mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await mounted.outcome.showResult(done({ artifactSaved: true }));
+
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"],
+    "the confirmed theme reload already carries the saved version");
 });
 
 test("a failed theme refresh offers Retry update and retries the theme check", async () => {

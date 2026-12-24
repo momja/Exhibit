@@ -106,15 +106,18 @@ func TestTranscriptThemeChoicesRoundTrip(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	putVersioned(t, s, "a1")
+	choices := `[{"token":"token-1","look":"grove"}]`
+	// A theme can commit before the first settled turn has a transcript row.
+	require.NoError(t, s.SetTranscriptThemeChoices(ctx, 1, "a1", "s1", choices))
 	require.NoError(t, s.SaveTranscript(ctx, 1, Transcript{
 		ArtifactID: "a1", SessionID: "s1", Title: "Theme", SessionFile: "{}\n",
-		ThemeChoices: `[{"toolCallId":"t1","occurrence":2,"look":"grove"}]`,
 	}))
 	got, err := s.GetTranscript(ctx, 1, "a1", "s1")
 	require.NoError(t, err)
 	require.NotNil(t, got)
-	assert.JSONEq(t, `[{"toolCallId":"t1","occurrence":2,"look":"grove"}]`, got.ThemeChoices)
+	assert.JSONEq(t, choices, got.ThemeChoices)
 	assert.Equal(t, "{}\n", got.SessionFile)
+	require.ErrorIs(t, s.SetTranscriptThemeChoices(ctx, 2, "a1", "s1", choices), ErrNotFound)
 }
 
 func TestConversationsListMostRecentFirst(t *testing.T) {

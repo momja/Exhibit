@@ -55,20 +55,34 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 	if err := s.ownsArtifact(ctx, ownerID, t.ArtifactID); err != nil {
 		return err
 	}
-	themeChoices := t.ThemeChoices
-	if themeChoices == "" {
-		themeChoices = "[]"
-	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, theme_choices, version_seq, state_private, updated_at)
-		 VALUES (?, ?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
+		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, version_seq, state_private, updated_at)
+		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
 		     title=excluded.title, session_file=excluded.session_file,
-		     theme_choices=excluded.theme_choices,
 		     version_seq=excluded.version_seq,
 		     state_private=COALESCE(excluded.state_private, agent_transcripts.state_private),
 		     updated_at=excluded.updated_at`,
-		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, themeChoices, t.ArtifactID, t.StatePrivate)
+		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
+	return err
+}
+
+// SetTranscriptThemeChoices records committed theme selections beside a
+// conversation, including before its first settled turn exists.
+func (s *SQLiteStore) SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, choices string) error {
+	if err := s.ownsArtifact(ctx, ownerID, artifactID); err != nil {
+		return err
+	}
+	if choices == "" {
+		choices = "[]"
+	}
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO agent_transcript_theme_choices (artifact_id, session_id, theme_choices, updated_at)
+		 VALUES (?, ?, ?, datetime('now'))
+		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
+		     theme_choices=excluded.theme_choices,
+		     updated_at=excluded.updated_at`,
+		artifactID, sessionID, choices)
 	return err
 }
 
@@ -126,7 +140,10 @@ func (s *SQLiteStore) GetTranscript(ctx context.Context, ownerID int64, artifact
 	var private sql.NullBool
 	var updatedAt any
 	err := s.db.QueryRowContext(ctx,
-		`SELECT title, version_seq, session_file, messages, theme_choices, state_private, updated_at
+		`SELECT title, version_seq, session_file, messages,
+		        COALESCE((SELECT theme_choices FROM agent_transcript_theme_choices
+		                   WHERE artifact_id = agent_transcripts.artifact_id AND session_id = agent_transcripts.session_id), '[]'),
+		        state_private, updated_at
 		   FROM agent_transcripts
 		  WHERE artifact_id = ? AND session_id = ? AND `+ownedArtifact("agent_transcripts"),
 		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &t.ThemeChoices, &private, &updatedAt)

@@ -258,6 +258,17 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     lastRefresh = null;
     pendingSource = true;
     syncStale();
+    // A refresh that already confirmed this exact head has the body, saved
+    // data and library theme the frame needs. Do not replace it again merely
+    // because a settle arrived afterwards.
+    if (renderedSeq !== null) {
+      const head = await readHead();
+      if (head !== null && head === renderedSeq) {
+        pendingSource = false;
+        if (!syncStale()) showWhen(loadUpdateButton, false);
+        return;
+      }
+    }
     if (marksTheArtifact()) await loadUpdatedArtifact();
     else {
       pendingRefresh = null;
@@ -269,7 +280,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // deliberate-load policy as a save, and let the detail adapter report an
   // unchanged effective theme without replacing the frame.
   async function refreshLibraryTheme() {
-    if (disposed) return;
+    if (disposed || pendingSource || pendingRefresh !== null) return;
     lastRefresh = null;
     pendingTheme = true;
     syncStale();

@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"time"
 
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -11,16 +14,20 @@ import (
 // settings themes, so the agent cannot offer invented options or pre-select one.
 const themeDialogTitle = "exhibit:theme:v1"
 
+// The extension records this custom entry beside the tool call when its dialog
+// opens, binding a unique token to that specific call occurrence.
+const themeRequestEntry = "exhibit_theme_request"
+
+// A committed outcome is keyed by the dialog's unique token, not a provider
+// tool-call id that can be reused across calls.
 type committedTheme struct {
-	ToolCallID string
-	Occurrence int
-	Look       string
+	Token string
+	Look  string
 }
 
 type storedThemeChoice struct {
-	ToolCallID string `json:"toolCallId"`
-	Occurrence int    `json:"occurrence"`
-	Look       string `json:"look"`
+	Token string `json:"token"`
+	Look  string `json:"look"`
 }
 
 // encodeCommittedThemes is the metadata stored beside Pi's session file. The
@@ -28,10 +35,10 @@ type storedThemeChoice struct {
 func encodeCommittedThemes(outcomes []committedTheme) string {
 	stored := make([]storedThemeChoice, 0, len(outcomes))
 	for _, outcome := range outcomes {
-		if outcome.ToolCallID == "" || outcome.Occurrence < 1 || !validThemeLook(outcome.Look) {
+		if !validThemeToken(outcome.Token) || !validThemeLook(outcome.Look) {
 			continue
 		}
-		stored = append(stored, storedThemeChoice{ToolCallID: outcome.ToolCallID, Occurrence: outcome.Occurrence, Look: outcome.Look})
+		stored = append(stored, storedThemeChoice{Token: outcome.Token, Look: outcome.Look})
 	}
 	b, err := json.Marshal(stored)
 	if err != nil {
@@ -57,8 +64,8 @@ func decodeCommittedThemes(raw string) []committedTheme {
 	}
 	out := make([]committedTheme, 0, len(stored))
 	for _, item := range stored {
-		if item.ToolCallID != "" && item.Occurrence >= 1 && validThemeLook(item.Look) {
-			out = append(out, committedTheme{ToolCallID: item.ToolCallID, Occurrence: item.Occurrence, Look: item.Look})
+		if validThemeToken(item.Token) && validThemeLook(item.Look) {
+			out = append(out, committedTheme{Token: item.Token, Look: item.Look})
 		}
 	}
 	return out
@@ -73,6 +80,7 @@ type ThemeRequest struct {
 	ID         string `json:"id,omitempty"`
 	ToolCallID string `json:"toolCallId,omitempty"`
 	Look       string `json:"look,omitempty"`
+	Token      string `json:"-"`
 	Pending    bool   `json:"pending"`
 	Cancelled  bool   `json:"cancelled"`
 	Expired    bool   `json:"expired,omitempty"`
@@ -86,28 +94,54 @@ func (s *Session) receiveTheme(line []byte) bool {
 	}
 	var request struct {
 		ToolCallID string `json:"toolCallId"`
+		Token      string `json:"token"`
 	}
-	if json.Unmarshal([]byte(dialog.Placeholder), &request) != nil || request.ToolCallID == "" || dialog.ID == "" {
+	if json.Unmarshal([]byte(dialog.Placeholder), &request) != nil || request.ToolCallID == "" ||
+		!validThemeToken(request.Token) || dialog.ID == "" {
 		s.sendQuestionCancellation(dialog.ID)
 		return true
 	}
-	theme := &ThemeRequest{ID: dialog.ID, ToolCallID: request.ToolCallID}
-	interaction := Interaction{ID: dialog.ID, ToolCallID: request.ToolCallID, Kind: InteractionTheme, Blocking: true, Theme: theme}
-	interaction.themeOccurrence = s.nextThemeToolOccurrence(request.ToolCallID)
-	if !s.addInteraction(interaction) {
+	theme := &ThemeRequest{ID: dialog.ID, ToolCallID: request.ToolCallID, Token: request.Token}
+	if !s.addInteraction(Interaction{ID: dialog.ID, ToolCallID: request.ToolCallID, Kind: InteractionTheme, Blocking: true, Theme: theme}) {
 		s.sendQuestionCancellation(dialog.ID)
 	}
 	return true
 }
 
-func (s *Session) nextThemeToolOccurrence(toolCallID string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.themeToolCounts == nil {
-		s.themeToolCounts = map[string]int{}
+func validThemeToken(token string) bool {
+	if len(token) < 1 || len(token) > 128 {
+		return false
 	}
-	s.themeToolCounts[toolCallID]++
-	return s.themeToolCounts[toolCallID]
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// persistCommittedThemeChoices writes the committed history metadata right
+// away, independent of whether Pi settles before Stop can kill it.
+func (s *Session) persistCommittedThemeChoices() {
+	if s.mgr == nil || s.mgr.st == nil || s.grant == nil {
+		return
+	}
+	artifactID := s.ArtifactID()
+	if artifactID == "" {
+		return
+	}
+	s.mu.Lock()
+	choices := encodeCommittedThemes(append([]committedTheme(nil), s.committedThemes...))
+	s.mu.Unlock()
+	if choices == "[]" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, choices); err != nil {
+		slog.Warn("persist theme choices", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
 }
 
 func validThemeLook(look string) bool {

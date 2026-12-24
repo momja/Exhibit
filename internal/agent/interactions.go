@@ -20,7 +20,6 @@ type Interaction struct {
 	DeliveryPending   bool             `json:"deliveryPending"`
 	Questions         *QuestionRequest `json:"questions,omitempty"`
 	Theme             *ThemeRequest    `json:"theme,omitempty"`
-	themeOccurrence   int
 	resolving         bool
 	claim             uint64
 	ProposalID        string            `json:"proposalId,omitempty"`
@@ -212,6 +211,7 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	if completion.kind != expectedKind || (completion.state != InteractionCompleted && completion.state != InteractionCancelled) || completion.value == "" || (redeliver && !completion.committed) {
 		return ErrInvalidInteractionAction
 	}
+	themeCommitted := false
 	if completion.committed && !redeliver {
 		s.mu.Lock()
 		// A saved decision outlives its waiter. Even if the tool ended during
@@ -228,17 +228,19 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		if completion.theme != nil {
 			theme := cloneThemeRequest(completion.theme)
 			if interaction.Theme != nil {
-				theme.ID, theme.ToolCallID = interaction.Theme.ID, interaction.Theme.ToolCallID
+				theme.ID, theme.ToolCallID, theme.Token = interaction.Theme.ID, interaction.Theme.ToolCallID, interaction.Theme.Token
 			}
 			interaction.Theme = theme
-			if theme.Look != "" && interaction.ToolCallID != "" {
-				s.committedThemes = append(s.committedThemes, committedTheme{
-					ToolCallID: interaction.ToolCallID, Occurrence: interaction.themeOccurrence, Look: theme.Look,
-				})
+			if validThemeToken(theme.Token) && theme.Look != "" {
+				s.committedThemes = append(s.committedThemes, committedTheme{Token: theme.Token, Look: theme.Look})
+				themeCommitted = true
 			}
 		}
 		s.interactions[id] = interaction
 		s.mu.Unlock()
+		if themeCommitted {
+			s.persistCommittedThemeChoices()
+		}
 		if err != nil {
 			s.interactionChanged(id)
 			return err
@@ -286,7 +288,7 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 			if completion.theme != nil {
 				theme := cloneThemeRequest(completion.theme)
 				if interaction.Theme != nil {
-					theme.ID, theme.ToolCallID = interaction.Theme.ID, interaction.Theme.ToolCallID
+					theme.ID, theme.ToolCallID, theme.Token = interaction.Theme.ID, interaction.Theme.ToolCallID, interaction.Theme.Token
 				}
 				interaction.Theme = theme
 			}

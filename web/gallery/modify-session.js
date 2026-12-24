@@ -939,7 +939,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (attachment) {
         // Retention passed the prefix's cursor between the ticket and this
         // stream: the server's settled rows replace the ones installed.
-        if (typeof payload === 'string') transcript.replaceRows(attachmentRows, payload);
+        if (typeof payload === 'string') {
+          transcript.replaceRows(attachmentRows, payload);
+          announceThemeMarkup(payload);
+        }
         attachmentRows = null;
         // Replacement can skip the settle newer than the ticket's state. Read
         // a fresh state before making this conversation writable.
@@ -1048,9 +1051,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // What an observer's transcript is before any of its stream has been read:
   // the settled rows the attachment carried, then what this page is doing.
+  function announceThemeMarkup(html) {
+    if (typeof html === 'string' && html.includes('agent-theme')) {
+      notifyPage('exhibit:library-look-changed');
+    }
+  }
+
   function installObservedTranscript(attached, notice) {
     transcript.clear();
-    attachmentRows = transcript.installRows(attached?.transcript_html || '');
+    const html = attached?.transcript_html || '';
+    attachmentRows = transcript.installRows(html);
+    announceThemeMarkup(html);
     transcript.addNotice(notice);
   }
 
@@ -1176,6 +1187,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // of the same messages is the fallback when the server sent none.
     if (typeof started.transcript_html === 'string' && started.transcript_html.trim()) {
       attachmentRows = transcript.installRows(started.transcript_html);
+      announceThemeMarkup(started.transcript_html);
     } else {
       transcript.seed(historyMessages);
     }
