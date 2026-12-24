@@ -514,6 +514,20 @@ test('a refresh landing the wanted choices makes the shared Save clean, not pend
   assert.equal(session.editorSaveStatus().issue, '', 'no pending-access reminder for a clean section');
 });
 
+test('an approval confirmation is shown again when its own delayed refresh lands', async () => {
+  const apiFetch = async () => ({ ok: true, json: async () => ({}) });
+  const env = await setup(apiFetch);
+  env.modify.checked = true;
+  env.controller.syncPending();
+  await env.controller.update(false);
+  // The delayed refresh lands on a fresh status element: its record
+  // carries the submission context, so the confirmation is re-shown.
+  env.status.textContent = '';
+  env.summary.dataset.actionStatus = 'approved';
+  env.controller.summaryTargetConnected(env.summary);
+  assert.equal(env.status.textContent, 'Actions approved.');
+});
+
 test('the applying status uses a single ellipsis character', async () => {
   let applying = null;
   const apiFetch = async () => { applying = env.status.textContent; return { ok: true, json: async () => ({}) }; };

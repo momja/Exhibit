@@ -382,7 +382,7 @@ export default class extends Controller {
     const codeChanged = previousSource !== undefined && previousSource !== this.summarySource;
     const refreshIssueMessage = this.refreshIssue;
     const refreshInHeader = this.refreshInHeader;
-    const landedContext = this.refreshContext;
+    const landedContext = this.refresh?.context ?? this.refreshContext;
     this.refreshContext = null;
     this.unresolved = null;
     this.finishRefresh(this.refresh);
