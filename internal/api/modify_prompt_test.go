@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,7 +59,7 @@ func scriptedModifyPromptSession(t *testing.T, r *Router, artifactID, device str
 	t.Helper()
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	script := `#!/bin/sh
-printf '%s\n' "$EXHIBIT_TOKEN" > '` + tokenFile + `'
+printf '%s\n' "$JIGSMITH_TOKEN" > '` + tokenFile + `'
 while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
   if [ -n "$id" ]; then printf '{"type":"response","id":"%s","success":true}\n' "$id"; fi
@@ -327,7 +327,7 @@ func TestModifyPromptMultipartRealPiAttachmentsLifecycle(t *testing.T) {
 	tr, err := r.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, artifactID, sessionID)
 	require.NoError(t, err)
 	require.NotNil(t, tr)
-	assert.Contains(t, tr.SessionFile, `"customType":"exhibit_attachments"`)
+	assert.Contains(t, tr.SessionFile, `"customType":"jigsmith_attachments"`)
 	assert.Contains(t, tr.SessionFile, `"attachments":["`+ids[0]+`","`+ids[1]+`"]`)
 	assert.NotContains(t, tr.SessionFile, pngBase64)
 	assert.NotContains(t, tr.SessionFile, "CSV_API_MARKER")

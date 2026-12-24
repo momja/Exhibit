@@ -284,7 +284,7 @@ function acceptedSubmission(status = 'accepted') {
     headers: {
       get: name => {
         const key = String(name).toLowerCase();
-        if (key === 'x-exhibit-submission-status') return status;
+        if (key === 'x-jigsmith-submission-status') return status;
         return null;
       }
     },
@@ -727,11 +727,11 @@ test('an attached change waits while a question is pending instead of answering 
   await h.session.submit(draft('Change the heading'));
   h.echo('Change the heading');
   h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
   await h.settle();
 
   const asked = [];
-  h.page.document.addEventListener('exhibit:question-message', event => {
+  h.page.document.addEventListener('jigsmith:question-message', event => {
     asked.push(event.detail);
     event.detail.response = Promise.resolve(true);
   });
@@ -2821,7 +2821,7 @@ test('an attached draft names its send before HTTP and matches early SSE events'
   await h.settle();
   assert.equal(h.api.prompts().length, 1, 'HTTP left only after the id was chosen');
   const headers = h.api.promptHeaders()[0];
-  const id = headers['X-Exhibit-Submission-ID'];
+  const id = headers['X-Jigsmith-Submission-ID'];
   assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   const query = new URLSearchParams(h.api.prompts()[0].query);
   assert.equal(query.get('idle_only'), '1');
@@ -2867,7 +2867,7 @@ test('a lost attached prompt answer refreshes through the ticket and holds the q
   } });
   const first = h.session.submit(attachedDraft('First attached change'));
   await h.settle();
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(id);
   const queued = await h.session.submit(attachedDraft('Second queued change'));
   assert.equal(queued.kind, 'queued');
@@ -2917,13 +2917,13 @@ test('an uncertain attached draft reuses its exact id and frozen wire on retry',
   assert.equal(first.kind, 'held');
   assert.equal(h.finished[0].outcome, 'unknown');
   const firstCall = h.api.prompts()[0];
-  const firstId = firstCall.headers['X-Exhibit-Submission-ID'];
+  const firstId = firstCall.headers['X-Jigsmith-Submission-ID'];
 
   const second = await h.session.submit(attachedDraft('Retry me'));
   assert.equal(second.kind, 'accepted');
   assert.equal(h.api.prompts().length, 2);
   const secondCall = h.api.prompts()[1];
-  assert.equal(secondCall.headers['X-Exhibit-Submission-ID'], firstId, 'unchanged retry keeps the id');
+  assert.equal(secondCall.headers['X-Jigsmith-Submission-ID'], firstId, 'unchanged retry keeps the id');
   assert.equal(secondCall.body.get('request'), firstCall.body.get('request'),
     'unchanged retry keeps the exact frozen request JSON');
   h.dispose();
@@ -2947,10 +2947,10 @@ test('an edited attached draft starts a new submission id', async () => {
   } });
   const first = await h.session.submit(attachedDraft('Original words'));
   assert.equal(first.kind, 'held');
-  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   const second = await h.session.submit(attachedDraft('Changed words'));
   assert.equal(second.kind, 'accepted');
-  const secondId = h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'];
+  const secondId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
   assert.notEqual(secondId, firstId, 'a material edit is a new intent');
   h.dispose();
 });
@@ -2969,7 +2969,7 @@ test('a queued attached draft keeps its own id and one bounded slot while admiss
   } });
   const first = h.session.submit(attachedDraft('First attached'));
   await h.settle();
-  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   const queued = await h.session.submit(attachedDraft('Second attached'));
   assert.equal(queued.kind, 'queued');
   const third = await h.session.submit(attachedDraft('Third attached'));
@@ -2983,7 +2983,7 @@ test('a queued attached draft keeps its own id and one bounded slot while admiss
   await h.settle();
   await h.settle();
   assert.equal(h.api.prompts().length, 2, 'a clean settle advances the queued attachment');
-  const secondId = h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'];
+  const secondId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
   assert.ok(secondId);
   assert.notEqual(secondId, firstId, 'each queued intent has its own id');
   assert.equal(h.api.promptBodies()[1].message, 'Second attached');
@@ -2998,7 +2998,7 @@ test('a definitively refused attached send keeps its draft and the next send use
     }),
     prompt: () => {
       promptCalls++;
-      if (promptCalls === 1) return json(409, { error: 'Not accepted' }, { 'X-Exhibit-Submission-Status': 'refused' });
+      if (promptCalls === 1) return json(409, { error: 'Not accepted' }, { 'X-Jigsmith-Submission-Status': 'refused' });
       return acceptedSubmission();
     }
   } });
@@ -3006,10 +3006,10 @@ test('a definitively refused attached send keeps its draft and the next send use
   assert.equal(first.kind, 'rejected');
   assert.match(first.message, /Not accepted/);
   assert.equal(h.api.prompts().length, 1);
-  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   const second = await h.session.submit(attachedDraft('Try once'));
   assert.equal(second.kind, 'accepted');
-  assert.notEqual(h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'], firstId,
+  assert.notEqual(h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'], firstId,
     'a definitive refusal makes rotation safe');
   h.dispose();
 });
@@ -3023,11 +3023,11 @@ test('a foreign turn or question is not attributed to an attached run', async ()
   } });
   const result = await h.session.submit(attachedDraft('Attached change'));
   assert.equal(result.kind, 'accepted');
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
 
   h.emit({ type: 'message_end', message: { role: 'user', content: 'Attached change', timestamp: 1 }, submission_id: 'other-submission' });
   h.emit({ type: 'agent_settled', submission_id: 'other-submission' });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q-foreign', pending: true, submission_id: 'other-submission' });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true, requestId: 'q-foreign', pending: true, submission_id: 'other-submission' });
   await h.settle();
   assert.equal(h.finished.length, 0, 'a foreign turn does not close our run');
   assert.equal(h.lastRun().phase, 'working', 'a foreign question does not put our run in asking');
@@ -3052,7 +3052,7 @@ test('Stop names the attached run and settles as stopped', async () => {
   } });
   const result = await h.session.submit(attachedDraft('Stop me'));
   assert.equal(result.kind, 'accepted');
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   await h.page.byId('modify-stop').click();
   await h.settle();
   const abort = h.api.posts('/abort')[0];
@@ -3085,7 +3085,7 @@ test('a trimmed reconnect resolves an attached run through the existing ticket a
     }
   } });
   await h.session.submit(attachedDraft('First attached'));
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   await h.session.submit(draft('Queued ordinary'));
   h.emit({ type: 'message_end', message: { role: 'user', content: 'First attached', timestamp: 1 }, submission_id: id });
   h.stream().fail();
@@ -3118,7 +3118,7 @@ test('an attached prompt whose headers never arrive times out and is held as unc
   let settled = null;
   const pending = h.session.submit(attachedDraft('Never answers')).then(result => { settled = result; return result; });
   await h.settle();
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(id);
   assert.equal(settled, null, 'no headers have arrived yet');
 
@@ -3156,7 +3156,7 @@ for (const loss of ['reject', 'timeout']) {
       let settled = null;
       const pending = h.session.submit(attachedDraft('Change the heading')).then(result => { settled = result; return result; });
       await h.settle();
-      const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+      const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
       assert.ok(id);
 
       h.emit({ type: 'message_end', message: { role: 'user', content: 'Change the heading', timestamp: 11 }, submission_id: id });
@@ -3214,7 +3214,7 @@ test('matching SSE evidence arriving during a ticket wait is not downgraded by a
   let settled = null;
   const pending = h.session.submit(attachedDraft('Second evidence')).then(result => { settled = result; return result; });
   await h.settle();
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(id);
   assert.equal(settled, null, 'the ticket refresh is still pending');
 
@@ -3243,14 +3243,14 @@ test('a refusal with a stalled body still refuses within the prompt deadline', a
     prompt: () => ({
       ok: false,
       status: 409,
-      headers: { get: name => String(name).toLowerCase() === 'x-exhibit-submission-status' ? 'refused' : null },
+      headers: { get: name => String(name).toLowerCase() === 'x-jigsmith-submission-status' ? 'refused' : null },
       json: () => new Promise(() => {})
     })
   } });
   let settled = null;
   const pending = h.session.submit(attachedDraft('Refuse me')).then(result => { settled = result; return result; });
   await h.settle();
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(id);
   assert.equal(settled, null, 'the refusal body read is still pending');
 
@@ -3267,7 +3267,7 @@ test('a refusal with a stalled body still refuses within the prompt deadline', a
   h.api.set('prompt', () => acceptedSubmission());
   const next = await h.session.submit(attachedDraft('Refuse me'));
   assert.equal(next.kind, 'accepted');
-  assert.notEqual(h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'], id,
+  assert.notEqual(h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'], id,
     'a definitive refusal allows a new submission id');
   h.dispose();
 });
@@ -3294,7 +3294,7 @@ test('a submission ticket body read is bounded by the ticket deadline', async ()
   let settled = null;
   const pending = h.session.submit(attachedDraft('Lost answer')).then(result => { settled = result; return result; });
   await h.settle();
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(id);
   const ticket = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === id);
   assert.ok(ticket);
@@ -3321,7 +3321,7 @@ for (const [kind, makeDraft] of [['ordinary', () => draft('Plain answer')], ['at
       prompt: () => ({
         ok: true,
         status: 202,
-        headers: { get: name => String(name).toLowerCase() === 'x-exhibit-submission-status' ? 'accepted' : null },
+        headers: { get: name => String(name).toLowerCase() === 'x-jigsmith-submission-status' ? 'accepted' : null },
         json: () => { bodyRead = true; return new Promise(() => {}); }
       })
     } });
@@ -3358,7 +3358,7 @@ test('a queued attached entry is not lost while its headers wait for a newer dra
   await h.settle();
   await h.settle();
   assert.equal(h.api.prompts().length, 2, 'the queued attached send left');
-  const secondId = h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'];
+  const secondId = h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'];
   assert.ok(secondId);
   assert.equal(h.queueRow.hidden(), false, 'the queued entry stays reserved while its headers wait');
   assert.equal(h.queueRow.prompt(), 'Queued attached — files: notes.txt');
@@ -3407,7 +3407,7 @@ test('a mixed selection sends saved ids and new files in draft order as multipar
   });
   assert.equal(result.kind, 'accepted');
   const call = h.api.prompts()[0];
-  assert.ok(call.headers['X-Exhibit-Submission-ID']);
+  assert.ok(call.headers['X-Jigsmith-Submission-ID']);
   const { request, files } = multipartOf(call);
   assert.equal(request.message, 'Compare these\nMark 1: Rename this');
   assert.equal(request.attachment_revision, 4);
@@ -3435,7 +3435,7 @@ test('an explicit empty selection clears active files through multipart, then st
     ...draft('Use none'), attachmentRevision: 2, attachments: []
   });
   assert.equal(clear.kind, 'accepted');
-  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(id);
   const { request, files } = multipartOf(h.api.prompts()[0]);
   assert.deepEqual(JSON.parse(JSON.stringify(request.attachments)), []);
@@ -3489,29 +3489,29 @@ test('a changed File with the same name rotates the id, while an unchanged retry
   const first = await h.session.submit(snapshot);
   assert.equal(first.kind, 'held');
   const firstCall = h.api.prompts()[0];
-  const firstId = firstCall.headers['X-Exhibit-Submission-ID'];
+  const firstId = firstCall.headers['X-Jigsmith-Submission-ID'];
   assert.equal(JSON.parse(firstCall.body.get('request')).time_zone, 'UTC');
 
   zone = 'Europe/Oslo';
   const retry = await h.session.submit(snapshot);
   assert.equal(retry.kind, 'accepted');
   const secondCall = h.api.prompts()[1];
-  assert.equal(secondCall.headers['X-Exhibit-Submission-ID'], firstId);
+  assert.equal(secondCall.headers['X-Jigsmith-Submission-ID'], firstId);
   assert.equal(secondCall.body.get('request'), firstCall.body.get('request'),
     'the retry keeps the original request JSON, including its timezone');
   assert.equal(await multipartOf(secondCall).files[0].text(), 'same bytes');
 
   const otherFile = new File(['same bytes'], 'rows.csv', { type: 'text/csv' });
   h.emit({ type: 'message_end', message: { role: 'user', content: 'Retry me', timestamp: 1 },
-    submission_id: secondCall.headers['X-Exhibit-Submission-ID'] });
-  h.emit({ type: 'agent_settled', submission_id: secondCall.headers['X-Exhibit-Submission-ID'] });
+    submission_id: secondCall.headers['X-Jigsmith-Submission-ID'] });
+  h.emit({ type: 'agent_settled', submission_id: secondCall.headers['X-Jigsmith-Submission-ID'] });
   await h.settle();
 
   const changed = await h.session.submit({
     ...snapshot, attachments: [{ file: otherFile, name: 'rows.csv', mime_type: 'text/csv', size: 10 }]
   });
   assert.equal(changed.kind, 'accepted');
-  assert.notEqual(h.api.promptHeaders()[2]['X-Exhibit-Submission-ID'], firstId,
+  assert.notEqual(h.api.promptHeaders()[2]['X-Jigsmith-Submission-ID'], firstId,
     'another File with the same filename is a different intent');
   h.dispose();
 });
@@ -3529,7 +3529,7 @@ test('a queued selection keeps its files and marks when held by a stale cross-ta
     attachments: [{ id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 }]
   });
   assert.equal(first.kind, 'accepted');
-  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   const mark = { id: 'm2', number: 2, generation: 1, versionSeq: 7, gesture: 'point',
     rect: { x: 0, y: 0, width: 1, height: 1 }, elements: [], detached: false, note: 'Keep this' };
   const queued = await h.session.submit({
@@ -3627,7 +3627,7 @@ test('removing a queued file holds the change for review and keeps it visible as
     ...draft('Second change'), id: 'queued-removed', attachmentRevision: 1, attachments: [active]
   });
   assert.equal(queued.kind, 'queued');
-  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   assert.ok(firstId);
 
   h.session.reportAttachmentRemoval('att-1');
@@ -3752,7 +3752,7 @@ test('a foreign stamped turn or question cannot claim an ordinary send', async (
   h.emit({ type: 'message_end',
     message: { role: 'user', content: [{ type: 'text', text: 'Make it blue' }], timestamp: 1 },
     submission_id: 'other-submission' });
-  h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated',
+  h.emit({ type: 'jigsmith_artifact_saved', artifactId: 'art-1', action: 'updated',
     submission_id: 'other-submission' });
   h.emit({ type: 'agent_end', willRetry: false,
     messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'foreign' }],
@@ -3768,14 +3768,14 @@ test('a foreign stamped turn or question cannot claim an ordinary send', async (
   h.questionCards.set('agent-interaction-q-foreign', {
     querySelector: selector => selector === 'form' ? {} : null
   });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
     requestId: 'q-foreign', pending: true, submission_id: 'other-submission' });
   await h.settle();
   assert.equal(h.lastRun().phase, 'sending', 'a foreign question does not make this run ask');
   assert.ok(h.lastRun().pending.includes('q-foreign'), 'the foreign question stays visible');
 
   refused.resolve(json(409, { error: 'Not accepted' },
-    { 'X-Exhibit-Submission-Status': 'refused' }));
+    { 'X-Jigsmith-Submission-Status': 'refused' }));
   const result = await pending;
   assert.equal(result.kind, 'rejected');
   assert.equal(h.finished.length, 0, 'the foreign turn never became a completed result');
@@ -3842,7 +3842,7 @@ test('a reconnect ticket restores and clears its pending interaction snapshot', 
         submission: {
           id: submissionId, status: 'accepted', sequence: 1,
           pending_interactions: tickets === 1
-            ? [{ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+            ? [{ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
               requestId: 'q-snapshot', pending: true }]
             : []
         }
@@ -3851,12 +3851,12 @@ test('a reconnect ticket restores and clears its pending interaction snapshot', 
   } });
   const result = await h.session.submit(attachedDraft('Ask before continuing'));
   assert.equal(result.kind, 'accepted');
-  submissionId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  submissionId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   h.questionCards.set('agent-interaction-q-snapshot', {
     querySelector: selector => selector === 'form' ? {} : null
   });
 
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
     requestId: 'q-old', pending: true, submission_id: submissionId });
   await h.settle();
   assert.ok(h.lastRun().pending.includes('q-old'));
@@ -3890,7 +3890,7 @@ for (const durable of [true, false]) {
     } });
     const result = await h.session.submit(attachedDraft('Lost but maybe saved'));
     await h.settle();
-    const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+    const id = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
     const lookup = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === id);
     assert.ok(lookup, 'the lost answer asked the ticket route by submission id');
     const query = new URLSearchParams(lookup.query);
@@ -3932,7 +3932,7 @@ test('a process lost after an accepted attached turn preserves its question and 
     ...draft('First change'), attachmentRevision: 0, attachments: active
   });
   assert.equal(first.kind, 'accepted');
-  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const firstId = h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'];
   const queued = await h.session.submit({
     ...draft('Second change'), id: 'queued-second', attachmentRevision: 0, attachments: active
   });
@@ -3940,12 +3940,12 @@ test('a process lost after an accepted attached turn preserves its question and 
   h.questionCards.set('agent-interaction-q-keep', {
     querySelector: selector => selector === 'form' ? {} : null
   });
-  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', blocking: true,
     requestId: 'q-keep', pending: true, submission_id: firstId });
   await h.settle();
   assert.equal(h.lastRun().phase, 'asking');
 
-  h.emit({ type: 'exhibit_session_closed' });
+  h.emit({ type: 'jigsmith_session_closed' });
   await h.settle();
   const lookup = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === firstId);
   assert.ok(lookup, 'process loss looks the submission up by id');
@@ -3980,13 +3980,13 @@ test('a live attachment snapshot advances the active revision and holds a queued
   assert.equal(queued.kind, 'queued');
 
   const removed = { ...active, unavailable: true };
-  h.emit({ type: 'exhibit_attachments', attachments: [removed], attachment_revision: 2 });
+  h.emit({ type: 'jigsmith_attachments', attachments: [removed], attachment_revision: 2 });
   assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
     { attachments: [removed], revision: 2 });
   assert.equal(h.queueRow.status(), 'Waiting for you to confirm sending this change.');
   assert.equal(h.queueRow.sendHidden(), true);
 
-  h.emit({ type: 'exhibit_attachments', attachments: [], attachment_revision: 3 });
+  h.emit({ type: 'jigsmith_attachments', attachments: [], attachment_revision: 3 });
   assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
     { attachments: [], revision: 3 }, 'an authoritative clear lands immediately');
   h.dispose();
@@ -4017,8 +4017,8 @@ test('an invalid attachment refusal keeps its actionable error and the draft edi
 
   const second = await h.session.submit(attachedDraft('Use this file'));
   assert.equal(second.kind, 'accepted');
-  assert.notEqual(h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'],
-    h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'],
+  assert.notEqual(h.api.promptHeaders()[1]['X-Jigsmith-Submission-ID'],
+    h.api.promptHeaders()[0]['X-Jigsmith-Submission-ID'],
     'the preserved draft can be sent again as a new request');
   h.dispose();
 });

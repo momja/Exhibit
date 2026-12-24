@@ -23,9 +23,9 @@ import (
 	cdppage "github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -201,7 +201,7 @@ func (b *modifyReferencesBrowser) viewport(width, height int64) {
 
 func (b *modifyReferencesBrowser) capture(name string) {
 	b.t.Helper()
-	dir := os.Getenv("EXHIBIT_REVIEW_DIR")
+	dir := os.Getenv("JIGSMITH_REVIEW_DIR")
 	if dir == "" {
 		return
 	}

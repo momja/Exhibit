@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -70,7 +70,7 @@ func TestRealPiSubmissionLifecycleTicketAndReplay(t *testing.T) {
 				if message, ok := parsed["message"].(map[string]any); ok && message["role"] == "user" {
 					echo = parsed
 				}
-			case "exhibit_artifact_saved":
+			case "jigsmith_artifact_saved":
 				effect = parsed
 			case "agent_settled":
 				settlement = parsed
@@ -180,7 +180,7 @@ func TestRealPiSubmissionInteractionAndExactStop(t *testing.T) {
 		select {
 		case event := <-events:
 			parsed := parseSubmissionEvent(t, event.Data)
-			if parsed["type"] == "exhibit_interaction" && parsed["pending"] == true {
+			if parsed["type"] == "jigsmith_interaction" && parsed["pending"] == true {
 				interaction = parsed
 			}
 		case <-deadline:
@@ -363,7 +363,7 @@ while IFS= read -r line; do
       id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
       printf '{"type":"agent_start"}\n'
       printf '{"type":"message_end","message":{"role":"user","content":"SSE submission echo"}}\n'
-      printf '{"type":"tool_execution_end","toolName":"write_artifact","isError":false,"result":{"details":{"exhibit":"artifact_saved","action":"updated","title":"x"}}}\n'
+      printf '{"type":"tool_execution_end","toolName":"write_artifact","isError":false,"result":{"details":{"jigsmith":"artifact_saved","action":"updated","title":"x"}}}\n'
       printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":"**partial**"}}\n'
       printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","contentIndex":0,"delta":" reply**"}}\n'
       printf '{"type":"agent_settled"}\n'
@@ -432,7 +432,7 @@ done
 				if message, ok := event["message"].(map[string]any); ok && message["role"] == "user" {
 					echo = event
 				}
-			case "exhibit_artifact_saved":
+			case "jigsmith_artifact_saved":
 				effect = event
 			case "agent_settled":
 				settlement = event
@@ -447,7 +447,7 @@ done
 	assert.Equal(t, id, effect["submission_id"], "effect survives presentation")
 	require.NotNil(t, settlement)
 	assert.Equal(t, id, settlement["submission_id"], "decorated settlement keeps its submission id")
-	assert.Contains(t, settlement, "exhibitMessageHTML", "the settlement took the rendered snapshot path")
+	assert.Contains(t, settlement, "jigsmithMessageHTML", "the settlement took the rendered snapshot path")
 }
 
 func TestSubmissionConcurrentExactRetryDispatchesOnce(t *testing.T) {

@@ -640,7 +640,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     syncReuseControls(view);
   });
 
-  listen(document, 'exhibit:attachment-removed', event => {
+  listen(document, 'jigsmith:attachment-removed', event => {
     const detail = event?.detail || {};
     if (detail.artifactId !== artifactId) return;
     const id = String(detail.attachmentId || '');
@@ -656,7 +656,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     syncReuseControls(view);
   });
 
-  listen(document, 'exhibit:attachment-reuse', event => {
+  listen(document, 'jigsmith:attachment-reuse', event => {
     const detail = event?.detail || {};
     if (detail.artifactId !== artifactId) return;
     const sessionId = detail.sessionId;

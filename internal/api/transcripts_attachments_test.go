@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,11 +23,11 @@ func stageTranscriptAttachment(t *testing.T, r *Router, artifactID, id, name, mi
 func saveTranscriptWithAttachmentFile(t *testing.T, r *Router, artifactID string, ids []string) {
 	t.Helper()
 	const file = `{"type":"message","id":"u1","message":{"role":"user","content":"look at these"}}
-{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-image","att-doc","att-removed","att-missing"],"inherited":false}}
+{"type":"custom","id":"c1","parentId":"u1","customType":"jigsmith_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-image","att-doc","att-removed","att-missing"],"inherited":false}}
 {"type":"message","id":"u2","message":{"role":"user","content":"follow up"}}
-{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-doc"],"inherited":true}}
+{"type":"custom","id":"c2","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-doc"],"inherited":true}}
 {"type":"message","id":"u3","message":{"role":"user","content":"too big"}}
-{"type":"custom","id":"c3","parentId":"u3","customType":"exhibit_attachments","data":{"anchor":"u3","submission_id":"sub-3","attachments":[],"inherited":false,"attachment_failure":"context"}}
+{"type":"custom","id":"c3","parentId":"u3","customType":"jigsmith_attachments","data":{"anchor":"u3","submission_id":"sub-3","attachments":[],"inherited":false,"attachment_failure":"context"}}
 `
 	require.NoError(t, r.cfg.Store.SaveTranscript(context.Background(), defaultOwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: "sess-1", Title: "files", SessionFile: file, AttachmentIDs: ids,

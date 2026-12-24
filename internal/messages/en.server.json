@@ -533,7 +533,7 @@
   },
   "server.api.modifyUpload.submissionRequired": {
     "message": "File-aware messages must carry a submission id.",
-    "description": "Error when a multipart file-aware prompt omits the X-Exhibit-Submission-ID header."
+    "description": "Error when a multipart file-aware prompt omits the X-Jigsmith-Submission-ID header."
   },
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
     "message": "Couldn’t send your answers. Try again.",

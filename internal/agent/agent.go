@@ -2177,7 +2177,7 @@ func (s *Session) referencePrefix(messages []TranscriptMessage, attachmentIDs []
 // broadcastTranscriptUnsaved tells live pages the latest History save failed,
 // carrying no error text, prompt, file or attachment payload.
 func (s *Session) broadcastTranscriptUnsaved() {
-	s.broadcast([]byte(`{"type":"exhibit_transcript_unsaved"}`))
+	s.broadcast([]byte(`{"type":"jigsmith_transcript_unsaved"}`))
 }
 
 // maxSessionFileBytes bounds what is kept of one conversation. A session file

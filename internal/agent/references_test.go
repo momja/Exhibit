@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -149,10 +149,10 @@ func TestReferenceStopDuringPreparationReleasesScratch(t *testing.T) {
 
 func TestParseSessionFileReferenceEntriesOnlyIDs(t *testing.T) {
 	file := `{"type":"message","id":"u1","message":{"role":"user","content":"first"}}` + "\n" +
-		`{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-a","att-b"],"inherited":false}}` + "\n" +
+		`{"type":"custom","id":"c1","parentId":"u1","customType":"jigsmith_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-a","att-b"],"inherited":false}}` + "\n" +
 		`{"type":"message","id":"u2","message":{"role":"user","content":"second"}}` + "\n" +
-		`{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-b"],"inherited":true}}` + "\n" +
-		`{"type":"custom","id":"c3","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":[],"inherited":true,"attachment_failure":"context"}}` + "\n"
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-b"],"inherited":true}}` + "\n" +
+		`{"type":"custom","id":"c3","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":[],"inherited":true,"attachment_failure":"context"}}` + "\n"
 	rows, ids := parseSessionFile(file, nil)
 	require.Len(t, rows, 2)
 	require.Len(t, rows[0].Attachments, 2)
@@ -252,7 +252,7 @@ func acceptedReferenceSession(t *testing.T, st *transcriptPersistenceStore) (*Se
 	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"first"}}`))
 	require.True(t, s.AttachmentInUse("att-csv"))
 	first := `{"type":"message","id":"u1","message":{"role":"user","content":"first"}}` + "\n" +
-		`{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-png","att-csv"],"inherited":false}}` + "\n"
+		`{"type":"custom","id":"c1","parentId":"u1","customType":"jigsmith_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-png","att-csv"],"inherited":false}}` + "\n"
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(first), 0o600))
 	s.persistTranscript("artifact", 5, int64(len(first)))
 	require.Equal(t, 1, st.saves)
@@ -278,7 +278,7 @@ func TestReferenceTranscriptPersistenceFailureReportsUnsavedAndKeepsProtection(t
 	require.True(t, s.AttachmentInUse("att-new"))
 	file := first +
 		`{"type":"message","id":"u2","message":{"role":"user","content":"second"}}` + "\n" +
-		`{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-new"],"inherited":false}}` + "\n"
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-new"],"inherited":false}}` + "\n"
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(file), 0o600))
 
 	st.fail = errors.New("disk full: secret-session-file")
@@ -286,7 +286,7 @@ func TestReferenceTranscriptPersistenceFailureReportsUnsavedAndKeepsProtection(t
 	s.persistTranscript("artifact", 9, int64(len(file)))
 	events := eventsSince(t, s, start)
 	require.Len(t, events, 1)
-	assert.Equal(t, map[string]any{"type": "exhibit_transcript_unsaved"}, events[0])
+	assert.Equal(t, map[string]any{"type": "jigsmith_transcript_unsaved"}, events[0])
 	s.mu.Lock()
 	for _, raw := range s.backlog[start:] {
 		assert.NotContains(t, string(raw.Data), "disk full")
@@ -304,7 +304,7 @@ func TestReferenceTranscriptPersistenceFailureReportsUnsavedAndKeepsProtection(t
 	start = backlogLen(s)
 	s.persistTranscript("artifact", 10, maxSessionFileBytes+1)
 	events = eventsSince(t, s, start)
-	require.Equal(t, []map[string]any{{"type": "exhibit_transcript_unsaved"}}, events)
+	require.Equal(t, []map[string]any{{"type": "jigsmith_transcript_unsaved"}}, events)
 	assert.Equal(t, lastGood, s.settledTranscript)
 	assert.True(t, s.AttachmentInUse("att-new"))
 
@@ -321,7 +321,7 @@ func TestReferenceTranscriptPersistenceFailureReportsUnsavedAndKeepsProtection(t
 	lastGood = s.settledTranscript
 	start = backlogLen(s)
 	s.persistTranscript("artifact", 11, maxSessionFileBytes+1)
-	require.Equal(t, []map[string]any{{"type": "exhibit_transcript_unsaved"}}, eventsSince(t, s, start))
+	require.Equal(t, []map[string]any{{"type": "jigsmith_transcript_unsaved"}}, eventsSince(t, s, start))
 	assert.Equal(t, lastGood, s.settledTranscript)
 }
 
@@ -351,7 +351,7 @@ func TestReferenceFailureAttachesToSubmissionWithoutAccepting(t *testing.T) {
 		pendingSubmission(t, s, "sub-before", SubmissionPending)
 
 		start := backlogLen(s)
-		s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_attachments:failed ` + st.ref + ` manifest"}`))
+		s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"jigsmith_attachments:failed ` + st.ref + ` manifest"}`))
 		events := eventsSince(t, s, start)
 		failure := find(events, "extension_error")
 		require.NotNil(t, failure)
@@ -390,7 +390,7 @@ func TestReferenceFailureAttachesToSubmissionWithoutAccepting(t *testing.T) {
 		assert.Equal(t, SubmissionAccepted, ticket.Status)
 
 		start = backlogLen(s)
-		s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_attachments:failed ` + st.ref + ` projection"}`))
+		s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"jigsmith_attachments:failed ` + st.ref + ` projection"}`))
 		failure := find(eventsSince(t, s, start), "extension_error")
 		require.NotNil(t, failure)
 		assert.Equal(t, "sub-after", failure["submission_id"])
@@ -463,7 +463,7 @@ func TestReferencePersistenceRequiresVerifiedBoundary(t *testing.T) {
 
 	file := first +
 		`{"type":"message","id":"u2","message":{"role":"user","content":"second"}}` + "\n" +
-		`{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-new"],"inherited":false}}` + "\n" +
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-new"],"inherited":false}}` + "\n" +
 		`{"type":"message","id":"u3","message":{"role":"user","content":"later in-flight turn"}}` + "\n"
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(file), 0o600))
 
@@ -471,7 +471,7 @@ func TestReferencePersistenceRequiresVerifiedBoundary(t *testing.T) {
 	savesBefore := st.saves
 	start := backlogLen(s)
 	s.persistTranscript("artifact", 9, 0)
-	assert.Equal(t, []map[string]any{{"type": "exhibit_transcript_unsaved"}}, eventsSince(t, s, start))
+	assert.Equal(t, []map[string]any{{"type": "jigsmith_transcript_unsaved"}}, eventsSince(t, s, start))
 	assert.Equal(t, savesBefore, st.saves, "unverified EOF must not be saved or promote attachments")
 	assert.Equal(t, uint64(5), s.persistedSequence)
 	assert.Equal(t, lastGood, s.settledTranscript)

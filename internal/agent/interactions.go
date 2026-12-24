@@ -459,7 +459,7 @@ func interactionEventFields(interaction Interaction) map[string]any {
 }
 
 // pendingInteractionEventsLocked snapshots the unresolved waiters as the same
-// exhibit_interaction events the live stream publishes. Caller holds s.mu.
+// jigsmith_interaction events the live stream publishes. Caller holds s.mu.
 func (s *Session) pendingInteractionEventsLocked() []map[string]any {
 	events := make([]map[string]any, 0)
 	ids := make([]string, 0, len(s.interactions))

@@ -15,9 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Bounded parsing and validation of a file-aware Modify prompt (Exh-b81t).
@@ -547,7 +547,7 @@ type modifyUploadFingerprintFile struct {
 
 func modifyUploadFingerprint(req agentPromptRequest, revision uint64, references []modifyAttachmentReference, files []modifyUploadRawFile) [32]byte {
 	hash := sha256.New()
-	_, _ = io.WriteString(hash, "exhibit-modify-upload-v1\x00")
+	_, _ = io.WriteString(hash, "jigsmith-modify-upload-v1\x00")
 	header := struct {
 		Request    agentPromptRequest
 		Revision   uint64
@@ -573,7 +573,7 @@ func modifyUploadFingerprint(req agentPromptRequest, revision uint64, references
 
 func modifyUploadRawFingerprint(requestBody []byte, files []modifyUploadRawFile) [32]byte {
 	hash := sha256.New()
-	_, _ = io.WriteString(hash, "exhibit-modify-upload-raw-v1\x00")
+	_, _ = io.WriteString(hash, "jigsmith-modify-upload-raw-v1\x00")
 	writeBytes := func(data []byte) {
 		var size [8]byte
 		binary.BigEndian.PutUint64(size[:], uint64(len(data)))

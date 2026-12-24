@@ -350,7 +350,7 @@ function announceAttachmentRemoval(artifactId, sessionId, attachmentId, state) {
   const key = String(artifactId || '') + '\u0000' + String(sessionId || '') + '\u0000' + id;
   if (announced.has(key)) return;
   announced.add(key);
-  document.dispatchEvent(new CustomEvent('exhibit:attachment-removed', {
+  document.dispatchEvent(new CustomEvent('jigsmith:attachment-removed', {
     detail: { artifactId, sessionId, attachmentId: id, state }
   }));
 }
@@ -833,7 +833,7 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
       case 'jigsmith_spend_cap':
         append('error', ev.message || msg("modify.conversation.agentSpendLimitReached"));
         break;
-      case 'exhibit_attachments':
+      case 'jigsmith_attachments':
         if (Array.isArray(ev.attachments)) {
           for (const summary of ev.attachments) {
             if (summary?.unavailable && summary.id) views.markUnavailable(messages, summary.id);
@@ -846,7 +846,7 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
           append('error', attachmentFailureMessage('projection'));
         } else append('error', msg("modify.conversation.theAgentEncounteredAnErrorTry"));
         break;
-      case 'exhibit_attachment_removed': {
+      case 'jigsmith_attachment_removed': {
         const attachmentId = String(ev.attachment_id || '');
         if (!attachmentId) break;
         const currentSession = session();
@@ -854,7 +854,7 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
         else views.markUnavailable(messages, attachmentId);
         break;
       }
-      case 'exhibit_transcript_unsaved':
+      case 'jigsmith_transcript_unsaved':
         append('error', msg("modify.conversation.transcriptUnsaved"));
         break;
       case 'auto_retry_start':
@@ -932,14 +932,14 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
       onUse: (summary, item) => {
         const artifact = currentArtifactId();
         if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
-        document.dispatchEvent(new CustomEvent('exhibit:attachment-reuse', {
+        document.dispatchEvent(new CustomEvent('jigsmith:attachment-reuse', {
           detail: { artifactId: artifact, sessionId: currentSession, summary }
         }));
       },
       onError: message => append('error', message)
     });
   });
-  listen(document, 'exhibit:agent-session-changed', event => {
+  listen(document, 'jigsmith:agent-session-changed', event => {
     const next = event?.detail?.sessionId || null;
     const previous = liveSessionId;
     liveSessionId = next;
@@ -948,7 +948,7 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
       views.hydrate(messages, next);
     }
   });
-  listen(document, 'exhibit:attachment-removed', event => {
+  listen(document, 'jigsmith:attachment-removed', event => {
     const detail = event?.detail || {};
     const artifact = currentArtifactId();
     if (detail.artifactId && artifact && detail.artifactId !== artifact) return;

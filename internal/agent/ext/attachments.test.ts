@@ -12,7 +12,7 @@ const imageBytes = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]);
 const textBytes = Buffer.from("name,value\nA,1\nCSV_MARKER_ONE\n");
 
 function fixture(entries: any[] = []) {
-	const dir = mkdtempSync(join(tmpdir(), "exhibit-attachments-"));
+	const dir = mkdtempSync(join(tmpdir(), "jigsmith-attachments-"));
 	mkdirSync(join(dir, "files"), { recursive: true });
 	const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 	const hooks = new Map<string, any>();
@@ -48,7 +48,7 @@ function fixture(entries: any[] = []) {
 			pending: { submission_id: submissionID, inherited, attachments },
 		}));
 	};
-	const marker = (ref: string, rest: string) => `<!--exhibit-attachment-binding:${ref}-->${rest}`;
+	const marker = (ref: string, rest: string) => `<!--jigsmith-attachment-binding:${ref}-->${rest}`;
 	const input = (ref: string, rest: string) => hooks.get("input")({ type: "input", source: "rpc", text: marker(ref, rest) }, ctx);
 	return {
 		dir, entries, notices, hooks, events, ctx, writePrompt, marker, input,
@@ -188,7 +188,7 @@ test("text-only model refuses images and UTF-8 budget overflow before dispatch",
 		const failure = f.entries.at(-1);
 		assert.equal(failure.data.attachment_failure, "image");
 		assert.deepEqual(failure.data.attachments, []);
-		assert.ok(f.notices.some((n) => n === "exhibit_attachments:failed ref-1 image"));
+		assert.ok(f.notices.some((n) => n === "jigsmith_attachments:failed ref-1 image"));
 	} finally {
 		f.cleanup();
 	}
@@ -214,13 +214,13 @@ test("cold process binds nothing without a new manifest and guard helper reads o
 		f.writeFile("img.bin", imageBytes);
 		f.writeFile("text.bin", textBytes);
 		f.writePrompt(set.ref, "screen me", set.attachments, false, set.submissionID);
-		process.env.EXHIBIT_ATTACHMENTS_DIR = f.dir;
+		process.env.JIGSMITH_ATTACHMENTS_DIR = f.dir;
 		const inspected = guardPromptAttachments(f.marker(set.ref, "screen me"));
 		assert.equal(inspected?.rest, "screen me");
 		assert.match(inspected?.attachedText ?? "", /Attached file data.csv/);
 		assert.match(inspected?.attachedText ?? "", /CSV_MARKER_ONE/);
 		assert.ok(!inspected?.attachedText?.includes(imageBytes.toString("base64")));
-		delete process.env.EXHIBIT_ATTACHMENTS_DIR;
+		delete process.env.JIGSMITH_ATTACHMENTS_DIR;
 		const resumed = fixture(f.entries);
 		try {
 			await resumed.hooks.get("context")({ type: "context" }, resumed.ctx);
@@ -230,7 +230,7 @@ test("cold process binds nothing without a new manifest and guard helper reads o
 			resumed.cleanup();
 		}
 	} finally {
-		delete process.env.EXHIBIT_ATTACHMENTS_DIR;
+		delete process.env.JIGSMITH_ATTACHMENTS_DIR;
 		f.cleanup();
 	}
 });
@@ -267,12 +267,12 @@ test("ambiguous marker or unavailable scratch fails visibly with a safe code", a
 
 test("marker parser rejects lookalike user text and digest mismatch", () => {
 	assert.equal(parsePromptMarker("ordinary text"), null);
-	assert.throws(() => parsePromptMarker("<!--exhibit-attachment-binding:../x-->hi"), /manifest/);
+	assert.throws(() => parsePromptMarker("<!--jigsmith-attachment-binding:../x-->hi"), /manifest/);
 	const f = fixture();
 	try {
 		f.writePrompt("ref-1", "exact words", []);
-		assert.throws(() => guardPromptAttachments("<!--exhibit-attachment-binding:ref-1-->other words"), /manifest/);
-		assert.equal(parsePromptMarker("<!--exhibit-attachment-binding:ref-1-->exact words")?.rest, "exact words");
+		assert.throws(() => guardPromptAttachments("<!--jigsmith-attachment-binding:ref-1-->other words"), /manifest/);
+		assert.equal(parsePromptMarker("<!--jigsmith-attachment-binding:ref-1-->exact words")?.rest, "exact words");
 	} finally {
 		f.cleanup();
 	}
@@ -308,7 +308,7 @@ function guardFixture(env: Record<string, string>, registry: any) {
 
 test("guard refusal leaves no binding; new selection with identical words binds only itself", async () => {
 	const env = {
-		EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "k",
+		JIGSMITH_GUARD_PROVIDER: "p", JIGSMITH_GUARD_MODEL: "m", JIGSMITH_GUARD_API_KEY: "k",
 	};
 	let reply = "BLOCK";
 	const registry = {
@@ -321,7 +321,7 @@ test("guard refusal leaves no binding; new selection with identical words binds 
 	const guardRun = guardFixture(env, registry);
 	try {
 		Object.assign(process.env, env);
-		process.env.EXHIBIT_ATTACHMENTS_DIR = f.dir;
+		process.env.JIGSMITH_ATTACHMENTS_DIR = f.dir;
 		// The guard emits accepted events on its own bus; bridge it to the fixture's bus.
 		const originalEmit = guardRun.bus.emit;
 		guardRun.bus.emit = (type: string, data: any) => {
@@ -366,7 +366,7 @@ test("guard refusal leaves no binding; new selection with identical words binds 
 
 test("disconnect during screening followed by refusal leaves the next selection unblocked", async () => {
 	const env = {
-		EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "k",
+		JIGSMITH_GUARD_PROVIDER: "p", JIGSMITH_GUARD_MODEL: "m", JIGSMITH_GUARD_API_KEY: "k",
 	};
 	let releaseScreen: (value: any) => void = () => {};
 	let screenReply = new Promise<any>((resolve) => { releaseScreen = resolve; });
@@ -380,7 +380,7 @@ test("disconnect during screening followed by refusal leaves the next selection 
 	const guardRun = guardFixture(env, registry);
 	try {
 		Object.assign(process.env, env);
-		process.env.EXHIBIT_ATTACHMENTS_DIR = f.dir;
+		process.env.JIGSMITH_ATTACHMENTS_DIR = f.dir;
 		const originalEmit = guardRun.bus.emit;
 		guardRun.bus.emit = (type: string, data: any) => {
 			originalEmit(type, data);

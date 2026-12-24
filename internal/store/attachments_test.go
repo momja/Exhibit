@@ -109,7 +109,7 @@ func TestSaveTranscriptPromotesOnlySuppliedScopedAttachmentIDs(t *testing.T) {
 
 	// Ordinary callers supply no IDs and no JSONL is parsed: staged rows stay
 	// staged, even when the session file contains a lookalike custom entry.
-	file := `{"type":"custom","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"t1","attachments":[{"id":"included"}]}}` + "\n"
+	file := `{"type":"custom","customType":"jigsmith_attachments","data":{"anchor":"u1","turn_id":"t1","attachments":[{"id":"included"}]}}` + "\n"
 	require.NoError(t, s.SaveTranscript(ctx, alice, Transcript{
 		ArtifactID: "a1", SessionID: "s1", Title: "ordinary", SessionFile: file,
 	}))

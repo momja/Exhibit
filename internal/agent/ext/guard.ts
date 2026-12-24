@@ -205,7 +205,7 @@ export default function (pi: ExtensionAPI) {
 		let attachedText = "";
 		try {
 			const text = String(event.text ?? "");
-			if (text.startsWith("<!--exhibit-attachment-binding:")) {
+			if (text.startsWith("<!--jigsmith-attachment-binding:")) {
 				marker = parsePromptMarker(text);
 				const inspected = guardPromptAttachments(text);
 				attachedText = inspected?.attachedText ?? "";

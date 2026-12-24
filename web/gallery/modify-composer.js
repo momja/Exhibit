@@ -182,8 +182,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (document.visibilityState !== 'visible') voice.cancel();
   });
   listen(window, 'pagehide', () => voice.cancel());
-  listen(document, 'exhibit:agent-session-changed', onSessionChanged);
-  listen(document, 'exhibit:attachment-removed', event => {
+  listen(document, 'jigsmith:agent-session-changed', onSessionChanged);
+  listen(document, 'jigsmith:attachment-removed', event => {
     const detail = event?.detail || {};
     const ids = detail.attachmentIds ?? detail.attachmentId;
     if (ids) markAttachmentsUnavailable(ids);

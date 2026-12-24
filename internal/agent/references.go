@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Private conversation references (Exh-b81t).
@@ -25,12 +25,12 @@ import (
 // to the accepted user entry, so History resolves metadata from the store.
 
 const (
-	referenceCustomType         = "exhibit_attachments"
-	referenceSignalPrefix       = "exhibit_attachments:"
+	referenceCustomType         = "jigsmith_attachments"
+	referenceSignalPrefix       = "jigsmith_attachments:"
 	referenceDirName            = "attachments"
 	referenceFilesDir           = "files"
 	referencePromptPrefix       = "prompt-"
-	referencePromptMarkerPrefix = "<!--exhibit-attachment-binding:"
+	referencePromptMarkerPrefix = "<!--jigsmith-attachment-binding:"
 	referencePromptMarkerSuffix = "-->"
 
 	maxReferenceFiles            = 8
@@ -709,7 +709,7 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	s.tombstoneRetainedReferences(wanted)
 	if changed {
 		ev, _ := json.Marshal(map[string]any{
-			"type":                "exhibit_attachments",
+			"type":                "jigsmith_attachments",
 			"attachments":         summaries,
 			"attachment_revision": revision,
 		})
@@ -717,7 +717,7 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	}
 	for _, id := range ordered {
 		ev, _ := json.Marshal(map[string]any{
-			"type":          "exhibit_attachment_removed",
+			"type":          "jigsmith_attachment_removed",
 			"attachment_id": id,
 		})
 		s.broadcast(ev)

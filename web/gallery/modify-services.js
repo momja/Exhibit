@@ -64,7 +64,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   const onSessionChanged = event => {
     currentConversation = event?.detail?.sessionId || null;
   };
-  document.addEventListener('exhibit:agent-session-changed', onSessionChanged);
+  document.addEventListener('jigsmith:agent-session-changed', onSessionChanged);
   const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled) });
   // A microphone left open behind a help tip could still send what it hears.
   const stopListening = () => composer?.cancelDictation();
@@ -154,7 +154,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     },
     attachHistory(connected) { history = connected; },
     dispose() {
-      document.removeEventListener('exhibit:agent-session-changed', onSessionChanged);
+      document.removeEventListener('jigsmith:agent-session-changed', onSessionChanged);
       root.removeEventListener('help-tip:opened', stopListening);
       composer.dispose();
       privacy.dispose();

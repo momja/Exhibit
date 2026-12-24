@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -169,7 +169,7 @@ func newReferenceRealPiHarness(t *testing.T, guardrail *Guardrail) (*Manager, *s
 func createReferenceSession(t *testing.T, m *Manager, resume string) *Session {
 	t.Helper()
 	s, err := m.Create(context.Background(), CreateOpts{
-		OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1",
+		OwnerID: 7, ArtifactID: "artifact", Provider: "jigsmith-mock", Model: "jigsmith-mock-1",
 		APIKey: "test", ResumeSessionID: resume,
 	})
 	require.NoError(t, err)
@@ -342,7 +342,7 @@ func TestRealPiReferencesLifecycle(t *testing.T) {
 	waitSaved("sub-1")
 	file, err := os.ReadFile(s.sessionFile)
 	require.NoError(t, err)
-	assert.Contains(t, string(file), `"customType":"exhibit_attachments"`)
+	assert.Contains(t, string(file), `"customType":"jigsmith_attachments"`)
 	assert.Contains(t, string(file), `"attachments":["att-png-a","att-csv-a"]`)
 	assert.NotContains(t, string(file), baseA)
 	assert.NotContains(t, string(file), "CSV_FIRST_MARKER")

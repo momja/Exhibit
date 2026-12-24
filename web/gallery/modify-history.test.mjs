@@ -881,12 +881,12 @@ test('History forwards a live reuse event only to the matching conversation', as
   const page = await fixture({ services });
   const summary = { id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 12 };
   await page.document.dispatchEvent({
-    type: 'exhibit:attachment-reuse',
+    type: 'jigsmith:attachment-reuse',
     detail: { artifactId: ARTIFACT, sessionId: 'sess-other', summary }
   });
   assert.equal(services.calls.reuse.length, 0);
   await page.document.dispatchEvent({
-    type: 'exhibit:attachment-reuse',
+    type: 'jigsmith:attachment-reuse',
     detail: { artifactId: ARTIFACT, sessionId: 'sess-1', summary }
   });
   assert.equal(services.calls.reuse.length, 1);
@@ -902,7 +902,7 @@ test('live transcript echoes top-level attachment fields once and renders inheri
   const mod = await page.loadModule(CONVERSATION_JS);
   const messages = page.byId('messages');
   const transcript = mod.createTranscript({ messages });
-  await page.document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'sess-live' } });
+  await page.document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'sess-live' } });
   const echo = {
     type: 'message_end',
     message: { role: 'user', content: 'look', timestamp: 10 },
@@ -953,7 +953,7 @@ test('live transcript disables use again while uploads are off and reports failu
   assert.equal(descendants(page, group, 'modify-attachment-use').length, 0, 'disabled flag offers no reuse control');
   assert.equal(descendants(page, group, 'modify-attachment-remove').length, 1, 'read and remove stay available');
   transcript.renderEvent({ type: 'extension_error', attachment_failure: 'context' });
-  transcript.renderEvent({ type: 'exhibit_transcript_unsaved' });
+  transcript.renderEvent({ type: 'jigsmith_transcript_unsaved' });
   const errors = descendants(page, messages, 'modify-message-error');
   assert.match(errors[0].textContent, /Check for saved changes before retrying/);
   assert.match(errors[1].textContent, /Newer work is unsaved/);
@@ -972,7 +972,7 @@ test('live attachment actions use the owner-scoped route, confirm removal and em
     if (options.method === 'DELETE') return { ok: true, status: 200, json: async () => ({ attachment: { id: 'att-1', unavailable: true } }) };
     return { ok: true, status: 200, blob: async () => ({}) };
   };
-  page.document.addEventListener('exhibit:attachment-reuse', event => events.push(event.detail));
+  page.document.addEventListener('jigsmith:attachment-reuse', event => events.push(event.detail));
   const views = mod.createAttachmentViews({ artifactId: ARTIFACT, confirm: message => { events.push({ confirm: message }); return true; } });
   const root = makeNode(page, 'div');
   const one = attachmentItemNode(page, { id: 'att-1', name: 'notes.csv' });

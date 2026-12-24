@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,7 +43,7 @@ func newScriptedAttachmentsRouter(t *testing.T, script string) *Router {
 	r.cfg.Agent, r.cfg.AgentCredentials, r.cfg.MockEnabled = mgr, creds, true
 	r.cfg.ModifyAttachmentsEnabled = true
 	key := doJSON(t, r, http.MethodPut, "/api/agent/key", map[string]string{
-		"provider": "exhibit-mock", "model": "exhibit-mock-1", "api_key": "k",
+		"provider": "jigsmith-mock", "model": "jigsmith-mock-1", "api_key": "k",
 	})
 	require.Equal(t, http.StatusOK, key.Code, key.Body.String())
 	return r
@@ -100,7 +100,7 @@ while IFS= read -r line; do
   case "$line" in
     *'"type":"prompt"'*)
       size=$(wc -c < "$session" | tr -d ' ')
-      printf '{"type":"extension_ui_request","id":"size","message":"exhibit_transcript_size:%s"}\n' "$size"
+      printf '{"type":"extension_ui_request","id":"size","message":"jigsmith_transcript_size:%s"}\n' "$size"
       printf '{"type":"agent_settled"}\n'
       i=0
       while [ "$i" -lt 4100 ]; do printf '{"type":"queue_update"}\n'; i=$((i+1)); done
@@ -119,9 +119,9 @@ func TestAgentTranscriptBaselineOverlayBatchOwnershipAndTombstone(t *testing.T) 
 	stageLiveAttachment(t, r, artifactID, "sess-other", "att-other", "other.png", "image/png", 7)
 	file := strings.Join([]string{
 		`{"type":"message","id":"u1","message":{"role":"user","content":"look"}}`,
-		`{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-image","att-doc","att-removed","att-other","att-missing"],"inherited":false}}`,
+		`{"type":"custom","id":"c1","parentId":"u1","customType":"jigsmith_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-image","att-doc","att-removed","att-other","att-missing"],"inherited":false}}`,
 		`{"type":"message","id":"u2","message":{"role":"user","content":"again"}}`,
-		`{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-doc"],"inherited":true}}`,
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"jigsmith_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-doc"],"inherited":true}}`,
 	}, "\n") + "\n"
 	require.NoError(t, r.cfg.Store.SaveTranscript(context.Background(), defaultOwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: "sess-1", Title: "files", SessionFile: file,
@@ -161,7 +161,7 @@ func TestAgentTranscriptPrefixOverlayAfterTombstone(t *testing.T) {
 	stageLiveAttachment(t, r, artifactID, "sess-1", "att-doc", "notes.csv", "text/csv", 8)
 	stageLiveAttachment(t, r, artifactID, "sess-1", "att-removed", "old.txt", "text/plain", 5)
 	const file = `{"type":"message","id":"u1","message":{"role":"user","content":"look"}}` + "\n" +
-		`{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-image","att-doc","att-removed"],"inherited":false}}` + "\n"
+		`{"type":"custom","id":"c1","parentId":"u1","customType":"jigsmith_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-image","att-doc","att-removed"],"inherited":false}}` + "\n"
 	require.NoError(t, r.cfg.Store.SaveTranscript(context.Background(), defaultOwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: "sess-1", Title: "files", SessionFile: file,
 		AttachmentIDs: []string{"att-image", "att-doc", "att-removed"},
@@ -217,7 +217,7 @@ func TestAgentTranscriptPrefixOverlayAfterTombstone(t *testing.T) {
 	reader := bufio.NewReader(resp.Body)
 	name, err := reader.ReadString('\n')
 	require.NoError(t, err)
-	assert.Equal(t, "event: exhibit_attachment\n", name)
+	assert.Equal(t, "event: jigsmith_attachment\n", name)
 	idLine, err := reader.ReadString('\n')
 	require.NoError(t, err)
 	assert.Equal(t, "id: 1\n", idLine)
@@ -290,7 +290,7 @@ func TestAgentRetainedReplayTombstonesInactiveRemovedAttachment(t *testing.T) {
 	removal := nextAgentEvent(t, events)
 	var removalEvent map[string]any
 	require.NoError(t, json.Unmarshal(removal.Data, &removalEvent))
-	assert.Equal(t, "exhibit_attachment_removed", removalEvent["type"])
+	assert.Equal(t, "jigsmith_attachment_removed", removalEvent["type"])
 	assert.Equal(t, removedID, removalEvent["attachment_id"])
 	assert.Greater(t, removal.Sequence, echo.Sequence)
 
@@ -313,7 +313,7 @@ func TestAgentRetainedReplayTombstonesInactiveRemovedAttachment(t *testing.T) {
 	assert.Equal(t, "shot.png", summary["name"])
 	var replayedRemoval map[string]any
 	require.NoError(t, json.Unmarshal(thirdReplay.Data, &replayedRemoval))
-	assert.Equal(t, "exhibit_attachment_removed", replayedRemoval["type"])
+	assert.Equal(t, "jigsmith_attachment_removed", replayedRemoval["type"])
 	assert.Equal(t, removedID, replayedRemoval["attachment_id"])
 	var replayedClear map[string]any
 	require.NoError(t, json.Unmarshal(secondReplay.Data, &replayedClear))

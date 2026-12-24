@@ -1173,7 +1173,7 @@ test("a pending question keeps the attachment draft out of the answer field", as
 test("reusing saved summaries is explicit, drops saved choices on conversation switch, and honors removal", async () => {
   const f = await fixture({ attachments: true });
   await f.document.dispatchEvent({
-    type: "exhibit:agent-session-changed",
+    type: "jigsmith:agent-session-changed",
     detail: { sessionId: "sess-a", previousSessionId: null }
   });
   f.composer.setAttachments({ attachments: [], revision: 1 });
@@ -1187,7 +1187,7 @@ test("reusing saved summaries is explicit, drops saved choices on conversation s
   assert.match(textOf(f.list.children[1]), /local\.csv/);
 
   await f.document.dispatchEvent({
-    type: "exhibit:agent-session-changed",
+    type: "jigsmith:agent-session-changed",
     detail: { sessionId: "sess-b", previousSessionId: "sess-a" }
   });
   f.composer.setAttachments({ attachments: [], revision: 0 });
@@ -1200,7 +1200,7 @@ test("reusing saved summaries is explicit, drops saved choices on conversation s
   assert.equal(g.composer.reuseAttachments([saved]), true);
   await g.cue("Use this screenshot");
   await g.document.dispatchEvent({
-    type: "exhibit:attachment-removed",
+    type: "jigsmith:attachment-removed",
     detail: { attachmentId: "att-b" }
   });
   assert.match(g.status.textContent, /no longer available/);

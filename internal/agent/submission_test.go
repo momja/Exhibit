@@ -71,8 +71,8 @@ func TestSubmissionAttributionSequenceAndStaleIsolation(t *testing.T) {
 
 	start = backlogLen(s)
 	s.handleLine([]byte(`{"type":"tool_execution_end","toolName":"write_artifact","isError":false,` +
-		`"result":{"details":{"exhibit":"artifact_saved","action":"updated","title":"x"}}}`))
-	saved := find(eventsSince(t, s, start), "exhibit_artifact_saved")
+		`"result":{"details":{"jigsmith":"artifact_saved","action":"updated","title":"x"}}}`))
+	saved := find(eventsSince(t, s, start), "jigsmith_artifact_saved")
 	require.NotNil(t, saved)
 	assert.Equal(t, "sub-a", saved["submission_id"])
 
@@ -80,7 +80,7 @@ func TestSubmissionAttributionSequenceAndStaleIsolation(t *testing.T) {
 	require.True(t, s.addInteraction(Interaction{ID: "q-1", Kind: InteractionPermission, Blocking: true}))
 	interaction := eventsSince(t, s, start)
 	require.Len(t, interaction, 1)
-	assert.Equal(t, "exhibit_interaction", interaction[0]["type"])
+	assert.Equal(t, "jigsmith_interaction", interaction[0]["type"])
 	assert.Equal(t, "sub-a", interaction[0]["submission_id"])
 
 	start = backlogLen(s)
@@ -134,7 +134,7 @@ func TestSubmissionGuardBlockFencesBeforeAcceptance(t *testing.T) {
 	defer unsubscribe()
 	s.noteGuardBlocked("blocked")
 	ev := eventMap(t, (<-events).Data)
-	assert.Equal(t, "exhibit_guard_blocked", ev["type"])
+	assert.Equal(t, "jigsmith_guard_blocked", ev["type"])
 	_, hasID := ev["submission_id"]
 	assert.False(t, hasID)
 	_, ticket := s.TicketState("sub-guard")
@@ -225,7 +225,7 @@ func TestSubmissionTicketIncludesPendingInteractionSnapshot(t *testing.T) {
 	_, ticket = s.TicketState("missing")
 	require.Len(t, ticket.PendingInteractions, 1)
 	item := ticket.PendingInteractions[0]
-	assert.Equal(t, "exhibit_interaction", item["type"])
+	assert.Equal(t, "jigsmith_interaction", item["type"])
 	assert.Equal(t, "q-1", item["requestId"])
 	assert.Equal(t, InteractionPermission, item["kind"])
 	assert.Equal(t, InteractionPending, item["state"])

@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -354,7 +354,7 @@ func TestModifyAttachmentRoutesOwnerHeadersDeletionAndLiveProtection(t *testing.
 	require.NoError(t, os.Remove(filepath.Join(blobDir, imageAtt.BlobID)))
 	assert.Equal(t, http.StatusNotFound, callModifyGet(ro, service, artifactID, "sess-1", imageID).Code)
 
-	file := `{"type":"custom","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"t1","attachments":[{"id":"` + docID + `"}]}}` + "\n"
+	file := `{"type":"custom","customType":"jigsmith_attachments","data":{"anchor":"u1","turn_id":"t1","attachments":[{"id":"` + docID + `"}]}}` + "\n"
 	require.NoError(t, ro.cfg.Store.SaveTranscript(ctx, defaultOwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: "sess-1", Title: "saved", SessionFile: file,
 		AttachmentIDs: []string{docID},

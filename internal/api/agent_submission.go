@@ -7,15 +7,16 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 const (
-	agentSubmissionIDHeader       = "X-Exhibit-Submission-ID"
-	agentSubmissionStatusHeader   = "X-Exhibit-Submission-Status"
-	agentSubmissionReplayedHeader = "X-Exhibit-Submission-Replayed"
+	agentSubmissionIDHeader       = "X-Jigsmith-Submission-ID"
+	agentSubmissionStatusHeader   = "X-Jigsmith-Submission-Status"
+	agentSubmissionReplayedHeader = "X-Jigsmith-Submission-Replayed"
 )
 
 func agentPromptFingerprint(idleOnly bool, req agentPromptRequest) [32]byte {
@@ -139,7 +140,7 @@ func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, s *age
 		body["attachments"] = summaries
 		body["attachment_revision"] = state.AttachmentRevision
 	}
-	w.Header().Set("X-Exhibit-Error", "true")
+	exhibitcompat.SetHeader(w.Header(), "X-Jigsmith-Error", "true")
 	writeJSON(w, status, body)
 }
 
@@ -149,7 +150,7 @@ func writeSubmissionError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, agent.ErrSubmissionConflict):
 		setSubmissionHeaders(w, agent.SubmissionRefused, false)
-		w.Header().Set("X-Exhibit-Error", "true")
+		exhibitcompat.SetHeader(w.Header(), "X-Jigsmith-Error", "true")
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"error": agent.ErrSubmissionConflict.Error(),
 			"code":  "submission_conflict",

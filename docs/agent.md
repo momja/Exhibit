@@ -1589,7 +1589,7 @@ active files; History offers explicit reuse (initially off) for the chosen
 continuation. Restoring changes artifact state only and never rewinds or
 publishes conversation files.
 
-**Request receipts.** File-aware sends carry `X-Exhibit-Submission-ID` (128
+**Request receipts.** File-aware sends carry `X-Jigsmith-Submission-ID` (128
 char-safe characters max, normally a random UUID per immutable draft). An exact
 retry reuses the ID and payload and returns the current disposition; a changed
 payload under the same ID conflicts. Receipts are in-memory per live process and

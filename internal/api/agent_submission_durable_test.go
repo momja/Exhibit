@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +15,7 @@ import (
 func transcriptFileWithSubmission(submissionID string) string {
 	quoted, _ := json.Marshal(submissionID)
 	return `{"type":"message","id":"u1","message":{"role":"user","content":"hello"}}` + "\n" +
-		`{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":` + string(quoted) + `,"attachments":[],"inherited":false}}` + "\n"
+		`{"type":"custom","id":"c1","parentId":"u1","customType":"jigsmith_attachments","data":{"anchor":"u1","submission_id":` + string(quoted) + `,"attachments":[],"inherited":false}}` + "\n"
 }
 
 func TestSubmissionTicketProcessLostDurableLookup(t *testing.T) {

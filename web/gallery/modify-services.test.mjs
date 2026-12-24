@@ -355,7 +355,7 @@ test("the attachments interface follows active state, reuses only in-conversatio
     sessionAttachments: [saved], sessionRevision: 2 });
   assert.equal(await page.services.session.prepare(), true);
   await page.document.dispatchEvent({
-    type: "exhibit:agent-session-changed",
+    type: "jigsmith:agent-session-changed",
     detail: { sessionId: "session-1", previousSessionId: null }
   });
   assert.equal(page.services.currentConversationId(), "session-1");
@@ -376,7 +376,7 @@ test("the attachments interface follows active state, reuses only in-conversatio
   const off = await servicesPage({ noAgent: false, sessionAttachments: [saved], sessionRevision: 2 });
   assert.equal(await off.services.session.prepare(), true);
   await off.document.dispatchEvent({
-    type: "exhibit:agent-session-changed",
+    type: "jigsmith:agent-session-changed",
     detail: { sessionId: "session-1", previousSessionId: null }
   });
   assert.equal(off.services.reuseAttachments("session-1", saved), false,

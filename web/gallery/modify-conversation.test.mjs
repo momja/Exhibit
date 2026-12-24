@@ -36,18 +36,18 @@ test('live transcript forwards a server attachment removal once with live sessio
   const transcript = mod.createTranscript({ messages });
   // The live session id reaches the transcript through its session-changed event.
   await page.document.dispatchEvent({
-    type: 'exhibit:agent-session-changed',
+    type: 'jigsmith:agent-session-changed',
     detail: { sessionId: 'sess-live', previousSessionId: null }
   });
   const removed = [];
-  page.document.addEventListener('exhibit:attachment-removed', event => removed.push(event.detail));
+  page.document.addEventListener('jigsmith:attachment-removed', event => removed.push(event.detail));
   const file = { id: 'att-1', name: 'notes.csv', mime_type: 'text/csv', size: 8 };
   const other = { id: 'att-2', name: 'other.png', mime_type: 'image/png', size: 9 };
   transcript.renderEvent(attachmentEcho('first', 1, [file, other]));
   transcript.renderEvent(attachmentEcho('second', 2, [file]));
 
-  transcript.renderEvent({ type: 'exhibit_attachment_removed', attachment_id: 'att-1' });
-  transcript.renderEvent({ type: 'exhibit_attachment_removed', attachment_id: 'att-1' });
+  transcript.renderEvent({ type: 'jigsmith_attachment_removed', attachment_id: 'att-1' });
+  transcript.renderEvent({ type: 'jigsmith_attachment_removed', attachment_id: 'att-1' });
 
   assert.equal(removed.length, 1, 'a repeated server line announces once');
   assert.equal(removed[0].artifactId, ARTIFACT);
@@ -77,9 +77,9 @@ test('local removal and its server echo share one document removal notification'
     }
   });
   const transcript = mod.createTranscript({ messages, attachmentViews: views });
-  await page.document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'sess-live' } });
+  await page.document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'sess-live' } });
   const removed = [];
-  page.document.addEventListener('exhibit:attachment-removed', event => removed.push(event.detail));
+  page.document.addEventListener('jigsmith:attachment-removed', event => removed.push(event.detail));
   const file = { id: 'att-1', name: 'notes.csv', mime_type: 'text/csv', size: 8 };
   transcript.renderEvent(attachmentEcho('first', 1, [file]));
   transcript.renderEvent(attachmentEcho('second', 2, [file]));
@@ -88,7 +88,7 @@ test('local removal and its server echo share one document removal notification'
   assert.equal(removed.length, 1);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].method, 'DELETE');
-  transcript.renderEvent({ type: 'exhibit_attachment_removed', attachment_id: 'att-1' });
+  transcript.renderEvent({ type: 'jigsmith_attachment_removed', attachment_id: 'att-1' });
   assert.equal(removed.length, 1, 'the server echo does not announce the same removal again');
   assert.equal(descendants(messages, 'modify-attachment').every(item => item.classList.contains('is-unavailable')), true);
   transcript.dispose();
@@ -98,7 +98,7 @@ test('local removal and its server echo share one document removal notification'
 test('live transcript shows the unsaved History notice from its server event', async () => {
   const { page, mod, messages } = await transcriptPage();
   const transcript = mod.createTranscript({ messages });
-  transcript.renderEvent({ type: 'exhibit_transcript_unsaved' });
+  transcript.renderEvent({ type: 'jigsmith_transcript_unsaved' });
   const errors = descendants(messages, 'modify-message-error');
   assert.equal(errors.length, 1);
   assert.match(errors[0].textContent, /Newer work is unsaved/);

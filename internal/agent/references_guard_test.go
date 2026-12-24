@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +28,7 @@ func referenceScratchManifests(t *testing.T, s *Session) []string {
 }
 
 func TestRealPiReferencesGuardRefusalKeepsActiveSetAndHidesBytes(t *testing.T) {
-	m, sqlite, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	m, sqlite, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "test"})
 	provider.blockMarker = "BLOCKED_POLICY_MARKER"
 	s := createReferenceSession(t, m, "")
 
@@ -79,7 +79,7 @@ func TestRealPiReferencesGuardRefusalKeepsActiveSetAndHidesBytes(t *testing.T) {
 	encodedEvents, err := json.Marshal(events)
 	require.NoError(t, err)
 	eventText := string(encodedEvents)
-	assert.Contains(t, eventText, `"exhibit_guard_blocked"`)
+	assert.Contains(t, eventText, `"jigsmith_guard_blocked"`)
 	assert.NotContains(t, eventText, "BLOCKED_POLICY_MARKER")
 	assert.NotContains(t, eventText, "blocked.csv")
 	sessionBytes, err := os.ReadFile(s.sessionFile)
@@ -98,7 +98,7 @@ func TestRealPiReferencesStopDuringDelayedGuardDoesNotDispatch(t *testing.T) {
 		{name: "late block", block: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, sqlite, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+			m, sqlite, provider := newReferenceRealPiHarness(t, &Guardrail{Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "test"})
 			provider.guardEntered = make(chan struct{}, 1)
 			provider.guardRelease = make(chan struct{})
 			if tc.block {
@@ -162,7 +162,7 @@ func TestRealPiReferencesStopDuringDelayedGuardDoesNotDispatch(t *testing.T) {
 				events := eventsSince(t, s, start)
 				encoded, err := json.Marshal(events)
 				require.NoError(t, err)
-				assert.NotContains(t, string(encoded), `"exhibit_guard_blocked"`, "a late refusal for a stopped prompt must not surface")
+				assert.NotContains(t, string(encoded), `"jigsmith_guard_blocked"`, "a late refusal for a stopped prompt must not surface")
 			}
 		})
 	}
@@ -180,7 +180,7 @@ func TestGuardRefusalAfterCallerLossReleasesStagedReference(t *testing.T) {
 	require.NotEmpty(t, referenceScratchManifests(t, s))
 	require.True(t, s.AttachmentInUse("att-png"))
 
-	s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_guard:blocked policy"}`))
+	s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"jigsmith_guard:blocked policy"}`))
 	_, ticket := s.TicketState("sub-lost")
 	assert.Equal(t, SubmissionRefused, ticket.Status)
 	assert.Empty(t, referenceScratchManifests(t, s))

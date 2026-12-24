@@ -16,13 +16,13 @@ import { readFile, stat, unlink } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-export const ATTACHMENTS_ENTRY = "exhibit_attachments";
-export const ATTACHMENTS_SIGNAL = "exhibit_attachments:";
+export const ATTACHMENTS_ENTRY = "jigsmith_attachments";
+export const ATTACHMENTS_SIGNAL = "jigsmith_attachments:";
 /** Emitted by the guard only after it accepts a marked prompt; the binding is recorded then, never while screening. */
-export const PROMPT_ACCEPTED_EVENT = "exhibit:attachment-accepted";
+export const PROMPT_ACCEPTED_EVENT = "jigsmith:attachment-accepted";
 
 const PROMPT_MANIFEST_PREFIX = "prompt-";
-const PROMPT_MARKER_PREFIX = "<!--exhibit-attachment-binding:";
+const PROMPT_MARKER_PREFIX = "<!--jigsmith-attachment-binding:";
 const PROMPT_MARKER_SUFFIX = "-->";
 const MAX_MANIFEST_BYTES = 512 << 10;
 const MAX_ATTACHMENTS = 8;
@@ -197,7 +197,7 @@ function scratchPath(dir: string, file: string, code: "manifest" | "projection")
 export function guardPromptAttachments(text: string): { rest: string; attachedText: string } | null {
 	const marker = parsePromptMarker(text);
 	if (!marker) return null;
-	const dir = process.env.EXHIBIT_ATTACHMENTS_DIR || "";
+	const dir = process.env.JIGSMITH_ATTACHMENTS_DIR || "";
 	const { entries } = readManifest(dir, marker.ref, marker.rest);
 	const pieces: string[] = [];
 	const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -395,7 +395,7 @@ function syntheticAssistant(calls: { id: string }[], model: any, timestamp: numb
 }
 
 function toolCallID(binding: BoundSet, index: number): string {
-	return `exhibit_attachment_${binding.ref.replace(/[^a-zA-Z0-9_-]/g, "")}_${index}`;
+	return `jigsmith_attachment_${binding.ref.replace(/[^a-zA-Z0-9_-]/g, "")}_${index}`;
 }
 
 function textProjection(binding: BoundSet, model: any): any[] {
@@ -470,16 +470,16 @@ function projectMessages(messages: any[], binding: BoundSet, model: any): { chan
 
 function guardConfigured(): boolean {
 	return Boolean(
-		(process.env.EXHIBIT_GUARD_PROVIDER ?? "").trim() ||
-		(process.env.EXHIBIT_GUARD_MODEL ?? "").trim() ||
-		(process.env.EXHIBIT_GUARD_API_KEY ?? "").trim(),
+		(process.env.JIGSMITH_GUARD_PROVIDER ?? "").trim() ||
+		(process.env.JIGSMITH_GUARD_MODEL ?? "").trim() ||
+		(process.env.JIGSMITH_GUARD_API_KEY ?? "").trim(),
 	);
 }
 
 export function installAttachments(pi: ExtensionAPI, options: {
 	attachmentsDir?: () => string;
 } = {}) {
-	const dirOf = options.attachmentsDir ?? (() => process.env.EXHIBIT_ATTACHMENTS_DIR || "");
+	const dirOf = options.attachmentsDir ?? (() => process.env.JIGSMITH_ATTACHMENTS_DIR || "");
 	if (!dirOf()) return;
 	const promptBindings: PromptBinding[] = [];
 	const consumed = new Set<string>();
@@ -658,7 +658,7 @@ export function installAttachments(pi: ExtensionAPI, options: {
 		if (!current || current.attachments.length === 0) return;
 		const message = event?.message;
 		if (!message || message.role !== "assistant" || message.stopReason !== "error") return;
-		const replacement = process.env.EXHIBIT_AGENT_FAILURE_MESSAGE || "The agent could not complete your request. Try again.";
+		const replacement = process.env.JIGSMITH_AGENT_FAILURE_MESSAGE || "The agent could not complete your request. Try again.";
 		if (!replacement || message.errorMessage === replacement) return;
 		return { message: { ...message, errorMessage: replacement } } as any;
 	});

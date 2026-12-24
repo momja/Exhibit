@@ -94,9 +94,9 @@ const PROMPT_TIMEOUT_MS = 60000;
 const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
-const SUBMISSION_ID_HEADER = 'X-Exhibit-Submission-ID';
-const SUBMISSION_STATUS_HEADER = 'X-Exhibit-Submission-Status';
-const SUBMISSION_REPLAYED_HEADER = 'X-Exhibit-Submission-Replayed';
+const SUBMISSION_ID_HEADER = 'X-Jigsmith-Submission-ID';
+const SUBMISSION_STATUS_HEADER = 'X-Jigsmith-Submission-Status';
+const SUBMISSION_REPLAYED_HEADER = 'X-Jigsmith-Submission-Replayed';
 const TERMINAL_SUBMISSION_STATUSES = new Set(['done', 'stopped', 'failed']);
 const ADMITTED_SUBMISSION_STATUSES = new Set(['accepted', 'done', 'stopped', 'failed']);
 const DEFINITIVE_REFUSAL_STATUSES = new Set([400, 403, 413, 415, 422]);
@@ -2028,7 +2028,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
-    const echoAttachments = ev?.type === 'exhibit_attachments' ? ev : userEchoAttachmentState(ev);
+    const echoAttachments = ev?.type === 'jigsmith_attachments' ? ev : userEchoAttachmentState(ev);
     if (echoAttachments) reportAttachments(echoAttachments);
     if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId) {
       admitted.submissionPositive = true;
