@@ -380,8 +380,14 @@ describe("edit_artifact tool", () => {
 	});
 	it("limits background widget jobs to reading the app and saving the tile", async () => {
 		const interactive = makePi();
-		exhibitMod.default(interactive);
+		process.env.EXHIBIT_MODIFY = "1";
+		try {
+			exhibitMod.default(interactive);
+		} finally {
+			delete process.env.EXHIBIT_MODIFY;
+		}
 		assert.ok(interactive.tools.has("ask_user"));
+		assert.ok(interactive.tools.has("choose_theme"));
 		process.env.EXHIBIT_WIDGET_ONLY = "1";
 		try {
 			for (const hosted of ["0", "1"]) {
@@ -391,7 +397,7 @@ describe("edit_artifact tool", () => {
 				for (const name of ["get_artifact", "get_state", "get_widget", "set_widget"]) {
 					assert.ok(background.tools.has(name), name);
 				}
-				for (const name of ["ask_user", "list_actions", "call_action", "set_state", "delete_state",
+				for (const name of ["ask_user", "choose_theme", "list_actions", "call_action", "set_state", "delete_state",
 					"write_artifact", "edit_artifact", "create_artifact", "edit_widget"]) {
 					assert.ok(!background.tools.has(name), name);
 				}
@@ -399,6 +405,40 @@ describe("edit_artifact tool", () => {
 		} finally {
 			delete process.env.EXHIBIT_HOSTED_ACTIONS;
 			delete process.env.EXHIBIT_WIDGET_ONLY;
+		}
+	});
+	it("omits the theme card outside a bound browser Modify session", async () => {
+		const create = makePi();
+		exhibitMod.default(create);
+		assert.ok(create.tools.has("ask_user"));
+		assert.ok(!create.tools.has("choose_theme"));
+		process.env.EXHIBIT_MODIFY = "1";
+		try {
+			delete process.env.EXHIBIT_ARTIFACT_ID;
+			const unboundMod = await import("./exhibit.ts?theme-unbound=1");
+			const unbound = makePi();
+			unboundMod.default(unbound);
+			assert.ok(!unbound.tools.has("choose_theme"));
+			process.env.EXHIBIT_ARTIFACT_ID = "artifact-1";
+			const bound = makePi();
+			exhibitMod.default(bound);
+			assert.ok(bound.tools.has("choose_theme"));
+		} finally {
+			process.env.EXHIBIT_ARTIFACT_ID = "artifact-1";
+			delete process.env.EXHIBIT_MODIFY;
+		}
+	});
+	it("omits the theme card on mobile conversations", () => {
+		process.env.EXHIBIT_MOBILE = "1";
+		process.env.EXHIBIT_MODIFY = "1";
+		try {
+			const pi = makePi();
+			exhibitMod.default(pi);
+			assert.ok(pi.tools.has("ask_user"));
+			assert.ok(!pi.tools.has("choose_theme"));
+		} finally {
+			delete process.env.EXHIBIT_MODIFY;
+			delete process.env.EXHIBIT_MOBILE;
 		}
 	});
 	it("registers with the same scoping as write_artifact (no artifact id parameter)", async (t) => {

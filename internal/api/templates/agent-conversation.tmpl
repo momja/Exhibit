@@ -135,6 +135,8 @@
 {{define "agentTranscriptRows"}}{{range .}}
   {{- if eq .Role "questions" -}}
     {{template "agentQuestionHistory" .Questions}}
+  {{- else if eq .Role "theme" -}}
+    {{template "agentThemeHistory" .Theme}}
   {{- else if eq .Role "tool" -}}
     <div class="tool-chip{{if .Failed}} fail{{else if not .Unavailable}} done{{end}}"><i class="ph {{if .Failed}}ph-x-circle{{else if .Unavailable}}ph-info{{else}}ph-check-circle{{end}}" aria-hidden="true"></i> {{.Text}}</div>
   {{- else if eq .Role "assistant" -}}

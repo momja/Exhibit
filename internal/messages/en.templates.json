@@ -868,6 +868,78 @@
     "message": "Write a different answer",
     "description": "Expander under a single-choice question for typing an answer instead."
   },
+  "templates.agentTheme.aria": {
+    "message": "Theme choice from the agent",
+    "description": "Accessible label of the agent's card where the person chooses a library theme."
+  },
+  "templates.agentTheme.closed": {
+    "message": "Theme choice closed.",
+    "description": "Outcome on the theme card when the agent stopped waiting before a theme was chosen."
+  },
+  "templates.agentTheme.deliveryPending": {
+    "message": "Your choice is saved. Send it to the agent to continue.",
+    "description": "Shown on the theme card when the saved theme could not yet be sent to the agent; the button below sends it again."
+  },
+  "templates.agentTheme.heading": {
+    "message": "Choose a theme",
+    "description": "Heading of the agent's card that offers the themes from Settings."
+  },
+  "templates.agentTheme.help": {
+    "message": "Pick a theme for Exhibit. It applies to the gallery and artifacts that support themes.",
+    "description": "Help under the heading of the theme card in the agent conversation."
+  },
+  "templates.agentTheme.historyLabel": {
+    "message": "Theme choice",
+    "description": "Accessible label of a saved theme choice in a conversation transcript."
+  },
+  "templates.agentTheme.notNow": {
+    "message": "Not now",
+    "description": "Button on the theme card that closes it without changing the person's theme."
+  },
+  "templates.agentTheme.saved": {
+    "message": "Theme saved.",
+    "description": "Fallback outcome on the theme card when the chosen theme's name is unavailable."
+  },
+  "templates.agentTheme.setFolio": {
+    "message": "Theme set to Folio.",
+    "description": "Outcome on the theme card after the person chose the Folio theme."
+  },
+  "templates.agentTheme.setGrove": {
+    "message": "Theme set to Grove.",
+    "description": "Outcome on the theme card after the person chose the Grove theme."
+  },
+  "templates.agentTheme.setIris": {
+    "message": "Theme set to Iris.",
+    "description": "Outcome on the theme card after the person chose the Iris theme."
+  },
+  "templates.agentTheme.setKiln": {
+    "message": "Theme set to Kiln.",
+    "description": "Outcome on the theme card after the person chose the Kiln theme."
+  },
+  "templates.agentTheme.setNightshade": {
+    "message": "Theme set to Nightshade.",
+    "description": "Outcome on the theme card after the person chose the Nightshade theme."
+  },
+  "templates.agentTheme.setStudio": {
+    "message": "Theme set to Studio.",
+    "description": "Outcome on the theme card after the person chose the Studio theme."
+  },
+  "templates.agentTheme.setTide": {
+    "message": "Theme set to Tide.",
+    "description": "Outcome on the theme card after the person chose the Tide theme."
+  },
+  "templates.agentTheme.themeLabel": {
+    "message": "Theme",
+    "description": "Accessible name of the group of theme choices in the agent's theme card."
+  },
+  "templates.agentTheme.unchanged": {
+    "message": "Theme not changed.",
+    "description": "Outcome on the theme card when the person chose Not now."
+  },
+  "templates.agentTheme.useTheme": {
+    "message": "Use theme",
+    "description": "Button on the theme card that applies the selected theme."
+  },
   "templates.agentSettings.apiKey": {
     "message": "API key",
     "description": "Label of the AI provider key field on Settings."
@@ -2288,6 +2360,46 @@
     "message": "Permissions",
     "description": "On a tool's edit page. Heading of the permissions section."
   },
+  "templates.edit.permissionsAbout": {
+    "message": "How permissions work",
+    "description": "Name of the info icon button in the header of the Permissions section of the Edit page, read by screen readers and shown on hover. Opens the dialog that explains permissions."
+  },
+  "templates.edit.permissionsHelpTitle": {
+    "message": "How permissions work",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading."
+  },
+  "templates.edit.permissionsHelpIntro": {
+    "message": "Permissions control which sites this artifact can contact and which features it can use.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. First sentence."
+  },
+  "templates.edit.permissionsSitesTitle": {
+    "message": "You choose which sites it can contact",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the first point."
+  },
+  "templates.edit.permissionsSitesCopy": {
+    "message": "With “Only allowed sites”, Exhibit blocks every other site. It asks you when the artifact tries a new one.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. First point. “Only allowed sites” is a choice in the Network access menu."
+  },
+  "templates.edit.permissionsAskTitle": {
+    "message": "Exhibit asks before using a feature that is off",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the second point. Each feature has an on/off switch."
+  },
+  "templates.edit.permissionsAskCopy": {
+    "message": "Exhibit asks when the artifact tries to use the feature. If you allow it, its switch turns on.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Second point. Each feature has an on/off switch."
+  },
+  "templates.edit.permissionsPeopleTitle": {
+    "message": "People you share with use your settings",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the third point."
+  },
+  "templates.edit.permissionsPeopleCopy": {
+    "message": "They can’t allow sites or features themselves. A feature that is off won’t work for them.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Third point. Each feature has an on/off switch."
+  },
+  "templates.edit.permissionsHelpSave": {
+    "message": "Changes you make here apply when you save.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Last sentence."
+  },
   "templates.edit.refreshTags": {
     "message": "Refresh tags",
     "description": "On a tool's edit page. Button that reloads the tag controls after an error."
@@ -2879,6 +2991,46 @@
     "message": "Pen",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the pen tool for drawing marks on the tool."
   },
+  "templates.modify.penAbout": {
+    "message": "How the pen works",
+    "description": "Name of the info icon button in Modify's empty message field while the pen is on, read by screen readers and shown on hover. Opens the dialog that explains the pen."
+  },
+  "templates.modify.penHelpTitle": {
+    "message": "How the pen works",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Heading."
+  },
+  "templates.modify.penHelpIntro": {
+    "message": "While the pen is on, draw on the artifact to show the agent what you mean.",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. First sentence."
+  },
+  "templates.modify.penDrawTitle": {
+    "message": "Circle it, point to it or tap it",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Heading of the first point."
+  },
+  "templates.modify.penDrawCopy": {
+    "message": "Draw a circle around something, draw an arrow to it, or tap it. Each mark gets a number.",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. First point."
+  },
+  "templates.modify.penSayTitle": {
+    "message": "Say what to change",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Heading of the second point."
+  },
+  "templates.modify.penSayCopy": {
+    "message": "Describe the change in the message field. Choose a mark there to add its name to your message.",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Second point. Marks appear in the message field as small buttons."
+  },
+  "templates.modify.penOffTitle": {
+    "message": "Turn the pen off to use the artifact",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Heading of the third point."
+  },
+  "templates.modify.penOffCopy": {
+    "message": "Taps and scrolling don’t reach the artifact while the pen is on. Your marks stay when you turn it off.",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Third point."
+  },
+  "templates.modify.penHelpLimit": {
+    "message": "You can send up to eight marks at a time.",
+    "description": "In the dialog explaining the Modify pen, which draws numbered marks on the artifact to show the agent what a request is about. Last sentence."
+  },
   "templates.modify.private": {
     "message": "Private",
     "description": "Accessible name of the toggle button in Modify's bar that keeps the artifact's saved data from the agent. Modify is the built-in agent chat."
@@ -2892,14 +3044,14 @@
     "description": "Note above the reply field in Modify's conversation while the Private toggle is on."
   },
   "templates.modify.privateAbout": {
-    "message": "How it works",
-    "description": "Button after the note that private mode is on, in Modify's conversation. Opens the dialog that explains private mode."
+    "message": "How private mode works",
+    "description": "Name of the info icon button beside the note that private mode is on, in Modify's conversation, read by screen readers and shown on hover. Opens the dialog that explains private mode."
   },
-  "templates.modify.privateDialogTitle": {
+  "templates.modify.privateHelpTitle": {
     "message": "How private mode works",
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Heading."
   },
-  "templates.modify.privateDialogIntro": {
+  "templates.modify.privateHelpIntro": {
     "message": "While Modify is violet, the agent works without seeing what you’ve saved in this artifact.",
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. First sentence. Violet is the color Modify's controls take while private mode is on."
   },
@@ -2927,13 +3079,9 @@
     "message": "The agent can edit the artifact’s design and code as usual.",
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Third point."
   },
-  "templates.modify.privateDialogScope": {
+  "templates.modify.privateHelpScope": {
     "message": "Your choice here applies only to this conversation in Modify. Where you haven’t chosen, and in the Exhibit mobile app and other agents, the artifact’s own setting applies: open Edit, then Permissions, then Agents.",
     "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Last sentence. Edit, Permissions and Agents are the names of a page and its sections."
-  },
-  "templates.modify.privateDialogDone": {
-    "message": "Got it",
-    "description": "In the dialog explaining Modify's private mode, which keeps the artifact's saved data from the agent. Button that closes it."
   },
   "templates.modify.queued": {
     "message": "Queued",
@@ -4162,6 +4310,46 @@
   "templates.actionSettings.title": {
     "message": "Actions",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Panel title."
+  },
+  "templates.actionSettings.about": {
+    "message": "How actions work",
+    "description": "Name of the info icon button in the header of the Actions section of the Edit page, read by screen readers and shown on hover. Opens the dialog that explains actions."
+  },
+  "templates.actionSettings.helpTitle": {
+    "message": "How actions work",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Heading."
+  },
+  "templates.actionSettings.helpIntro": {
+    "message": "An action is one kind of change this artifact can make to its saved data, such as adding a record.",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. First sentence."
+  },
+  "templates.actionSettings.helpApproveTitle": {
+    "message": "Nothing runs until you approve it",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Heading of the first point."
+  },
+  "templates.actionSettings.helpApproveCopy": {
+    "message": "Actions run only while the artifact uses the code you approved. Review and approve new code before its actions can run.",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. First point."
+  },
+  "templates.actionSettings.helpAgentsTitle": {
+    "message": "You choose which agents can use them",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Heading of the second point."
+  },
+  "templates.actionSettings.helpAgentsCopy": {
+    "message": "Agents you select can run only the actions labeled “Artifact and selected agents”.",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Second point. “Artifact and selected agents” is the label templates.actionSettings.appAndAgents."
+  },
+  "templates.actionSettings.helpProtectTitle": {
+    "message": "Approval can’t be undone",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Heading of the third point."
+  },
+  "templates.actionSettings.helpProtectCopy": {
+    "message": "After you approve, you can’t edit the saved data by hand, even if you pause actions. You can still import a backup or restore a version.",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Third point."
+  },
+  "templates.actionSettings.helpBackup": {
+    "message": "To keep a copy, export your saved data before you approve.",
+    "description": "In the dialog explaining actions, the named changes to saved data that an artifact’s owner approves. Last sentence."
   },
   "templates.actionSettings.updatesRecord": {
     "message": "Updates one record in {collection}.",

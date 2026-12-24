@@ -72,6 +72,7 @@
 
   <section class="settings-section" id="security-panel" aria-labelledby="security-panel-title">
     <h2 id="security-panel-title" tabindex="-1">{{msg "templates.edit.permissions"}}</h2>
+    {{template "helpTipButton" (helpTipButton "permissions-help" (msg "templates.edit.permissionsAbout"))}}
     <div class="panel-body security-body">
       {{/* Sites in the source with no decision yet come first: they are the
            decision this section exists for. The two origin regions refresh
@@ -197,6 +198,7 @@
   {{if or .HostedActions .ActionSettings}}
   <section class="settings-section" id="actions-panel" aria-labelledby="actions-panel-title">
     <h2 id="actions-panel-title" tabindex="-1">{{msg "templates.actionSettings.title"}}</h2>
+    {{template "helpTipButton" (helpTipButton "actions-help" (msg "templates.actionSettings.about"))}}
     <div id="actions-panel-body" data-controller="action-settings"
       hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</div>
   </section>
@@ -364,6 +366,8 @@
 </div>
 </main>
 {{template "editorLeaveDialog"}}
+{{template "permissionsHelp"}}
+{{if or .HostedActions .ActionSettings}}{{template "actionsHelp"}}{{end}}
 {{/* Confirms switching the allowlist off (Exh-rxbp). Outside every htmx
      region, as the shared modal requires. Cancel is the initial focus: the
      safe answer is the one Enter gives. */}}
@@ -475,3 +479,11 @@ let agentStatePrivate = {{if .AgentStatePrivate}}true{{else}}false{{end}};
     </div>
   {{end}}
 </div>{{end}}
+
+{{define "permissionsHelp"}}{{template "helpTip" (helpTip "permissions-help" "ph-shield-check"
+  (msg "templates.edit.permissionsHelpTitle")
+  (msg "templates.edit.permissionsHelpIntro")
+  (msg "templates.edit.permissionsHelpSave")
+  (helpTipPoint "ph-globe" (msg "templates.edit.permissionsSitesTitle") (msg "templates.edit.permissionsSitesCopy"))
+  (helpTipPoint "ph-sliders" (msg "templates.edit.permissionsAskTitle") (msg "templates.edit.permissionsAskCopy"))
+  (helpTipPoint "ph-users-three" (msg "templates.edit.permissionsPeopleTitle") (msg "templates.edit.permissionsPeopleCopy")))}}{{end}}

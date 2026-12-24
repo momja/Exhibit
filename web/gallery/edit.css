@@ -39,6 +39,10 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 .settings-delete .editor-delete:hover{color:var(--color-danger-hover);border-color:var(--color-danger);background:var(--color-danger-tint)}
 .settings-section{background:var(--color-panel);border-radius:10px;padding:20px;box-shadow:var(--shadow-panel);min-width:0;scroll-margin-top:calc(var(--app-header-height,var(--header-height)) + var(--space-4))}
 .settings-section>h2{font-size:1.0625rem;font-weight:600;margin-bottom:var(--space-5);color:var(--color-ink-soft)}
+/* A help tip's button ends the heading row without making it taller. */
+.settings-section:has(>.help-tip-btn){position:relative}
+.settings-section:has(>.help-tip-btn)>h2{margin-right:36px}
+.settings-section>.help-tip-btn{position:absolute;top:8px;right:8px}
 .settings-section>h2:focus{outline:none}
 .settings-section>h2:focus-visible{outline:2px solid var(--color-accent);outline-offset:3px;border-radius:var(--radius-sm)}
 .settings-layout:not(.settings-nav-on) .settings-section{margin-bottom:var(--space-6)}
@@ -54,6 +58,7 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 }
 @media(max-width:859px){
   .settings-section{padding:16px}
+  .settings-section>.help-tip-btn{top:5px;right:4px}
 }
 @media(max-width:600px){
   .settings-delete .btn{width:100%}

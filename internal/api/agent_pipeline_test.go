@@ -45,6 +45,9 @@ type transcriptRecorder struct {
 	inner http.Handler
 
 	mu sync.Mutex
+	// responseGate lets a test keep a model request unanswered while it
+	// controls the session's shutdown ordering.
+	responseGate chan struct{}
 	// declared holds, per recorded turn, the tool names Pi advertised to the
 	// model. It is what the model was actually offered, which no server-side
 	// list can show.
@@ -85,8 +88,34 @@ func (rec *transcriptRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request)
 			rec.mu.Unlock()
 		}
 	}
+	rec.mu.Lock()
+	gate := rec.responseGate
+	rec.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	rec.inner.ServeHTTP(w, r)
+}
+
+// holdResponses blocks every later model request until the returned release
+// function is called.
+func (rec *transcriptRecorder) holdResponses() func() {
+	gate := make(chan struct{})
+	rec.mu.Lock()
+	rec.responseGate = gate
+	rec.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			rec.mu.Lock()
+			if rec.responseGate == gate {
+				rec.responseGate = nil
+			}
+			rec.mu.Unlock()
+			close(gate)
+		})
+	}
 }
 
 // declaredToolSets returns, per recorded request, the tool names Pi advertised

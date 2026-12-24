@@ -171,6 +171,10 @@
     "message": "Regenerate",
     "description": "Button on the edit page that asks the agent to make the glance again."
   },
+  "agentTheme.chooseOne": {
+    "message": "Choose a theme before using it.",
+    "description": "Error on the agent's theme card when no theme is selected before pressing Use theme."
+  },
   "edit.removeThisArtifactSCustomWidget": {
     "message": "Restore the default glance? This removes the custom HTML and discards any unsaved glance edits.",
     "description": "Browser confirmation before removing a tool's glance. 'Gallery' is the person's library."
@@ -778,6 +782,10 @@
   "modify.outcome.stopped": {
     "message": "Stopped",
     "description": "Modify mode, the outcome notice after the agent's turn. Heading: the person stopped the agent."
+  },
+  "modify.outcome.themeSaved": {
+    "message": "Theme saved",
+    "description": "Modify mode, the outcome notice after the agent’s turn. Heading: the person chose a library theme and no artifact code was saved."
   },
   "modify.outcome.thePreviewChangedSinceYouMarked": {
     "message": "The preview changed. Load the update and mark it again.",

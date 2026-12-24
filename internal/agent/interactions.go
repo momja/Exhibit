@@ -19,6 +19,7 @@ type Interaction struct {
 	Blocking          bool             `json:"blocking"`
 	DeliveryPending   bool             `json:"deliveryPending"`
 	Questions         *QuestionRequest `json:"questions,omitempty"`
+	Theme             *ThemeRequest    `json:"theme,omitempty"`
 	resolving         bool
 	claim             uint64
 	ProposalID        string            `json:"proposalId,omitempty"`
@@ -30,6 +31,7 @@ const (
 	InteractionQuestions    = "questions"
 	InteractionAPIConnector = "api-connector"
 	InteractionPermission   = "permission"
+	InteractionTheme        = "theme"
 	InteractionPending      = "pending"
 	InteractionCompleted    = "completed"
 	InteractionCancelled    = "cancelled"
@@ -65,6 +67,14 @@ type InteractionCompletion struct {
 	cancelled bool
 	committed bool
 	questions *QuestionRequest
+	theme     *ThemeRequest
+	// prepareCommit runs adapter-owned durable work before a committed
+	// decision is recorded. apply runs with Session.mu held and must only
+	// assign in-memory fields; release ends persistence admission.
+	prepareCommit func(ctx context.Context, s *Session, id string) (apply func(*Interaction), release func(), err error)
+	// afterDelivery records a delivered, effect-free outcome whose history
+	// must not depend on the HTTP connection or Pi's later settlement.
+	afterDelivery func(ctx context.Context, s *Session, interaction Interaction) error
 }
 
 // InteractionResolver must honor ctx and do only bounded local work. It may
@@ -89,6 +99,15 @@ func interactionSnapshot(interaction Interaction) Interaction {
 		questions.Expired = interaction.State == InteractionExpired
 		questions.Blocked = interaction.State == InteractionBlocked
 		interaction.Questions = questions
+	}
+	if interaction.Theme != nil {
+		theme := cloneThemeRequest(interaction.Theme)
+		theme.Pending = interaction.Pending()
+		// A committed look remains the outcome even if delivery later expires:
+		// the library preference was already saved.
+		theme.Cancelled = (interaction.State == InteractionCancelled || interaction.State == InteractionExpired) && theme.Look == ""
+		theme.Expired = interaction.State == InteractionExpired
+		interaction.Theme = theme
 	}
 	return interaction
 }
@@ -118,6 +137,7 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 	}
 	interaction.State, interaction.Revision, interaction.DeliveryPending = InteractionPending, 1, false
 	interaction.Questions = cloneQuestionRequest(interaction.Questions)
+	interaction.Theme = cloneThemeRequest(interaction.Theme)
 	s.interactions[interaction.ID] = interaction
 	s.lastActive = time.Now()
 	s.mu.Unlock()
@@ -146,6 +166,17 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	if revision == 0 || expectedKind == "" || resolve == nil {
 		return ErrInvalidInteractionAction
 	}
+	// Admitted decision work stays counted through persistence so teardown
+	// cannot release this conversation's identity and let a resume load an
+	// older choice snapshot before the commit is recorded.
+	s.mu.Lock()
+	if s.decisionsClosed {
+		s.mu.Unlock()
+		return ErrInteractionClosed
+	}
+	s.activeDecisions.Add(1)
+	s.mu.Unlock()
+	defer s.activeDecisions.Done()
 	// A shorter caller deadline still wins. Adapters must honor cancellation;
 	// no goroutine may outlive admission to commit a delayed decision.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -199,6 +230,14 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		return ErrInvalidInteractionAction
 	}
 	if completion.committed && !redeliver {
+		var apply func(*Interaction)
+		var releasePersist func()
+		if completion.prepareCommit != nil {
+			apply, releasePersist, err = completion.prepareCommit(ctx, s, id)
+			if err != nil {
+				return err
+			}
+		}
 		s.mu.Lock()
 		// A saved decision outlives its waiter. Even if the tool ended during
 		// the commit, record the fact without reopening delivery or saving
@@ -209,8 +248,16 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		interaction.DeliveryPending = err == nil
 		interaction.Revision++
 		revision = interaction.Revision
+		// Keep the committed theme choice on the live waiter so recovery
+		// reports what this interaction decided, not a later preference change.
+		if apply != nil {
+			apply(&interaction)
+		}
 		s.interactions[id] = interaction
 		s.mu.Unlock()
+		if releasePersist != nil {
+			releasePersist()
+		}
 		if err != nil {
 			s.interactionChanged(id)
 			return err
@@ -245,20 +292,45 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	})
 
 	if err == nil {
+		delivered := interaction
 		s.mu.Lock()
-		interaction, err = s.currentInteractionLocked(id, revision, expectedKind)
-		if err == nil {
-			interaction.State = completion.state
-			interaction.DeliveryPending = false
-			interaction.resolving = false
-			interaction.Revision++
+		updated, updateErr := s.currentInteractionLocked(id, revision, expectedKind)
+		if updateErr == nil {
+			updated.State = completion.state
+			updated.DeliveryPending = false
+			updated.resolving = false
+			updated.Revision++
 			if completion.questions != nil {
-				interaction.Questions = cloneQuestionRequest(completion.questions)
+				updated.Questions = cloneQuestionRequest(completion.questions)
 			}
-			s.interactions[id] = interaction
+			if completion.theme != nil {
+				theme := cloneThemeRequest(completion.theme)
+				if updated.Theme != nil {
+					theme.ID, theme.ToolCallID, theme.Token = updated.Theme.ID, updated.Theme.ToolCallID, updated.Theme.Token
+				}
+				updated.Theme = theme
+			}
+			s.interactions[id] = updated
 			s.lastActive = time.Now()
+			interaction = updated
 		}
 		s.mu.Unlock()
+		// The reply reached Pi, so a delivered outcome stays recorded even if
+		// Pi retired the waiter before the post-write revision check.
+		var persistErr error
+		if completion.afterDelivery != nil {
+			persistErr = completion.afterDelivery(ctx, s, delivered)
+		}
+		if persistErr != nil {
+			if updateErr == nil {
+				s.armTurnClock()
+				s.interactionChanged(id)
+			}
+			return persistErr
+		}
+		if updateErr != nil {
+			err = updateErr
+		}
 	}
 	if err != nil {
 		s.mu.Lock()
@@ -382,6 +454,9 @@ func (s *Session) interactionChanged(id string) {
 	}
 	if interaction.Kind == InteractionPermission && interaction.DecisionCommitted {
 		fields["decisionCommitted"] = true
+	}
+	if interaction.Kind == InteractionTheme && interaction.Theme != nil && interaction.Theme.Look != "" {
+		fields["committed"] = true
 	}
 	event, _ := json.Marshal(fields)
 	s.broadcast(event)

@@ -50,9 +50,9 @@ const TOOL_LABELS = {
   delete_state: args => args.key ? msg('modify.conversation.deletingKey', { key: args.key }) : msg('modify.conversation.erasingSavedData')
 };
 
-// The one tool whose progress the transcript must not draw: ask_user opens the
-// question card, which is its own surface.
-const SILENT_TOOLS = new Set(['ask_user']);
+// Tools whose progress the transcript must not draw: ask_user and choose_theme
+// open cards, which are their own surfaces.
+const SILENT_TOOLS = new Set(['ask_user', 'choose_theme']);
 
 export function toolStatusLabel(toolName, args = {}) {
   if (SILENT_TOOLS.has(toolName)) return null;

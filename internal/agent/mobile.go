@@ -86,6 +86,10 @@ func clip(text string, n int) string {
 }
 
 func (o *mobileObserver) add(row TranscriptMessage) {
+	if row.Theme != nil {
+		// The iPhone app has no theme-choice card; omit that transcript row.
+		return
+	}
 	if row.Questions != nil {
 		for _, q := range row.Questions.Questions {
 			o.add(TranscriptMessage{Role: "assistant", Text: q.Question})
@@ -150,7 +154,7 @@ func (o *mobileObserver) observe(line []byte) {
 			return
 		}
 		o.chat.Partial = ""
-		for _, row := range project([]piMessage{{Role: msg.Role, Content: msg.Content}}) {
+		for _, row := range project([]piMessage{{Role: msg.Role, Content: msg.Content}}, nil) {
 			if row.Questions == nil {
 				o.add(row)
 			}

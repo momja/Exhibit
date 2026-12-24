@@ -10,13 +10,15 @@ import (
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/connectors"
 	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 type agentInteractionData struct {
 	agent.Interaction
-	SessionID string
-	Proposal  *connectors.APIProposal
-	Card      *permissionCard
+	SessionID    string
+	Proposal     *connectors.APIProposal
+	Card         *permissionCard
+	CurrentTheme string
 }
 
 // Both routes use the owner-scoped session lookup. In particular, the
@@ -53,6 +55,14 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.Proposal = proposal
+	}
+	if interaction.Kind == agent.InteractionTheme {
+		look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(s.OwnerID))
+		if err != nil {
+			fragmentServerError(w, r, "get library look", err)
+			return
+		}
+		data.CurrentTheme = store.ResolveLook("", look)
 	}
 	fragment, err := renderPage(requestLocale(r), "agentInteraction", data)
 	if err != nil {
@@ -119,6 +129,8 @@ func (ro *Router) agentInteractionAction(w http.ResponseWriter, r *http.Request)
 		ro.agentAPIConnectorAction(w, r, s, interaction)
 	case agent.InteractionPermission:
 		ro.agentPermissionAction(w, r, s, interaction)
+	case agent.InteractionTheme:
+		ro.agentThemeAction(w, r, s, interaction)
 	default:
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentquestions.unsupportedInteractionAction"))
 	}

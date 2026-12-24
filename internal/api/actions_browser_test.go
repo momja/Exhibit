@@ -76,7 +76,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("actions-%d.png", width)), shot, 0644))
 		}
 	}
-	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel button")), chromedp.KeyEvent(kb.Enter),
+	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel [data-action='action-settings#save']")), chromedp.KeyEvent(kb.Enter),
 		// Focus lands on the apply button beside the confirmation, so
 		// both are on screen together (the heading is a panel away).
 		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && !document.querySelector('#actions-panel').hidden &&

@@ -99,6 +99,10 @@ other unbounded remote work in a callback.
 
 The gate is released before pipe writes. A private per-waiter claim prevents
 competing submissions during delivery; they receive `ErrInteractionBusy`.
+After a successful pipe write, an effect-free outcome that must survive before
+Pi settles (such as a theme cancellation) records its History entry on its own
+bounded ten-second persistence lifetime, independent of a disconnected HTTP
+request; it never changes the domain decision or revives a retired waiter.
 `Session.mu` never spans callback, filesystem or pipe work. Snapshots and event
 fanout continue during local decisions and writes. Cancellation/revision checks
 before and after delivery prevent late writes from overwriting a retired waiter.

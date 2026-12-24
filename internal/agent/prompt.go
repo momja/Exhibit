@@ -74,6 +74,7 @@ var rolePrompt = renderPrompt("role", nil)
 var dataContract = renderPrompt("data_contract", nil)
 
 var questionGuidance = renderPrompt("question_guidance", nil)
+var themeGuidance = renderPrompt("theme_guidance", nil)
 
 // modePrompt is the paragraph naming what this particular session is for.
 //
@@ -158,8 +159,10 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 		guidance = "\n\n" + questionGuidance
 		if opts.MobileDeviceID != "" {
 			guidance += "\n\n" + renderPrompt("mobile", nil)
-		} else if opts.ArtifactID != "" {
-			guidance += "\n\n" + renderPrompt("permissions", nil)
+		} else {
+			if opts.ArtifactID != "" {
+				guidance += "\n\n" + themeGuidance + "\n\n" + renderPrompt("permissions", nil)
+			}
 		}
 	}
 	return role + networkGuidance(opts) + inferenceGuidance(aiKinds, opts) + modePrompt(opts) + guidance + "\n\n" + dataContract
