@@ -102,35 +102,18 @@ func (ro *Router) writePromptSubmissionOutcome(w http.ResponseWriter, r *http.Re
 }
 
 func existingSubmissionReceipt(s *agent.Session, id string) bool {
-	if s == nil || id == "" {
-		return false
-	}
-	_, ticket := s.TicketState(id)
-	if ticket.Status != agent.SubmissionUnknown {
-		return true
-	}
-	return ticket.Sequence > 0
+	return s != nil && id != "" && s.HasSubmissionReceipt(id)
 }
 
 func modifyUploadSendsFiles(upload *modifyUpload) bool {
 	return upload != nil && (len(upload.Files) > 0 || len(upload.References) > 0)
 }
 
-type modifyConversationSession interface {
-	Modify() bool
-}
-
 // sessionIsModifyConversation reports whether this live session is a browser
-// Modify conversation on an artifact. The runtime's explicit predicate is used
-// when present; the artifact/device fallback covers sessions created before it.
+// Modify conversation on an artifact, from the original grant scope only. A
+// create session bound later, a one-shot job or a device session never gains it.
 func sessionIsModifyConversation(s *agent.Session) bool {
-	if s == nil || s.ArtifactID() == "" || s.OnAnyDevice() {
-		return false
-	}
-	if modify, ok := any(s).(modifyConversationSession); ok {
-		return modify.Modify()
-	}
-	return true
+	return s != nil && s.Modify()
 }
 
 func (ro *Router) writeModifyResolutionError(w http.ResponseWriter, r *http.Request, s *agent.Session, submissionID string, fingerprint [32]byte, err error) {

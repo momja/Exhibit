@@ -30,7 +30,10 @@ import (
 // ordered bytes and staged IDs. Reading and removal are available even while
 // new sends are switched off.
 
-const modifyAttachmentStagingTTL = 15 * time.Minute
+const (
+	modifyAttachmentStagingTTL  = 15 * time.Minute
+	modifyAttachmentCleanupTime = 30 * time.Second
+)
 
 var (
 	errModifyAttachmentMissing = errors.New("modify attachment bytes are missing")
@@ -337,18 +340,28 @@ func (ro *Router) resolveModifyUploadReferences(ctx context.Context, loc message
 	if len(stagedIDs) > 0 {
 		// The pre-write queue rows are no longer needed: staging references
 		// these blobs now. The drain rechecks references and keeps the bytes.
-		if err := ro.reclaimBlobs(context.WithoutCancel(ctx), blobIDs); err != nil {
-			slog.WarnContext(ctx, "finish modify attachment staging queue", slog.String("err", err.Error()))
+		cleanupCtx, cancel := modifyCleanupContext(ctx)
+		err := ro.reclaimBlobs(cleanupCtx, blobIDs)
+		if err != nil {
+			slog.WarnContext(cleanupCtx, "finish modify attachment staging queue", slog.String("err", err.Error()))
 		}
+		cancel()
 	}
 	return &modifyReferenceResolution{Files: files, StagedIDs: stagedIDs, Release: release}, nil
+}
+
+// modifyCleanupContext detaches cleanup from a cancelled request while keeping
+// a bound on how long a failed or refused staging release can hold a caller.
+func modifyCleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), modifyAttachmentCleanupTime)
 }
 
 func (ro *Router) cleanupModifyBlobs(ctx context.Context, ids []string) {
 	if len(ids) == 0 {
 		return
 	}
-	cleanupCtx := context.WithoutCancel(ctx)
+	cleanupCtx, cancel := modifyCleanupContext(ctx)
+	defer cancel()
 	if _, err := ro.cfg.Store.QueueUnreferencedBlobs(cleanupCtx, ids); err != nil {
 		slog.WarnContext(cleanupCtx, "queue modify attachment cleanup", slog.String("err", err.Error()))
 		return
@@ -440,7 +453,8 @@ func (ro *Router) loadModifyAttachment(ctx context.Context, att *store.Attachmen
 // ReleaseModifyStagedUploads discards named unaccepted staged uploads after a
 // definite refusal or cancellation and drains the released blobs.
 func (ro *Router) ReleaseModifyStagedUploads(ctx context.Context, ownerID int64, artifactID, sessionID string, ids []string) (int, error) {
-	cleanupCtx := context.WithoutCancel(ctx)
+	cleanupCtx, cancel := modifyCleanupContext(ctx)
+	defer cancel()
 	queued, err := ro.cfg.Store.ReleaseStagedAttachments(cleanupCtx, ownerID, artifactID, sessionID, ids)
 	if err != nil {
 		return 0, err
@@ -468,7 +482,9 @@ func (ro *Router) ExpireModifyAttachmentStagingAtStartup(ctx context.Context, no
 	if len(queued) == 0 {
 		return 0, nil
 	}
-	if err := ro.reclaimBlobs(context.WithoutCancel(ctx), queued); err != nil {
+	cleanupCtx, cancel := modifyCleanupContext(ctx)
+	defer cancel()
+	if err := ro.reclaimBlobs(cleanupCtx, queued); err != nil {
 		return len(queued), err
 	}
 	return len(queued), nil
@@ -625,7 +641,10 @@ func (ro *Router) deleteModifyAttachmentScoped(ctx context.Context, ownerID int6
 		}
 	}
 	if len(queued) > 0 {
-		if err := ro.reclaimBlobs(context.WithoutCancel(ctx), queued); err != nil {
+		cleanupCtx, cancel := modifyCleanupContext(ctx)
+		err := ro.reclaimBlobs(cleanupCtx, queued)
+		cancel()
+		if err != nil {
 			return result, err
 		}
 	}

@@ -1030,6 +1030,23 @@ type rpcResponse struct {
 // create-mode session has yet to save anything.
 func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
 
+// Modify reports whether this is a browser Modify conversation on an existing
+// artifact, as opposed to a create session, one-shot job or native app session.
+func (s *Session) Modify() bool { return s.grant.Scope().Modify }
+
+// HasSubmissionReceipt reports whether this process holds a receipt for id,
+// including an unknown receipt from an ambiguous dispatch whose sequence is
+// still zero.
+func (s *Session) HasSubmissionReceipt(id string) bool {
+	if s == nil || id == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.submissions[id]
+	return ok
+}
+
 // ErrSessionEnded refuses a change to a conversation whose process has ended:
 // what continues it is a new session, which reads the kept record afresh.
 var ErrSessionEnded = errors.New("this conversation has ended")

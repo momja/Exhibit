@@ -8,16 +8,85 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type countingModifyStageStore struct {
+	Store
+	stages atomic.Int64
+}
+
+func (s *countingModifyStageStore) StageAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, uploads []store.NewAttachment, expiresAt time.Time) error {
+	s.stages.Add(1)
+	return s.Store.StageAttachments(ctx, ownerID, artifactID, sessionID, uploads, expiresAt)
+}
+
+type cancelingModifyStageStore struct {
+	Store
+	cancel          context.CancelFunc
+	releaseBounded  atomic.Bool
+	releaseDetached atomic.Bool
+}
+
+func (s *cancelingModifyStageStore) StageAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, uploads []store.NewAttachment, expiresAt time.Time) error {
+	if err := s.Store.StageAttachments(ctx, ownerID, artifactID, sessionID, uploads, expiresAt); err != nil {
+		return err
+	}
+	s.cancel()
+	return nil
+}
+
+func (s *cancelingModifyStageStore) ReleaseStagedAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, ids []string) ([]string, error) {
+	_, hasDeadline := ctx.Deadline()
+	s.releaseBounded.Store(hasDeadline)
+	s.releaseDetached.Store(ctx.Err() == nil && ctx.Done() != nil)
+	return s.Store.ReleaseStagedAttachments(ctx, ownerID, artifactID, sessionID, ids)
+}
+
+func scriptedModifyPromptSession(t *testing.T, r *Router, artifactID, device string) (*agent.Session, *agentscope.Grant) {
+	t.Helper()
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	script := `#!/bin/sh
+printf '%s\n' "$EXHIBIT_TOKEN" > '` + tokenFile + `'
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+  if [ -n "$id" ]; then printf '{"type":"response","id":"%s","success":true}\n' "$id"; fi
+done
+`
+	path := filepath.Join(t.TempDir(), "pi")
+	require.NoError(t, os.WriteFile(path, []byte(script), 0o700))
+	creds := agentscope.NewRegistry()
+	mgr, err := agent.New(agent.Config{PiBin: path, WorkRoot: t.TempDir(), Credentials: creds}, r.cfg.Store)
+	require.NoError(t, err)
+	session, err := mgr.Create(context.Background(), agent.CreateOpts{
+		OwnerID: defaultOwnerID, ArtifactID: artifactID, MobileDeviceID: device,
+		Provider: "anthropic", APIKey: "test",
+	})
+	require.NoError(t, err)
+	r.cfg.Agent, r.cfg.AgentCredentials = mgr, creds
+	t.Cleanup(func() { mgr.Close(defaultOwnerID, session.ID) })
+	var token string
+	require.Eventually(t, func() bool {
+		raw, err := os.ReadFile(tokenFile)
+		token = strings.TrimSpace(string(raw))
+		return err == nil && token != ""
+	}, 5*time.Second, 10*time.Millisecond, "scripted session did not report its credential")
+	grant := creds.Resolve(token)
+	require.NotNil(t, grant)
+	return session, grant
+}
 
 func modifyPromptMultipart(t *testing.T, r *Router, sessionID, streamID, submissionID string, request any, files []modifyTestFile) *httptest.ResponseRecorder {
 	t.Helper()
@@ -375,6 +444,176 @@ func TestModifyPromptMultipartRealPiAttachmentsLifecycle(t *testing.T) {
 	closeAndWait(t, r, sessionID)
 }
 
+func TestModifyPromptScopeAndArtifactGuards(t *testing.T) {
+	pngData := modifyTestPNG(t, 2, 2)
+	files := []modifyTestFile{{name: "shot.png", contentType: "image/png", data: pngData}}
+	request := map[string]any{
+		"message": "use this file", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}
+
+	t.Run("create session bound later stays non-Modify", func(t *testing.T) {
+		r := newTestRouter(t)
+		artifactID := createArtifact(t, r, map[string]any{"title": "Bound", "body": counterBody})
+		session, grant := scriptedModifyPromptSession(t, r, "", "")
+		grant.BindArtifact(artifactID)
+		require.Equal(t, artifactID, session.ArtifactID())
+		assert.False(t, session.Modify())
+		assert.False(t, sessionIsModifyConversation(session))
+		before := storageUsed(t, r)
+		response := modifyPromptMultipart(t, r, session.ID, session.StreamID, "sub-bound-later", request, files)
+		require.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
+		assert.Contains(t, response.Body.String(), "modify_required")
+		rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+		assert.Equal(t, before, storageUsed(t, r))
+	})
+
+	t.Run("device session is not Modify", func(t *testing.T) {
+		r := newTestRouter(t)
+		artifactID := createArtifact(t, r, map[string]any{"title": "Device", "body": counterBody})
+		session, _ := scriptedModifyPromptSession(t, r, artifactID, "phone")
+		assert.False(t, session.Modify())
+		assert.False(t, sessionIsModifyConversation(session))
+		before := storageUsed(t, r)
+		response := modifyPromptMultipart(t, r, session.ID, session.StreamID, "sub-device-guard", request, files)
+		require.Equal(t, http.StatusConflict, response.Code, response.Body.String())
+		rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+		assert.Equal(t, before, storageUsed(t, r))
+	})
+
+	t.Run("missing existing artifact is refused", func(t *testing.T) {
+		r := newTestRouter(t)
+		session, _ := scriptedModifyPromptSession(t, r, "missing-artifact", "")
+		require.True(t, session.Modify())
+		assert.True(t, sessionIsModifyConversation(session))
+		before := storageUsed(t, r)
+		response := modifyPromptMultipart(t, r, session.ID, session.StreamID, "sub-missing-artifact", request, files)
+		require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+		assert.Contains(t, response.Body.String(), "artifact_required")
+		rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, "missing-artifact", session.ID)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+		assert.Equal(t, before, storageUsed(t, r))
+	})
+}
+
+func TestModifyPromptUnknownReceiptReplayDoesNotRestage(t *testing.T) {
+	r := newTestRouter(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	artifactID := createArtifact(t, r, map[string]any{"title": "Unknown", "body": counterBody})
+	counter := &countingModifyStageStore{Store: r.cfg.Store}
+	r.cfg.Store = counter
+	writes := filepath.Join(t.TempDir(), "prompts")
+	gate := filepath.Join(t.TempDir(), "gate")
+	script := `#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"prompt"'*)
+      printf '%s\n' "$line" >> '` + writes + `'
+      while [ ! -f '` + gate + `' ]; do sleep 0.02; done
+      ;;
+    *)
+      id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+      if [ -n "$id" ]; then printf '{"type":"response","id":"%s","success":true}\n' "$id"; fi
+      ;;
+  esac
+done
+`
+	session, _ := scriptedSubmissionSession(t, r, artifactID, script)
+	const id = "sub-unknown-zero-seq"
+	files := []modifyTestFile{{name: "shot.png", contentType: "image/png", data: modifyTestPNG(t, 2, 2)}}
+	request := map[string]any{
+		"message": "uncertain dispatch", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}
+	body, contentType := modifyTestMultipart(t, request, files, true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/agent/sessions/"+session.ID+"/prompt?idle_only=1&stream_id="+session.StreamID, bytes.NewReader(body))
+	req = req.WithContext(ctx)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Authorization", authHeader())
+	req.Header.Set(agentSubmissionIDHeader, id)
+	response := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		r.ServeHTTP(response, req)
+		close(done)
+	}()
+	require.Eventually(t, func() bool { return len(readPromptLines(t, writes)) == 1 },
+		5*time.Second, 10*time.Millisecond, "first attempt reached Pi")
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled prompt did not return")
+	}
+	require.Equal(t, http.StatusServiceUnavailable, response.Code, response.Body.String())
+	assert.Equal(t, agent.SubmissionUnknown, response.Header().Get(agentSubmissionStatusHeader))
+	assert.Empty(t, response.Header().Get(agentSubmissionReplayedHeader))
+	_, _, ticket := modifyPromptTicketState(t, r, session.ID, session.StreamID, id)
+	assert.Equal(t, agent.SubmissionUnknown, ticket.Status)
+	assert.Zero(t, ticket.Sequence, "fixture must exercise an unknown receipt with zero sequence")
+	assert.Equal(t, int64(1), counter.stages.Load())
+	rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	used := storageUsed(t, r)
+
+	replay := modifyPromptMultipart(t, r, session.ID, session.StreamID, id, request, files)
+	require.Equal(t, http.StatusServiceUnavailable, replay.Code, replay.Body.String())
+	assert.Equal(t, agent.SubmissionUnknown, replay.Header().Get(agentSubmissionStatusHeader))
+	assert.Equal(t, "true", replay.Header().Get(agentSubmissionReplayedHeader))
+	assert.Equal(t, int64(1), counter.stages.Load(), "replay staged no extra attachment rows or bytes")
+	assert.Equal(t, used, storageUsed(t, r))
+	rows, err = r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
+	require.NoError(t, err)
+	assert.Len(t, rows, 1)
+	assert.Len(t, readPromptLines(t, writes), 1, "replay dispatched nothing")
+	closeAndWait(t, r, session.ID)
+}
+
+func TestModifyPromptRefusalReleasesAfterCanceledRequest(t *testing.T) {
+	r := newTestRouter(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	artifactID := createArtifact(t, r, map[string]any{"title": "Cancel", "body": counterBody})
+	session, _ := scriptedModifyPromptSession(t, r, artifactID, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &cancelingModifyStageStore{Store: r.cfg.Store, cancel: cancel}
+	r.cfg.Store = store
+	files := []modifyTestFile{{name: "shot.png", contentType: "image/png", data: modifyTestPNG(t, 2, 2)}}
+	body, contentType := modifyTestMultipart(t, map[string]any{
+		"message": "cancel before dispatch", "attachment_revision": 0,
+		"attachments": []any{map[string]any{"file": 0}},
+	}, files, true)
+	before := storageUsed(t, r)
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/agent/sessions/"+session.ID+"/prompt?idle_only=1&stream_id="+session.StreamID, bytes.NewReader(body))
+	req = req.WithContext(ctx)
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("Authorization", authHeader())
+	req.Header.Set(agentSubmissionIDHeader, "sub-cancel-release")
+	response := httptest.NewRecorder()
+	r.ServeHTTP(response, req)
+	require.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+	assert.Equal(t, agent.SubmissionRefused, response.Header().Get(agentSubmissionStatusHeader))
+	assert.True(t, store.releaseBounded.Load(), "refusal cleanup uses a bounded detached context")
+	assert.True(t, store.releaseDetached.Load(), "refusal cleanup survives the cancelled request")
+	rows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, session.ID)
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	assert.Equal(t, before, storageUsed(t, r))
+	pending, err := r.cfg.Store.PendingBlobDeletions(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, pending)
+}
+
 func TestModifyPromptRemoveAvailabilityAndUnsavedProtection(t *testing.T) {
 	h := newPiHarness(t)
 	r := h.router
@@ -522,6 +761,9 @@ func TestModifyPromptRefusalCleanupGuardAndDisabledMode(t *testing.T) {
 		assert.Contains(t, blocked.Body.String(), "attachments_disabled")
 		assert.Equal(t, before, storageUsed(t, r))
 		assert.Empty(t, modifyPromptProviderRequests(h))
+		blockedRows, err := r.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, artifactID, sessionID)
+		require.NoError(t, err)
+		assert.Empty(t, blockedRows)
 
 		// Ordinary JSON without files remains exactly as before.
 		events, unsubscribe, _ := live.Subscribe()

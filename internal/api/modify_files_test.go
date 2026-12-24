@@ -54,6 +54,16 @@ func (b failingModifyBlob) Put(context.Context, string, io.Reader) error {
 	return errors.New("blob write failed")
 }
 
+type cancelOnModifyStageStore struct {
+	Store
+	cancel context.CancelFunc
+}
+
+func (s *cancelOnModifyStageStore) StageAttachments(ctx context.Context, _ int64, _, _ string, _ []store.NewAttachment, _ time.Time) error {
+	s.cancel()
+	return ctx.Err()
+}
+
 func TestResolveModifyUploadReferencesStagesOrdersReusesAndReserves(t *testing.T) {
 	ro, blobDir := newTestRouterWithBlobDir(t)
 	ctx := context.Background()
@@ -174,8 +184,11 @@ func TestResolveModifyUploadReferencesStagesOrdersReusesAndReserves(t *testing.T
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "combined")
 
-	// Releasing refused staged uploads removes only the named rows and drains bytes.
-	queued, err := ro.ReleaseModifyStagedUploads(ctx, defaultOwnerID, artifactID, "sess-2", []string{largeID1, largeID2})
+	// Releasing refused staged uploads survives a cancelled caller context and
+	// removes only the named rows, draining their bytes.
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	queued, err := ro.ReleaseModifyStagedUploads(canceledCtx, defaultOwnerID, artifactID, "sess-2", []string{largeID1, largeID2})
 	require.NoError(t, err)
 	assert.Equal(t, 2, queued)
 	for _, id := range []string{largeID1, largeID2} {
@@ -229,6 +242,24 @@ func TestResolveModifyUploadReferencesQuotaAndFailedStagingCleanup(t *testing.T)
 	ro.cfg.Blob = realBlob
 	require.Error(t, err)
 	assert.Equal(t, beforeBlobs, modifyTestBlobNames(t, blobDir), "failed blob write leaves no bytes")
+	rows, err = realStore.ListAttachments(ctx, defaultOwnerID, artifactID, "s1")
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	pending, err = realStore.PendingBlobDeletions(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, pending)
+
+	// When the request context is cancelled during staging, the refused write
+	// cleans its bytes up through the bounded detached path.
+	cancelCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ro.cfg.Store = &cancelOnModifyStageStore{Store: realStore, cancel: cancel}
+	_, err = ro.resolveModifyUploadReferences(cancelCtx, messages.EnglishUS, defaultOwnerID, artifactID, "s1",
+		upload("cancelled stage", "cancelled.txt", []byte("cancel")))
+	ro.cfg.Store = realStore
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, beforeUsage, storageUsed(t, ro))
+	assert.Equal(t, beforeBlobs, modifyTestBlobNames(t, blobDir), "cancelled staging reclaims its blobs")
 	rows, err = realStore.ListAttachments(ctx, defaultOwnerID, artifactID, "s1")
 	require.NoError(t, err)
 	assert.Empty(t, rows)
