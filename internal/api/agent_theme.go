@@ -38,7 +38,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 			func(context.Context, agent.Interaction) (agent.InteractionCompletion, error) {
 				// The session commits the library look and history record in one
 				// store transaction before marking the decision committed.
-				return agent.ThemeCompletion(req.Look)
+				return agent.ThemeCompletion(req.Look, ro.saveThemeChoice)
 			})
 		if writeInteractionResult(w, r, err) {
 			return
@@ -73,7 +73,7 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 				if current.Theme == nil {
 					return agent.InteractionCompletion{}, agent.ErrInvalidInteractionAction
 				}
-				return agent.ThemeCompletion(current.Theme.Look)
+				return agent.ThemeCompletion(current.Theme.Look, ro.saveThemeChoice)
 			})
 		if !writeInteractionResult(w, r, err) {
 			serverError(w, r, "redeliver theme", err)

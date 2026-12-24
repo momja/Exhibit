@@ -326,7 +326,7 @@ export default function (pi: ExtensionAPI) {
 	if (browserModify) {
 		registerPermissions(pi, api, requireBoundArtifact);
 	}
-	if (!oneShot && !mobile) registerTheme(pi);
+	if (browserModify && !mobile) registerTheme(pi);
 	if (!themeUpdate) registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC

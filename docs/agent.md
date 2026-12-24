@@ -681,7 +681,8 @@ it has no person-facing chat surface.
 ## Theme choices in the chat
 
 The agent calls `choose_theme()` when the person asks to change or see their
-theme. The tool is `model-only` and absent in background and iPhone sessions.
+theme. The tool is `model-only` and available only in a bound browser Modify
+session; it is absent in background, unbound create and iPhone sessions.
 The card renders the canonical Settings themes with the same `themeSwatch`
 partial, so its previews follow `themeChoices` and the portable UI styles.
 Choosing a theme saves it as the owner's library look; cancellation leaves the

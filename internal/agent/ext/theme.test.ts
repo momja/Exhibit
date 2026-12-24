@@ -49,6 +49,7 @@ test("cancel, abort and malformed replies leave the theme unchanged", async () =
 		assert.equal(result.details.theme, "");
 		assert.equal(result.details.cancelled, true);
 		assert.equal(result.details.expired, expired);
-		assert.match(result.content[0].text, /theme is unchanged/);
+		if (expired) assert.match(result.content[0].text, /interrupted before its result was confirmed/);
+		else assert.match(result.content[0].text, /theme is unchanged/);
 	}
 });

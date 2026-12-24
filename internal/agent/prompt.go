@@ -160,9 +160,8 @@ func buildSystemPrompt(override string, aiKinds []string, opts CreateOpts) strin
 		if opts.MobileDeviceID != "" {
 			guidance += "\n\n" + renderPrompt("mobile", nil)
 		} else {
-			guidance += "\n\n" + themeGuidance
 			if opts.ArtifactID != "" {
-				guidance += "\n\n" + renderPrompt("permissions", nil)
+				guidance += "\n\n" + themeGuidance + "\n\n" + renderPrompt("permissions", nil)
 			}
 		}
 	}

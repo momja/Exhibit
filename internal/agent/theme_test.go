@@ -25,6 +25,13 @@ func newThemeSession(t *testing.T) (*Session, *questionStdin) {
 	return s, input
 }
 
+func testThemeCompletion(capture *capturedTranscriptStore, look string) (InteractionCompletion, error) {
+	if capture == nil {
+		return ThemeCompletion(look, nil)
+	}
+	return ThemeCompletion(look, capture.SetLibraryLookAndThemeChoices)
+}
+
 func TestThemeInteractionWaitsForTheSettingsChoice(t *testing.T) {
 	s, input := newThemeSession(t)
 	interaction, ok := s.Interaction("theme-1")
@@ -41,7 +48,7 @@ func TestThemeInteractionWaitsForTheSettingsChoice(t *testing.T) {
 
 	require.NoError(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookStudio)
+			return testThemeCompletion(nil, store.LookStudio)
 		}))
 	interaction, _ = s.Interaction("theme-1")
 	assert.Equal(t, InteractionCompleted, interaction.State)
@@ -51,19 +58,19 @@ func TestThemeInteractionWaitsForTheSettingsChoice(t *testing.T) {
 	assert.Contains(t, input.String(), `\"status\":\"selected\",\"theme\":\"studio\"`)
 	assert.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 2, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookStudio)
+			return testThemeCompletion(nil, store.LookStudio)
 		}), ErrInteractionClosed)
 }
 
 func TestThemeCompletionRejectsUnknownThemesAndKeepsTheCardEditableOnCancel(t *testing.T) {
 	s, input := newThemeSession(t)
 	for _, look := range []string{"", "invented", "<script>"} {
-		_, err := ThemeCompletion(look)
+		_, err := testThemeCompletion(nil, look)
 		assert.ErrorIs(t, err, ErrInvalidInteractionAction, look)
 	}
 	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 0, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookIris)
+			return testThemeCompletion(nil, store.LookIris)
 		}), ErrInvalidInteractionAction)
 	input.fail = true
 	err := s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
@@ -92,7 +99,7 @@ func TestThemeDecisionRecoversAfterDeliveryFailure(t *testing.T) {
 	input.fail = true
 	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookGrove)
+			return testThemeCompletion(nil, store.LookGrove)
 		}), ErrInteractionDeliveryPending)
 	interaction, _ := s.Interaction("theme-1")
 	assert.True(t, interaction.Pending())
@@ -103,12 +110,12 @@ func TestThemeDecisionRecoversAfterDeliveryFailure(t *testing.T) {
 	input.fail = false
 	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 2, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookIris)
+			return testThemeCompletion(nil, store.LookIris)
 		}), ErrInteractionDeliveryPending, "a fresh theme cannot repeat the durable choice")
 	require.NoError(t, s.RedeliverInteraction(context.Background(), "theme-1", 2, InteractionTheme,
 		func(_ context.Context, current Interaction) (InteractionCompletion, error) {
 			require.NotNil(t, current.Theme)
-			return ThemeCompletion(current.Theme.Look)
+			return testThemeCompletion(nil, current.Theme.Look)
 		}))
 	interaction, _ = s.Interaction("theme-1")
 	assert.Equal(t, InteractionCompleted, interaction.State)
@@ -123,7 +130,7 @@ func TestCommittedThemeExpiryKeepsTheSavedChoice(t *testing.T) {
 	input.fail = true
 	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookGrove)
+			return testThemeCompletion(nil, store.LookGrove)
 		}), ErrInteractionDeliveryPending)
 	s.expireInteractions("tool-theme")
 	interaction, _ := s.Interaction("theme-1")
@@ -218,7 +225,7 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	input.fail = true
 	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
 		func(context.Context, Interaction) (InteractionCompletion, error) {
-			return ThemeCompletion(store.LookGrove)
+			return testThemeCompletion(capture, store.LookGrove)
 		}), ErrInteractionDeliveryPending)
 	// The committed choice is durable before Pi settles or Stop can kill it,
 	// written in the same transaction as the library preference.
@@ -323,7 +330,7 @@ func TestCancelledThemeRequestDoesNotCommitAfterWaitingForPersistence(t *testing
 		result <- s.ResolveInteraction(ctx, "theme-1", 1, InteractionTheme,
 			func(context.Context, Interaction) (InteractionCompletion, error) {
 				close(decided)
-				return ThemeCompletion(store.LookGrove)
+				return testThemeCompletion(capture, store.LookGrove)
 			})
 	}()
 	<-decided
@@ -488,7 +495,7 @@ func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
 			func(context.Context, Interaction) (InteractionCompletion, error) {
 				close(entered)
 				<-release
-				return ThemeCompletion(store.LookGrove)
+				return testThemeCompletion(capture, store.LookGrove)
 			})
 	}()
 	<-entered

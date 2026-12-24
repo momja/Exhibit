@@ -151,7 +151,11 @@ func (s *Session) themeHistoryPosition(ctx context.Context, artifactID string) (
 // prepareThemeCommit is the theme adapter's durable half of a committed
 // choice: it saves the library preference and History record atomically and
 // returns the in-memory update for the shared resolver to apply under mu.
-func prepareThemeCommit(look string) func(context.Context, *Session, string) (func(*Interaction), func(), error) {
+// ThemeCommitWriter is the domain handler's atomic library-theme write. The
+// theme adapter computes the safe History entry and hands byte strings only.
+type ThemeCommitWriter func(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error
+
+func prepareThemeCommit(look string, write ThemeCommitWriter) func(context.Context, *Session, string) (func(*Interaction), func(), error) {
 	return func(ctx context.Context, s *Session, id string) (func(*Interaction), func(), error) {
 		releasePersist, err := s.acquirePersist(ctx)
 		if err != nil {
@@ -191,7 +195,10 @@ func prepareThemeCommit(look string) func(context.Context, *Session, string) (fu
 			if err := ctx.Err(); err != nil {
 				return fail(err)
 			}
-			if err := s.mgr.st.SetLibraryLookAndThemeChoices(ctx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices)); err != nil {
+			if write == nil {
+				return fail(errors.New("theme commit has no domain writer"))
+			}
+			if err := write(ctx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices)); err != nil {
 				return fail(err)
 			}
 		}
@@ -251,7 +258,7 @@ func validThemeLook(look string) bool {
 
 // ThemeCompletion is the only theme-to-model projection. Only a canonical
 // theme ID reaches Pi, never browser input, markup or the full settings payload.
-func ThemeCompletion(look string) (InteractionCompletion, error) {
+func ThemeCompletion(look string, write ThemeCommitWriter) (InteractionCompletion, error) {
 	if !validThemeLook(look) {
 		return InteractionCompletion{}, ErrInvalidInteractionAction
 	}
@@ -261,7 +268,7 @@ func ThemeCompletion(look string) (InteractionCompletion, error) {
 	}{"selected", look})
 	return InteractionCompletion{
 		kind: InteractionTheme, state: InteractionCompleted, value: string(value), committed: true,
-		theme: &ThemeRequest{Look: look}, prepareCommit: prepareThemeCommit(look),
+		theme: &ThemeRequest{Look: look}, prepareCommit: prepareThemeCommit(look, write),
 	}, nil
 }
 

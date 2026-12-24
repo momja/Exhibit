@@ -37,10 +37,14 @@ export function registerTheme(pi: ExtensionAPI) {
 					// A malformed reply is not a choice: leave the theme unchanged.
 				}
 			}
+			let text = "The person did not choose a theme. Their theme is unchanged; do not treat this as a choice.";
+			if (status === "selected") {
+				text = `The person chose the ${look} theme. It was applied to their library theme when chosen. Do not change it again unless they ask.`;
+			} else if (expired) {
+				text = "The theme choice was interrupted before its result was confirmed. It may already be saved; check the saved theme or ask the person instead of saying it is unchanged.";
+			}
 			return {
-				content: [{ type: "text", text: status === "selected"
-					? `The person chose the ${look} theme. It was applied to their library theme when chosen. Do not change it again unless they ask.`
-					: "The person did not choose a theme. Their theme is unchanged; do not treat this as a choice." }],
+				content: [{ type: "text", text }],
 				details: {
 					exhibit: "theme_chosen",
 					status,

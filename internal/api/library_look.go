@@ -44,13 +44,18 @@ func (ro *Router) libraryLookChangeAllowed(w http.ResponseWriter, r *http.Reques
 	return true
 }
 
-// saveLibraryLook is the one library-theme mutation path, shared by Settings
-// and the agent's theme card.
+// saveLibraryLook records the owner's Settings library default.
 func (ro *Router) saveLibraryLook(ctx context.Context, ownerID store.OwnerID, look string) error {
 	if !store.ValidLook(look) {
 		return store.ErrInvalidLook
 	}
 	return ro.cfg.Store.SetLibraryLook(ctx, ownerID, look)
+}
+
+// saveThemeChoice owns the agent theme card's library write: one transaction
+// records the owner's default and the conversation's History outcome.
+func (ro *Router) saveThemeChoice(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error {
+	return ro.cfg.Store.SetLibraryLookAndThemeChoices(ctx, ownerID, artifactID, sessionID, title, look, choices)
 }
 
 func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
