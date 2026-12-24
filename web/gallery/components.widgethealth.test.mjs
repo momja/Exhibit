@@ -97,6 +97,7 @@ test("reprocessing a gallery preserves deadlines and waits for offscreen widgets
   const visible = page.addCard();
   const offscreen = page.addCard();
   await page.swap([visible, offscreen]);
+  page.intersectionCallback(offscreen)([{ target: offscreen.frame, isIntersecting: false }]);
   page.reveal(visible);
   page.tick(3000);
   await page.document.dispatchEvent({ type: "htmx:after:process", target: page.results });

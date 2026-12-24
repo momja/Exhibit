@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/pressly/goose/v3"
@@ -14,14 +16,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// Migrating an empty database costs far more than most tests here do, so the
+// suite migrates once and each test opens a copy. storetest does the same for
+// other packages; this one cannot import it without a cycle.
+var emptyDatabase = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "test-schema-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "empty.db")
+	s, err := OpenSQLite(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
+
 func newTestStore(t *testing.T) *SQLiteStore {
 	t.Helper()
-	f, err := os.CreateTemp("", "test-*.db")
+	schema, err := emptyDatabase()
 	require.NoError(t, err)
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-
-	s, err := OpenSQLite(f.Name())
+	path := filepath.Join(t.TempDir(), "test.db")
+	require.NoError(t, os.WriteFile(path, schema, 0o600))
+	s, err := OpenSQLite(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { s.Close() })
 	return s

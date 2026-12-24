@@ -136,14 +136,16 @@ func TestLoginDescentBrowser(t *testing.T) {
 // and never starts the animation.
 func TestLoginDescentSkippedWhenLayersAreLate(t *testing.T) {
 	ro, _ := newLocalLoginRouter(t)
-	// The sky layer takes far longer than the deadline.
+	// Hold the sky until the page has made its fallback decision.
+	releaseSky := make(chan struct{})
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "-sky-") {
-			time.Sleep(4 * time.Second)
+			<-releaseSky
 		}
 		ro.ServeHTTP(w, r)
 	}))
 	defer app.Close()
+	defer close(releaseSky)
 	ro.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
@@ -161,8 +163,11 @@ func TestLoginDescentSkippedWhenLayersAreLate(t *testing.T) {
 	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`getComputedStyle(document.querySelector('.login-scene-composite')).opacity === '0' && !document.body.classList.contains('login-descent-skip')`))
 	require.NoError(t, err)
 	require.True(t, ok, "the visit starts on the plain sky while the layers are awaited")
-	time.Sleep(2500 * time.Millisecond)
-	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`getComputedStyle(document.querySelector('.login-scene-composite')).opacity === '1' && !document.body.classList.contains('login-descent-go') && document.querySelectorAll('.login-layers-stage img').length === 0 && document.getAnimations().filter(a => a.animationName.startsWith('login-descent')).length === 0`))
+	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`
+		document.body.classList.contains('login-descent-skip') &&
+		getComputedStyle(document.querySelector('.login-scene-composite')).opacity === '1'`,
+		chromedp.WithPollingTimeout(2500*time.Millisecond))))
+	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.body.classList.contains('login-descent-go') && document.querySelectorAll('.login-layers-stage img').length === 0 && document.getAnimations().filter(a => a.animationName.startsWith('login-descent')).length === 0`))
 	require.NoError(t, err)
 	require.True(t, ok)
 }

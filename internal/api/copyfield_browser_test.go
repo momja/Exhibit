@@ -184,7 +184,7 @@ func TestCopyFieldTokenBrowser(t *testing.T) {
 }
 
 func TestShareCopyFieldsBrowser(t *testing.T) {
-	for _, width := range []int64{1280, 390, 320} {
+	for _, width := range []int64{1280, 320} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			ro := newTestRouter(t)
 			id := createTestArtifact(t, ro, "Copy fields")

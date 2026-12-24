@@ -22,12 +22,27 @@ import (
 )
 
 func TestClerkLoginFitsAfterProviderCardGrows(t *testing.T) {
+	t.Run("default", func(t *testing.T) { testClerkLoginFit(t, false) })
+	t.Run("iOS toolbar", func(t *testing.T) { testClerkLoginFit(t, true) })
+}
+
+func testClerkLoginFit(t *testing.T, iosLayout bool) {
+	// Chromium can check the iOS layout and focus scrolling, but only Safari
+	// can show whether the painting actually appears behind its toolbar.
+	css, err := fs.ReadFile(assetsFS(), "gallery/login.css")
+	require.NoError(t, err)
+	iosCSS := strings.Replace(string(css), "(-webkit-touch-callout:none)", "(display:flex)", 1)
 	ro, _ := newLoginTestRouter(t, nil, nil, func(c *Config) {
 		c.Clerk = hostedLoginStub{}
 		c.ClerkPublishableKey = "pk_test_example"
 		c.ClerkFrontendAPI = "https://example.clerk.accounts.dev"
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if iosLayout && strings.HasSuffix(r.URL.Path, "/gallery/login.css") {
+			w.Header().Set("Content-Type", "text/css")
+			fmt.Fprint(w, iosCSS)
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/gallery/clerk-client.js") {
 			w.Header().Set("Content-Type", "text/javascript")
 			fmt.Fprint(w, `
@@ -56,20 +71,26 @@ func TestClerkLoginFitsAfterProviderCardGrows(t *testing.T) {
 	defer cancel()
 	ctx, timeout := context.WithTimeout(ctx, 25*time.Second)
 	defer timeout()
-	const fits = `(() => {
-		window.scrollTo(0, innerHeight);
+	fits := fmt.Sprintf(`(() => {
 		const header = document.querySelector('.app-header').getBoundingClientRect();
 		const intro = document.querySelector('.login-intro').getBoundingClientRect();
 		const card = document.querySelector('.login-clerk').getBoundingClientRect();
+		const painting = document.querySelector('.login-scene-composite').getBoundingClientRect();
+		const page = document.documentElement;
+		const iosPhone = %t && innerWidth <= 600;
+		const coversToolbar = painting.bottom >= innerHeight + 58 && getComputedStyle(page).overflowY === 'clip';
 		return intro.top >= header.bottom && card.bottom < innerHeight && window.scrollY === 0 &&
-			document.documentElement.scrollHeight === innerHeight;
-	})()`
+			document.body.offsetHeight === innerHeight && page.scrollHeight === painting.bottom &&
+			(iosPhone ? coversToolbar : page.scrollHeight === innerHeight);
+	})()`, iosLayout)
 	require.NoError(t, chromedp.Do(ctx,
 		chromedp.EmulateViewport(320, 568),
 		chromedp.Navigate(srv.URL+"/auth/login"),
 		chromedp.WaitVisible(chromedp.CSS("#test-provider")),
+		chromedp.Evaluate[chromedp.Void](`window.scrollTo(0, innerHeight)`),
 		chromedp.Poll[chromedp.Void](fits),
 		chromedp.Evaluate[chromedp.Void](`document.querySelector('#test-provider').style.height = '520px'`),
+		chromedp.Evaluate[chromedp.Void](`window.scrollTo(0, innerHeight)`),
 		chromedp.Poll[chromedp.Void](fits),
 		chromedp.EmulateViewport(1400, 960),
 		chromedp.Poll[chromedp.Void](fits+` && document.querySelector('.login-content').style.getPropertyValue('--login-fit') === '1'`),

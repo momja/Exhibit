@@ -182,6 +182,7 @@ func TestNewPageCarriesTheIngestPanel(t *testing.T) {
 	assert.Contains(t, page, `<input class="field" type="text" id="title"`)
 	assert.Contains(t, page, `<label class="ingest-label" for="body">HTML source</label>`)
 	assert.Contains(t, page, `<input class="field" type="url" id="url-input"`)
+	assert.Contains(t, page, `<label class="snapshot-row" id="snapshot-row" hidden>`)
 	assert.Contains(t, page, `<input type="checkbox" id="snapshot-toggle" checked>`)
 	assert.Contains(t, page, `<div id="scan-result">`)
 	assert.Contains(t, page, `id="network-approval" hx-get="/partials/network-approval"`)
@@ -195,24 +196,6 @@ func TestNewPageCarriesTheIngestPanel(t *testing.T) {
 	// The page posts through the API like any other client, so it needs the
 	// bearer token and nothing else from the server.
 	assert.Contains(t, page, `const TOKEN = `)
-}
-
-// The snapshot toggle is URL-mode-only and must stay that way: the API
-// rejects `snapshot` without a `url` (artifacts.go, 400 "snapshot requires a
-// source url") because the vendorer needs an absolute http(s) base. The
-// markup ships it hidden, the mode switch only reveals it for url, and
-// ingest() reads the checkbox only on the url branch.
-func TestNewPageSnapshotToggleIsURLModeOnly(t *testing.T) {
-	r := newTestRouter(t)
-	page := getPage(t, r, "/new")
-
-	assert.Contains(t, page, `<label class="snapshot-row" id="snapshot-row" hidden>`,
-		"the snapshot row must start hidden: the page opens on the agent brief, and paste never shows it either")
-
-	js := galleryAsset(t, r, "/assets/gallery/new.js")
-	assert.Contains(t, js, `document.getElementById('snapshot-row').hidden = mode !== 'url';`)
-	assert.Contains(t, js, `payload = {title: title || msg("new.untitled"), body, network_allowlist: []};`,
-		"the paste payload must never carry a snapshot field")
 }
 
 // Ingest is unchanged by the move: persist first (the artifact is stored

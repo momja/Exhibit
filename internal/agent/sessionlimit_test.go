@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,9 +22,7 @@ func newLimitedManager(t *testing.T) *Manager {
 	script := filepath.Join(t.TempDir(), "fakepi.sh")
 	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\nexec sleep 60\n"), 0o755))
 
-	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "test.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	db, _ := storetest.Open(t)
 
 	m, err := New(Config{
 		PiBin:       script,

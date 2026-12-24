@@ -129,14 +129,15 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 	shots := os.Getenv("BOIL_SCREENSHOT_DIR")
 
 	colours := map[string]string{}
-	for _, scheme := range []string{"light", "dark"} {
-		for _, motion := range []string{"no-preference", "reduce"} {
-			_, err := chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{
-				{Name: "prefers-color-scheme", Value: scheme}, {Name: "prefers-reduced-motion", Value: motion}}})
-			require.NoError(t, err)
-			require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 320), chromedp.Navigate(app.URL+"/")))
-			require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.readyState === 'complete'`)))
-			evaluate(`(() => {
+	// Neither setting affects the other, so each value runs once.
+	for _, setting := range []struct{ scheme, motion string }{{"light", "no-preference"}, {"dark", "reduce"}} {
+		scheme, motion := setting.scheme, setting.motion
+		_, err := chromedp.Call(ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{Features: []*emulation.MediaFeature{
+			{Name: "prefers-color-scheme", Value: scheme}, {Name: "prefers-reduced-motion", Value: motion}}})
+		require.NoError(t, err)
+		require.NoError(t, chromedp.Do(ctx, chromedp.EmulateViewport(390, 320), chromedp.Navigate(app.URL+"/")))
+		require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.readyState === 'complete'`)))
+		evaluate(`(() => {
 				const root = document.getElementById('modify-mode');
 				const notice = document.getElementById('modify-notice');
 				notice.hidden = false;
@@ -155,17 +156,17 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 				return '';
 			})()`)
 
-			// The conversation covers the notice, so the notice is seen in Use.
-			for _, place := range []struct{ name, surface, selector string }{
-				{"conversation", "conversation", ".modify-conversation-sub svg.boil"},
-				{"notice", "artifact", "#modify-notice svg.boil"},
-			} {
-				t.Logf("%s, reduced motion %s, %s", scheme, motion, place.name)
-				evaluate(`window.boil.root.dataset.surface = '` + place.surface + `';
+		// The conversation covers the notice, so the notice is seen in Use.
+		for _, place := range []struct{ name, surface, selector string }{
+			{"conversation", "conversation", ".modify-conversation-sub svg.boil"},
+			{"notice", "artifact", "#modify-notice svg.boil"},
+		} {
+			t.Logf("%s, reduced motion %s, %s", scheme, motion, place.name)
+			evaluate(`window.boil.root.dataset.surface = '` + place.surface + `';
 					window.boil.svg = document.querySelector('` + place.selector + `'); ''`)
-				// Not working, the place shows the ordinary glyph and no drawing.
-				// asking shows the conversation's status; idle shows the notice.
-				assert.Equal(t, "ok", evaluate(`(() => {
+			// Not working, the place shows the ordinary glyph and no drawing.
+			// asking shows the conversation's status; idle shows the notice.
+			assert.Equal(t, "ok", evaluate(`(() => {
 					const { root, svg } = window.boil;
 					const rest = svg.parentElement.querySelector('.boil-rest');
 					if (!rest || !rest.classList.contains('ph-paint-brush-household')) return 'no resting glyph';
@@ -184,8 +185,8 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 					return 'ok';
 				})()`), "the glyph unless a run works, then the icon-sized boiling brush")
 
-				if place.name == "notice" {
-					assert.Equal(t, "centered", evaluate(`(() => {
+			if place.name == "notice" {
+				assert.Equal(t, "centered", evaluate(`(() => {
 						const { svg } = window.boil;
 						const toast = svg.parentElement.getBoundingClientRect();
 						const brush = svg.getBoundingClientRect();
@@ -197,7 +198,7 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 						return Math.abs(horizontal) < 1 && Math.abs(vertical) < 1
 							? 'centered' : JSON.stringify({ horizontal, vertical });
 					})()`), "the brush and working label are centered in the phone toast")
-					assert.Equal(t, "visible below label", evaluate(`(() => {
+				assert.Equal(t, "visible below label", evaluate(`(() => {
 						const button = document.getElementById('modify-load-update');
 						button.hidden = false;
 						const action = button.getBoundingClientRect();
@@ -205,9 +206,9 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 						button.hidden = true;
 						return action.height > 0 && action.top >= label.bottom ? 'visible below label' : 'action missing or misplaced';
 					})()`), "a working toast keeps the stale preview's Load update action")
-				}
+			}
 
-				assert.Equal(t, "[]", evaluate(`(() => {
+			assert.Equal(t, "[]", evaluate(`(() => {
 					const { svg, inView } = window.boil;
 					const all = svg.querySelector('.boil-strip').getAnimations();
 					if (all.length !== 1 || all[0].playState !== 'running') return 'not boiling';
@@ -227,7 +228,7 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 					return JSON.stringify(wrong);
 				})()`), "exactly one frame in view at every point of the cycle")
 
-				live := evaluate(`new Promise(resolve => {
+			live := evaluate(`new Promise(resolve => {
 					const { svg, inView } = window.boil;
 					const seen = new Set(), wrong = [];
 					const end = performance.now() + 1500;
@@ -239,21 +240,20 @@ func TestBoilingIndicatorBrowser(t *testing.T) {
 						else resolve(wrong.length ? 'wrong ' + wrong : [...seen].sort().join(','));
 					})();
 				})`)
-				assert.Equal(t, "f1,f2,f3", live, "running for real, it shows one frame at a time and cycles all three")
+			assert.Equal(t, "f1,f2,f3", live, "running for real, it shows one frame at a time and cycles all three")
 
-				// fill="currentColor": the brush is drawn in its text's colour.
-				colour := evaluate(`(() => {
+			// fill="currentColor": the brush is drawn in its text's colour.
+			colour := evaluate(`(() => {
 					const { svg } = window.boil;
 					const fill = getComputedStyle(svg.querySelector('.f')).fill, ink = getComputedStyle(svg).color;
 					return fill === ink ? ink : 'fill ' + fill + ' is not ' + ink;
 				})()`)
-				assert.True(t, strings.HasPrefix(colour, "rgb"), colour)
-				colours[scheme+" "+place.name] = colour
-			}
+			assert.True(t, strings.HasPrefix(colour, "rgb"), colour)
+			colours[scheme+" "+place.name] = colour
+		}
 
-			if shots != "" && motion == "no-preference" {
-				captureBoilFrames(t, ctx, shots, scheme)
-			}
+		if shots != "" {
+			captureBoilFrames(t, ctx, shots, scheme)
 		}
 	}
 	assert.NotEqual(t, colours["light conversation"], colours["dark conversation"], "the colour follows the scheme")

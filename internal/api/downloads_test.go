@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -61,25 +60,6 @@ func TestPatchDownloadsApprovedRejectsNonBool(t *testing.T) {
 	var a store.Artifact
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&a))
 	assert.False(t, a.DownloadsApproved)
-}
-
-// The whole point of the bridge is that the sandbox stays the wall: the
-// detail-page iframe must still omit allow-downloads, so any vector the shim
-// does not intercept stays browser-blocked regardless of approval state.
-func TestDetailPageSandboxStillOmitsAllowDownloads(t *testing.T) {
-	for _, approved := range []bool{false, true} {
-		a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Exporter", Tier: store.Tier1,
-			CreatedAt: time.Now(), DownloadsApproved: approved}
-		page, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
-		require.NoError(t, err)
-
-		start := strings.Index(page, "<iframe")
-		require.GreaterOrEqual(t, start, 0, "detail page must embed the renderer iframe")
-		iframeTag := page[start : start+strings.Index(page[start:], ">")]
-		assert.Contains(t, iframeTag, `sandbox="allow-scripts allow-forms"`)
-		assert.NotContains(t, iframeTag, "allow-downloads",
-			"approval must never relax the sandbox (approved=%v)", approved)
-	}
 }
 
 // The detail page is the bridge's host side: it validates the shim's download

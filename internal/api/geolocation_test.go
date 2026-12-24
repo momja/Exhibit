@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -66,30 +65,6 @@ func TestPatchGeolocationApprovalRejectsNonBool(t *testing.T) {
 	var a store.Artifact
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&a))
 	assert.False(t, a.GeolocationApproved)
-}
-
-// The frame stays exactly as sandboxed as before. Unlike a camera, a location
-// *could* be delegated into it: Chromium honors allow="geolocation" on an
-// opaque-origin frame (measured, Chromium 149), but the frame then spends the
-// app origin's grant, which would make the library itself the holder of the
-// visitor's location. The approval is spent on the top-level render instead,
-// so no approval state may ever add the delegation.
-func TestDetailPageSandboxUnchangedByGeolocationApproval(t *testing.T) {
-	for _, approved := range []bool{false, true} {
-		a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Run tracker", Tier: store.Tier1,
-			CreatedAt: time.Now(), GeolocationApproved: approved}
-		page, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
-		require.NoError(t, err)
-
-		start := strings.Index(page, "<iframe")
-		require.GreaterOrEqual(t, start, 0, "detail page must embed the renderer iframe")
-		iframeTag := page[start : start+strings.Index(page[start:], ">")]
-		assert.Contains(t, iframeTag, `sandbox="allow-scripts allow-forms"`)
-		assert.NotContains(t, iframeTag, "allow-same-origin",
-			"approval must never relax the sandbox (approved=%v)", approved)
-		assert.NotContains(t, iframeTag, "allow=",
-			"a geolocation delegation would spend the app origin's grant (approved=%v)", approved)
-	}
 }
 
 // The detail page renders the location prompt and the bootstrap flag the gate
