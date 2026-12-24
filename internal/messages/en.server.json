@@ -527,6 +527,10 @@
     "message": "This message and its files were refused by this instance's usage policy, so they were not sent.",
     "description": "Error when the usage-policy guard refuses a Modify message with attached files before it reaches the agent. The files are not sent and the draft remains in the composer."
   },
+  "server.api.agentUpload.attachmentStopped": {
+    "message": "Sending was stopped before the agent accepted the files. Your draft is still here.",
+    "description": "Error when a person stops a Modify message while its attached files are still being screened, before the agent accepts the turn. The draft and files remain in the composer."
+  },
   "server.api.agentUpload.attachmentChanged": {
     "message": "The conversation's files changed. Review the current files before sending again.",
     "description": "Error when a message's attachment_revision does not match the conversation's active files, or must be supplied to inherit them."

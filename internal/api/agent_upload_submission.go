@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/messages"
 )
 
@@ -35,6 +36,7 @@ type agentSubmissionRecord struct {
 	status      int
 	header      http.Header
 	body        []byte
+	turnID      string
 }
 
 type agentSubmissionSession struct {
@@ -130,13 +132,14 @@ func (s *agentSubmissionStore) evictSessionLocked() {
 	}
 }
 
-func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, record *agentSubmissionRecord, result bufferedAgentResponse, retain bool) {
+func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, record *agentSubmissionRecord, result bufferedAgentResponse, turnID string, retain bool) {
 	body := append([]byte(nil), result.body.Bytes()...)
 	header := result.header.Clone()
 	s.mu.Lock()
 	record.status = result.status
 	record.header = header
 	record.body = body
+	record.turnID = turnID
 	record.complete = true
 	close(record.ready)
 	if !retain {
@@ -171,13 +174,19 @@ func (s *agentSubmissionStore) abandon(scope agentSubmissionScope, id string, re
 	s.mu.Unlock()
 }
 
-func (s *agentSubmissionStore) snapshot(record *agentSubmissionRecord) bufferedAgentResponse {
+type agentSubmissionResult struct {
+	response bufferedAgentResponse
+	turnID   string
+}
+
+func (s *agentSubmissionStore) snapshot(record *agentSubmissionRecord) agentSubmissionResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out bufferedAgentResponse
-	out.status = record.status
-	out.header = record.header.Clone()
-	out.body.Write(record.body)
+	var out agentSubmissionResult
+	out.response.status = record.status
+	out.response.header = record.header.Clone()
+	out.response.body.Write(record.body)
+	out.turnID = record.turnID
 	return out
 }
 
@@ -207,16 +216,102 @@ func (b *bufferedAgentResponse) Write(p []byte) (int, error) {
 	return b.body.Write(p)
 }
 
-// agentSubmissionRetainsOutcome keeps accepted and uncertain outcomes for exact
-// retries. Definitive client-fault refusals have no side effect to replay and
-// must not poison a later intentional retry, so only those are retired.
-func agentSubmissionRetainsOutcome(status int) bool {
-	return status < http.StatusBadRequest || status >= http.StatusInternalServerError
+// agentSubmissionRetainsOutcome keeps accepted and genuinely uncertain
+// deliveries for exact retries. A definitive refusal or a server failure
+// before delivery could have occurred has no side effect to replay and must
+// not poison a later intentional retry, so those are retired.
+func agentSubmissionRetainsOutcome(status int, delivery agentPromptDelivery) bool {
+	if status < http.StatusBadRequest {
+		return true
+	}
+	if status < http.StatusInternalServerError {
+		return false
+	}
+	return delivery.deliveryCouldHaveOccurred
+}
+
+func agentAttachmentTurnOutcome(s *agent.Session, turnID string) string {
+	if s == nil || turnID == "" {
+		return "unknown"
+	}
+	switch outcome := s.AttachmentTurnOutcome(turnID); outcome {
+	case "running", "done", "failed", "stopped":
+		return outcome
+	default:
+		return "unknown"
+	}
 }
 
 // writeReplayedAgentSubmission answers a cached or waited idempotent retry.
-// An accepted 202 carries the replay indicator so the browser can reconcile
-// against authoritative session state instead of starting a second run.
+// An accepted reply keeps its original turn identity and reports that exact
+// turn's fresh runtime outcome; an unverifiable outcome stays "unknown".
+// A retained uncertain server failure whose exact turn is now proven by the
+// runtime reconciles to the accepted outcome instead of replaying the fault.
+func (ro *Router) writeReplayedAgentSubmission(w http.ResponseWriter, r *http.Request, s *agent.Session, result agentSubmissionResult) {
+	response := result.response
+	outcome := agentAttachmentTurnOutcome(s, result.turnID)
+	if result.turnID != "" {
+		if response.status >= http.StatusInternalServerError && outcome != "unknown" {
+			// Delivery was uncertain when the original request failed, but the
+			// exact turn is now proven by the runtime. Reconcile it to the
+			// accepted outcome instead of replaying the transient fault.
+			header := http.Header{"Content-Type": []string{"application/json"}}
+			header.Set("X-Exhibit-Submission-Replayed", "true")
+			writeJSONBody(w, http.StatusAccepted, header, map[string]any{
+				"accepted": true, "turn_id": result.turnID, "turn_outcome": outcome,
+			})
+			return
+		}
+		if merged, ok := agentSubmissionReplayWithTurn(response, result.turnID, outcome); ok {
+			writeBufferedAgentResponse(w, merged)
+			return
+		}
+	}
+	if response.status == http.StatusAccepted {
+		writeReplayedAgentSubmission(w, response)
+		return
+	}
+	writeBufferedAgentResponse(w, response)
+}
+
+func agentSubmissionReplayWithTurn(response bufferedAgentResponse, turnID, outcome string) (bufferedAgentResponse, bool) {
+	var body map[string]any
+	if json.Unmarshal(response.body.Bytes(), &body) != nil || body == nil {
+		return bufferedAgentResponse{}, false
+	}
+	if response.status == http.StatusAccepted {
+		body["accepted"] = true
+	}
+	body["turn_id"] = turnID
+	body["turn_outcome"] = outcome
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return bufferedAgentResponse{}, false
+	}
+	header := response.header.Clone()
+	if header == nil {
+		header = make(http.Header)
+	}
+	if header.Get("Content-Type") == "" {
+		header.Set("Content-Type", "application/json")
+	}
+	if response.status == http.StatusAccepted {
+		header.Set("X-Exhibit-Submission-Replayed", "true")
+	}
+	return bufferedAgentResponse{status: response.status, header: header, body: *bytes.NewBuffer(encoded)}, true
+}
+
+func writeJSONBody(w http.ResponseWriter, status int, header http.Header, body map[string]any) {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		writeJSON(w, status, body)
+		return
+	}
+	writeBufferedAgentResponse(w, bufferedAgentResponse{status: status, header: header, body: *bytes.NewBuffer(encoded)})
+}
+
+// writeReplayedAgentSubmission answers a replay without turn identity
+// (legacy JSON submissions that supplied a submission_id but no attachments).
 func writeReplayedAgentSubmission(w http.ResponseWriter, response bufferedAgentResponse) {
 	if response.status == http.StatusAccepted {
 		w.Header().Set("X-Exhibit-Submission-Replayed", "true")
@@ -238,8 +333,8 @@ func writeBufferedAgentResponse(w http.ResponseWriter, response bufferedAgentRes
 	_, _ = w.Write(response.body.Bytes())
 }
 
-func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Request, sessionID string, upload *agentPromptUpload, deliver func(http.ResponseWriter)) {
-	scope := agentSubmissionScope{ownerID: ownerIDFromCtx(r.Context()), sessionID: sessionID}
+func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Request, s *agent.Session, upload *agentPromptUpload, deliver func(http.ResponseWriter) agentPromptDelivery) {
+	scope := agentSubmissionScope{ownerID: ownerIDFromCtx(r.Context()), sessionID: s.ID}
 	fingerprint := agentPromptUploadFingerprint(upload)
 	record, role := ro.agentSubmissions.acquire(scope, upload.SubmissionID, fingerprint)
 	switch role {
@@ -249,20 +344,20 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 			messages.Text(requestLocale(r), "server.api.agentUpload.submissionConflict"), nil))
 		return
 	case agentSubmissionReplay:
-		writeReplayedAgentSubmission(w, ro.agentSubmissions.snapshot(record))
+		ro.writeReplayedAgentSubmission(w, r, s, ro.agentSubmissions.snapshot(record))
 		return
 	case agentSubmissionWait:
 		select {
 		case <-record.ready:
-			response := ro.agentSubmissions.snapshot(record)
-			if response.status == 0 {
+			result := ro.agentSubmissions.snapshot(record)
+			if result.response.status == 0 {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{
 					"error": messages.Text(requestLocale(r), "server.api.agentUpload.submissionFailed"),
 					"code":  "submission_failed",
 				})
 				return
 			}
-			writeReplayedAgentSubmission(w, response)
+			ro.writeReplayedAgentSubmission(w, r, s, result)
 		case <-r.Context().Done():
 		}
 		return
@@ -275,11 +370,11 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 			ro.agentSubmissions.abandon(scope, upload.SubmissionID, record)
 		}
 	}()
-	deliver(capture)
+	delivery := deliver(capture)
 	if capture.status == 0 {
 		capture.status = http.StatusOK
 	}
-	ro.agentSubmissions.complete(scope, upload.SubmissionID, record, *capture, agentSubmissionRetainsOutcome(capture.status))
+	ro.agentSubmissions.complete(scope, upload.SubmissionID, record, *capture, delivery.turnID, agentSubmissionRetainsOutcome(capture.status, delivery))
 	completed = true
 	writeBufferedAgentResponse(w, *capture)
 }

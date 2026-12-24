@@ -158,7 +158,13 @@ func TestAgentPromptAttachmentRouteMixedReplayConflictAndUseCheck(t *testing.T) 
 
 	w = doAgentUploadMultipart(t, r, promptPath, request, files)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-	assert.JSONEq(t, `{"accepted":true}`, w.Body.String())
+	var accepted struct {
+		Accepted bool   `json:"accepted"`
+		TurnID   string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+	assert.True(t, accepted.Accepted)
+	assert.NotEmpty(t, accepted.TurnID, "an attachment-aware accepted response returns its turn identity")
 	lines := promptLines(t, writes)
 	require.Len(t, lines, 1)
 	assert.Contains(t, lines[0], `"type":"prompt"`)
@@ -502,7 +508,7 @@ func TestBoundedAgentSubmissionStore(t *testing.T) {
 		id := "sub-" + strconv.Itoa(i)
 		rec, role := store.acquire(scope, id, [32]byte{byte(i)})
 		require.Equal(t, agentSubmissionOwner, role)
-		store.complete(scope, id, rec, bufferedAgentResponse{header: http.Header{"Content-Type": []string{"application/json"}}, status: http.StatusAccepted}, true)
+		store.complete(scope, id, rec, bufferedAgentResponse{header: http.Header{"Content-Type": []string{"application/json"}}, status: http.StatusAccepted}, "", true)
 	}
 	store.mu.Lock()
 	assert.LessOrEqual(t, len(store.sessions[scope].records), maxAgentSubmissionsPerSession)
@@ -513,7 +519,7 @@ func TestBoundedAgentSubmissionStore(t *testing.T) {
 		other := agentSubmissionScope{ownerID: 1, sessionID: "session-" + strconv.Itoa(i)}
 		rec, role := store.acquire(other, "one", [32]byte{1})
 		require.Equal(t, agentSubmissionOwner, role)
-		store.complete(other, "one", rec, bufferedAgentResponse{status: http.StatusAccepted}, true)
+		store.complete(other, "one", rec, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
 	}
 	store.mu.Lock()
 	assert.LessOrEqual(t, len(store.sessions), maxAgentSubmissionSessions)

@@ -499,14 +499,14 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	deliver := func(out http.ResponseWriter) {
-		ro.deliverAgentPrompt(out, r, s, upload, idleOnly)
+	deliver := func(out http.ResponseWriter) agentPromptDelivery {
+		return ro.deliverAgentPrompt(out, r, s, upload, idleOnly)
 	}
 	if upload.SubmissionID == "" {
 		deliver(w)
 		return
 	}
-	ro.serveIdempotentAgentPrompt(w, r, s.ID, upload, deliver)
+	ro.serveIdempotentAgentPrompt(w, r, s, upload, deliver)
 }
 
 // writePrivacyChanged refuses a prompt sent under privacy the conversation is

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/store"
@@ -20,7 +21,16 @@ import (
 // the live prompt route, the authenticated attachment GET/DELETE routes, the
 // History projections and the abandoned-staging janitor.
 
-func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *agent.Session, upload *agentPromptUpload, idleOnly bool) {
+// agentPromptDelivery reports what one unique prompt delivery attempt did
+// with its accepted turn. A replay or duplicate waiter never calls deliver
+// again; it reconciles against the original turn identity and fresh runtime
+// outcome instead.
+type agentPromptDelivery struct {
+	turnID                    string
+	deliveryCouldHaveOccurred bool
+}
+
+func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *agent.Session, upload *agentPromptUpload, idleOnly bool) (delivery agentPromptDelivery) {
 	loc := requestLocale(r)
 	ctx := r.Context()
 	ownerID := ownerIDFromCtx(ctx)
@@ -130,6 +140,8 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 
 	var admission agent.ResolvedAttachmentSet
 	if useAttachments {
+		turnID := uuid.NewString()
+		delivery.turnID = turnID
 		resolved := make([]agent.ResolvedAttachment, 0, len(resolvedFiles))
 		for _, file := range resolvedFiles {
 			resolved = append(resolved, agent.ResolvedAttachment{
@@ -142,6 +154,7 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 			expected = &revision
 		}
 		admission = agent.AttachmentAdmission{
+			TurnID:           turnID,
 			Attachments:      resolved,
 			Inherited:        !selection.Specified && len(inheritedIDs) > 0,
 			ExpectedRevision: expected,
@@ -173,7 +186,9 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 	}
 
 	if err := send(); err != nil {
-		if agentPromptRefusalDefinite(err) {
+		definite := agentPromptRefusalDefinite(err)
+		delivery.deliveryCouldHaveOccurred = !definite
+		if definite {
 			releaseStaged()
 		}
 		switch {
@@ -194,6 +209,10 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 		case errors.Is(err, agent.ErrAttachmentGuardRefused):
 			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusUnprocessableEntity, "attachment_guard_refused",
 				messages.Text(loc, "server.api.agentUpload.attachmentGuardRefused"), err))
+			return
+		case errors.Is(err, agent.ErrAttachmentStoppedBeforeAcceptance):
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusConflict, "attachment_stopped",
+				messages.Text(loc, "server.api.agentUpload.attachmentStopped"), err))
 			return
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(loc, "server.agent.answerQuestions"))
@@ -219,13 +238,19 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	delivery.deliveryCouldHaveOccurred = true
 	if len(stagedIDs) > 0 && s.PromptBlockedByGuardrail() {
 		// A guardrail refusal returns an accepted prompt response so the
 		// stream can show the fixed notice, but it never accepted the files:
 		// release this request's staged rows now.
 		releaseStaged()
 	}
-	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	accepted := map[string]any{"accepted": true}
+	if delivery.turnID != "" {
+		accepted["turn_id"] = delivery.turnID
+	}
+	writeJSON(w, http.StatusAccepted, accepted)
+	return delivery
 }
 
 // agentPromptRefusalDefinite separates failures before Pi could have accepted
@@ -238,7 +263,7 @@ func agentPromptRefusalDefinite(err error) bool {
 	}
 	for _, sentinel := range []error{
 		agent.ErrPrivacyUnknown, agent.ErrPrivacyChanged, agent.ErrAttachmentsChanged,
-		agent.ErrAttachmentGuardRefused,
+		agent.ErrAttachmentGuardRefused, agent.ErrAttachmentStoppedBeforeAcceptance,
 		agent.ErrQuestionPending, agent.ErrPermissionPending, agent.ErrConnectorPending,
 		agent.ErrInteractionStopping, agent.ErrPromptWhileRunning,
 	} {

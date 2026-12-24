@@ -708,11 +708,16 @@ func (ro *Router) deleteAgentAttachmentWithUseCheck(w http.ResponseWriter, r *ht
 	sessionID := urlParamID(r, "sessionID")
 	attachmentID := urlParamID(r, "attachmentID")
 	result, err := ro.deleteAgentAttachmentScoped(r.Context(), ownerID, artifactID, sessionID, attachmentID, inUse)
+	// The scoped delete returns its committed result even when draining the
+	// released blob queue fails. A live tab still needs the tombstone event so
+	// a removed file cannot reappear as available from retained replay.
+	if result.Attachment.ID != "" {
+		ro.markAgentAttachmentUnavailable(ownerID, artifactID, sessionID, attachmentID)
+	}
 	if err != nil {
 		ro.writeAgentUploadError(w, r, err)
 		return
 	}
-	ro.markAgentAttachmentUnavailable(ownerID, artifactID, sessionID, attachmentID)
 	writeJSON(w, http.StatusOK, result)
 }
 
