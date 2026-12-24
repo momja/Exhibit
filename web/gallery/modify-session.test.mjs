@@ -3737,3 +3737,288 @@ test('a cold resume starts without the previous process files', async () => {
   assert.deepEqual(h.api.promptHeaders()[0], {});
   h.dispose();
 });
+// --- review regressions for the smaller attachment lifecycle (Exh-b81t) ----
+
+test('a foreign stamped turn or question cannot claim an ordinary send', async () => {
+  const refused = deferred();
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => refused.promise
+  } });
+  const pending = h.session.submit(draft('Make it blue'));
+  await h.settle();
+  h.emit({ type: 'message_end',
+    message: { role: 'user', content: [{ type: 'text', text: 'Make it blue' }], timestamp: 1 },
+    submission_id: 'other-submission' });
+  h.emit({ type: 'exhibit_artifact_saved', artifactId: 'art-1', action: 'updated',
+    submission_id: 'other-submission' });
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'foreign' }],
+    submission_id: 'other-submission' });
+  h.emit({ type: 'extension_error', error: 'foreign', submission_id: 'other-submission' });
+  h.emit({ type: 'agent_settled', submission_id: 'other-submission' });
+  await h.settle();
+  assert.equal(h.finished.length, 0, 'a foreign settlement never closes an ordinary run');
+  assert.equal(h.lastRun().phase, 'sending');
+  assert.ok(notices(h).some(text => /Another request reached/.test(text)),
+    'the foreign turn still marks this ordinary run as externally worked on');
+
+  h.questionCards.set('agent-interaction-q-foreign', {
+    querySelector: selector => selector === 'form' ? {} : null
+  });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-foreign', pending: true, submission_id: 'other-submission' });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'sending', 'a foreign question does not make this run ask');
+  assert.ok(h.lastRun().pending.includes('q-foreign'), 'the foreign question stays visible');
+
+  refused.resolve(json(409, { error: 'Not accepted' },
+    { 'X-Exhibit-Submission-Status': 'refused' }));
+  const result = await pending;
+  assert.equal(result.kind, 'rejected');
+  assert.equal(h.finished.length, 0, 'the foreign turn never became a completed result');
+  h.dispose();
+});
+
+for (const [label, failureResponse] of [
+  ['a stalled body', () => ({ ok: true, status: 201, headers: { get: () => null },
+    json: () => new Promise(() => {}) })],
+  ['invalid JSON', () => ({ ok: true, status: 201, headers: { get: () => null },
+    json: async () => { throw new Error('bad JSON'); } })]
+]) {
+  test(`a reconnect ticket with ${label} retries instead of stranding the run`, async () => {
+    let ticketCalls = 0;
+    const h = await harness({ responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+      }),
+      prompt: () => acceptedSubmission(),
+      ticket: () => {
+        ticketCalls++;
+        if (ticketCalls === 1) return failureResponse();
+        return json(201, { sse_ticket: 'ticket-2', stream_id: 'stream-1',
+          running: true, stream_sequence: 1 });
+      }
+    } });
+    const result = await h.session.submit(attachedDraft('Keep running'));
+    assert.equal(result.kind, 'accepted');
+    h.stream().fail();
+    await h.ticks.advance(1000);
+    if (label === 'a stalled body') await h.ticks.advance(10000);
+    await h.settle();
+    assert.equal(ticketCalls, 1);
+    assert.equal(h.streams.sources.length, 1, 'no stream opens without a ticket');
+    assert.ok(h.ticks.pending() > 0, 'another reconnect is scheduled');
+    assert.equal(h.lastRun().phase, 'working', 'the run is not permanently stranded');
+
+    await h.ticks.advance(2000);
+    await h.settle();
+    assert.equal(ticketCalls, 2);
+    assert.equal(h.streams.sources.length, 2);
+    assert.equal(h.streams.latest().ticket, 'ticket-2');
+    h.dispose();
+  });
+}
+
+test('a reconnect ticket restores and clears its pending interaction snapshot', async () => {
+  let tickets = 0;
+  let submissionId = '';
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => acceptedSubmission(),
+    ticket: call => {
+      tickets++;
+      const query = new URLSearchParams(call.query);
+      assert.equal(query.get('submission_id'), submissionId);
+      assert.equal(query.get('stream_id'), 'stream-1');
+      assert.equal(query.get('artifact_id'), 'art-1');
+      return json(201, {
+        sse_ticket: 'ticket-' + (tickets + 1), stream_id: 'stream-1',
+        running: true, stream_sequence: 1,
+        submission: {
+          id: submissionId, status: 'accepted', sequence: 1,
+          pending_interactions: tickets === 1
+            ? [{ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+              requestId: 'q-snapshot', pending: true }]
+            : []
+        }
+      });
+    }
+  } });
+  const result = await h.session.submit(attachedDraft('Ask before continuing'));
+  assert.equal(result.kind, 'accepted');
+  submissionId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  h.questionCards.set('agent-interaction-q-snapshot', {
+    querySelector: selector => selector === 'form' ? {} : null
+  });
+
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-old', pending: true, submission_id: submissionId });
+  await h.settle();
+  assert.ok(h.lastRun().pending.includes('q-old'));
+
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.deepEqual([...h.lastRun().pending], ['q-snapshot']);
+  assert.equal(h.lastRun().phase, 'asking');
+
+  h.stream().fail();
+  await h.ticks.advance(2000);
+  await h.settle();
+  assert.deepEqual([...h.lastRun().pending], [], 'an empty snapshot clears the stale question');
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+for (const durable of [true, false]) {
+  test(`a lost attached send on a replaced process recovers durable=${durable} from History`, async () => {
+    const h = await harness({ responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+      }),
+      prompt: () => Promise.reject(new Error('network down')),
+      ticket: call => {
+        const query = new URLSearchParams(call.query);
+        if (query.get('submission_id')) return json(409, { process_lost: true, durable });
+        return json(201, { sse_ticket: 'ticket-2' });
+      }
+    } });
+    const result = await h.session.submit(attachedDraft('Lost but maybe saved'));
+    await h.settle();
+    const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+    const lookup = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === id);
+    assert.ok(lookup, 'the lost answer asked the ticket route by submission id');
+    const query = new URLSearchParams(lookup.query);
+    assert.equal(query.get('stream_id'), 'stream-1');
+    assert.equal(query.get('artifact_id'), 'art-1');
+    assert.equal(h.finished.length, 1);
+    assert.equal(h.finished[0].outcome, durable ? 'done' : 'unknown');
+    assert.equal(h.finished[0].complete, false, 'a lost process never promises Undo');
+    assert.equal(h.lastRun().sessionId, null, 'the replaced process is dropped');
+
+    if (durable) {
+      assert.equal(result.kind, 'accepted');
+      assert.equal(h.externalChanges.length > 0, true, 'the settled result refreshes the artifact');
+      assert.equal(notices(h).some(text => /may not have reached/.test(text)), false);
+    } else {
+      assert.equal(result.kind, 'held');
+      assert.match(result.message, /may not have reached/);
+      assert.ok(notices(h).some(text => /may not have reached/.test(text)),
+        'an uncertain lost process says the outcome is unknown');
+    }
+    h.dispose();
+  });
+}
+
+test('a process lost after an accepted attached turn preserves its question and holds the queue', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => acceptedSubmission(),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) return json(409, { process_lost: true, durable: false });
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  const active = [{ id: 'att-1', name: 'notes.txt', mime_type: 'text/plain', size: 5 }];
+  const first = await h.session.submit({
+    ...draft('First change'), attachmentRevision: 0, attachments: active
+  });
+  assert.equal(first.kind, 'accepted');
+  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const queued = await h.session.submit({
+    ...draft('Second change'), id: 'queued-second', attachmentRevision: 0, attachments: active
+  });
+  assert.equal(queued.kind, 'queued');
+  h.questionCards.set('agent-interaction-q-keep', {
+    querySelector: selector => selector === 'form' ? {} : null
+  });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true,
+    requestId: 'q-keep', pending: true, submission_id: firstId });
+  await h.settle();
+  assert.equal(h.lastRun().phase, 'asking');
+
+  h.emit({ type: 'exhibit_session_closed' });
+  await h.settle();
+  const lookup = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === firstId);
+  assert.ok(lookup, 'process loss looks the submission up by id');
+  const query = new URLSearchParams(lookup.query);
+  assert.equal(query.get('stream_id'), 'stream-1');
+  assert.equal(query.get('artifact_id'), 'art-1');
+  assert.equal(h.finished[0].outcome, 'unknown');
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.lastRun().sessionId, null);
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.sendHidden(), true, 'the queued change requires review before another send');
+  assert.equal(h.queueRow.restoreHidden(), false);
+  assert.ok(h.lastRun().pending.includes('q-keep'), 'the unresolved question stays in place');
+  h.dispose();
+});
+
+test('a live attachment snapshot advances the active revision and holds a queued selection', async () => {
+  const active = { id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 };
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [active], attachment_revision: 1
+    })
+  } });
+  const first = await h.session.submit({
+    ...draft('First change'), attachmentRevision: 1, attachments: [active]
+  });
+  assert.equal(first.kind, 'accepted');
+  const queued = await h.session.submit({
+    ...draft('Second change'), id: 'queued-removed', attachmentRevision: 1, attachments: [active]
+  });
+  assert.equal(queued.kind, 'queued');
+
+  const removed = { ...active, unavailable: true };
+  h.emit({ type: 'exhibit_attachments', attachments: [removed], attachment_revision: 2 });
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [removed], revision: 2 });
+  assert.equal(h.queueRow.status(), 'Waiting for you to confirm sending this change.');
+  assert.equal(h.queueRow.sendHidden(), true);
+
+  h.emit({ type: 'exhibit_attachments', attachments: [], attachment_revision: 3 });
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [], revision: 3 }, 'an authoritative clear lands immediately');
+  h.dispose();
+});
+
+test('an invalid attachment refusal keeps its actionable error and the draft editable', async () => {
+  let promptCalls = 0;
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) {
+        return json(400, { error: 'The file is not valid UTF-8.', code: 'invalid_attachment' });
+      }
+      return acceptedSubmission();
+    }
+  } });
+  const first = await h.session.submit(attachedDraft('Use this file'));
+  assert.equal(first.kind, 'rejected');
+  assert.equal(first.message, 'The file is not valid UTF-8.');
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.equal(notices(h).some(text => /may not have reached/.test(text)), false,
+    'a definite validation refusal is not hidden behind uncertainty');
+  assert.equal(h.api.tickets().some(call => new URLSearchParams(call.query).get('submission_id')), false,
+    'a validation refusal does not ask the ticket route');
+
+  const second = await h.session.submit(attachedDraft('Use this file'));
+  assert.equal(second.kind, 'accepted');
+  assert.notEqual(h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'],
+    h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'],
+    'the preserved draft can be sent again as a new request');
+  h.dispose();
+});

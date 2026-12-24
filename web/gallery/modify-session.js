@@ -99,6 +99,7 @@ const SUBMISSION_STATUS_HEADER = 'X-Exhibit-Submission-Status';
 const SUBMISSION_REPLAYED_HEADER = 'X-Exhibit-Submission-Replayed';
 const TERMINAL_SUBMISSION_STATUSES = new Set(['done', 'stopped', 'failed']);
 const ADMITTED_SUBMISSION_STATUSES = new Set(['accepted', 'done', 'stopped', 'failed']);
+const DEFINITIVE_REFUSAL_STATUSES = new Set([400, 403, 413, 415, 422]);
 
 const QUEUED_STATUS = msg("modify.session.sendsWhenThisChangeSettles");
 const ASKING_HELD = msg("modify.session.jigsmithIsWaitingForYourAnswer");
@@ -410,6 +411,16 @@ function submissionReplayed(response) {
   }
 }
 
+// A refused header is the normal disposition. A 4xx validation error that
+// predates the submission receipt has no header, but its structured error is
+// still a definitive refusal: nothing was dispatched, so the draft stays
+// editable with the server's actionable words instead of an uncertainty notice.
+function definitivePromptRefusal(response, failure) {
+  if (submissionStatusOf(response) === 'refused') return true;
+  if (!response || response.ok || !DEFINITIVE_REFUSAL_STATUSES.has(Number(response.status))) return false;
+  return typeof failure?.error === 'string' && failure.error.trim() !== '';
+}
+
 // One deadline covers response headers and, when a caller asks for it, the
 // response body too. Prompt success is read from headers alone; tickets and
 // error replies read their JSON under the same bound. Settling here also frees
@@ -503,6 +514,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let slot = null;               // { draft, request, display, held, reason }
   let admittingEntry = null;     // queued entry whose prompt is awaiting headers
   let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId }
+  let uncertainNoticedId = null;  // the request id whose uncertainty notice is already on screen
+  let droppingSession = null;     // the session whose final reconciliation is in flight
   let activeAttachments = [];    // server-confirmed ordered saved attachment summaries
   let attachmentRevision = 0;    // monotone revision from this live stream
   const fileIdentities = new WeakMap(); // immutable browser File -> stable id
@@ -955,12 +968,44 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return TERMINAL_SUBMISSION_STATUSES.has(status);
   }
 
-  function ticketQuery() {
+  function liveSubmissionId() {
+    if (admitted?.submissionId) return admitted.submissionId;
+    const memo = uncertainSubmission;
+    if (memo?.id && (!memo.sessionId || memo.sessionId === sessionId)) return memo.id;
+    return '';
+  }
+
+  function ticketQuery(submissionId = liveSubmissionId()) {
     const query = new URLSearchParams({ since: String(lastSequence) });
     if (streamId) query.set('stream_id', streamId);
     if (attachmentRows !== null) query.set('attach', '1');
-    if (admitted?.submissionId) query.set('submission_id', admitted.submissionId);
+    if (submissionId) {
+      query.set('submission_id', submissionId);
+      query.set('artifact_id', artifact);
+    }
     return '?' + query;
+  }
+
+  function applyPendingInteractions(submission) {
+    if (!submission?.id || !Array.isArray(submission.pending_interactions)) return;
+    const wanted = new Map();
+    for (const raw of submission.pending_interactions) {
+      if (!raw || typeof raw !== 'object' || !raw.requestId || raw.pending === false) continue;
+      const existing = pendingQuestions.get(raw.requestId);
+      const owner = typeof raw.submission_id === 'string' && raw.submission_id
+        ? raw.submission_id : (existing?.submissionId || submission.id);
+      wanted.set(raw.requestId, { ...raw, pending: true, submission_id: owner });
+    }
+    let changed = false;
+    for (const [requestId, info] of [...pendingQuestions]) {
+      if (info.submissionId === submission.id && !wanted.has(requestId)) {
+        pendingQuestions.delete(requestId);
+        stopQuestionPoll(requestId);
+        changed = true;
+      }
+    }
+    for (const event of wanted.values()) handleInteraction(event);
+    if (changed) settleQuestionPhase();
   }
 
   async function fetchSubmissionTicket(run) {
@@ -968,15 +1013,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const query = new URLSearchParams({
       stream_id: run.streamId || streamId || '',
       since: String(lastSequence),
-      submission_id: run.submissionId
+      submission_id: run.submissionId,
+      artifact_id: artifact
     });
     const request = boundedRequest(sessionPath(run.sessionId) + '/ticket?' + query,
-      { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: response => !!response?.ok });
+      { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
+        readBody: response => !!response?.ok || response?.status === 409 });
     const { response, data } = await request.promise;
-    if (!response?.ok || disposed || leaving || sessionId !== run.sessionId) return null;
+    if (disposed || leaving || sessionId !== run.sessionId) return null;
+    if (response?.status === 409 && data?.process_lost === true) {
+      return { processLost: true, durable: data.durable === true };
+    }
+    if (!response?.ok) return null;
     reportAttachments(data);
     if (!data?.submission || data.submission.id !== run.submissionId) return null;
-    return data;
+    return { ticket: data };
   }
 
   function applySubmissionTicket(run, submission) {
@@ -984,6 +1035,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const status = String(submission.status || '').toLowerCase();
     if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
     if (run.finished) return status;
+    applyPendingInteractions(submission);
     if (isTerminalSubmissionStatus(status)) {
       if (admitted === run) {
         run.complete = false;
@@ -1000,9 +1052,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   async function refreshSubmissionStatus(run) {
-    const data = await fetchSubmissionTicket(run);
-    if (!data) return null;
-    return applySubmissionTicket(run, data.submission);
+    const result = await fetchSubmissionTicket(run);
+    if (!result) return null;
+    if (result.processLost) return result;
+    return { status: applySubmissionTicket(run, result.ticket.submission) };
   }
 
   // Fresh and queued requests share the same admission and version checks.
@@ -1044,6 +1097,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.streamId = streamId;
     if (!entry.retryOfUncertain) entry.multipart = usesMultipart(entry);
     if (entry.multipart && !entry.submissionId) prepareSubmissionIntent(entry);
+    // The session that just opened may have brought the attachment set (or
+    // its revision), so an explicit clear becomes multipart here rather than
+    // before the run was created. Keep the run's identity with its request.
+    run.submissionId = entry.submissionId || null;
+    run.attachment = !!entry.submissionId;
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
@@ -1113,8 +1171,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         markAccepted();
         const status = submissionStatusOf(response);
         if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
-          const resolved = await refreshSubmissionStatus(run);
-          if (!resolved && isTerminalSubmissionStatus(status) && admitted === run && !run.finished) {
+          const refreshed = await refreshSubmissionStatus(run);
+          if (refreshed?.processLost) {
+            dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
+              submissionId: entry.submissionId, durable: refreshed.durable === true
+            });
+          } else if (!refreshed?.status && isTerminalSubmissionStatus(status) && admitted === run && !run.finished) {
             applySubmissionTicket(run, { id: entry.submissionId, status });
           }
         }
@@ -1124,8 +1186,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         markAccepted();
         return { kind: 'accepted' };
       }
-      const status = response ? submissionStatusOf(response) : '';
-      if (response && status === 'refused') {
+      if (response && definitivePromptRefusal(response, failure)) {
         resetSubmissionIntent(entry);
         if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
           reportPrivacy(failure);
@@ -1144,7 +1205,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // stream knows, and never dispatch a second prompt automatically.
       rememberUncertainSubmission(entry, run);
       if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
-      const resolved = await refreshSubmissionStatus(run);
+      const refreshed = await refreshSubmissionStatus(run);
       if (disposed || leaving || sessionId !== run.sessionId) {
         return rejectedSwitch(PAGE_CLOSING);
       }
@@ -1155,6 +1216,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         markAccepted();
         return { kind: 'accepted' };
       }
+      if (refreshed?.processLost) {
+        const durable = refreshed.durable === true;
+        dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
+          submissionId: entry.submissionId, durable
+        });
+        return durable ? { kind: 'accepted' }
+          : { kind: 'held', message: UNCERTAIN_STATUS, review: true };
+      }
+      const resolved = refreshed?.status ?? null;
       if (resolved === 'refused') {
         resetSubmissionIntent(entry);
         if (admitted === run) {
@@ -1176,6 +1246,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
       run.complete = false;
       run.outcome = 'unknown';
+      uncertainNoticedId = entry.submissionId;
       transcript.addNotice(UNCERTAIN_STATUS);
       if (admitted === run) {
         finishRun(run);
@@ -1197,6 +1268,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       admitted = null;
       run.complete = false;
       run.outcome = 'unknown';
+      uncertainNoticedId = entry.submissionId;
       transcript.addNotice(UNCERTAIN_STATUS);
       holdQueuedSlot(UNCERTAIN_STATUS);
       finishRun(run);
@@ -1374,7 +1446,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // --- Run completion -------------------------------------------------------
 
-  function finishRun(run) {
+  function finishRun(run, { preserveQuestions = false } = {}) {
     if (!run || run.finished) return;
     run.finished = true;
     if (admitted === run) admitted = null;
@@ -1397,16 +1469,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // The server cancels a settled turn's questions. An attached run only
     // clears the questions attributed to its own submission; a foreign
     // question keeps its place and its card (Exh-b81t).
-    if (run.submissionId) {
-      for (const [id, info] of [...pendingQuestions]) {
-        if (info.submissionId && info.submissionId !== run.submissionId) continue;
-        pendingQuestions.delete(id);
-        stopQuestionPoll(id);
+    if (!preserveQuestions) {
+      if (run.submissionId) {
+        for (const [id, info] of [...pendingQuestions]) {
+          if (info.submissionId && info.submissionId !== run.submissionId) continue;
+          pendingQuestions.delete(id);
+          stopQuestionPoll(id);
+        }
+      } else {
+        for (const [id, info] of [...pendingQuestions]) {
+          if (info.submissionId) continue;
+          pendingQuestions.delete(id);
+          stopQuestionPoll(id);
+        }
       }
-    } else {
-      pendingQuestions.clear();
-      for (const timer of questionPolls.values()) clearTimeout(timer);
-      questionPolls.clear();
     }
     // Only a settle this page can prove was its own, clean turn may advance the
     // queued change. A failure, a Stop, an incomplete stream or somebody else's
@@ -1414,7 +1490,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (slot && !slot.held && (outcome !== 'done' || !complete)) {
       fillSlot(slot, { held: true, reason: heldReason(outcome, complete) });
     }
-    if (run.submissionId && pendingQuestions.size) setPhase('asking');
+    if ((preserveQuestions || run.submissionId) && pendingQuestions.size) setPhase('asking');
     else setPhase('idle');
     publishRun();
     Promise.resolve()
@@ -1574,13 +1650,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       retryTimer = null;
       if (!sessionId) return;
       const watching = sessionId;
-      const request = boundedRequest(sessionPath(watching) + '/ticket' + ticketQuery(),
-        { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: response => !!response?.ok });
+      const submissionId = liveSubmissionId();
+      const request = boundedRequest(sessionPath(watching) + '/ticket' + ticketQuery(submissionId),
+        { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
+          readBody: response => !!response?.ok || response?.status === 409 });
       ticketController = request;
       const { response, data } = await request.promise;
       if (ticketController !== request || sessionId !== watching) return;
       ticketController = null;
       if (!response || !response.ok) {
+        if (response?.status === 409 && data?.process_lost === true) {
+          dropSession(msg("modify.session.thisAgentSessionEndedYourNext"), {
+            submissionId, durable: data.durable === true
+          });
+          return;
+        }
         // 404 means the session is gone (closed or reaped), and 409 that the
         // native app now runs the conversation (Exh-uf6a): either way it is
         // no longer this page's, so stop retrying.
@@ -1591,9 +1675,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         reconnectEvents();
         return;
       }
-      if (!data.sse_ticket) { reconnectEvents(); return; }
+      if (!data || typeof data !== 'object' || Array.isArray(data)
+          || typeof data.sse_ticket !== 'string' || !data.sse_ticket) {
+        reconnectEvents();
+        return;
+      }
       if (admitted?.submissionId && data.submission?.id === admitted.submissionId) {
         applySubmissionTicket(admitted, data.submission);
+      } else if (data.submission?.id && data.submission.id === uncertainSubmission?.id) {
+        applyPendingInteractions(data.submission);
       }
       reportAttachments(data);
       reportPrivacy(data);
@@ -1833,27 +1923,98 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (typeof onObserverEnded === 'function') onObserverEnded(ended);
   }
 
-  function dropSession(reason) {
+  // The saved transcript is the only evidence after a process is gone. The
+  // existing ticket route answers with process_lost once it cannot mint a
+  // ticket for this old stream; both identifiers are required.
+  async function lookupLostSubmission(session, stream, submissionId) {
+    if (!session || !submissionId) return null;
+    const query = new URLSearchParams({
+      stream_id: stream || '',
+      since: String(lastSequence),
+      submission_id: submissionId,
+      artifact_id: artifact
+    });
+    const request = boundedRequest(sessionPath(session) + '/ticket?' + query,
+      { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
+        readBody: response => !!response?.ok || response?.status === 409 });
+    const { response, data } = await request.promise;
+    if (disposed || leaving) return null;
+    if (response?.status === 409 && data?.process_lost === true) {
+      return { processLost: true, durable: data.durable === true };
+    }
+    if (response?.ok && data?.submission?.id === submissionId) return { ticket: data };
+    return null;
+  }
+
+  function finishDropSession(reason, { submissionId = null, durable = false } = {}) {
     if (!sessionId) return;
     const ended = sessionId;
+    const accepted = Boolean(submissionId) && durable === true;
+    const unknown = Boolean(submissionId) && !accepted;
     closeEvents();
     sessionId = null;
+    droppingSession = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
-    clearQuestions();
+    // A process lost while an interaction is unresolved keeps its question
+    // and draft for review instead of erasing them with the process.
+    if (!unknown) clearQuestions();
+    else for (const id of pendingQuestions.keys()) stopQuestionPoll(id);
+    if (accepted && uncertainSubmission?.id === submissionId) uncertainSubmission = null;
     const run = admitted;
     if (run) {
-      // The turn may still have committed something; this page cannot know.
-      run.complete = false;
-      run.outcome = 'unknown';
-      finishRun(run);
+      if (accepted && run.submissionId === submissionId) {
+        // The saved user entry proves durable acceptance, not a clean live
+        // stream: the settled artifact is refreshed, but no Undo is promised.
+        run.complete = false;
+        run.outcome = 'done';
+        run.submissionPositive = true;
+        run.submissionSeen = true;
+      } else {
+        // The turn may still have committed something; this page cannot know.
+        run.complete = false;
+        run.outcome = 'unknown';
+      }
+      finishRun(run, { preserveQuestions: unknown });
+    }
+    if (accepted) refreshExternalChange();
+    if (unknown && uncertainNoticedId !== submissionId) transcript.addNotice(UNCERTAIN_STATUS);
+    if (unknown) uncertainNoticedId = submissionId;
+    if (slot) {
+      fillSlot(slot, {
+        held: true,
+        review: true,
+        reason: slot.reason || (accepted ? heldReason('done', false) : UNCERTAIN_STATUS)
+      });
     }
     if (remembered === ended) rememberSession(null);
     document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
     if (reason) transcript.addNotice(reason);
-    setPhase('idle');
+    setPhase(unknown && pendingQuestions.size ? 'asking' : 'idle');
     publishRun();
+  }
+
+  function dropSession(reason, options = {}) {
+    if (!sessionId) return;
+    const ended = sessionId;
+    if (droppingSession === ended) return;
+    const target = options.submissionId !== undefined ? options.submissionId : liveSubmissionId();
+    const endedStream = streamId;
+    if (target && options.durable === undefined) {
+      droppingSession = ended;
+      closeEvents();
+      void lookupLostSubmission(ended, endedStream, target).then(result => {
+        if (droppingSession === ended) droppingSession = null;
+        if (sessionId !== ended) return;
+        finishDropSession(reason, { submissionId: target, durable: result?.durable === true });
+      }).catch(() => {
+        if (droppingSession === ended) droppingSession = null;
+        if (sessionId === ended) finishDropSession(reason, { submissionId: target, durable: false });
+      });
+      return;
+    }
+    finishDropSession(reason, { ...options, submissionId: target });
   }
 
   function userEchoAttachmentState(ev) {
@@ -1867,7 +2028,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
-    const echoAttachments = userEchoAttachmentState(ev);
+    const echoAttachments = ev?.type === 'exhibit_attachments' ? ev : userEchoAttachmentState(ev);
     if (echoAttachments) reportAttachments(echoAttachments);
     if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId) {
       admitted.submissionPositive = true;
@@ -1883,10 +2044,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   // Only events the server stamped with this run's submission id belong to an
-  // attached send. Ordinary runs have no id and keep their existing rules.
+  // attached send. An ordinary run has no id, so any stamped event is another
+  // tab's attached turn, never this one.
   function eventMatchesRun(ev, run = admitted) {
     if (!run) return false;
-    if (!run.submissionId) return true;
+    if (!run.submissionId) return !ev?.submission_id;
     return ev?.submission_id === run.submissionId;
   }
 
@@ -1910,6 +2072,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
       run.echoMatched = true;
       return run.display;
+    }
+    if (ev?.submission_id) {
+      if (run.complete) noteExternalWork();
+      return undefined;
     }
     if (run.echoMatched) { noteExternalWork(); return undefined; }
     if (!carriesSubmittedPrompt(text, run.request.message)) {
@@ -1963,12 +2129,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         void answerDiagnostics(ev);
         break;
       case 'agent_start':
-        if (admitted && !admitted.finished) setPhase('working');
+        if (admitted && !admitted.finished) {
+          if (eventMatchesRun(ev, admitted)) setPhase('working');
+        }
         // A replayed start is how an observer learns the run is still going.
         else if (observing && !historical) { observedRunning = true; observedSettled = false; setPhase('working'); }
         break;
       case 'agent_end': {
         if (!admitted || admitted.finished || ev.willRetry) break;
+        if (ev?.submission_id && !eventMatchesRun(ev, admitted)) break;
         // Failed messages may be retried automatically; only the last one counts.
         const message = ev.messages?.findLast?.(item => item.role === 'assistant');
         if (message?.stopReason === 'error') admitted.failure = true;
@@ -1999,7 +2168,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (admitted) {
           if (admitted.submissionId) {
             if (ev.submission_id === admitted.submissionId) finishRun(admitted);
-          } else if (admitted.echoMatched || admitted.external || admitted.gapped) {
+          } else if (eventMatchesRun(ev)
+              && (admitted.echoMatched || admitted.external || admitted.gapped)) {
             finishRun(admitted);
           }
         } else if (observing && !historical) {
@@ -2048,7 +2218,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'jigsmith_spend_cap':
       case 'extension_error':
-        if (admitted) admitted.failure = true;
+        if (admitted && (!ev?.submission_id || eventMatchesRun(ev, admitted))) admitted.failure = true;
         break;
       case 'jigsmith_session_closed':
         if (observing) {
@@ -2112,16 +2282,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const submissionId = typeof ev.submission_id === 'string' && ev.submission_id ? ev.submission_id : null;
     pendingQuestions.set(requestId, { kind: ev.kind || 'questions', submissionId });
-    const foreign = admitted?.submissionId && submissionId && submissionId !== admitted.submissionId;
+    const foreign = Boolean(submissionId && admitted && submissionId !== admitted.submissionId);
     if ((admitted || observing) && !foreign) setPhase('asking');
     publishRun();
     watchQuestionMount(requestId);
   }
 
   function pendingQuestionForRun() {
-    if (!admitted?.submissionId) return pendingQuestions.size > 0;
+    if (!admitted) return pendingQuestions.size > 0;
     for (const info of pendingQuestions.values()) {
-      if (!info.submissionId || info.submissionId === admitted.submissionId) return true;
+      if (admitted.submissionId) {
+        if (!info.submissionId || info.submissionId === admitted.submissionId) return true;
+      } else if (!info.submissionId) {
+        return true;
+      }
     }
     return false;
   }
