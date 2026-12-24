@@ -141,7 +141,9 @@ const privateStateResult = (tool: string) => ({
 	content: [{ type: "text" as const, text: tool === "get_diagnostics"
 		? "Private mode blocks preview diagnostics. Nothing was read. Debug from the source and the user's description. Do not retry unless the person turns Private off."
 		: PRIVATE_STATE_REFUSAL }],
-	details: { jigsmith: "state_private" },
+	// History shows this status, and a server rolled back to before the rename
+	// reads it as "exhibit". The diagnostics results below do the same.
+	details: { jigsmith: "state_private", exhibit: "state_private" },
 	isError: true,
 });
 
@@ -972,14 +974,14 @@ export default function (pi: ExtensionAPI) {
 				const result = await api("GET", "/api/artifacts/" + encodeURIComponent(target) + "/agent-diagnostics", undefined, signal);
 				if (!result?.available) {
 					return ok("The live preview did not respond. No diagnostics were read. Work from the source and the user's description.",
-						{ jigsmith: "diagnostics_unavailable" });
+						{ jigsmith: "diagnostics_unavailable", exhibit: "diagnostics_unavailable" });
 				}
 				const { version, width, height, events, truncated } = result.preview;
 				const status = result.current ? "The preview matches the current version." :
 					"The preview is showing an older version. These events do not verify the current source.";
 				const report = { version, width, height, events, truncated: !!truncated };
 				return ok(labeled(status + " Recent preview diagnostics, oldest first (line is approximate, age_ms is time since the last occurrence):",
-					JSON.stringify(report)), { jigsmith: "diagnostics_read", count: events.length });
+					JSON.stringify(report)), { jigsmith: "diagnostics_read", exhibit: "diagnostics_read", count: events.length });
 			},
 		});
 	}
