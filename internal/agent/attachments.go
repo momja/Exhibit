@@ -155,10 +155,18 @@ type stagedAttachments struct {
 	// later Stop preserves the metadata binding and files for the accepted
 	// user row instead of discarding them as unaccepted staging.
 	accepted bool
+	// screening marks that this admission passed the prompt write's fence and
+	// is being handed to Pi, so scoped Stop must interrupt exactly this
+	// screened prompt when it is still unaccepted.
+	screening bool
 	// stop is closed when Stop cancels this exact pending admission before
 	// Pi accepts it. stopped stays readable after the pending set is cleared.
 	stop    chan struct{}
 	stopped bool
+	// cancelAck is closed by scoped Stop after it has finished deciding and
+	// writing any Pi abort for this exact screened admission. Holding promptMu
+	// until then keeps a racing fresh send from reaching Pi before the abort.
+	cancelAck chan struct{}
 }
 
 type pendingAttachment struct {
@@ -348,11 +356,23 @@ func (s *Session) ensureAttachmentManifest() error {
 // refused or interrupted before the extension bound it. Active attachments
 // from earlier accepted turns stay untouched.
 func (s *Session) discardUnboundPendingAttachments() {
+	s.discardUnboundPendingAttachmentsMatching("")
+}
+
+// discardUnboundPendingAttachmentsMatching releases the pending set only when
+// expectedRef is empty (legacy plain prompts) or names that exact still-unbound
+// admission. A late refusal from a stopped screen therefore never clears the
+// next admission.
+func (s *Session) discardUnboundPendingAttachmentsMatching(expectedRef string) bool {
 	s.attachmentMu.Lock()
 	pending := s.pendingAttachment
 	if pending == nil || pending.bound {
 		s.attachmentMu.Unlock()
-		return
+		return expectedRef == ""
+	}
+	if expectedRef != "" && (pending.staged == nil || pending.staged.ref != expectedRef) {
+		s.attachmentMu.Unlock()
+		return false
 	}
 	staged := pending.staged
 	s.pendingAttachment = nil
@@ -361,6 +381,7 @@ func (s *Session) discardUnboundPendingAttachments() {
 	if staged != nil {
 		s.removeStagedFiles(staged.entries)
 	}
+	return true
 }
 
 // checkAttachmentRevision compares the active revision before any scratch

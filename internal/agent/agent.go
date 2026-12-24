@@ -1471,6 +1471,12 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 			s.discardStagedAttachments(staged)
 		}
 	}()
+	if staged != nil {
+		// A scoped Stop that cancels this screened admission holds promptMu
+		// until its exact Pi abort is written, so a racing fresh send cannot
+		// overtake the cancellation.
+		defer s.waitAttachmentCancelAck(staged)
+	}
 	s.mu.Lock()
 	steer := s.streaming
 	s.lastActive = time.Now()
@@ -1549,6 +1555,9 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 			if err := s.armPendingAttachments(staged, expected); err != nil {
 				return err
 			}
+			s.attachmentMu.Lock()
+			staged.screening = true
+			s.attachmentMu.Unlock()
 		} else if err := s.ensureAttachmentManifest(); err != nil {
 			return err
 		}

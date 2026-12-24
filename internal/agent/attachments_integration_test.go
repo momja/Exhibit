@@ -527,8 +527,9 @@ type attachmentMockProvider struct {
 
 	// guardEntered receives one signal when a guard screen starts; the handler
 	// then waits for guardRelease to close before answering.
-	guardEntered chan struct{}
-	guardRelease chan struct{}
+	guardEntered  chan struct{}
+	guardRelease  chan struct{}
+	guardAnswered chan struct{}
 
 	// rejectMarker makes an agent request containing it fail with HTTP 400
 	// echoing the marker back in the provider error body.
@@ -561,7 +562,16 @@ func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
 			reply := p.guardReply
 			entered := p.guardEntered
 			release := p.guardRelease
+			answered := p.guardAnswered
 			p.mu.Unlock()
+			if answered != nil {
+				defer func() {
+					select {
+					case answered <- struct{}{}:
+					default:
+					}
+				}()
+			}
 			if entered != nil {
 				select {
 				case entered <- struct{}{}:
@@ -1225,6 +1235,187 @@ func TestRealPiAttachmentStopDuringGuardScreeningReturnsStoppedBeforeAcceptance(
 		assert.NotContains(t, string(event.Data), "STOP_SCREENING_MARKER")
 	}
 	s.mu.Unlock()
+}
+
+// Scoped Stop during the guardrail screen must interrupt that exact admission
+// even while the screen is delayed, without waiting for a settlement Pi will
+// not produce and without letting a racing fresh send overtake the abort.
+func TestRealPiAttachmentScopedStopDuringScreeningInterruptsAdmission(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	m.cfg.Guardrail = &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"}
+	provider.guardEntered = make(chan struct{}, 2)
+	provider.guardRelease = make(chan struct{})
+	provider.guardAnswered = make(chan struct{}, 4)
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+
+	oldData := []byte("name,value\nstop,1\nSCREENED_STOP_MARKER\n")
+	attachmentA := ResolvedAttachment{ID: "att-screen-stop", Name: "stop.csv", MimeType: "text/csv", Size: int64(len(oldData)), Data: oldData}
+	stageRealAttachmentUploads(t, m, s.ID, attachmentA)
+	const turnA = "scoped-screen-stop-turn"
+	const subA = "scoped-screen-stop-sub"
+	promptA := make(chan error, 1)
+	go func() {
+		promptA <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+			true, "STOP_THIS_SCREEN", nil, nil, "", AttachmentAdmission{TurnID: turnA, SubmissionID: subA, Attachments: []ResolvedAttachment{attachmentA}})
+	}()
+	select {
+	case <-provider.guardEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the guard screen never started")
+	}
+	require.NoError(t, s.AbortAttachmentSubmission(ctx, subA))
+	select {
+	case err := <-promptA:
+		require.ErrorIs(t, err, ErrAttachmentStoppedBeforeAcceptance)
+	case <-time.After(3 * time.Second):
+		t.Fatal("scoped Stop did not wake the screened prompt before the guard answer")
+	}
+	assert.Empty(t, attachmentFiles(t, s))
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnA))
+
+	// A fresh send may race in while the cancelled screen is still delayed.
+	nextData := []byte("name,value\nnext,2\nNEXT_TURN_ATTACHMENT_MARKER\n")
+	attachmentB := ResolvedAttachment{ID: "att-next-turn", Name: "next.csv", MimeType: "text/csv", Size: int64(len(nextData)), Data: nextData}
+	stageRealAttachmentUploads(t, m, s.ID, attachmentB)
+	const turnB = "racing-next-turn"
+	const subB = "racing-next-sub"
+	promptB := make(chan error, 1)
+	go func() {
+		promptB <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+			true, "NEXT_TURN_MESSAGE", nil, nil, "", AttachmentAdmission{TurnID: turnB, SubmissionID: subB, Attachments: []ResolvedAttachment{attachmentB}})
+	}()
+	require.Eventually(t, func() bool { return provider.guardCount() >= 2 }, 10*time.Second, 10*time.Millisecond,
+		"the fresh send reached its own screen while the cancelled screen was still held")
+	s.attachmentMu.Lock()
+	pendingTurn := ""
+	if s.pendingAttachment != nil && s.pendingAttachment.staged != nil {
+		pendingTurn = s.pendingAttachment.staged.turnID
+	}
+	s.attachmentMu.Unlock()
+	assert.Equal(t, turnB, pendingTurn, "the new admission owns the pending manifest before the old screen resolves")
+
+	close(provider.guardRelease)
+	select {
+	case err := <-promptB:
+		require.NoError(t, err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("the racing fresh send did not complete after the delayed screen released")
+	}
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.streaming && s.settled
+	}, 15*time.Second, 20*time.Millisecond, "the fresh send did not settle")
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnA))
+	assert.Equal(t, "done", s.AttachmentTurnOutcome(turnB))
+	assert.Equal(t, 1, provider.agentCount(), "only the fresh send reaches the model")
+	raw := provider.agentRequest(t, 0)
+	assert.Contains(t, raw, "NEXT_TURN_MESSAGE")
+	assert.Contains(t, raw, "NEXT_TURN_ATTACHMENT_MARKER")
+	assert.NotContains(t, raw, "STOP_THIS_SCREEN")
+	assert.NotContains(t, raw, "SCREENED_STOP_MARKER")
+	active := s.ActiveAttachments()
+	require.Len(t, active.Attachments, 1)
+	assert.Equal(t, attachmentB.ID, active.Attachments[0].ID)
+	s.mu.Lock()
+	for _, event := range s.backlog {
+		raw := string(event.Data)
+		assert.NotContains(t, raw, "STOP_THIS_SCREEN")
+		assert.NotContains(t, raw, "SCREENED_STOP_MARKER")
+		assert.NotContains(t, raw, `"exhibit_guard_blocked"`)
+	}
+	s.mu.Unlock()
+	assert.Equal(t, uint64(1), s.ActiveAttachments().AttachmentRevision)
+}
+
+// A late refusal or screen error from a stopped admission must not set the
+// next prompt blocked, discard its pending files, or run the old prompt.
+func TestRealPiAttachmentCancelledScreenRefusalCannotCancelNextAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		marker string
+	}{
+		{name: "blocked", marker: "BLOCKED_BY_POLICY"},
+		{name: "error", marker: "GUARD_FAIL_MARKER"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, provider := newAttachmentRealPiHarness(t)
+			m.cfg.Guardrail = &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"}
+			provider.blockMarker = "BLOCKED_BY_POLICY"
+			provider.guardRelease = make(chan struct{})
+			provider.guardAnswered = make(chan struct{}, 4)
+			ctx := context.Background()
+			s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+			require.NoError(t, err)
+
+			oldData := []byte("name,value\nold,1\nOLD_ATTACHMENT_MARKER\n" + tc.marker + "\n")
+			attachmentA := ResolvedAttachment{ID: "att-old-refusal", Name: "old.csv", MimeType: "text/csv", Size: int64(len(oldData)), Data: oldData}
+			stageRealAttachmentUploads(t, m, s.ID, attachmentA)
+			const turnA = "old-refusal-turn"
+			const subA = "old-refusal-sub"
+			promptA := make(chan error, 1)
+			go func() {
+				promptA <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+					true, "OLD_SCREEN_REFUSED", nil, nil, "", AttachmentAdmission{TurnID: turnA, SubmissionID: subA, Attachments: []ResolvedAttachment{attachmentA}})
+			}()
+			require.Eventually(t, func() bool { return provider.guardCount() >= 1 }, 10*time.Second, 10*time.Millisecond,
+				"the old guard screen never started")
+			require.NoError(t, s.AbortAttachmentSubmission(ctx, subA))
+			select {
+			case err := <-promptA:
+				require.ErrorIs(t, err, ErrAttachmentStoppedBeforeAcceptance)
+			case <-time.After(3 * time.Second):
+				t.Fatal("scoped Stop did not wake the screened prompt")
+			}
+
+			nextData := []byte("name,value\nnext,2\nKEPT_NEXT_ATTACHMENT_MARKER\n")
+			attachmentB := ResolvedAttachment{ID: "att-kept-next", Name: "next.csv", MimeType: "text/csv", Size: int64(len(nextData)), Data: nextData}
+			stageRealAttachmentUploads(t, m, s.ID, attachmentB)
+			const turnB = "kept-next-turn"
+			const subB = "kept-next-sub"
+			promptB := make(chan error, 1)
+			go func() {
+				promptB <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+					true, "NEXT_ADMISSION_SURVIVES", nil, nil, "", AttachmentAdmission{TurnID: turnB, SubmissionID: subB, Attachments: []ResolvedAttachment{attachmentB}})
+			}()
+			require.Eventually(t, func() bool { return provider.guardCount() >= 2 }, 10*time.Second, 10*time.Millisecond,
+				"the next admission never reached its screen")
+			close(provider.guardRelease)
+
+			select {
+			case err := <-promptB:
+				require.NoError(t, err, "the late old refusal must not refuse the next admission")
+			case <-time.After(20 * time.Second):
+				t.Fatal("the next admission did not complete")
+			}
+			require.Eventually(t, func() bool {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				return !s.streaming && s.settled
+			}, 15*time.Second, 20*time.Millisecond, "the next admission did not settle")
+			assert.False(t, s.PromptBlockedByGuardrail())
+			assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnA))
+			assert.Equal(t, "done", s.AttachmentTurnOutcome(turnB))
+			assert.Equal(t, 1, provider.agentCount(), "only the next admission reaches the model")
+			raw := provider.agentRequest(t, 0)
+			assert.Contains(t, raw, "NEXT_ADMISSION_SURVIVES")
+			assert.Contains(t, raw, "KEPT_NEXT_ATTACHMENT_MARKER")
+			assert.NotContains(t, raw, "OLD_SCREEN_REFUSED")
+			assert.NotContains(t, raw, "OLD_ATTACHMENT_MARKER")
+			active := s.ActiveAttachments()
+			require.Len(t, active.Attachments, 1)
+			assert.Equal(t, attachmentB.ID, active.Attachments[0].ID)
+			s.mu.Lock()
+			for _, event := range s.backlog {
+				assert.NotContains(t, string(event.Data), `"exhibit_guard_blocked"`,
+					"the late refusal of the stopped screen must not surface for the next admission")
+			}
+			s.mu.Unlock()
+		})
+	}
 }
 
 // Stop after Pi echoed the accepted user row while source preparation is

@@ -122,12 +122,42 @@ func guardSignalOf(line []byte) (verb, detail string, ok bool) {
 func (s *Session) handleGuardSignal(verb, detail string) {
 	switch verb {
 	case "blocked", "error":
-		s.noteGuardBlocked(verb + " " + guardSafeSignalDetail(verb, detail))
+		clean, admission := splitGuardAdmission(detail)
+		s.noteGuardBlockedAdmission(admission, verb+" "+guardSafeSignalDetail(verb, clean))
 	case "usage":
 		s.noteGuardUsage(detail)
 	default:
 		slog.Warn("unknown guardrail signal", slog.String("session_id", s.ID), slog.String("verb", "unknown"))
 	}
+}
+
+// splitGuardAdmission separates the extension's optional admission ref from a
+// blocked/error detail. Older/no-attachment signals carry none.
+func splitGuardAdmission(detail string) (clean, admission string) {
+	const marker = " admission="
+	i := strings.LastIndex(detail, marker)
+	if i < 0 {
+		return detail, ""
+	}
+	ref := detail[i+len(marker):]
+	if !validGuardAdmissionRef(ref) {
+		return detail, ""
+	}
+	return detail[:i], ref
+}
+
+func validGuardAdmissionRef(ref string) bool {
+	if ref == "" || len(ref) > 200 {
+		return false
+	}
+	for _, r := range ref {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // guardSafeSignalDetail reduces extension diagnostics to fixed categories.
@@ -215,12 +245,30 @@ func (s *Session) noteGuardUsage(detail string) {
 // noteGuardBlocked replaces the extension's signal with the event the chat UI
 // renders. The signal's detail goes to the operator's log only.
 func (s *Session) noteGuardBlocked(detail string) {
+	s.noteGuardBlockedAdmission("", detail)
+}
+
+// noteGuardBlockedAdmission applies a refusal only to its exact admission when
+// the signal names one. A late refusal from a stopped screen arrives after its
+// pending set was released or superseded, so it must neither mark the next
+// prompt blocked nor clear its staged files.
+func (s *Session) noteGuardBlockedAdmission(admissionRef, detail string) {
+	if admissionRef != "" {
+		if !s.discardUnboundPendingAttachmentsMatching(admissionRef) {
+			slog.Warn("ignored superseded guardrail refusal",
+				slog.String("session_id", s.ID),
+				slog.Int64("owner_id", s.OwnerID),
+				slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+			return
+		}
+	} else {
+		// Legacy/plain prompts have no admission ref; release any unbound
+		// staged set as before so it cannot become the next turn's manifest.
+		s.discardUnboundPendingAttachments()
+	}
 	s.mu.Lock()
 	s.guardBlocked = true
 	s.mu.Unlock()
-	// A refused input never reaches the attachment projector; release its
-	// staged set now so it cannot become the next turn's manifest.
-	s.discardUnboundPendingAttachments()
 	slog.Warn("agent prompt blocked by the usage-policy guardrail",
 		slog.String("session_id", s.ID),
 		slog.Int64("owner_id", s.OwnerID),

@@ -6,7 +6,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import guard, { configFromEnv, userWords, attachedText, screen, GUARD_SIGNAL, CLASSIFIER_BLOCK_THRESHOLD } from "./guard.ts";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -302,6 +302,50 @@ describe("input hook", () => {
 		const r = await load(env)({ type: "input", text: "x", source: "extension" }, c);
 		assert.deepEqual(r, { action: "continue" });
 	});
+	it("ignores a late refusal from a superseded admission without touching the next one", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-stale-"));
+		const manifestPath = join(dir, "manifest.json");
+		const writePending = (ref: string) => writeFileSync(manifestPath, JSON.stringify({
+			version: 1,
+			pending: {
+				ref, turn_id: "turn-" + ref, inherited: false,
+				attachments: [{ id: "att-1", name: "data.csv", mime_type: "text/csv", size: 1, kind: "text", file: "files/text.bin" }],
+			},
+		}));
+		mkdirSync(join(dir, "files"));
+		writeFileSync(join(dir, "files/text.bin"), "x");
+		writePending("ref-old");
+		const previous = process.env.EXHIBIT_ATTACHMENTS_FILE;
+		process.env.EXHIBIT_ATTACHMENTS_FILE = manifestPath;
+		try {
+			for (const [verdict, wantSignal] of [["BLOCK", "blocked"], ["maybe?", "error"]] as const) {
+				let release!: () => void;
+				const gate = new Promise<void>((resolve) => { release = resolve; });
+				const registry = {
+					...chatRegistry(verdict, { usage: USAGE }),
+					complete: async () => {
+						await gate;
+						return { stopReason: "stop", usage: USAGE, content: [{ type: "text", text: verdict }] };
+					},
+				};
+				const c = { notes: [] as string[], modelRegistry: registry, ui: { notify: (msg: string) => c.notes.push(msg) } };
+				const pending = load(env)({ type: "input", text: "old request", source: "rpc" }, c);
+				// Stop/next admission supersedes the manifest before this screen resolves.
+				writePending("ref-next");
+				release();
+				assert.deepEqual(await pending, { action: "handled" });
+				assert.ok(!c.notes.some((note) => note.startsWith(GUARD_SIGNAL + wantSignal)),
+					`a superseded ${wantSignal} signal must not reach the host`);
+				assert.ok(c.notes.every((note) => note.startsWith(GUARD_SIGNAL + "usage")));
+				assert.equal(JSON.parse(readFileSync(manifestPath, "utf8")).pending.ref, "ref-next");
+				writePending("ref-old");
+			}
+		} finally {
+			if (previous === undefined) delete process.env.EXHIBIT_ATTACHMENTS_FILE;
+			else process.env.EXHIBIT_ATTACHMENTS_FILE = previous;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 });
 
 describe("prompt templates", () => {
@@ -363,7 +407,7 @@ describe("guard diagnostics never echo private content", () => {
 			const c = { notes, modelRegistry: registry, ui: { notify: (msg: string) => notes.push(msg) } };
 			const result = await handler({ type: "input", text: "typed request", source: "rpc" }, c);
 			assert.deepEqual(result, { action: "handled" });
-			assert.ok(notes.some((note) => note === GUARD_SIGNAL + "error chat provider error"));
+			assert.ok(notes.some((note) => note === GUARD_SIGNAL + "error chat provider error admission=r"));
 			assert.ok(!notes.join("\n").includes(marker));
 		} finally {
 			process.env = previousEnv;

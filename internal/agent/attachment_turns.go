@@ -235,6 +235,9 @@ func (s *Session) cancelUnacceptedPendingAttachmentsLocked() *stagedAttachments 
 	if staged != nil {
 		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
 		staged.stopped = true
+		if staged.cancelAck == nil {
+			staged.cancelAck = make(chan struct{})
+		}
 		if staged.stop != nil {
 			close(staged.stop)
 			staged.stop = nil

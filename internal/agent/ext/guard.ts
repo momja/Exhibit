@@ -81,10 +81,12 @@ export const DEFAULT_POLICY = loadPrompt("guard_policy");
  */
 export class GuardScreenError extends Error {
 	readonly category: string;
-	constructor(category: string) {
+	readonly admission: string;
+	constructor(category: string, admission = "") {
 		super(category);
 		this.name = "GuardScreenError";
 		this.category = category;
+		this.admission = admission;
 	}
 }
 
@@ -164,14 +166,16 @@ export function attachedText(manifestPath: string): string {
 	}
 }
 
-// guardAttachedText is the fail-closed form the input hook uses. Unlike the
+// guardAttachedInput is the fail-closed form the input hook uses. Unlike the
 // older helper above (kept for callers that only want best-effort context),
 // a missing/malformed manifest, an invalid entry or an unreadable/changed
 // text file throws instead of silently screening only the user's words. Go
 // writes an empty version-1 manifest before every prompt, so absence here is
-// a failure, never an ordinary prompt.
-function guardAttachedText(manifestPath: string): string {
-	if (!manifestPath) return "";
+// a failure, never an ordinary prompt. The pending ref is also returned so a
+// completed screen can check whether Stop/another prompt already superseded
+// the admission it began screening.
+function guardAttachedInput(manifestPath: string): { text: string; admission: string } {
+	if (!manifestPath) return { text: "", admission: "" };
 	let info: ReturnType<typeof statSync>;
 	try {
 		info = statSync(manifestPath);
@@ -189,52 +193,71 @@ function guardAttachedText(manifestPath: string): string {
 		throw new GuardScreenError("attachment manifest invalid");
 	}
 	const pending = manifest.pending;
-	if (pending === undefined || pending === null) return "";
+	if (pending === undefined || pending === null) return { text: "", admission: "" };
 	if (typeof pending !== "object" || Array.isArray(pending) || typeof pending.ref !== "string" || !pending.ref ||
 		typeof pending.turn_id !== "string" || !pending.turn_id || typeof pending.inherited !== "boolean" ||
 		!Array.isArray(pending.attachments) || pending.attachments.length > 8) {
 		throw new GuardScreenError("attachment manifest invalid");
 	}
+	const admission = pending.ref;
 	const base = dirname(manifestPath);
 	const pieces: string[] = [];
 	let total = 0;
 	for (const entry of pending.attachments) {
-		if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new GuardScreenError("attachment manifest invalid");
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new GuardScreenError("attachment manifest invalid", admission);
 		const { id, name, mime_type, size, kind, file } = entry as any;
 		if (typeof id !== "string" || !id || typeof name !== "string" || !name ||
 			typeof mime_type !== "string" || !mime_type || !Number.isInteger(size) || size < 0 ||
 			(kind !== "image" && kind !== "text") || typeof file !== "string" || !file ||
 			file.includes("\0") || isAbsolute(file) || file.split(/[\\/]/).some((part) => part === "..")) {
-			throw new GuardScreenError("attachment manifest invalid");
+			throw new GuardScreenError("attachment manifest invalid", admission);
 		}
 		const lowerMime = mime_type.toLowerCase();
 		if (kind === "image" ? !lowerMime.startsWith("image/") : lowerMime.startsWith("image/")) {
-			throw new GuardScreenError("attachment manifest invalid");
+			throw new GuardScreenError("attachment manifest invalid", admission);
 		}
 		const path = resolve(base, file);
 		const rel = relative(base, path);
-		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new GuardScreenError("attachment manifest invalid");
+		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new GuardScreenError("attachment manifest invalid", admission);
 		if (kind !== "text") continue;
 		let fileInfo: ReturnType<typeof statSync>;
 		try {
 			fileInfo = statSync(path);
 		} catch {
-			throw new GuardScreenError("attached text unavailable");
+			throw new GuardScreenError("attached text unavailable", admission);
 		}
 		if (!fileInfo.isFile() || fileInfo.size > (64 << 10) || fileInfo.size !== size) {
-			throw new GuardScreenError("attached text unavailable");
+			throw new GuardScreenError("attached text unavailable", admission);
 		}
 		total += fileInfo.size;
-		if (total > (64 << 10)) throw new GuardScreenError("attached text too large");
+		if (total > (64 << 10)) throw new GuardScreenError("attached text too large", admission);
 		let text: string;
 		try {
 			text = readFileSync(path, "utf8");
 		} catch {
-			throw new GuardScreenError("attached text unavailable");
+			throw new GuardScreenError("attached text unavailable", admission);
 		}
 		pieces.push(`Attached file ${name}:\n${text}`);
 	}
-	return pieces.join("\n\n");
+	return { text: pieces.join("\n\n"), admission };
+}
+
+// guardAdmissionCurrent reports whether the manifest still names the exact
+// pending admission this input hook began screening. A scoped Stop clears or
+// another prompt replaces it, so a late screen result belongs to nobody and
+// must neither dispatch nor surface a refusal for the newer admission.
+function guardAdmissionCurrent(manifestPath: string, admission: string): boolean {
+	if (!admission) return true;
+	try {
+		const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+		return manifest?.version === 1 && manifest?.pending?.ref === admission;
+	} catch {
+		return false;
+	}
+}
+
+function guardAdmissionDetail(detail: string, admission: string): string {
+	return admission ? `${detail} admission=${admission}` : detail;
 }
 
 /** The instruction a chat model screens with. The message itself travels separately, JSON-encoded. */
@@ -324,10 +347,17 @@ export async function screen(registry: ScreenRegistry, cfg: GuardConfig, message
 	throw new GuardScreenError("screen reply unparseable");
 }
 
+export interface GuardAdmission {
+	admission: string;
+	current: () => boolean;
+}
+
 // Dialog replies do not emit Pi's input event. All user-text entry points use
 // this screen so they share refusal, timeout, and usage-reporting behavior.
-export async function screenUserInput(ctx: ExtensionContext, text: string, cfg: GuardConfig | null, signal?: AbortSignal): Promise<boolean> {
+export async function screenUserInput(ctx: ExtensionContext, text: string, cfg: GuardConfig | null, signal?: AbortSignal, admission?: GuardAdmission): Promise<boolean> {
 	if (!cfg) return true;
+	const superseded = () => Boolean(admission && !admission.current());
+	const admissionRef = admission?.admission || "";
 	let verdict: Verdict;
 	try {
 		const timeout = AbortSignal.timeout(SCREEN_TIMEOUT_MS);
@@ -335,12 +365,16 @@ export async function screenUserInput(ctx: ExtensionContext, text: string, cfg: 
 			signal ? AbortSignal.any([signal, timeout]) : timeout,
 			(usage) => ctx.ui.notify(`${GUARD_SIGNAL}usage ${JSON.stringify({ provider: cfg.provider, model: cfg.model, usage })}`, "info"));
 	} catch (err) {
-		if (!signal?.aborted) ctx.ui.notify(`${GUARD_SIGNAL}error ${guardErrorCategory(err)}`, "error");
+		if (!signal?.aborted && !superseded()) {
+			const ref = err instanceof GuardScreenError && err.admission ? err.admission : admissionRef;
+			ctx.ui.notify(`${GUARD_SIGNAL}error ${guardAdmissionDetail(guardErrorCategory(err), ref)}`, "error");
+		}
 		return false;
 	}
 	if (signal?.aborted) return false;
+	if (superseded()) return false;
 	if (verdict.allowed) return true;
-	ctx.ui.notify(`${GUARD_SIGNAL}blocked ${verdict.reason}`, "warning");
+	ctx.ui.notify(`${GUARD_SIGNAL}blocked ${guardAdmissionDetail(verdict.reason, admissionRef)}`, "warning");
 	return false;
 }
 
@@ -350,14 +384,22 @@ export default function (pi: ExtensionAPI) {
 	pi.on("input", async (event, ctx) => {
 		if (event.source === "extension") return { action: "continue" };
 		const words = userWords(event.text, cfg.dataFence);
+		const manifestPath = process.env.EXHIBIT_ATTACHMENTS_FILE || "";
 		let attached = "";
+		let admission = "";
 		try {
-			attached = guardAttachedText(process.env.EXHIBIT_ATTACHMENTS_FILE || "");
+			const inspected = guardAttachedInput(manifestPath);
+			attached = inspected.text;
+			admission = inspected.admission;
 		} catch (err) {
-			ctx.ui.notify(`${GUARD_SIGNAL}error ${guardErrorCategory(err)}`, "error");
+			const ref = err instanceof GuardScreenError ? err.admission : "";
+			if (!ref || guardAdmissionCurrent(manifestPath, ref)) {
+				ctx.ui.notify(`${GUARD_SIGNAL}error ${guardAdmissionDetail(guardErrorCategory(err), ref)}`, "error");
+			}
 			return { action: "handled" };
 		}
-		const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg);
+		const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg, undefined,
+			admission ? { admission, current: () => guardAdmissionCurrent(manifestPath, admission) } : undefined);
 		return { action: allowed ? "continue" : "handled" };
 	});
 }

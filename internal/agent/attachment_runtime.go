@@ -165,6 +165,44 @@ func (s *Session) submissionOwnsActiveTurnLocked(submissionID string) bool {
 
 var errAttachmentSubmissionNoLongerOwner = errors.New("attachment submission no longer owns the turn")
 
+// waitAttachmentCancelAck keeps this prompt inside promptMu until scoped Stop
+// has finished writing any abort for its cancelled screened admission. Without
+// it a fresh send could reach Pi before the abort and be interrupted instead.
+func (s *Session) waitAttachmentCancelAck(staged *stagedAttachments) {
+	if staged == nil {
+		return
+	}
+	s.attachmentMu.Lock()
+	ack := staged.cancelAck
+	s.attachmentMu.Unlock()
+	if ack != nil {
+		<-ack
+	}
+}
+
+// abortPiForCancelledScreening interrupts the exact unaccepted admission Pi
+// is still screening. The caller has already verified no other turn owns Pi,
+// and this prompt still holds promptMu until the abort line is written.
+func (s *Session) abortPiForCancelledScreening(ctx context.Context, staged *stagedAttachments) error {
+	line, err := json.Marshal(map[string]any{"type": "abort", "id": uuid.NewString()})
+	if err != nil {
+		return err
+	}
+	err = s.writePi(ctx, append(line, '\n'), func() error {
+		s.attachmentMu.Lock()
+		cancelled := staged != nil && staged.screening && staged.stopped && !staged.accepted
+		s.attachmentMu.Unlock()
+		if !cancelled {
+			return errAttachmentSubmissionNoLongerOwner
+		}
+		return nil
+	})
+	if errors.Is(err, errAttachmentSubmissionNoLongerOwner) {
+		return nil
+	}
+	return err
+}
+
 // abortPiForSubmission sends Pi's session abort only while the exact
 // submission still owns the live turn under writer serialization. It never
 // interrupts another turn that started or settled in between. The command is
@@ -244,7 +282,14 @@ func (s *Session) AbortAttachmentSubmission(ctx context.Context, submissionID st
 		activeSubmission = s.currentSubmissionID
 	}
 	otherOwned := activeSubmission != "" && activeSubmission != submissionID
+	var cancelAck chan struct{}
+	if removeStaged != nil {
+		cancelAck = removeStaged.cancelAck
+	}
 	s.attachmentMu.Unlock()
+	if cancelAck != nil {
+		defer close(cancelAck)
+	}
 
 	if !ownsActive {
 		s.mu.Lock()
@@ -256,6 +301,9 @@ func (s *Session) AbortAttachmentSubmission(ctx context.Context, submissionID st
 		}
 		if otherOwned || otherRunning {
 			return ErrAttachmentSubmissionMismatch
+		}
+		if removeStaged != nil && removeStaged.screening {
+			return s.abortPiForCancelledScreening(ctx, removeStaged)
 		}
 		return nil
 	}

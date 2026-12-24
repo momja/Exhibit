@@ -915,12 +915,27 @@ func TestModifyAttachmentStopDuringScreeningBrowser(t *testing.T) {
 		return err == nil && len(rows) == 0
 	}, 10*time.Second, 50*time.Millisecond, "the stopped request releases its staged rows")
 	release()
-	time.Sleep(250 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
 	assert.Equal(t, "0", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`),
 		"releasing the delayed screen never resurrects the stopped turn")
+	assert.Zero(t, agentTurns(h), "releasing the delayed screen never dispatches the stopped turn to the agent model")
 	assert.Equal(t, "Stop this screened change", page.string(`document.querySelector('#modify-request').value`))
 	page.stable()
 	page.capture("20-390-stop-during-screening")
+
+	// The restored draft is still a fresh intentional send with a new
+	// submission id; it must screen, run and draw exactly its own turn.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === '' && document.querySelectorAll('#messages .modify-message-user').length === 1`)
+	require.Eventually(t, func() bool { return agentTurns(h) > 0 }, 20*time.Second, 50*time.Millisecond,
+		"the fresh send after the stopped screen reaches the agent model")
+	freshTurns := agentTurns(h)
+	time.Sleep(500 * time.Millisecond)
+	assert.Equal(t, "1", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`),
+		"the fresh send draws one user row and no stopped turn appears later")
+	assert.Equal(t, freshTurns, agentTurns(h), "the stopped turn never dispatches after the fresh send settles")
+	page.stable()
+	page.capture("20b-390-fresh-send-after-stopped-screen")
 }
 
 func TestModifyAttachmentReplayDoesNotAbortOtherRunningTurnBrowser(t *testing.T) {
