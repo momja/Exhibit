@@ -326,14 +326,6 @@ func decodeAgentPromptUpload(body []byte, loc messages.Locale, multipartUpload b
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
 	}
 	submissionID := wire.SubmissionID
-	if multipartUpload || submissionID != "" {
-		if err := validateAgentUploadSubmissionID(submissionID); err != nil || (multipartUpload && submissionID == "") {
-			if multipartUpload && submissionID == "" {
-				return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.submissionRequired"))
-			}
-			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.submissionInvalid"))
-		}
-	}
 	revision, revisionSet, err := parseAgentAttachmentRevision(wire.AttachmentRevision)
 	if err != nil {
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.revisionInvalid"))
@@ -344,6 +336,22 @@ func decodeAgentPromptUpload(body []byte, loc messages.Locale, multipartUpload b
 			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.duplicateAttachmentID"))
 		}
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.selectionInvalid"))
+	}
+	usesContract := multipartUpload || revisionSet || selection.Specified
+	if usesContract {
+		if submissionID == "" {
+			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.submissionRequired"))
+		}
+		if err := validateAgentUploadSubmissionID(submissionID); err != nil {
+			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.submissionInvalid"))
+		}
+		if !revisionSet {
+			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.revisionInvalid"))
+		}
+	} else if submissionID != "" {
+		if err := validateAgentUploadSubmissionID(submissionID); err != nil {
+			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.submissionInvalid"))
+		}
 	}
 	images, err := wire.agentPromptRequest.validate(loc)
 	if err != nil {
@@ -506,8 +514,18 @@ func validateAgentUploadFile(loc messages.Locale, index int, name, contentType s
 	if declared == "" || declared == "application/octet-stream" {
 		declared = agentAttachmentMIMEForName(name)
 	}
-	if declared == "text/x-markdown" {
+	switch declared {
+	case "image/jpg":
+		declared = "image/jpeg"
+	case "text/x-markdown":
 		declared = "text/markdown"
+	case "application/vnd.ms-excel":
+		// Browsers on Windows often report CSV files with Excel's legacy
+		// MIME type. Only normalize it for .csv names; byte validation below
+		// still rejects binary spreadsheet contents.
+		if strings.HasSuffix(strings.ToLower(name), ".csv") {
+			declared = "text/csv"
+		}
 	}
 	if declared == "" {
 		return agentUploadFile{}, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.unsupportedFileType", "index", messages.Number(loc, int64(index))))

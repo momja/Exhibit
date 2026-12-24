@@ -749,3 +749,185 @@ func TestAgentPromptAttachmentRouteOwnerOnly(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, accepted.Code, accepted.Body.String())
 	assert.Len(t, promptLines(t, writes), 1)
 }
+
+func TestAgentPromptJSONAttachmentContractIdempotencyClearInheritAndStale(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "JSON attachments", "body": "<html><body>x</body></html>"})
+	saved := stageTestUpload(t, r, id, "json-history", "history.txt", "text/plain", []byte("saved history"))
+	require.NoError(t, r.cfg.Store.SaveTranscript(ctx, defaultOwnerID, store.Transcript{
+		ArtifactID: id, SessionID: "json-history", Title: "saved",
+		SessionFile: agentUploadTranscriptFile(t, "turn-history", false, saved.Summary()),
+	}))
+	_, session, writes := newScriptedAttachmentSessionResume(t, r, id, false, "json-history")
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+
+	for _, tc := range []struct {
+		name    string
+		request map[string]any
+		want    string
+	}{
+		{"json attachment selection without submission", map[string]any{
+			"message": "missing submission", "attachment_revision": 0, "attachment_ids": []string{saved.ID},
+		}, "submission_id"},
+		{"json attachment selection without revision", map[string]any{
+			"message": "missing revision", "submission_id": "json-missing-rev", "attachment_ids": []string{saved.ID},
+		}, "attachment_revision"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := doJSON(t, r, "POST", path, tc.request)
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), tc.want)
+			assert.Empty(t, promptLines(t, writes))
+		})
+	}
+
+	// Explicit reuse through the JSON contract is idempotent: an exact retry
+	// replays the original turn instead of dispatching a second prompt.
+	reuse := map[string]any{
+		"message": "reuse history via json", "submission_id": "json-reuse-1",
+		"attachment_revision": 0, "attachment_ids": []string{saved.ID},
+	}
+	w := doJSON(t, r, "POST", path, reuse)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var accepted struct {
+		Accepted bool   `json:"accepted"`
+		TurnID   string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+	assert.True(t, accepted.Accepted)
+	require.NotEmpty(t, accepted.TurnID)
+	require.Len(t, promptLines(t, writes), 1)
+	active := session.ActiveAttachments()
+	require.Len(t, active.Attachments, 1)
+	assert.Equal(t, saved.ID, active.Attachments[0].ID)
+	assert.Equal(t, uint64(1), active.AttachmentRevision)
+
+	w = doJSON(t, r, "POST", path, reuse)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	var replayed struct {
+		Accepted bool   `json:"accepted"`
+		TurnID   string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &replayed))
+	assert.True(t, replayed.Accepted)
+	assert.Equal(t, accepted.TurnID, replayed.TurnID)
+	assert.Len(t, promptLines(t, writes), 1, "an exact JSON attachment retry delivers once")
+
+	// A stale revision is refused before any admission even for the same
+	// selection, and a fresh submission id cannot bypass the revision check.
+	stale := map[string]any{
+		"message": "stale reuse via json", "submission_id": "json-stale-1",
+		"attachment_revision": 0, "attachment_ids": []string{saved.ID},
+	}
+	w = doJSON(t, r, "POST", path, stale)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "attachment_changed")
+	assert.Contains(t, w.Body.String(), `"attachment_revision":1`)
+	assert.Len(t, promptLines(t, writes), 1)
+
+	// Omitting attachment_ids inherits the current set when the revision is
+	// explicit, and exact retry of that JSON follow-up also delivers once.
+	inherit := map[string]any{
+		"message": "inherit via json", "submission_id": "json-inherit-1", "attachment_revision": 1,
+	}
+	w = doJSON(t, r, "POST", path, inherit)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var inherited struct {
+		TurnID string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &inherited))
+	require.NotEmpty(t, inherited.TurnID)
+	assert.NotEqual(t, accepted.TurnID, inherited.TurnID)
+	require.Len(t, promptLines(t, writes), 2)
+	require.Len(t, session.ActiveAttachments().Attachments, 1)
+
+	w = doJSON(t, r, "POST", path, inherit)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &replayed))
+	assert.Equal(t, inherited.TurnID, replayed.TurnID)
+	assert.Len(t, promptLines(t, writes), 2)
+
+	// Explicit clear through JSON is accepted and replays without another
+	// prompt after the active set is empty.
+	clear := map[string]any{
+		"message": "clear via json", "submission_id": "json-clear-1",
+		"attachment_revision": 1, "attachment_ids": []string{},
+	}
+	w = doJSON(t, r, "POST", path, clear)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var cleared struct {
+		TurnID string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &cleared))
+	require.NotEmpty(t, cleared.TurnID)
+	assert.Empty(t, session.ActiveAttachments().Attachments)
+	assert.Len(t, promptLines(t, writes), 3)
+
+	w = doJSON(t, r, "POST", path, clear)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &replayed))
+	assert.Equal(t, cleared.TurnID, replayed.TurnID)
+	assert.Len(t, promptLines(t, writes), 3)
+}
+
+func TestAgentPromptAttachmentCSVLegacyExcelMIMERoute(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "CSV MIME", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "read csv", "submission_id": "csv-excel-1", "attachment_revision": 0}
+	csvData := []byte("name,value\nalpha,1\n")
+	w := doAgentUploadMultipart(t, r, path, request, []agentUploadTestFile{{
+		name: "rows.csv", contentType: "application/vnd.ms-excel", data: csvData,
+	}})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Len(t, promptLines(t, writes), 1)
+	rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "rows.csv", rows[0].Name)
+	assert.Equal(t, "text/csv", rows[0].MIMEType)
+	active := session.ActiveAttachments()
+	require.Len(t, active.Attachments, 1)
+	assert.Equal(t, "text/csv", active.Attachments[0].MimeType)
+
+	attachmentPath := "/api/artifacts/" + id + "/transcripts/" + session.ID + "/attachments/" + rows[0].ID
+	w = doJSON(t, r, "GET", attachmentPath, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, csvData, w.Body.Bytes())
+	assert.Equal(t, "text/csv", w.Header().Get("Content-Type"))
+
+	for _, tc := range []struct {
+		name        string
+		filename    string
+		contentType string
+		data        []byte
+		want        string
+	}{
+		{"binary spreadsheet renamed csv", "sheet.csv", "application/vnd.ms-excel", []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, "UTF-8"},
+		{"xls remains unsupported", "sheet.xls", "application/vnd.ms-excel", []byte("plain text but wrong extension"), "not a supported"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rejected := map[string]any{
+				"message": "reject " + tc.name, "submission_id": "csv-reject-" + tc.filename,
+				"attachment_revision": 1,
+			}
+			w := doAgentUploadMultipart(t, r, path, rejected, []agentUploadTestFile{{
+				name: tc.filename, contentType: tc.contentType, data: tc.data,
+			}})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), tc.want)
+			assert.Len(t, promptLines(t, writes), 1)
+			rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+			require.NoError(t, err)
+			assert.Len(t, rows, 1, "a rejected spreadsheet stages no row")
+		})
+	}
+}

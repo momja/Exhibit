@@ -285,7 +285,7 @@ func TestAgentSubmissionExpiredReplayAfterPerSessionEvictionIsUnverifiable(t *te
 	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
 	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
 	send := func(name string) *httptest.ResponseRecorder {
-		request := map[string]any{"message": "turn " + name, "submission_id": name, "attachment_ids": []string{}}
+		request := map[string]any{"message": "turn " + name, "submission_id": name, "attachment_revision": 0, "attachment_ids": []string{}}
 		return doJSON(t, r, "POST", path, request)
 	}
 	w := send("first")
@@ -318,7 +318,7 @@ func TestAgentSubmissionExpiredReplayAfterPerSessionEvictionIsUnverifiable(t *te
 	assert.Len(t, promptLines(t, writes), 1+maxAgentSubmissionsPerSession, "an expired accepted replay never dispatches again")
 
 	// The retained compact identity still rejects conflicting reuse of the id.
-	conflict := map[string]any{"message": "changed message", "submission_id": "first", "attachment_ids": []string{}}
+	conflict := map[string]any{"message": "changed message", "submission_id": "first", "attachment_revision": 0, "attachment_ids": []string{}}
 	w = doJSON(t, r, "POST", path, conflict)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "submission_conflict")
@@ -331,7 +331,7 @@ func TestAgentSubmissionGlobalEvictionPreservesLiveAcceptedIdentity(t *testing.T
 	id := createArtifact(t, r, map[string]any{"title": "Global eviction", "body": "<html><body>x</body></html>"})
 	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
 	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
-	request := map[string]any{"message": "live first", "submission_id": "live-first", "attachment_ids": []string{}}
+	request := map[string]any{"message": "live first", "submission_id": "live-first", "attachment_revision": 0, "attachment_ids": []string{}}
 	w := doJSON(t, r, "POST", path, request)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var first struct {
@@ -485,7 +485,7 @@ func TestAgentSubmissionStreamScopeAfterRestartAndDeadStreamCleanup(t *testing.T
 	require.NoError(t, err)
 	firstScope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: first.ID, streamID: first.StreamID}
 	path := "/api/agent/sessions/" + first.ID + "/prompt?idle_only=1&stream_id=" + first.StreamID
-	request := map[string]any{"message": "same submission id", "submission_id": "restart-1", "attachment_ids": []string{}}
+	request := map[string]any{"message": "same submission id", "submission_id": "restart-1", "attachment_revision": 0, "attachment_ids": []string{}}
 	w := doJSON(t, r, "POST", path, request)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var firstAccepted struct {
@@ -582,7 +582,7 @@ func TestAgentScopedAbortNeverAbortsDifferentSubmission(t *testing.T) {
 	t.Cleanup(func() { mgr.Close(defaultOwnerID, session.ID) })
 
 	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
-	request := map[string]any{"message": "keep running", "submission_id": "run-a", "attachment_ids": []string{}}
+	request := map[string]any{"message": "keep running", "submission_id": "run-a", "attachment_revision": 0, "attachment_ids": []string{}}
 	w := doJSON(t, r, "POST", path, request)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	require.Len(t, promptLines(t, writes), 1)
@@ -628,7 +628,7 @@ func TestAgentSubmissionUncertainEvictionReconcilesExactTurnProof(t *testing.T) 
 	_, session, writes := newOutcomeAttachmentSession(t, r, id)
 	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
 
-	seedRequest := map[string]any{"message": "seed proof turn", "submission_id": "proof-seed", "attachment_ids": []string{}}
+	seedRequest := map[string]any{"message": "seed proof turn", "submission_id": "proof-seed", "attachment_revision": 0, "attachment_ids": []string{}}
 	w := doJSON(t, r, "POST", path, seedRequest)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var seed struct {

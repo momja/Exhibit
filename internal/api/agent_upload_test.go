@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"mime/multipart"
 	"net/http"
@@ -141,6 +142,120 @@ func TestParseAgentPromptUploadMultipartAndExistingJSON(t *testing.T) {
 	assert.False(t, inherited.Selection.Specified)
 }
 
+func TestParseAgentPromptUploadRequiresSubmissionAndRevisionForAttachmentContract(t *testing.T) {
+	validFiles := []agentUploadTestFile{{name: "ok.png", contentType: "image/png", data: agentUploadTestPNG(t, 1, 1)}}
+
+	body, contentType := buildAgentUploadMultipart(t, map[string]any{
+		"message": "missing revision", "submission_id": "multipart-1",
+	}, validFiles, true)
+	_, err := parseAgentUploadHTTP(t, body, contentType)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "attachment_revision")
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"json missing submission", `{"message":"hi","attachment_revision":0,"attachment_ids":[]}`, "submission_id"},
+		{"json missing revision", `{"message":"hi","submission_id":"json-1","attachment_ids":[]}`, "attachment_revision"},
+		{"json inherit missing submission", `{"message":"hi","attachment_revision":0}`, "submission_id"},
+		{"json invalid submission", `{"message":"hi","submission_id":"bad id","attachment_revision":0,"attachment_ids":[]}`, "submission_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseAgentUploadHTTP(t, []byte(tc.raw), "application/json")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+		ids  []string
+	}{
+		{"json explicit clear", `{"message":"hi","submission_id":"json-clear","attachment_revision":0,"attachment_ids":[]}`, []string{}},
+		{"json inherit", `{"message":"hi","submission_id":"json-inherit","attachment_revision":0}`, nil},
+		{"json explicit reuse", `{"message":"hi","submission_id":"json-reuse","attachment_revision":0,"attachment_ids":["saved-1"]}`, []string{"saved-1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upload, err := parseAgentUploadHTTP(t, []byte(tc.raw), "application/json")
+			require.NoError(t, err)
+			assert.False(t, upload.Multipart)
+			assert.True(t, upload.AttachmentRevisionSet)
+			assert.Equal(t, int64(0), upload.AttachmentRevision)
+			assert.Equal(t, tc.ids, upload.Selection.IDs)
+			if tc.ids == nil {
+				assert.False(t, upload.Selection.Specified)
+			} else {
+				assert.True(t, upload.Selection.Specified)
+			}
+			assert.True(t, upload.usesAttachmentContract())
+		})
+	}
+
+	legacy, err := parseAgentUploadHTTP(t, []byte(`{"message":"plain"}`), "application/json")
+	require.NoError(t, err)
+	assert.False(t, legacy.usesAttachmentContract())
+	legacyWithID, err := parseAgentUploadHTTP(t, []byte(`{"message":"plain","submission_id":"legacy-1"}`), "application/json")
+	require.NoError(t, err)
+	assert.Equal(t, "legacy-1", legacyWithID.SubmissionID)
+	assert.False(t, legacyWithID.usesAttachmentContract())
+}
+
+func agentUploadTestJPEG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(40 + x*60), G: uint8(80 + y*60), B: 120, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	require.NoError(t, jpeg.Encode(&buf, img, &jpeg.Options{Quality: 80}))
+	return buf.Bytes()
+}
+
+func TestParseAgentPromptUploadDocumentTypeAliases(t *testing.T) {
+	request := map[string]any{"message": "aliases", "submission_id": "aliases-1", "attachment_revision": 0}
+	body, contentType := buildAgentUploadMultipart(t, request, []agentUploadTestFile{
+		{name: "rows.csv", contentType: "application/vnd.ms-excel", data: []byte("a,b\n1,2\n")},
+		{name: "ROWS.CSV", contentType: "application/vnd.ms-excel; charset=UTF-8", data: []byte("c,d\n3,4\n")},
+		{name: "note.md", contentType: "text/x-markdown", data: []byte("# Title")},
+		{name: "photo.jpg", contentType: "image/jpg", data: agentUploadTestJPEG(t)},
+	}, true)
+	upload, err := parseAgentUploadHTTP(t, body, contentType)
+	require.NoError(t, err)
+	require.Len(t, upload.Files, 4)
+	assert.Equal(t, "text/csv", upload.Files[0].MIMEType)
+	assert.Equal(t, "text/csv", upload.Files[1].MIMEType)
+	assert.Equal(t, "text/markdown", upload.Files[2].MIMEType)
+	assert.Equal(t, "image/jpeg", upload.Files[3].MIMEType)
+	assert.True(t, upload.Files[3].IsImage)
+
+	for _, tc := range []struct {
+		name        string
+		filename    string
+		contentType string
+		data        []byte
+		want        string
+	}{
+		{"xls stays unsupported", "sheet.xls", "application/vnd.ms-excel", []byte("not csv data"), "not a supported"},
+		{"xlsx stays unsupported", "sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", []byte("PK\x03\x04"), "not a supported"},
+		{"excel type only aliases csv extension", "note.txt", "application/vnd.ms-excel", []byte("text"), "not a supported"},
+		{"binary spreadsheet renamed csv", "sheet.csv", "application/vnd.ms-excel", []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, "UTF-8"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, contentType := buildAgentUploadMultipart(t, request, []agentUploadTestFile{{
+				name: tc.filename, contentType: tc.contentType, data: tc.data,
+			}}, true)
+			_, err := parseAgentUploadHTTP(t, body, contentType)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+}
+
 func TestParseAgentPromptUploadRefusesUnboundedAndInvalidInput(t *testing.T) {
 	pngData := agentUploadTestPNG(t, 1, 1)
 	validFile := agentUploadTestFile{name: "ok.png", contentType: "image/png", data: pngData}
@@ -157,12 +272,12 @@ func TestParseAgentPromptUploadRefusesUnboundedAndInvalidInput(t *testing.T) {
 		{"invalid submission", map[string]any{"message": "hi", "submission_id": "has space", "attachment_revision": 0}, nil, true, "submission_id"},
 		{"negative revision", map[string]any{"message": "hi", "submission_id": "sub", "attachment_revision": -1}, nil, true, "attachment_revision"},
 		{"fractional revision", `{"message":"hi","submission_id":"sub","attachment_revision":1.5}`, nil, true, "attachment_revision"},
-		{"selection null", `{"message":"hi","submission_id":"sub","attachment_ids":null}`, nil, true, "attachment_ids"},
-		{"selection object", `{"message":"hi","submission_id":"sub","attachment_ids":{"a":1}}`, nil, true, "attachment_ids"},
-		{"duplicate selection", map[string]any{"message": "hi", "submission_id": "sub", "attachment_ids": []string{"a", "a"}}, nil, true, "more than once"},
+		{"selection null", `{"message":"hi","submission_id":"sub","attachment_revision":0,"attachment_ids":null}`, nil, true, "attachment_ids"},
+		{"selection object", `{"message":"hi","submission_id":"sub","attachment_revision":0,"attachment_ids":{"a":1}}`, nil, true, "attachment_ids"},
+		{"duplicate selection", map[string]any{"message": "hi", "submission_id": "sub", "attachment_revision": 0, "attachment_ids": []string{"a", "a"}}, nil, true, "more than once"},
 		{"missing request part", nil, []agentUploadTestFile{validFile}, false, "invalid"},
 		{"invalid json", []byte(`{"message":`), nil, true, "invalid"},
-		{"empty message", map[string]any{"message": "  ", "submission_id": "sub"}, nil, true, "message is required"},
+		{"empty message", map[string]any{"message": "  ", "submission_id": "sub", "attachment_revision": 0}, nil, true, "message is required"},
 		{"unsupported type", base, []agentUploadTestFile{{name: "doc.pdf", contentType: "application/pdf", data: []byte("%PDF")}}, true, "not a supported"},
 		{"unsupported gif", base, []agentUploadTestFile{{name: "a.gif", contentType: "image/gif", data: []byte("GIF89a")}}, true, "not a supported"},
 		{"bad name", base, []agentUploadTestFile{{name: "..", contentType: "text/plain", data: []byte("x")}}, true, "invalid name"},
@@ -180,7 +295,7 @@ func TestParseAgentPromptUploadRefusesUnboundedAndInvalidInput(t *testing.T) {
 			{name: "b.txt", contentType: "text/plain", data: bytes.Repeat([]byte("b"), maxAgentAttachmentTextBytes/2+1)},
 		}, true, "combined"},
 		{"mark images count against limit", map[string]any{
-			"message": "hi", "submission_id": "sub",
+			"message": "hi", "submission_id": "sub", "attachment_revision": 0,
 			"images": makeMarkImages(t, maxAgentImages),
 		}, []agentUploadTestFile{validFile}, true, "at most"},
 	} {
@@ -265,7 +380,7 @@ var errAttachmentNotFoundForTest = &agentUploadError{
 
 func TestAgentUploadErrorMessagesNeverIncludeUploadedNameOrContent(t *testing.T) {
 	body, contentType := buildAgentUploadMultipart(t, map[string]any{
-		"message": "hi", "submission_id": "sub",
+		"message": "hi", "submission_id": "sub", "attachment_revision": 0,
 	}, []agentUploadTestFile{{name: "secret-name.txt", contentType: "text/plain", data: []byte{0xff}}}, true)
 	_, err := parseAgentUploadHTTP(t, body, contentType)
 	require.Error(t, err)
