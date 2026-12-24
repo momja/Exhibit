@@ -149,12 +149,16 @@ func (o *mobileObserver) observe(line []byte) {
 		var msg struct {
 			Role, StopReason string
 			Content          json.RawMessage
+			Attachments      []AttachmentSummary `json:"attachments"`
+			TurnID           string              `json:"turn_id"`
+			Inherited        bool                `json:"inherited"`
 		}
 		if json.Unmarshal(event.Message, &msg) != nil || msg.Role != "user" && msg.Role != "assistant" {
 			return
 		}
 		o.chat.Partial = ""
-		for _, row := range project([]piMessage{{Role: msg.Role, Content: msg.Content}}, nil) {
+		for _, row := range project([]piMessage{{Role: msg.Role, Content: msg.Content,
+			Attachments: msg.Attachments, TurnID: msg.TurnID, Inherited: msg.Inherited}}, nil) {
 			if row.Questions == nil {
 				o.add(row)
 			}

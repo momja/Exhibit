@@ -28,6 +28,16 @@ type TranscriptMessage struct {
 	// Images counts the pictures attached to something the user said. They are
 	// not shown: a session file carries them inline as base64.
 	Images int `json:"images,omitempty"`
+	// Attachments are the safe, ordered summaries of explicitly admitted
+	// conversation files (never inline images or bytes).
+	Attachments []AttachmentSummary `json:"attachments,omitempty"`
+	// TurnID is the server-created turn that carried Attachments.
+	TurnID string `json:"turn_id,omitempty"`
+	// Inherited marks a follow-up that carried the previous active set.
+	Inherited bool `json:"inherited,omitempty"`
+	// AttachmentFailure is a safe failure code (image, context or projection)
+	// persisted after an accepted attachment turn could not reach the model.
+	AttachmentFailure string `json:"attachment_failure,omitempty"`
 	// Failed marks a tool that returned an error.
 	Failed bool `json:"failed,omitempty"`
 	// Unavailable marks a check that returned no report.
@@ -55,11 +65,23 @@ func ConversationTitle(prompt string) string {
 
 // piMessage is the part of Pi's message envelope the projection reads.
 type piMessage struct {
-	Role       string          `json:"role"`
-	Content    json.RawMessage `json:"content"`
-	ToolCallID string          `json:"toolCallId"`
-	IsError    bool            `json:"isError"`
-	Details    json.RawMessage `json:"details"`
+	Role              string              `json:"role"`
+	Content           json.RawMessage     `json:"content"`
+	ToolCallID        string              `json:"toolCallId"`
+	IsError           bool                `json:"isError"`
+	Details           json.RawMessage     `json:"details"`
+	Attachments       []AttachmentSummary `json:"attachments,omitempty"`
+	TurnID            string              `json:"turn_id,omitempty"`
+	Inherited         bool                `json:"inherited,omitempty"`
+	AttachmentFailure string              `json:"attachment_failure,omitempty"`
+	EntryID           string              `json:"-"`
+}
+
+type attachmentMetadata struct {
+	TurnID      string
+	Attachments []AttachmentSummary
+	Inherited   bool
+	Failure     string
 }
 
 // piBlock is one content block of a message.
@@ -90,9 +112,11 @@ func ProjectSessionFile(file string) []TranscriptMessage {
 
 func projectSessionFile(file string, committed []committedTheme) []TranscriptMessage {
 	var msgs []piMessage
+	attachmentsByAnchor := map[string]attachmentMetadata{}
 	for _, line := range bytes.Split([]byte(file), []byte("\n")) {
 		var entry struct {
 			Type       string          `json:"type"`
+			ID         string          `json:"id"`
 			CustomType string          `json:"customType"`
 			Message    piMessage       `json:"message"`
 			Data       json.RawMessage `json:"data"`
@@ -114,11 +138,56 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 				token, _ := json.Marshal(data.Token)
 				msgs = append(msgs, piMessage{Role: "theme_request", ToolCallID: data.ToolCallID, Content: token})
 			}
+		case entry.Type == "custom" && entry.CustomType == attachmentCustomType:
+			var data struct {
+				Anchor            string              `json:"anchor"`
+				TurnID            string              `json:"turn_id"`
+				Attachments       []AttachmentSummary `json:"attachments"`
+				Inherited         bool                `json:"inherited"`
+				AttachmentFailure string              `json:"attachment_failure"`
+			}
+			if json.Unmarshal(entry.Data, &data) != nil || data.Anchor == "" {
+				continue
+			}
+			summaries := make([]AttachmentSummary, 0, len(data.Attachments))
+			for _, attachment := range data.Attachments {
+				if attachment.ID == "" || attachment.Name == "" || attachment.MimeType == "" || attachment.Size < 0 {
+					continue
+				}
+				summaries = append(summaries, AttachmentSummary{
+					ID: attachment.ID, Name: attachment.Name, MimeType: attachment.MimeType,
+					Size: attachment.Size, Unavailable: attachment.Unavailable,
+				})
+			}
+			failure := safeAttachmentFailureCode(data.AttachmentFailure)
+			metadata, existed := attachmentsByAnchor[data.Anchor]
+			if !existed {
+				attachmentsByAnchor[data.Anchor] = attachmentMetadata{
+					TurnID: data.TurnID, Attachments: summaries, Inherited: data.Inherited, Failure: failure,
+				}
+				continue
+			}
+			if data.TurnID != "" {
+				metadata.TurnID = data.TurnID
+			}
+			// A later failure-only entry repeats the turn identity without
+			// erasing the accepted attachments already recorded at bind time.
+			if len(data.Attachments) > 0 || data.AttachmentFailure == "" {
+				metadata.Attachments = summaries
+				metadata.Inherited = data.Inherited
+			} else if metadata.Attachments == nil {
+				metadata.Attachments = summaries
+			}
+			if failure != "" {
+				metadata.Failure = failure
+			}
+			attachmentsByAnchor[data.Anchor] = metadata
 		case entry.Type == "message":
+			entry.Message.EntryID = entry.ID
 			msgs = append(msgs, entry.Message)
 		}
 	}
-	return project(msgs, committed)
+	return projectWithAttachments(msgs, attachmentsByAnchor, committed)
 }
 
 // ProjectMessageDump is ProjectSessionFile for a conversation kept before
@@ -136,6 +205,10 @@ func messageDump(dump string) []piMessage {
 }
 
 func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
+	return projectWithAttachments(msgs, nil, committed)
+}
+
+func projectWithAttachments(msgs []piMessage, attachmentsByAnchor map[string]attachmentMetadata, committed []committedTheme) []TranscriptMessage {
 	out := []TranscriptMessage{}
 	// Match each result to the preceding call. Providers can reuse a tool ID
 	// in a later turn. Its reply must not replace an earlier outcome.
@@ -166,7 +239,22 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			out[call.row].projectResult(call.name, m)
 		case "user":
 			text, images := userContent(m.Content)
-			out = append(out, TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images})
+			row := TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images}
+			if metadata, ok := attachmentsByAnchor[m.EntryID]; ok {
+				row.Attachments = metadata.Attachments
+				row.TurnID = metadata.TurnID
+				row.Inherited = metadata.Inherited
+				row.AttachmentFailure = metadata.Failure
+			}
+			if m.Attachments != nil {
+				row.Attachments = append([]AttachmentSummary(nil), m.Attachments...)
+				row.TurnID = m.TurnID
+				row.Inherited = m.Inherited
+			}
+			if m.AttachmentFailure != "" {
+				row.AttachmentFailure = safeAttachmentFailureCode(m.AttachmentFailure)
+			}
+			out = append(out, row)
 		case "assistant":
 			var blocks []piBlock
 			if json.Unmarshal(m.Content, &blocks) != nil {

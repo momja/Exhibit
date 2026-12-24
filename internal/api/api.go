@@ -53,6 +53,7 @@ type Store interface {
 	store.MobileStore
 	store.VersionStore
 	store.AssetStore
+	store.AttachmentStore
 	store.BlobQueueStore
 	store.OriginStore
 	store.CollectionStore
@@ -100,6 +101,10 @@ type Config struct {
 	AgentCredentials *agentscope.Registry
 	Secrets          *secrets.Box
 	MockEnabled      bool
+	// ModifyAttachmentsEnabled opts in to new private Modify conversation
+	// file uploads and sends (Exh-b81t). Reading and removing saved files stay
+	// available when it is false; see agent_upload_config.go.
+	ModifyAttachmentsEnabled bool
 	// PlatformAgentKey is the credential this instance runs agent sessions
 	// on when it supplies one itself (av-siqf). Nil — the default — is BYOK:
 	// each owner's own key out of agent_keys, exactly as before. Non-nil is
@@ -218,6 +223,12 @@ type Router struct {
 	// A reset and a frame state write must not interleave between policy
 	// validation and mutation. Deployment is one binary and one SQLite file.
 	connectionDataMu sync.Mutex
+	// agentSubmissions keeps bounded per-conversation submission_id outcomes
+	// for attachment prompt retries (Exh-b81t). Zero value is ready to use.
+	agentSubmissions agentSubmissionStore
+	// attachmentReservations pins the attachment IDs one in-flight prompt has
+	// resolved until admission or refusal (Exh-b81t). Zero value is ready.
+	attachmentReservations agentAttachmentReservationStore
 }
 
 // compressibleTypes is the explicit set of response content types worth
@@ -785,6 +796,11 @@ func (ro *Router) setupRoutes() {
 				// it.
 				r.Get("/transcripts", ro.listTranscripts)
 				r.Get("/transcripts/{sessionID}", ro.getTranscript)
+				// Private conversation attachments (Exh-b81t): owner-only
+				// preview/download and confirmed removal. Deliberately absent
+				// from agentSubResources and publicReadable.
+				r.Get("/transcripts/{sessionID}/attachments/{attachmentID}", ro.getAgentAttachment)
+				r.Delete("/transcripts/{sessionID}/attachments/{attachmentID}", ro.deleteAgentAttachment)
 			})
 		})
 

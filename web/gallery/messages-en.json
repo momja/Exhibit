@@ -473,6 +473,54 @@
     "message": "Technical details",
     "description": "Expandable details for a file that could not be saved during URL import."
   },
+  "modify.attachments.downloadAria": {
+    "message": "Download {name}",
+    "description": "Accessible label of the button that downloads one file attached to a Modify message. {name} is the file's display name."
+  },
+  "modify.attachments.downloadFailed": {
+    "message": "Could not download “{name}”. Try again.",
+    "description": "Error in a Modify conversation when an attached file could not be fetched for download. {name} is the file's display name."
+  },
+  "modify.attachments.inheritedLabel": {
+    "message": "Using earlier files",
+    "description": "Label above the compact list of files a Modify follow-up still carries from earlier in the conversation."
+  },
+  "modify.attachments.listAria": {
+    "message": "Attached files",
+    "description": "Accessible label of the ordered list of files attached to a message in Modify."
+  },
+  "modify.attachments.remove": {
+    "message": "Remove",
+    "description": "Visible label of the button that permanently removes an attached file from a Modify conversation."
+  },
+  "modify.attachments.removeAria": {
+    "message": "Remove {name}",
+    "description": "Accessible label of the button that permanently removes one attached file from a Modify conversation. {name} is the file's display name."
+  },
+  "modify.attachments.removeConfirm": {
+    "message": "Remove “{name}” from this conversation? Earlier replies, changes and copies can’t be recalled.",
+    "description": "Confirmation before permanently removing an attached file from a Modify conversation. {name} is the file's display name."
+  },
+  "modify.attachments.removeFailed": {
+    "message": "Could not remove “{name}”. Try again.",
+    "description": "Error in a Modify conversation when an attached file could not be removed. {name} is the file's display name."
+  },
+  "modify.attachments.unavailable": {
+    "message": "Unavailable",
+    "description": "Shown in place of an attached file in Modify whose content is no longer available."
+  },
+  "modify.attachments.unnamedFile": {
+    "message": "File",
+    "description": "Fallback display name for an attached file whose name is empty."
+  },
+  "modify.attachments.useAgain": {
+    "message": "Use again",
+    "description": "Visible label of the button that selects an earlier attached file to accompany the next Modify message."
+  },
+  "modify.attachments.useAgainAria": {
+    "message": "Use {name} again",
+    "description": "Accessible label of the button that selects an earlier attached file to accompany the next Modify message. {name} is the file's display name."
+  },
   "modify.build.buildThisToolReplacingThePlaceholder": {
     "message": "Build this artifact, replacing the placeholder page.",
     "description": "Instruction sent to the agent, with the person's description, when building a new tool. Shown in the conversation as the person's message."
@@ -488,6 +536,51 @@
   "modify.build.yourBriefIsStillHereReview": {
     "message": "Your description is still here. Review it and send it when you are ready.",
     "description": "Notice in Modify when the build description is waiting to be sent."
+  },
+  "modify.composer.activeFilesAria": {
+    "message": "Files for your next message",
+    "description": "Accessible label of the list of files that will accompany the next message in Modify, including files reused from earlier."
+  },
+  "modify.composer.attachmentUnavailable": {
+    "message": "“{name}” is no longer available. Replace or remove it before sending.",
+    "description": "Status in Modify when an attached file selected for the next message is unavailable and blocks sending. {name} is the file's display name."
+  },
+  "modify.composer.draftFilesAria": {
+    "message": "Files to send with your next message",
+    "description": "Accessible label of the list of newly picked files waiting to be sent with the next Modify message."
+  },
+  "modify.composer.filesCleared": {
+    "message": "No files will be sent with your next message.",
+    "description": "Status in Modify after the person stops using every attached file for the next message."
+  },
+  "modify.composer.imageTooLarge": {
+    "message": "Each image can be up to {size}.",
+    "description": "Status in Modify when a picked image is over the per-image limit. {size} is a formatted file size such as 5 MiB."
+  },
+  "modify.composer.removeFile": {
+    "message": "Remove {name}",
+    "description": "Accessible label of the button that removes a newly picked file from a Modify draft. {name} is the file's display name."
+  },
+  "modify.composer.stopUsing": {
+    "message": "Stop using {name}",
+    "description": "Accessible label of the button that clears an attached file from the next Modify message without deleting it from History. {name} is the file's display name."
+  },
+  "modify.composer.textTooLarge": {
+    "message": "Text files can add up to {size}.",
+    "description": "Status in Modify when picked text files exceed the combined text limit. {size} is a formatted file size such as 64 KiB."
+  },
+  "modify.composer.tooManyFiles": {
+    "one": "You can attach up to {count} file.",
+    "other": "You can attach up to {count} files.",
+    "description": "Status in Modify when more files are selected than one message allows. {count} is the maximum number of files."
+  },
+  "modify.composer.totalTooLarge": {
+    "message": "Files can add up to {size}.",
+    "description": "Status in Modify when attached files exceed the combined size limit. {size} is a formatted file size such as 16 MiB."
+  },
+  "modify.composer.unsupportedFile": {
+    "message": "Only PNG, JPEG, WebP, TXT, Markdown, CSV and JSON files can be attached.",
+    "description": "Status in Modify when a picked or dropped file has a type the conversation does not accept."
   },
   "modify.composer.askConnection": {
     "message": "Ask Exhibit…",
@@ -673,6 +766,22 @@
     "message": "The agent encountered an error. Try again.",
     "description": "Modify mode (the agent conversation on a tool's page). Generic error."
   },
+  "modify.conversation.attachmentProjectionFailed": {
+    "message": "The attached files could not be added to the agent’s request. This change did not run. Check the files and try again.",
+    "description": "Error in a Modify conversation when the agent runtime could not project the conversation’s accepted attached files into a provider request. The turn failed visibly."
+  },
+  "modify.conversation.attachmentImageUnsupported": {
+    "message": "The model or provider does not support attached images, so this change did not run. Remove the image and try again.",
+    "description": "Error in a Modify conversation when the selected model cannot accept the attached image input, so the request was stopped before reaching the provider. The turn failed visibly."
+  },
+  "modify.conversation.attachmentContextTooLarge": {
+    "message": "This request was too large for the model’s context limit. Check for saved changes before retrying with fewer files or a shorter message.",
+    "description": "Error in a Modify conversation when the accepted attachments, artifact context and request were too large for the selected model’s context window during a turn. An earlier request in the turn may already have changed the artifact, so the person is told to check saved changes before retrying."
+  },
+  "modify.conversation.transcriptUnsaved": {
+    "message": "This conversation could not be saved to History. Newer work is unsaved.",
+    "description": "Error in a Modify conversation when the server could not save the latest conversation transcript. Earlier History remains."
+  },
   "modify.conversation.working": {
     "message": "Working",
     "description": "Status line in the agent conversation while the agent uses a tool. Used for a tool with no specific label."
@@ -688,6 +797,10 @@
   "modify.history.couldNotLoadYourEarlierConversations": {
     "message": "Could not load your earlier conversations.",
     "description": "Modify mode (the agent conversation on a tool's page). Error in the History list."
+  },
+  "modify.history.reuseLegend": {
+    "message": "Use files from this conversation again",
+    "description": "Legend of the choices on a saved Modify conversation that select files from the conversation to accompany the next message after continuing it."
   },
   "modify.history.starting": {
     "message": "Starting…",
@@ -806,6 +919,30 @@
   "modify.services.thisServerHasNoAgentSo": {
     "message": "This server has no agent. This conversation is read-only.",
     "description": "Modify mode (the agent conversation on a tool's page). Shown when the agent is not installed."
+  },
+  "modify.session.attachmentRefusedByPolicy": {
+    "message": "The safety screen refused this attachment or message. Nothing was sent; your draft and files are still here.",
+    "description": "Error in Modify when an attachment-aware send is refused by the usage-policy guardrail before reaching the agent. The draft and files remain in the composer."
+  },
+  "modify.session.attachmentInputUnavailable": {
+    "message": "The attached files could not be read, so nothing was sent. Your draft and files are still here.",
+    "description": "Error in Modify when the server could not read the pending attachment manifest before starting an agent turn. The draft and files remain in the composer."
+  },
+  "modify.session.attachmentsChanged": {
+    "message": "The attached files changed. Check them and send again.",
+    "description": "Status in Modify when the conversation's attached files changed elsewhere while a draft or queued change was waiting to be sent."
+  },
+  "modify.session.lossFiles": {
+    "message": "your attached files",
+    "description": "One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. Files picked for the next Modify message that have not been sent."
+  },
+  "modify.session.missingAttachment": {
+    "message": "An attached file is no longer available. Replace or remove it before sending.",
+    "description": "Refusal in Modify when a request depends on an attached file the server cannot read."
+  },
+  "modify.session.attachmentSendFailed": {
+    "message": "The attached files could not be sent. Check them and try again.",
+    "description": "Refusal in Modify when the server rejects a conversation attachment request without a more specific reason."
   },
   "modify.session.anotherRequestReachedThisConversation": {
     "message": "Another request reached this conversation.",

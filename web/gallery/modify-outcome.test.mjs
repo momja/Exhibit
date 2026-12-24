@@ -227,7 +227,7 @@ test("a slow preview permits text follow-ups, holds marks and cannot overwrite t
     adapter: () => new Promise(resolve => { release = resolve; })
   });
 
-  const result = page.outcome.showResult(done({ artifactSaved: true }));
+  const result = page.outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
 
   await assert.rejects(
     () => page.outcome.beforeSend({ id: "d2", text: "the next change", marks: [{ id: "m1" }] }),
@@ -261,7 +261,7 @@ test("a running turn is one status line with the stage it is on", async () => {
 test("a save in Use offers the update instead of taking the person's unsaved work", async () => {
   const { outcome, byId, requests } = await mount({ intent: "use" });
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
 
   assert.equal(byId("modify-status").textContent, "Change saved");
   assert.equal(byId("modify-load-update").hidden, false);
@@ -271,7 +271,7 @@ test("a save in Use offers the update instead of taking the person's unsaved wor
 test("a save while marking reloads the same frame straight away", async () => {
   const { outcome, byId, requests } = await mount({ intent: "modify", adapter: () => "requested" });
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
 
   assert.deepEqual(requests, [{ kind: "source", artifactId: ID }]);
   assert.equal(byId("modify-load-update").hidden, true, "there is nothing left to load");
@@ -281,7 +281,7 @@ test("a save while marking reloads the same frame straight away", async () => {
 test("an open conversation counts as marking, so it reloads too", async () => {
   const { outcome, requests } = await mount({ intent: "use", surface: "conversation", adapter: () => "requested" });
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
 
   assert.deepEqual(requests.map(request => request.kind), ["source"]);
 });
@@ -708,7 +708,7 @@ test("a failure persists instead of timing out", async () => {
 test("a failure after a committed save keeps the update action", async () => {
   const { outcome, byId } = await mount({ intent: "use" });
 
-  await outcome.showResult(done({ outcome: "failed", artifactSaved: true }));
+  await outcome.showResult(done({ outcome: "failed", artifactSaved: true, artifactSaveCount: 1 }));
 
   assert.equal(byId("modify-status").textContent, "Some changes were saved");
   assert.equal(byId("modify-load-update").hidden, false);
@@ -717,7 +717,7 @@ test("a failure after a committed save keeps the update action", async () => {
 test("a stopped turn that saved something is reported as a partial save", async () => {
   const { outcome, byId } = await mount();
 
-  await outcome.showResult(done({ outcome: "stopped", artifactSaved: true }));
+  await outcome.showResult(done({ outcome: "stopped", artifactSaved: true, artifactSaveCount: 1 }));
 
   assert.equal(byId("modify-status").textContent, "Some changes were saved");
 
@@ -731,7 +731,7 @@ test("See what changed opens the conversation at this turn", async () => {
   const opened = [];
   const { outcome, byId } = await mount({ openConversation: detail => opened.push(detail) });
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   assert.equal(byId("modify-view-changes").hidden, false);
   await byId("modify-view-changes").click();
 
@@ -741,7 +741,7 @@ test("See what changed opens the conversation at this turn", async () => {
 test("dismissing leaves the outcome where the person can still read it", async () => {
   const { outcome, byId } = await mount();
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   await byId("modify-dismiss").click();
 
   assert.equal(byId("modify-notice").hidden, true);
@@ -752,7 +752,7 @@ test("dismissing leaves the outcome where the person can still read it", async (
 test("Load update reloads the frame this page is looking at", async () => {
   const { outcome, byId, requests } = await mount({ intent: "use", adapter: () => "requested" });
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   await byId("modify-load-update").click();
 
   assert.deepEqual(requests.map(request => request.kind), ["source"]);
@@ -765,7 +765,7 @@ test("a changed private boundary opens only the artifact and only on an explicit
   const opened = [];
   window.open = (url, target, features) => { opened.push({ url, target, features }); return null; };
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
 
   assert.equal(byId("modify-load-update").hidden, false);
   assert.equal(byId("modify-load-update").textContent, "Open in a new tab");
@@ -785,7 +785,7 @@ test("a changed private boundary opens only the artifact and only on an explicit
 test("a failed preview stays actionable and can be retried in place", async () => {
   const answers = ["failed", "requested"];
   const { outcome, byId, clock } = await mount({ intent: "modify", adapter: () => answers.shift() });
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   await clock.run();
   const button = byId("modify-load-update");
   assert.equal(byId("modify-notice").hidden, false);
@@ -803,7 +803,7 @@ test("a stale frame keeps offering the update through the next outcome", async (
   const page = await mount({ intent: "use" });
   const { byId } = page;
 
-  await page.outcome.showResult(done({ artifactSaved: true }));
+  await page.outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   assert.equal(byId("modify-load-update").hidden, false);
 
   await page.outcome.showResult(done({ outcome: "stopped" }));
@@ -816,7 +816,7 @@ test("a stale frame keeps offering the update through the next outcome", async (
 test("a frame that was reloaded stops offering the update", async () => {
   const { outcome, byId } = await mount({ intent: "use", adapter: () => "requested" });
 
-  await outcome.showResult(done({ artifactSaved: true }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   await byId("modify-load-update").click();
   assert.equal(byId("modify-load-update").hidden, true);
 
@@ -881,7 +881,7 @@ test("Undo is offered when the interval is this session's own agent saves", asyn
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, false);
   assert.deepEqual(api.calls.map(call => call.path), [HEAD_URL, VERSIONS_URL]);
@@ -896,7 +896,7 @@ test("a version somebody else wrote in between hides Undo", async () => {
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, true);
 });
@@ -910,7 +910,7 @@ test("a version from another conversation hides Undo", async () => {
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, true);
 });
@@ -924,7 +924,7 @@ test("a head that is no longer the saved version hides Undo", async () => {
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, true);
 });
@@ -970,7 +970,7 @@ test("a queued request hides Undo, because the head is about to move again", asy
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
   outcome.setRun({ phase: "idle", queued: true, pending: [] });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, true);
 });
@@ -986,7 +986,7 @@ test("a toast carrying Undo does not time out", async () => {
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
 
   assert.equal(byId("modify-undo").hidden, false);
   assert.deepEqual(clock.delays(), [], "the success timer is cancelled when Undo joins the toast");
@@ -1001,7 +1001,7 @@ test("Undo stays available when its version check finishes during a manual updat
     adapter: () => new Promise(resolve => { release = resolve; }),
     routes: [route(VERSIONS_URL, versionsOf({ seq: 7 }, { seq: 8, current: true }))]
   });
-  const result = outcome.showResult(done({ artifactSaved: true }));
+  const result = outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1 }));
   const loading = byId("modify-load-update").click();
   await result;
   assert.equal(byId("modify-undo").hidden, false);
@@ -1021,7 +1021,7 @@ test("a new turn takes the previous turn's Undo away", async () => {
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
   assert.equal(byId("modify-undo").hidden, false);
 
   outcome.setRun({ phase: "sending" });
@@ -1041,7 +1041,7 @@ test("Undo confirms, restores the baseline and reloads what it restored", async 
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
   await byId("modify-undo").click();
 
   assert.equal(dialog.open, true, "a restore is confirmed, never taken from a single press");
@@ -1082,7 +1082,7 @@ test("a head that moved before the write is refused, not overwritten", async () 
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
   await byId("modify-undo").click();
   head = 9;
   await byId("modify-undo-confirm").click();
@@ -1112,7 +1112,7 @@ test("a restore the server reports as already current is treated as moved on", a
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
   await byId("modify-undo").click();
   await byId("modify-undo-confirm").click();
   await Promise.resolve();
@@ -1133,7 +1133,7 @@ test("a failed restore keeps the dialog open with something to read", async () =
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
   await byId("modify-undo").click();
   await byId("modify-undo-confirm").click();
   await Promise.resolve();
@@ -1158,7 +1158,7 @@ test("an external change catches the frame up and posts no outcome of its own", 
   });
 
   await outcome.beforeSend({ id: "d1", text: "rename" });
-  await outcome.showResult(done({ artifactSaved: true, startSeq: 7 }));
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
   assert.equal(byId("modify-undo").hidden, false, "the turn's own Undo is offered");
 
   await outcome.refreshExternalChange();
@@ -1437,4 +1437,81 @@ test("a request for another artifact is not this page's to answer", async () => 
 
   assert.equal(detail.response, null);
   assert.equal(page.frame.src, "");
+});
+
+test("a later same-session save hides Undo unless the turn observed exactly that many saves", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(9)),
+      route(VERSIONS_URL, versionsOf(
+        { seq: 7, origin: "user", session: "" },
+        { seq: 8, origin: "agent", session: "s1", current: false },
+        { seq: 9, origin: "agent", session: "s1", current: true }
+      ))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true,
+    "a second same-session version cannot be attributed to this turn");
+});
+
+test("two saves reported by the same turn still offer Undo over both versions", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(9)),
+      route(VERSIONS_URL, versionsOf(
+        { seq: 7, origin: "user", session: "" },
+        { seq: 8, origin: "agent", session: "s1", current: false },
+        { seq: 9, origin: "agent", session: "s1", current: true }
+      ))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename twice" });
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 2, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, false);
+});
+
+test("an authoritative incomplete refresh requests the update even when the head did not move", async () => {
+  const { outcome, byId, requests } = await mount({
+    intent: "modify",
+    adapter: () => "requested",
+    routes: [route(HEAD_URL, artifactAt(7))]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({
+    complete: false, artifactSaved: false, authoritativeRefresh: true, startSeq: 7
+  }));
+
+  assert.deepEqual(requests.map(request => request.kind), ["source"],
+    "unproven coverage still reloads the saved document");
+  assert.equal(byId("modify-undo").hidden, true);
+  assert.notEqual(byId("modify-status").textContent, "Finished. Nothing was saved.");
+});
+
+test("a state-only turn never offers version Undo, even when another save advanced the same session", async () => {
+  const { outcome, byId, api } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(9)),
+      route(VERSIONS_URL, versionsOf(
+        { seq: 7, origin: "user", session: "" },
+        { seq: 8, origin: "agent", session: "s1", current: false },
+        { seq: 9, origin: "agent", session: "s1", current: true }
+      ))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "change saved data" });
+  await outcome.showResult(done({
+    artifactSaved: false, artifactSaveCount: 0, stateChanged: true, startSeq: 7
+  }));
+
+  assert.equal(byId("modify-undo").hidden, true, "a state-only change has no version to restore");
+  assert.equal(api.calls.some(call => call.path === VERSIONS_URL), false,
+    "zero version saves never even asks for the version history");
 });

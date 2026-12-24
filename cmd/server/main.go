@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/momja/Exhibit/internal/actionworker"
@@ -110,6 +111,7 @@ func main() {
 	// default, never unbounded; a value that is not a positive number of bytes
 	// is fatal rather than replaced by the default the operator did not write.
 	maxBodyBytes, err := api.MaxRequestBodyBytesFromEnv()
+	modifyAttachmentsEnabled := api.ModifyAttachmentsFromEnv()
 	if err != nil {
 		fatal("configure the request body limit", err)
 	}
@@ -144,6 +146,12 @@ func main() {
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		fatal("create data dir", err)
 	}
+
+	// Private session scratch can hold staged attachment bytes outside the
+	// blob deletion queue. Reclaim dead owners' directories at startup even
+	// when Pi is not installed, because History and account deletion stay
+	// available without it.
+	agent.ReclaimAbandonedScratch(filepath.Join(dataDir, "agent"))
 
 	// Validate the key source before applying any database upgrades.
 	box, err := secrets.LoadServer(dataDir, connectionConfig != nil)
@@ -328,26 +336,27 @@ func main() {
 		Connections: connectionService,
 		Store:       st,
 
-		Blob:                    bl,
-		AppOrigin:               appOrigin,
-		RenderOrigin:            renderOrigin,
-		MCPURL:                  os.Getenv("MCP_URL"),
-		Mobile:                  api.MobileConfigFromEnv(),
-		AuthToken:               authToken,
-		Agent:                   agentMgr,
-		AgentCredentials:        agentCreds,
-		Secrets:                 box,
-		MockEnabled:             mockLLMURL != "",
-		PlatformAgentKey:        platformAgentKey,
-		Identity:                identity,
-		LocalCredential:         localCredential,
-		LocalUsers:              localUsers > 0,
-		Public:                  publicMode,
-		Entitlements:            entitlements,
-		EmbedOrigins:            embedOrigins,
-		ShareAttributionEnabled: api.ShareAttributionFromEnv(),
-		Chromium:                browser,
-		MaxRequestBodyBytes:     maxBodyBytes,
+		Blob:                     bl,
+		AppOrigin:                appOrigin,
+		RenderOrigin:             renderOrigin,
+		MCPURL:                   os.Getenv("MCP_URL"),
+		Mobile:                   api.MobileConfigFromEnv(),
+		AuthToken:                authToken,
+		Agent:                    agentMgr,
+		AgentCredentials:         agentCreds,
+		Secrets:                  box,
+		MockEnabled:              mockLLMURL != "",
+		PlatformAgentKey:         platformAgentKey,
+		Identity:                 identity,
+		LocalCredential:          localCredential,
+		LocalUsers:               localUsers > 0,
+		Public:                   publicMode,
+		Entitlements:             entitlements,
+		EmbedOrigins:             embedOrigins,
+		ShareAttributionEnabled:  api.ShareAttributionFromEnv(),
+		ModifyAttachmentsEnabled: modifyAttachmentsEnabled,
+		Chromium:                 browser,
+		MaxRequestBodyBytes:      maxBodyBytes,
 	}
 	if hostedLogin != nil {
 		routerConfig.AuthToken = os.Getenv("AUTH_TOKEN")
@@ -372,6 +381,7 @@ func main() {
 	defer stopMaintenance()
 	router.StartRelaySchedules(maintenanceCtx)
 	router.StartConnectorMaintenance(maintenanceCtx)
+	router.StartAgentAttachmentMaintenance(maintenanceCtx)
 
 	// One listener or two (av-xath). Two is the default and the shape an
 	// operator-supplied proxy expects: a hostname mapped to each port. A

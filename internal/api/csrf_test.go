@@ -226,6 +226,7 @@ var appOriginGETRoutes = []getRoute{
 	{route: "/api/artifacts/{artifactID}/versions"},
 	{route: "/api/artifacts/{artifactID}/transcripts"},
 	{route: "/api/artifacts/{artifactID}/transcripts/{sessionID}"},
+	{route: "/api/artifacts/{artifactID}/transcripts/{sessionID}/attachments/{attachmentID}"},
 	{route: "/api/agent/key"},
 	{route: "/api/agent/sessions/{sessionID}/questions/{requestID}"},
 	{route: "/api/agent/sessions/{sessionID}/interactions/{requestID}"},

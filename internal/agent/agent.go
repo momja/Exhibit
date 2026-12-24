@@ -23,7 +23,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,7 +45,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
+//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/attachments.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -163,6 +165,9 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	if err := os.MkdirAll(cfg.WorkRoot, 0o755); err != nil {
 		return nil, fmt.Errorf("create agent work root: %w", err)
 	}
+	// Reclaim scratch directories left behind by a crashed server process or
+	// an older binary. Directories owned by a still-live process are kept.
+	reclaimAbandonedWorkDirs(cfg.WorkRoot)
 	src, err := extFS.ReadFile("ext/exhibit.ts")
 	if err != nil {
 		return nil, err
@@ -187,6 +192,13 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	}
 	if err := os.WriteFile(filepath.Join(cfg.WorkRoot, "source-context.ts"), sourceContext, 0o644); err != nil {
 		return nil, fmt.Errorf("materialize source context: %w", err)
+	}
+	attachmentsSrc, err := extFS.ReadFile("ext/attachments.ts")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkRoot, "attachments.ts"), attachmentsSrc, 0o644); err != nil {
+		return nil, fmt.Errorf("materialize attachments: %w", err)
 	}
 	// The question tool imports the shared screen from guard.ts. Pi registers
 	// its direct-input hook only when a guardrail is configured (av-gust).
@@ -375,7 +387,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	// The scratch directory belongs to this process, not to the conversation.
 	// Every resumed process starts with a fresh working copy of its saved file.
 	streamID := uuid.New().String()
-	workDir := filepath.Join(m.cfg.WorkRoot, streamID)
+	workDir := filepath.Join(m.cfg.WorkRoot, sessionWorkDirName(streamID, currentProcessOwner()))
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create session dir: %w", err)
 	}
@@ -499,6 +511,12 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		"EXHIBIT_SELECTION_FILE=" + filepath.Join(workDir, selectionFile),
 		// Where get_current_time finds the person's time zone (Prompt writes it).
 		"EXHIBIT_TIME_ZONE_FILE=" + filepath.Join(workDir, timeZoneFile),
+		// Where the attachment extension finds the bounded one-use pending
+		// manifest (agent.attachments.go).
+		"EXHIBIT_ATTACHMENTS_FILE=" + filepath.Join(workDir, attachmentsDirName, attachmentManifest),
+		// The fixed provider-failure sentence the attachment extension writes
+		// before Pi persists an attachment turn's failed assistant message.
+		"EXHIBIT_AGENT_FAILURE_MESSAGE=" + platformAgentFailureMessage,
 		envKey + "=" + opts.APIKey,
 	}
 	if m.cfg.MockLLMURL != "" {
@@ -931,7 +949,37 @@ type Session struct {
 	stdin io.WriteCloser
 
 	writeMu sync.Mutex // serializes stdin writes; never held by kill/Close
-	abortMu sync.Mutex // serializes Stop requests, not decision work or delivery
+	// attachmentMu guards the live active attachment set, its revision, the
+	// one-use pending set, and the staged files under workDir/attachments.
+	// It is never held across a broadcast or an RPC wait.
+	attachmentMu              sync.Mutex
+	activeAttachmentEntries   []attachmentManifestEntry
+	activeAttachmentSummaries []AttachmentSummary
+	pendingAttachment         *pendingAttachment
+	acceptedAttachmentIDs     map[string]bool
+	attachmentRevision        uint64
+	// turnOutcomes and attachmentRefTurns are bounded maps used to reconcile a
+	// replayed send against its exact accepted turn without trusting another
+	// tab's running turn. currentTurnID tracks the active attachment turn for
+	// privacy sanitization and settle/Stop transitions.
+	turnOutcomes              map[string]string
+	turnOutcomeOrder          []string
+	attachmentRefTurns        map[string]string
+	attachmentRefOrder        []string
+	currentTurnID             string
+	currentTurnRef            string
+	currentSubmissionID       string
+	currentTurnBound          bool
+	currentTurnHasAttachments bool
+	currentTurnProviderFailed bool
+	// plainPromptRef names the ordinary prompt currently being screened and
+	// written, so a guard refusal or error from a stale ordinary hook is
+	// ignored instead of blocking the next prompt.
+	plainPromptRef string
+	// cancelledSubmissions tombstones scoped Stop identities for the whole
+	// session lifetime, including Stops that arrive before multipart parsing.
+	cancelledSubmissions map[string]bool
+	abortMu              sync.Mutex // serializes Stop requests, not decision work or delivery
 	// promptMu keeps one prompt in flight at a time, from send to response.
 	// Pi runs a prompt's input hook (the guardrail screen) before answering
 	// it, and the guard's signal names no prompt, so serializing is what ties
@@ -975,6 +1023,10 @@ type Session struct {
 	// response arrives; promptMu guarantees there is only one prompt it can
 	// belong to.
 	guardBlocked bool
+	// guardInputFailed records that the guard extension could not read the
+	// prompt's attachment manifest or attached text, rather than refusing its
+	// content. This is a pre-acceptance input failure, not a policy verdict.
+	guardInputFailed bool
 
 	// Usage accounting (av-2yws). usageCur is the cumulative usage of the
 	// assistant response in flight (Pi reports it per response, streaming);
@@ -1008,6 +1060,10 @@ type rpcResponse struct {
 // ArtifactID is the artifact this session is scoped to, or "" while a
 // create-mode session has yet to save anything.
 func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
+
+// Modify reports whether this is a browser Modify conversation on an existing
+// artifact, as opposed to a create session, one-shot job or native app session.
+func (s *Session) Modify() bool { return s.grant.Scope().Modify }
 
 // ErrSessionEnded refuses a change to a conversation whose process has ended:
 // what continues it is a new session, which reads the kept record afresh.
@@ -1178,14 +1234,53 @@ type AttachmentState struct {
 	Prepared bool
 }
 
-func (s *Session) AttachmentState() AttachmentState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Session) attachmentStateLocked() AttachmentState {
 	return AttachmentState{
 		Transcript: s.attachmentSnapshotLocked(),
 		Sequence:   s.eventSequence,
 		Running:    s.streaming,
 		Prepared:   s.prepared && !s.promptInFlight && !s.stopping && !s.closed,
+	}
+}
+
+func (s *Session) AttachmentState() AttachmentState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attachmentStateLocked()
+}
+
+// StreamSnapshot is the session state one page's stream ticket describes:
+// the replay cursor and transcript baseline, the running/prepared flags, the
+// active attachment set and the exact outcome of one requested attachment
+// turn. Every field is read under the session and attachment locks together,
+// so a terminal outcome is never paired with a cursor that precedes the
+// turn's broadcast effects.
+type StreamSnapshot struct {
+	State             AttachmentState
+	ActiveAttachments ActiveAttachmentState
+	TurnOutcome       string
+	RunningTurnID     string
+}
+
+func (s *Session) StreamSnapshot(turnID string) StreamSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	outcome := attachmentOutcomeUnknown
+	if turnID != "" {
+		if known := s.turnOutcomes[turnID]; known != "" {
+			outcome = known
+		}
+	}
+	return StreamSnapshot{
+		State: s.attachmentStateLocked(),
+		ActiveAttachments: ActiveAttachmentState{
+			Attachments:        cloneAttachmentSummaries(s.activeAttachmentSummaries),
+			AttachmentRevision: s.attachmentRevision,
+		},
+		TurnOutcome:   outcome,
+		RunningTurnID: s.currentTurnID,
 	}
 }
 
@@ -1297,14 +1392,14 @@ const sessionCwd = "/"
 // timeZone is the IANA zone the person's browser reported with this prompt, or
 // "" when it sent none; get_current_time reads it (Exh-yv8y).
 func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, false, nil)
+	return s.promptWithAttachments(ctx, message, images, selection, timeZone, false, nil, nil)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
 func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, true, nil)
+	return s.promptWithAttachments(ctx, message, images, selection, timeZone, true, nil, nil)
 }
 
 // PromptHeldTo sends a prompt only if the conversation is held to
@@ -1319,7 +1414,7 @@ func (s *Session) PromptIdle(ctx context.Context, message string, images []Image
 // choice, which applies to the turn's next request. idleOnly is
 // [Session.PromptIdle]'s rule.
 func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifactDefault func() (bool, error), idleOnly bool, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, idleOnly, func() error {
+	return s.promptWithAttachments(ctx, message, images, selection, timeZone, idleOnly, func() error {
 		private, _, err := s.StatePrivate(artifactDefault)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrPrivacyUnknown, err)
@@ -1328,14 +1423,14 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 			return ErrPrivacyChanged
 		}
 		return nil
-	})
+	}, nil)
 }
 
 // prompt sends one prompt. heldTo, when set, is checked as the prompt is
 // written to the agent, and a prompt it refuses is neither sent nor
 // published: a running turn goes on reading its own selection and labelling
 // its saves with its own prompt.
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error) error {
+func (s *Session) promptWithAttachments(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error, admission ResolvedAttachmentSet) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
 	if s.grant != nil && s.grant.Scope().Document != "" {
@@ -1346,7 +1441,7 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		case agentscope.ThemeSource:
 			expected = UpdateThemesPrompt
 		}
-		if message != expected || len(images) != 0 || len(selection) != 0 || s.grant.Prompt() != "" {
+		if message != expected || len(images) != 0 || len(selection) != 0 || s.grant.Prompt() != "" || admission != nil {
 			return errors.New("this one-shot session only accepts its server-generated prompt")
 		}
 	}
@@ -1398,16 +1493,44 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 	s.mu.Unlock()
 	defer s.finishPromptAdmission()
 
+	if admission != nil && s.attachmentSubmissionCancelled(admission.AttachmentSubmissionID()) {
+		s.noteAttachmentAdmissionStopped(admission)
+		return ErrAttachmentStoppedBeforeAcceptance
+	}
 	// The between-turns gate (av-99f4), inside promptMu so two concurrent
 	// prompts cannot both pass it. It runs before the send because a session
 	// over budget must not pay for the guardrail screen either.
 	if err := s.capBeforePrompt(); err != nil {
 		return err
 	}
+	var staged *stagedAttachments
+	if admission != nil {
+		if err := s.checkAttachmentRevision(admission); err != nil {
+			return err
+		}
+		var stageErr error
+		staged, stageErr = s.stageAttachments(admission)
+		if stageErr != nil {
+			return stageErr
+		}
+	}
+	cleanupStaged := true
+	defer func() {
+		if cleanupStaged && staged != nil {
+			s.discardStagedAttachments(staged)
+		}
+	}()
+	if staged != nil {
+		// A scoped Stop that cancels this screened admission holds promptMu
+		// until its exact Pi abort is written, so a racing fresh send cannot
+		// overtake the cancellation.
+		defer s.waitAttachmentCancelAck(staged)
+	}
 	s.mu.Lock()
 	steer := s.streaming
 	s.lastActive = time.Now()
 	s.guardBlocked = false
+	s.guardInputFailed = false
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
 	// with it (api.versionProvenance reads it off the grant). Published as the
@@ -1430,7 +1553,28 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		text += "\n\n" + notice
 	}
 
-	cmd := map[string]any{"type": "prompt", "message": text}
+	promptRef := uuid.NewString()
+	if staged != nil {
+		promptRef = staged.ref
+	}
+	digest := attachmentPromptDigest(text)
+	if staged != nil {
+		staged.promptDigest = digest
+	}
+	keepPlainManifest := false
+	if admission == nil {
+		defer func() {
+			s.attachmentMu.Lock()
+			if s.plainPromptRef == promptRef {
+				s.plainPromptRef = ""
+			}
+			if !keepPlainManifest {
+				s.removePromptManifestLocked(promptRef)
+			}
+			s.attachmentMu.Unlock()
+		}()
+	}
+	cmd := map[string]any{"type": "prompt", "message": attachmentPromptMarker(promptRef) + text}
 	if len(images) > 0 {
 		cmd["images"] = images
 	}
@@ -1440,7 +1584,11 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		cmd["streamingBehavior"] = "steer"
 	}
 
-	response, err := s.callWithAdmission(ctx, cmd, func() error {
+	var stop <-chan struct{}
+	if staged != nil {
+		stop = staged.stop
+	}
+	response, delivered, err := s.callPromptWithAdmission(ctx, cmd, func() error {
 		if heldTo != nil {
 			if err := heldTo(); err != nil {
 				return err
@@ -1449,33 +1597,119 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		if err := publish(); err != nil {
 			return err
 		}
+		release, err := s.acquireDecision(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if staged != nil && staged.submissionID != "" && s.attachmentSubmissionCancelled(staged.submissionID) {
+			return ErrAttachmentStoppedBeforeAcceptance
+		}
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.closed || s.stopping || s.aborting || s.interactionEpoch != epoch {
-			return ErrInteractionStopping
+		fenceErr := ErrInteractionStopping
+		if !s.closed && !s.stopping && !s.aborting && s.interactionEpoch == epoch {
+			fenceErr = ErrPromptWhileRunning
+			if !idleOnly || !s.streaming {
+				fenceErr = nil
+				s.interactionsStopped = false
+			}
 		}
-		if idleOnly && s.streaming {
-			return ErrPromptWhileRunning
+		s.mu.Unlock()
+		if fenceErr != nil {
+			return fenceErr
 		}
-		s.interactionsStopped = false
+		if staged != nil {
+			var expected *uint64
+			if admission != nil {
+				expected = admission.ExpectedAttachmentRevision()
+			}
+			if err := s.armPendingAttachments(staged, expected); err != nil {
+				return err
+			}
+			s.attachmentMu.Lock()
+			staged.screening = true
+			s.attachmentMu.Unlock()
+		} else {
+			s.attachmentMu.Lock()
+			s.plainPromptRef = promptRef
+			s.attachmentMu.Unlock()
+			if err := s.ensurePromptAttachmentManifest(promptRef, digest); err != nil {
+				s.attachmentMu.Lock()
+				if s.plainPromptRef == promptRef {
+					s.plainPromptRef = ""
+				}
+				s.attachmentMu.Unlock()
+				return err
+			}
+		}
 		return nil
-	})
+	}, admission != nil, stop)
 	resp := response.line
 	if err != nil {
+		// Once the prompt reached Pi, a dropped HTTP connection no longer
+		// owns the admission: the extension binds it, refuses it, or the
+		// turn settles/process ends and cleans it up.
+		if delivered && admission != nil && !s.closedOrStopping() {
+			cleanupStaged = false
+		}
 		return err
 	}
 	var r struct {
 		Success bool   `json:"success"`
 		Error   string `json:"error"`
+		Data    struct {
+			Disposition string `json:"disposition"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(resp, &r); err != nil {
+		if delivered && admission != nil && !s.closedOrStopping() {
+			cleanupStaged = false
+		}
 		return err
 	}
 	if !r.Success {
 		return fmt.Errorf("prompt rejected: %s", r.Error)
 	}
+	if admission != nil && s.attachmentAdmissionStopped(staged) {
+		cleanupStaged = true
+		return ErrAttachmentStoppedBeforeAcceptance
+	}
+	s.mu.Lock()
+	blocked := s.guardBlocked
+	inputFailed := s.guardInputFailed
+	s.mu.Unlock()
+	if blocked {
+		s.promptLanded(message)
+		if admission != nil {
+			return ErrAttachmentGuardRefused
+		}
+		return nil
+	}
+	if inputFailed || r.Data.Disposition == "handled" {
+		// Pi's input hook handled the prompt without starting a turn. The
+		// pending manifest and staged files belong to nobody now; the deferred
+		// cleanup releases them so the next submission is not blocked.
+		cleanupStaged = true
+		if admission != nil {
+			return ErrAttachmentInputUnavailable
+		}
+		return ErrPromptInputUnavailable
+	}
+	// The extension now owns the one-use pending set: it binds the accepted
+	// user entry or explicitly fails and cleans up.
+	cleanupStaged = false
+	if staged != nil {
+		s.noteAttachmentPromptAccepted(staged)
+	} else {
+		keepPlainManifest = true
+	}
 	s.promptLanded(message)
 	return nil
+}
+
+func attachmentPromptDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
 // promptLanded records what a prompt reaching the agent settles: the
@@ -1587,6 +1821,8 @@ func (s *Session) Abort(ctx context.Context) error {
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
+	s.stopUnboundPendingAttachments()
+	s.stopCurrentAttachmentTurn()
 	// Retire actions before sending Stop, never after its acknowledgement.
 	s.expireInteractions("")
 	release()
@@ -1609,6 +1845,20 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 // The optional admission check runs under the writer lock, immediately before
 // a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
 func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
+	resp, _, err := s.rpcWithAdmission(ctx, cmd, admit, false, nil)
+	return resp, err
+}
+
+// callPromptWithAdmission sends a prompt and reports whether the write reached
+// Pi. waitAfterDelivery keeps an attachment admission alive across a dropped
+// HTTP request once delivery is certain; Pi's response, guard refusal, the
+// extension's bind/fail signal, settlement or process exit end it. stop wakes
+// the exact pending admission when Stop cancels it before acceptance.
+func (s *Session) callPromptWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool, stop <-chan struct{}) (rpcResponse, bool, error) {
+	return s.rpcWithAdmission(ctx, cmd, admit, waitAfterDelivery, stop)
+}
+
+func (s *Session) rpcWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool, stop <-chan struct{}) (rpcResponse, bool, error) {
 	id := uuid.New().String()
 	cmd["id"] = id
 	ch := make(chan rpcResponse, 1)
@@ -1616,7 +1866,7 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return rpcResponse{}, fmt.Errorf("session closed")
+		return rpcResponse{}, false, fmt.Errorf("session closed")
 	}
 	s.pending[id] = ch
 	s.mu.Unlock()
@@ -1628,24 +1878,30 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 
 	line, err := json.Marshal(cmd)
 	if err != nil {
-		return rpcResponse{}, err
+		return rpcResponse{}, false, err
 	}
 	err = s.writePi(ctx, append(line, '\n'), admit)
 	if err != nil {
-		return rpcResponse{}, fmt.Errorf("write to pi: %w", err)
+		return rpcResponse{}, false, fmt.Errorf("write to pi: %w", err)
 	}
 
 	timeout := time.NewTimer(2 * time.Minute)
 	defer timeout.Stop()
+	ctxDone := ctx.Done()
+	if waitAfterDelivery {
+		ctxDone = nil
+	}
 	select {
 	case resp := <-ch:
-		return resp, nil
+		return resp, true, nil
+	case <-stop:
+		return rpcResponse{}, false, ErrAttachmentStoppedBeforeAcceptance
 	case <-s.done:
-		return rpcResponse{}, fmt.Errorf("agent process exited")
+		return rpcResponse{}, true, fmt.Errorf("agent process exited")
 	case <-timeout.C:
-		return rpcResponse{}, fmt.Errorf("timed out waiting for pi response")
-	case <-ctx.Done():
-		return rpcResponse{}, ctx.Err()
+		return rpcResponse{}, true, fmt.Errorf("timed out waiting for pi response")
+	case <-ctxDone:
+		return rpcResponse{}, true, ctx.Err()
 	}
 }
 
@@ -1686,8 +1942,15 @@ func (s *Session) handleLine(line []byte) {
 		Message json.RawMessage `json:"message"`
 		Result  json.RawMessage `json:"result"`
 	}
+	sanitizeAttachmentDiagnostics := s.attachmentTurnCarriesPrivateFiles()
+	attachmentSettledTurnID := ""
+	attachmentSettledOutcome := ""
 	if err := json.Unmarshal(line, &probe); err != nil {
-		slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.String("line", truncate(string(line), 200)))
+		if sanitizeAttachmentDiagnostics {
+			slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.Bool("suppressed", true))
+		} else {
+			slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.String("line", truncate(string(line), 200)))
+		}
 		return
 	}
 
@@ -1703,6 +1966,10 @@ func (s *Session) handleLine(line []byte) {
 			}
 			if message == "exhibit_source:prepared" {
 				s.broadcast([]byte(`{"type":"exhibit_source_prepared"}`))
+				return
+			}
+			if detail, ok := strings.CutPrefix(message, "exhibit_attachments:"); ok {
+				s.handleAttachmentSignal(detail)
 				return
 			}
 		}
@@ -1752,11 +2019,18 @@ func (s *Session) handleLine(line []byte) {
 		}
 		if json.Unmarshal(probe.Message, &msg) == nil {
 			if msg.Role == "assistant" && msg.StopReason == "error" {
+				errorDetail := msg.ErrorMessage
+				if sanitizeAttachmentDiagnostics {
+					errorDetail = platformAgentFailureMessage
+				}
 				// Keep provider diagnostics server-side before hosted events are
 				// redacted. Log only the error, never the conversation payload.
 				slog.Error("agent provider request failed", slog.String("session_id", s.ID),
 					slog.String("provider", msg.Provider), slog.String("model", msg.Model),
-					slog.String("err", msg.ErrorMessage))
+					slog.String("err", errorDetail))
+				s.noteAttachmentTurnProviderError(true)
+			} else if msg.Role == "assistant" && msg.StopReason != "aborted" {
+				s.noteAttachmentTurnProviderError(false)
 			}
 			if u, ok := decodeUsage(msg.Usage); ok {
 				s.noteMessageUsage(msg.Role, msg.Provider, msg.Model, u)
@@ -1783,6 +2057,8 @@ func (s *Session) handleLine(line []byte) {
 		s.settled = true
 		s.lastActive = time.Now()
 		s.mu.Unlock()
+		s.cleanupPendingAttachmentsOnSettle()
+		attachmentSettledTurnID, attachmentSettledOutcome = s.finishAttachmentTurnOnSettleWithOutcome()
 		s.clearTurnClock()
 		// The settle is where the ledger is squared with Pi's own totals —
 		// usage sources that emit no event (tool-reported usage, cache
@@ -1813,7 +2089,12 @@ func (s *Session) handleLine(line []byte) {
 				s.noteWidgetSaved(res.Details)
 			case "home_widget_saved":
 				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
-					event, _ := json.Marshal(map[string]any{"type": "exhibit_home_widget_saved", "artifactId": id})
+					fields := map[string]any{
+						"type": "exhibit_home_widget_saved", "artifactId": id,
+						"versionCreated": detailsVersionCreated(res.Details),
+					}
+					s.addAttachmentEffectTurnID(fields)
+					event, _ := json.Marshal(fields)
 					s.broadcast(event)
 				}
 			case "connection_requested":
@@ -1822,6 +2103,11 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
+	line = s.attachmentEchoMetadata(line, probe.Type, probe.Message)
+	line = s.attachmentEventMetadata(line, probe.Type, attachmentSettledTurnID, attachmentSettledOutcome)
+	if sanitizeAttachmentDiagnostics {
+		line = redactAttachmentProviderDiagnostics(line)
+	}
 	sequence := s.broadcast(s.redact(line))
 	if probe.Type == "agent_settled" {
 		size := s.settledFileSize
@@ -1846,6 +2132,14 @@ func (s *Session) redact(doc []byte) []byte {
 	return redactModelIdentity(doc)
 }
 
+// detailsVersionCreated reports whether a successful save tool recorded an
+// artifact version. Older tool results omit the flag; their saves keep the
+// previous meaning and count as version-creating.
+func detailsVersionCreated(details map[string]any) bool {
+	created, ok := details["versionCreated"].(bool)
+	return !ok || created
+}
+
 // noteArtifactSaved emits the synthetic event the chat UI uses to re-render
 // the live preview, after a create/update tool call lands.
 //
@@ -1863,15 +2157,18 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 			slog.String("session_id", s.ID))
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
-		"type":       "exhibit_artifact_saved",
-		"artifactId": artifactID,
-		"action":     details["action"],
-		"title":      details["title"],
-		"renderUrl":  details["renderUrl"],
-		"footprint":  details["footprint"],
-		"warnings":   details["warnings"],
-	})
+	fields := map[string]any{
+		"type":           "exhibit_artifact_saved",
+		"artifactId":     artifactID,
+		"action":         details["action"],
+		"title":          details["title"],
+		"renderUrl":      details["renderUrl"],
+		"footprint":      details["footprint"],
+		"warnings":       details["warnings"],
+		"versionCreated": detailsVersionCreated(details),
+	}
+	s.addAttachmentEffectTurnID(fields)
+	ev, _ := json.Marshal(fields)
 	s.broadcast(ev)
 }
 
@@ -1882,12 +2179,14 @@ func (s *Session) noteStateChanged(details map[string]any) {
 	if artifactID == "" {
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"type":       "exhibit_state_changed",
 		"artifactId": artifactID,
 		"action":     details["action"],
 		"key":        details["key"],
-	})
+	}
+	s.addAttachmentEffectTurnID(fields)
+	ev, _ := json.Marshal(fields)
 	s.broadcast(ev)
 }
 
@@ -1901,12 +2200,15 @@ func (s *Session) noteWidgetSaved(details map[string]any) {
 	if artifactID == "" {
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
-		"type":       "exhibit_widget_saved",
-		"artifactId": artifactID,
-		"widgetUrl":  details["widgetUrl"],
-		"unapproved": details["unapproved"],
-	})
+	fields := map[string]any{
+		"type":           "exhibit_widget_saved",
+		"artifactId":     artifactID,
+		"widgetUrl":      details["widgetUrl"],
+		"unapproved":     details["unapproved"],
+		"versionCreated": detailsVersionCreated(details),
+	}
+	s.addAttachmentEffectTurnID(fields)
+	ev, _ := json.Marshal(fields)
 	s.broadcast(ev)
 }
 
@@ -1938,11 +2240,13 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	file, err := readSessionFile(s.sessionFile, size)
 	if err != nil {
 		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		s.broadcastTranscriptUnsaved()
 		return
 	}
 	if file == "" {
 		return // Pi has written nothing yet
 	}
+	file = sanitizeAttachmentSessionDiagnostics(file)
 	s.mu.Lock()
 	title := s.title
 	committedThemes := append([]committedTheme(nil), s.committedThemes...)
@@ -1970,8 +2274,10 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		s.broadcastTranscriptUnsaved()
 		return
 	}
+	s.markAttachmentsPersisted(file)
 	if sequence > 0 {
 		s.persistedSequence = sequence
 	}
@@ -2061,6 +2367,10 @@ func (s *Session) drainStderr(stderr io.Reader) {
 	sc := bufio.NewScanner(stderr)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
+		if s.attachmentTurnCarriesPrivateFiles() {
+			slog.Debug("pi stderr", slog.String("session_id", s.ID), slog.Bool("suppressed", true))
+			continue
+		}
 		slog.Debug("pi stderr", slog.String("session_id", s.ID), slog.String("line", sc.Text()))
 	}
 }
@@ -2087,6 +2397,7 @@ func (s *Session) finish() {
 	s.decisionsClosed = true
 	s.streaming = false
 	s.mu.Unlock()
+	s.finishAttachmentTurnOnExit()
 	s.expireInteractions("")
 	// The credential dies with the process that held it.
 	s.mgr.cfg.Credentials.Revoke(s.grant)
@@ -2149,6 +2460,7 @@ func (s *Session) markStopping() {
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
+	s.stopCurrentAttachmentTurn()
 }
 
 func truncate(s string, n int) string {

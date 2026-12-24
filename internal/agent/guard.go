@@ -122,12 +122,118 @@ func guardSignalOf(line []byte) (verb, detail string, ok bool) {
 func (s *Session) handleGuardSignal(verb, detail string) {
 	switch verb {
 	case "blocked", "error":
-		s.noteGuardBlocked(verb + " " + detail)
+		clean, admission := splitGuardAdmission(detail)
+		safeDetail := verb + " " + guardSafeSignalDetail(verb, clean)
+		if guardSignalIsInputUnavailable(verb, clean) {
+			s.noteGuardInputUnavailableAdmission(admission, safeDetail)
+			return
+		}
+		s.noteGuardBlockedAdmission(admission, safeDetail)
 	case "usage":
 		s.noteGuardUsage(detail)
 	default:
-		slog.Warn("unknown guardrail signal", slog.String("session_id", s.ID), slog.String("verb", verb))
+		slog.Warn("unknown guardrail signal", slog.String("session_id", s.ID), slog.String("verb", "unknown"))
 	}
+}
+
+// guardSignalIsInputUnavailable distinguishes a manifest or attached-text read
+// failure from a policy refusal. The guard failed closed before screening, so
+// the prompt was handled without a verdict; report it as unavailable input so
+// callers keep the draft without displaying a policy-block message.
+func guardSignalIsInputUnavailable(verb, detail string) bool {
+	if verb != "error" {
+		return false
+	}
+	switch detail {
+	case "attachment manifest unavailable", "attachment manifest invalid", "attachment manifest unreadable",
+		"attached text unavailable", "attached text too large":
+		return true
+	}
+	return false
+}
+
+// splitGuardAdmission separates the extension's optional admission ref from a
+// blocked/error detail. Older/no-attachment signals carry none.
+func splitGuardAdmission(detail string) (clean, admission string) {
+	const marker = " admission="
+	i := strings.LastIndex(detail, marker)
+	if i < 0 {
+		return detail, ""
+	}
+	ref := detail[i+len(marker):]
+	if !validGuardAdmissionRef(ref) {
+		return detail, ""
+	}
+	return detail[:i], ref
+}
+
+func validGuardAdmissionRef(ref string) bool {
+	if ref == "" || len(ref) > 200 {
+		return false
+	}
+	for _, r := range ref {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// guardSafeSignalDetail reduces extension diagnostics to fixed categories.
+// The guard screens attachment names and contents, so a model response or
+// provider error that echoes them must never reach operator logs.
+func guardSafeSignalDetail(verb, detail string) string {
+	switch verb {
+	case "blocked":
+		if value, ok := strings.CutPrefix(detail, "p(violates)="); ok && safeProbability(value) {
+			return detail
+		}
+		if detail == "chat screen: BLOCK" {
+			return detail
+		}
+		return "refused"
+	case "error":
+		switch detail {
+		case "attachment manifest unavailable", "attachment manifest invalid", "attachment manifest unreadable",
+			"attached text unavailable", "attached text too large",
+			"guardrail model unavailable", "unknown guardrail model",
+			"classifier provider error", "classifier failed", "classifier returned no probability",
+			"classifier probability is outside [0, 1]",
+			"chat provider error", "screen reply unparseable", "screen failed":
+			return detail
+		}
+		return "screen failed"
+	}
+	return "unclassified"
+}
+
+func safeProbability(value string) bool {
+	if value == "" {
+		return false
+	}
+	dot := false
+	for _, r := range value {
+		switch {
+		case r >= '0' && r <= '9':
+		case r == '.' && !dot:
+			dot = true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// sanitizeGuardBlockedDetail keeps only the fixed signal category even when a
+// caller hands noteGuardBlocked a raw detail containing private text.
+func sanitizeGuardBlockedDetail(detail string) string {
+	verb, rest, found := strings.Cut(detail, " ")
+	if !found {
+		return detail
+	}
+	return verb + " " + guardSafeSignalDetail(verb, rest)
 }
 
 // noteGuardUsage receives what one screen spent, as the JSON guard.ts sends:
@@ -146,15 +252,12 @@ func (s *Session) noteGuardUsage(detail string) {
 		Usage    json.RawMessage `json:"usage"`
 	}
 	if err := json.Unmarshal([]byte(detail), &report); err != nil {
-		slog.Warn("guardrail usage report did not parse",
-			slog.String("session_id", s.ID), slog.String("err", err.Error()),
-			slog.String("detail", truncate(detail, 300)))
+		slog.Warn("guardrail usage report did not parse", slog.String("session_id", s.ID))
 		return
 	}
 	usage, ok := decodeUsage(report.Usage)
 	if !ok {
-		slog.Warn("guardrail usage report carried no usage",
-			slog.String("session_id", s.ID), slog.String("detail", truncate(detail, 300)))
+		slog.Warn("guardrail usage report carried no usage", slog.String("session_id", s.ID))
 		return
 	}
 	s.RecordGuardrailUsage(report.Provider, report.Model, usage)
@@ -163,16 +266,71 @@ func (s *Session) noteGuardUsage(detail string) {
 // noteGuardBlocked replaces the extension's signal with the event the chat UI
 // renders. The signal's detail goes to the operator's log only.
 func (s *Session) noteGuardBlocked(detail string) {
+	s.noteGuardBlockedAdmission("", detail)
+}
+
+// noteGuardBlockedAdmission applies a refusal only to its exact admission when
+// the signal names one. A late refusal from a stopped screen arrives after its
+// pending set was released or superseded, so it must neither mark the next
+// prompt blocked nor clear its staged files.
+func (s *Session) noteGuardBlockedAdmission(admissionRef, detail string) {
+	if !s.guardAdmissionMatches(admissionRef) {
+		slog.Warn("ignored superseded guardrail refusal",
+			slog.String("session_id", s.ID),
+			slog.Int64("owner_id", s.OwnerID),
+			slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+		return
+	}
 	s.mu.Lock()
 	s.guardBlocked = true
 	s.mu.Unlock()
 	slog.Warn("agent prompt blocked by the usage-policy guardrail",
 		slog.String("session_id", s.ID),
 		slog.Int64("owner_id", s.OwnerID),
-		slog.String("detail", detail))
+		slog.String("detail", sanitizeGuardBlockedDetail(detail)))
 	ev, _ := json.Marshal(map[string]any{
 		"type":    "exhibit_guard_blocked",
 		"message": GuardrailBlockedReply,
 	})
 	s.broadcast(ev)
+}
+
+// noteGuardInputUnavailableAdmission records a fail-closed manifest or text
+// read failure for its exact live prompt. It deliberately sets no policy
+// block and publishes no guard-blocked notice: the prompt simply never
+// started, and the API returns the distinct attachment input error.
+func (s *Session) noteGuardInputUnavailableAdmission(admissionRef, detail string) {
+	if !s.guardAdmissionMatches(admissionRef) {
+		slog.Warn("ignored superseded guardrail input failure",
+			slog.String("session_id", s.ID),
+			slog.Int64("owner_id", s.OwnerID),
+			slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+		return
+	}
+	s.mu.Lock()
+	s.guardInputFailed = true
+	s.mu.Unlock()
+	slog.Warn("agent prompt input unavailable to the usage-policy guardrail",
+		slog.String("session_id", s.ID),
+		slog.Int64("owner_id", s.OwnerID),
+		slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+}
+
+// guardAdmissionMatches ties a guard signal to the prompt currently being
+// screened, releasing an unbound pending set when it matches. A signal from a
+// stopped or superseded prompt never disturbs the next admission.
+func (s *Session) guardAdmissionMatches(admissionRef string) bool {
+	if admissionRef == "" {
+		// Legacy/plain prompts have no admission ref; release any unbound
+		// staged set as before so it cannot become the next turn's manifest.
+		s.discardUnboundPendingAttachments()
+		return true
+	}
+	matched := s.discardUnboundPendingAttachmentsMatching(admissionRef)
+	if !matched {
+		s.attachmentMu.Lock()
+		matched = s.plainPromptRef == admissionRef
+		s.attachmentMu.Unlock()
+	}
+	return matched
 }

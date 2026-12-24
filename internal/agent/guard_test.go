@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -86,6 +88,50 @@ func TestGuardUsageSignalIsMeteredNotABlock(t *testing.T) {
 	assert.Contains(t, string(s.backlog[0].Data), "exhibit_guard_blocked")
 }
 
+// A refusal signal names its admission so a late refusal from a stopped screen
+// can never mark the next prompt blocked or discard its staged files.
+func TestGuardRefusalForSupersededAdmissionLeavesNextPendingAlone(t *testing.T) {
+	s := newAttachmentSession(t)
+	oldSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "old", Name: "old.txt", MimeType: "text/plain", Data: []byte("old")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(oldSet, nil))
+	s.attachmentMu.Lock()
+	require.Equal(t, oldSet, s.cancelUnacceptedPendingAttachmentsLocked())
+	s.attachmentMu.Unlock()
+	s.removeStagedFiles(oldSet.entries)
+
+	nextSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "next", Name: "next.txt", MimeType: "text/plain", Data: []byte("next")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(nextSet, nil))
+	nextFiles := attachmentFiles(t, s)
+	require.Len(t, nextFiles, 1)
+
+	s.handleGuardSignal("blocked", "p(violates)=0.99 admission="+oldSet.ref)
+	assert.False(t, s.PromptBlockedByGuardrail(), "a superseded refusal must not block the next prompt")
+	assert.Empty(t, s.backlog, "a superseded refusal is not surfaced to the page")
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	s.attachmentMu.Unlock()
+	require.NotNil(t, pending)
+	assert.Equal(t, nextSet.ref, pending.staged.ref)
+	assert.Equal(t, nextFiles, attachmentFiles(t, s), "the next admission keeps its staged files")
+	assert.Equal(t, nextSet.ref, readAttachmentManifest(t, s).Pending.Ref)
+
+	s.handleGuardSignal("error", "screen failed admission="+nextSet.ref)
+	assert.True(t, s.PromptBlockedByGuardrail(), "the refusal naming the live admission still applies")
+	s.attachmentMu.Lock()
+	assert.Nil(t, s.pendingAttachment)
+	s.attachmentMu.Unlock()
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+	assert.Empty(t, attachmentFiles(t, s))
+	require.Len(t, s.backlog, 1)
+	assert.Contains(t, string(s.backlog[0].Data), `"exhibit_guard_blocked"`)
+}
+
 // A prompt carries the user's own words and nothing else — stored content
 // reaches the model only as tool results (av-5s7g) — so the screen is told to
 // cut nothing: what it judges is the whole message.
@@ -98,4 +144,23 @@ func TestGuardrailEnvNamesNoDataFence(t *testing.T) {
 	for _, kv := range env {
 		assert.NotContains(t, kv, "EXHIBIT_GUARD_DATA_FENCE")
 	}
+}
+
+// Guard screens attachment content, so model replies or provider errors that
+// echo it must never reach operator logs.
+func TestGuardDiagnosticsKeepFixedCategoriesWithoutPrivateContent(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(previous)
+
+	s := newDetachedSession(t, "")
+	const marker = "PRIVATE_ATTACHMENT_MARKER_7f3a"
+	s.handleGuardSignal("error", marker)
+	s.handleGuardSignal("blocked", marker)
+	s.handleGuardSignal("blocked", "p(violates)=0.123")
+	s.handleGuardSignal("usage", `{"provider":"p","model":"m","usage":`+marker+`}`)
+	assert.NotContains(t, logged.String(), marker)
+	assert.Contains(t, logged.String(), "screen failed")
+	assert.Contains(t, logged.String(), "p(violates)=0.123")
 }

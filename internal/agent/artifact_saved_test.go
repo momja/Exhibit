@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -108,4 +109,37 @@ func TestConnectionRequestEventUsesTheBoundArtifact(t *testing.T) {
 	assert.Equal(t, "art-1", event["artifactId"])
 	assert.Equal(t, "basic", event["provider"])
 	assert.Equal(t, "request-1", event["requestId"])
+}
+
+func TestSavedEventsCarryWhetherAVersionWasCreated(t *testing.T) {
+	cases := []struct {
+		name      string
+		exhibit   string
+		eventType string
+		extra     string
+	}{
+		{"artifact", "artifact_saved", "exhibit_artifact_saved", `"action":"updated","title":"Saved"`},
+		{"widget", "widget_saved", "exhibit_widget_saved", `"widgetUrl":"https://w.example"`},
+		{"home widget", "home_widget_saved", "exhibit_home_widget_saved", `"artifactId":"art-1"`},
+	}
+	for _, tc := range cases {
+		for _, created := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s_versionCreated_%v", tc.name, created), func(t *testing.T) {
+				s := newDetachedSession(t, "art-1")
+				line := fmt.Sprintf(`{"type":"tool_execution_end","toolName":"save","isError":false,`+
+					`"result":{"details":{"exhibit":%q,%s,"versionCreated":%t}}}`, tc.exhibit, tc.extra, created)
+				saved := find(feed(t, s, line), tc.eventType)
+				require.NotNil(t, saved, "a save event is still emitted for preview and other refresh consumers")
+				assert.Equal(t, created, saved["versionCreated"])
+			})
+		}
+		t.Run(tc.name+"_legacy_defaults_to_version_created", func(t *testing.T) {
+			s := newDetachedSession(t, "art-1")
+			line := fmt.Sprintf(`{"type":"tool_execution_end","toolName":"save","isError":false,`+
+				`"result":{"details":{"exhibit":%q,%s}}}`, tc.exhibit, tc.extra)
+			saved := find(feed(t, s, line), tc.eventType)
+			require.NotNil(t, saved)
+			assert.Equal(t, true, saved["versionCreated"], "older tool results keep their version-saving meaning")
+		})
+	}
 }

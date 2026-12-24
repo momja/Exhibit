@@ -563,12 +563,20 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   async function findUndoOffer(result, baselineSeq) {
     if (!result.sessionId || typeof baselineSeq !== 'number') return null;
     if (!nothingQueued()) return null;
+    // The interval must contain exactly the versions this turn reported
+    // saving. Another tab in the same conversation shares session_id, so its
+    // later save can only be told apart by the count this turn observed. A
+    // state-only or permission-only change saves no version and never offers
+    // a version restore; zero stays zero.
+    const expectedSaves = Number.isInteger(result.artifactSaveCount) ? result.artifactSaveCount : 0;
+    if (expectedSaves <= 0) return null;
     const versions = await listVersions();
     if (!versions) return null;
     const saved = versions.filter(version => typeof version.seq === 'number' && version.seq > baselineSeq)
       .sort((a, b) => a.seq - b.seq);
     if (!saved.length) return null;
     if (!versions.some(version => version.seq === baselineSeq)) return null;
+    if (saved.length !== expectedSaves) return null;
     const ours = saved.every((version, index) =>
       version.origin === 'agent' &&
       version.session_id === result.sessionId &&
@@ -601,17 +609,27 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     const baselineSeq = baselineFor(result);
     // An incomplete stream (a reconnect, an uncertain admission, a foreign
     // prompt) proves nothing about what did not arrive. Ask the artifact
-    // instead of claiming a result, and offer the reload if it moved on.
+    // instead of claiming a result, refresh it where this page marks the
+    // artifact, and otherwise offer the reload if it moved on. A reconciliation
+    // whose event coverage timed out or gapped also refreshes authoritatively
+    // even when the head cannot be checked.
+    const authoritative = result.authoritativeRefresh === true;
     let movedOn = false;
-    if (!complete && typeof baselineSeq === 'number') {
+    let refreshedIncomplete = false;
+    if ((!complete && typeof baselineSeq === 'number') || authoritative) {
       const head = await readHead();
       if (result !== lastResult) return;
-      movedOn = head !== null && head > baselineSeq;
+      movedOn = typeof baselineSeq === 'number' && head !== null && head > baselineSeq;
+      if ((movedOn || authoritative) && marksTheArtifact()) {
+        await catchUpWithSavedChange();
+        if (result !== lastResult) return;
+        refreshedIncomplete = true;
+      }
     }
 
     if (result.artifactSaved === true) {
-      await catchUpWithSavedChange();
-    } else if (movedOn) {
+      if (!refreshedIncomplete) await catchUpWithSavedChange();
+    } else if ((movedOn || authoritative) && !refreshedIncomplete) {
       pendingSource = true;
       syncStale();
       offerLoadUpdate();
@@ -622,7 +640,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // place where the artifact listens.
     if (result.stateChanged === true) requestPreview('state');
 
-    if (result === lastResult && anySaved(result) && complete && !movedOn) {
+    if (result === lastResult && anySaved(result) && complete && !movedOn && !authoritative) {
       const offer = await findUndoOffer(result, baselineSeq);
       if (result !== lastResult) return;
       undoOffer = offer;

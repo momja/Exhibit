@@ -317,7 +317,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 		writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 		return
 	}
-	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached)
+	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached, nil)
 	if err != nil {
 		if !attached {
 			// The caller never learned the ID of the process we created.
@@ -342,25 +342,41 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 	writeJSON(w, status, resp)
 }
 
-func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
-	state := s.AttachmentState()
+func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool, turnID *string) (map[string]any, error) {
 	private, revision, err := ro.sessionPrivacy(ctx, s)
 	if err != nil {
 		return nil, err
 	}
+	requestedTurnID := ""
+	if turnID != nil {
+		requestedTurnID = *turnID
+	}
+	snapshot := s.StreamSnapshot(requestedTurnID)
+	state := snapshot.State
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
 		"private_state": private, "privacy_revision": revision,
+		"attachments":         snapshot.ActiveAttachments.Attachments,
+		"attachment_revision": snapshot.ActiveAttachments.AttachmentRevision,
+	}
+	if turnID != nil {
+		outcome, runningTurnID := normalizeAgentAttachmentOutcome(snapshot.TurnOutcome, snapshot.RunningTurnID)
+		resp["turn_outcome"] = outcome
+		resp["running_turn_id"] = runningTurnID
 	}
 	if includeBaseline {
-		snapshot := state.Transcript
-		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", snapshot.Messages)
+		baseline := state.Transcript
+		rows, err := ro.overlayAgentAttachmentMessages(ctx, s.OwnerID, s.ArtifactID(), s.ID, baseline.Messages)
+		if err != nil {
+			return nil, err
+		}
+		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", rows)
 		if err != nil {
 			return nil, err
 		}
 		resp["transcript_html"] = transcript
-		resp["transcript_since"] = snapshot.Since
+		resp["transcript_since"] = baseline.Since
 	}
 	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
 	if err != nil {
@@ -395,7 +411,13 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
-	resp, err := ro.streamResponse(r.Context(), s, !r.URL.Query().Has("since"))
+	query := r.URL.Query()
+	var turnID *string
+	if query.Has("turn_id") {
+		id := query.Get("turn_id")
+		turnID = &id
+	}
+	resp, err := ro.streamResponse(r.Context(), s, !query.Has("since"), turnID)
 	if err != nil {
 		serverError(w, r, "prepare agent stream", err)
 		return
@@ -462,94 +484,49 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var req agentPromptRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	images, err := req.validate(requestLocale(r))
+	upload, err := parseAgentPromptUpload(r, requestLocale(r))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		ro.writeAgentUploadError(w, r, err)
 		return
 	}
-	if req.ConnectionID != "" {
-		// Access may have changed while the draft was open. Resolve the
-		// attachment against the session's own artifact at send time.
-		app, err := ro.promptConnection(r.Context(), ownerIDFromCtx(r.Context()), s.ArtifactID(), req.ConnectionID)
-		if err != nil {
-			serverError(w, r, "check message connection", err)
-			return
-		}
-		if app == "" {
-			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable"))
-			return
-		}
-		req.Message = agent.WithConnectionNotice(req.Message, app)
-	}
-	descriptors := make([]string, 0, len(req.Snippets))
-	for _, descriptor := range req.Snippets {
-		if strings.TrimSpace(descriptor) == "" {
-			continue
-		}
-		descriptors = append(descriptors, descriptor)
-	}
-	send := func() error {
-		if idleOnly {
-			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
-		}
-		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
-	}
-	// A prompt sent under one privacy is not started under the other. The
-	// session checks as the prompt reaches the agent, so a change that lands
-	// while it waits refuses it too.
-	if req.ExpectPrivateState != nil {
-		expected := *req.ExpectPrivateState
-		send = func() error {
-			return s.PromptHeldTo(r.Context(), expected, ro.artifactPrivacyDefault(r.Context(), s),
-				idleOnly, req.Message, images, descriptors, req.TimeZone)
-		}
-	}
-	if err := send(); err != nil {
-		switch {
-		case errors.Is(err, agent.ErrPrivacyUnknown):
-			serverError(w, r, "read agent saved-data privacy", err)
-			return
-		case errors.Is(err, agent.ErrPrivacyChanged):
-			private, revision, err := ro.sessionPrivacy(r.Context(), s)
-			if err != nil {
-				serverError(w, r, "read agent saved-data privacy", err)
-				return
-			}
-			writePrivacyChanged(w, r, private, revision)
-			return
-		case errors.Is(err, agent.ErrQuestionPending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
-			return
-		case errors.Is(err, agent.ErrPermissionPending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewPermission"))
-			return
-		case errors.Is(err, agent.ErrThemePending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.chooseTheme"))
-			return
-		case errors.Is(err, agent.ErrConnectorPending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
-			return
-		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.changeRunning"))
-			return
-		}
-		// A spend cap saying no is a refusal with a message about a limit and
-		// its reset (av-99f4), not a gateway failure: it answers 429 so the
-		// chat treats it as a limit, and the message is the canned wording the
-		// stopped-run notice uses.
-		var refusal *agent.CapRefusal
-		if errors.As(err, &refusal) {
-			writeError(w, http.StatusTooManyRequests, refusal.Message())
-			return
-		}
-		writeError(w, http.StatusBadGateway, err.Error())
+	if err := validateAgentPromptSubmissionHeader(r, upload, requestLocale(r)); err != nil {
+		ro.writeAgentUploadError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	if upload.usesAttachmentContract() {
+		loc := requestLocale(r)
+		if s.ArtifactID() == "" {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusBadRequest, "artifact_required",
+				messages.Text(loc, "server.api.agentUpload.artifactRequired"), nil))
+			return
+		}
+		if !s.Modify() {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusForbidden, "modify_required",
+				messages.Text(loc, "server.api.agentUpload.modifyRequired"), nil))
+			return
+		}
+		if !idleOnly {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusBadRequest, "idle_required",
+				messages.Text(loc, "server.api.agentUpload.idleRequired"), nil))
+			return
+		}
+		if r.URL.Query().Get("stream_id") == "" {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusBadRequest, "stream_required",
+				messages.Text(loc, "server.api.agentUpload.streamRequired"), nil))
+			return
+		}
+		if _, ok := agentStreamCursor(w, r, s); !ok {
+			return
+		}
+	}
+	deliver := func(out http.ResponseWriter) agentPromptDelivery {
+		return ro.deliverAgentPrompt(out, r, s, upload, idleOnly)
+	}
+	if upload.SubmissionID == "" {
+		deliver(w)
+		return
+	}
+	ro.serveIdempotentAgentPrompt(w, r, s, upload, deliver)
 }
 
 // writePrivacyChanged refuses a prompt sent under privacy the conversation is
@@ -633,11 +610,41 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
+	if values := r.Header.Values(agentSubmissionIDHeader); len(values) > 0 {
+		submissionID := ""
+		if len(values) == 1 {
+			submissionID = values[0]
+		}
+		streamID := r.URL.Query().Get("stream_id")
+		if submissionID == "" || validateAgentUploadSubmissionID(submissionID) != nil ||
+			streamID == "" || streamID != s.StreamID {
+			ro.writeAgentAbortMismatch(w, r)
+			return
+		}
+		err := s.AbortAttachmentSubmission(r.Context(), submissionID)
+		if err == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if errors.Is(err, agent.ErrAttachmentSubmissionMismatch) {
+			ro.writeAgentAbortMismatch(w, r)
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	if err := s.Abort(r.Context()); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (ro *Router) writeAgentAbortMismatch(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"error": messages.Text(requestLocale(r), "server.api.agentUpload.submissionMismatch"),
+		"code":  "submission_mismatch",
+	})
 }
 
 // closeAgentSession ends a session early, for example when changing the
@@ -660,6 +667,7 @@ func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ro.cfg.Agent.CloseProcess(s)
+	ro.forgetAgentSubmissions(s)
 	// Tickets must not outlive the stream they name.
 	ro.sseTickets.Forget(s.ID)
 	w.WriteHeader(http.StatusNoContent)
@@ -688,6 +696,7 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabled"))
 		return nil
 	}
+	ro.pruneDeadAgentSubmissions()
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
@@ -795,7 +804,12 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// the replay, and resume after the settlement rather than the ticket.
 	var attachment []byte
 	if prefix.Since != 0 {
-		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", prefix.Messages)
+		messagesForPrefix, err := ro.overlayAgentAttachmentMessages(r.Context(), s.OwnerID, s.ArtifactID(), s.ID, prefix.Messages)
+		if err != nil {
+			serverError(w, r, "overlay agent attachment history", err)
+			return
+		}
+		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", messagesForPrefix)
 		if err != nil {
 			serverError(w, r, "render agent attachment", err)
 			return
