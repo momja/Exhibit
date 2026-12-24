@@ -406,6 +406,11 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, "prepare agent stream", err)
 		return
 	}
+	if r.URL.Query().Has("turn_id") {
+		outcome, runningTurnID := agentAttachmentTurnSnapshot(s, r.URL.Query().Get("turn_id"))
+		resp["turn_outcome"] = outcome
+		resp["running_turn_id"] = runningTurnID
+	}
 	resp["expires_in_sec"] = int(sseTicketTTL / time.Second)
 	writeJSON(w, http.StatusCreated, resp)
 }
@@ -470,6 +475,10 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	upload, err := parseAgentPromptUpload(r, requestLocale(r))
 	if err != nil {
+		ro.writeAgentUploadError(w, r, err)
+		return
+	}
+	if err := validateAgentPromptSubmissionHeader(r, upload, requestLocale(r)); err != nil {
 		ro.writeAgentUploadError(w, r, err)
 		return
 	}
@@ -590,11 +599,41 @@ func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 	if s == nil {
 		return
 	}
+	if values := r.Header.Values(agentSubmissionIDHeader); len(values) > 0 {
+		submissionID := ""
+		if len(values) == 1 {
+			submissionID = values[0]
+		}
+		streamID := r.URL.Query().Get("stream_id")
+		if submissionID == "" || validateAgentUploadSubmissionID(submissionID) != nil ||
+			streamID == "" || streamID != s.StreamID {
+			ro.writeAgentAbortMismatch(w, r)
+			return
+		}
+		err := s.AbortAttachmentSubmission(r.Context(), submissionID)
+		if err == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if errors.Is(err, agent.ErrAttachmentSubmissionMismatch) {
+			ro.writeAgentAbortMismatch(w, r)
+			return
+		}
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	if err := s.Abort(r.Context()); err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (ro *Router) writeAgentAbortMismatch(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"error": messages.Text(requestLocale(r), "server.api.agentUpload.submissionMismatch"),
+		"code":  "submission_mismatch",
+	})
 }
 
 // closeAgentSession ends a session early, for example when changing the
@@ -617,6 +656,7 @@ func (ro *Router) closeAgentSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ro.cfg.Agent.CloseProcess(s)
+	ro.forgetAgentSubmissions(s)
 	// Tickets must not outlive the stream they name.
 	ro.sseTickets.Forget(s.ID)
 	w.WriteHeader(http.StatusNoContent)
@@ -645,6 +685,7 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 		writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabled"))
 		return nil
 	}
+	ro.pruneDeadAgentSubmissions()
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))

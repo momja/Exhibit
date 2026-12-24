@@ -27,6 +27,10 @@ const (
 type agentSubmissionScope struct {
 	ownerID   int64
 	sessionID string
+	// streamID identifies the live process. A conversation resumed after a
+	// restart reuses sessionID with a new streamID, and compact accepted
+	// identities belong to the stream lifetime, never the older process.
+	streamID string
 }
 
 type agentSubmissionRecord struct {
@@ -39,15 +43,27 @@ type agentSubmissionRecord struct {
 	turnID      string
 }
 
+// agentSubmissionAccepted is the compact identity retained for a live stream
+// even after its detailed replay body is evicted from the bounded cache. It
+// proves an exact retry was already accepted and cannot be dispatched again.
+type agentSubmissionAccepted struct {
+	fingerprint [32]byte
+	turnID      string
+}
+
 type agentSubmissionSession struct {
 	records map[string]*agentSubmissionRecord
-	order   []string
+	// order keeps every detailed record, including incomplete in-flight sends,
+	// until it can be evicted as a completed outcome. An in-flight record is
+	// never dropped from this ordering merely because it is not evictable yet.
+	order []string
 }
 
 type agentSubmissionStore struct {
 	mu       sync.Mutex
 	sessions map[agentSubmissionScope]*agentSubmissionSession
 	order    []agentSubmissionScope
+	accepted map[agentSubmissionScope]map[string]agentSubmissionAccepted
 }
 
 type agentSubmissionRole int
@@ -57,6 +73,11 @@ const (
 	agentSubmissionReplay
 	agentSubmissionWait
 	agentSubmissionConflict
+	// agentSubmissionExpired means the exact submission was accepted earlier
+	// in this stream, but its detailed response has aged out of the bounded
+	// cache. The caller can answer with an unverifiable accepted outcome but
+	// must never dispatch the submission again.
+	agentSubmissionExpired
 )
 
 func (s *agentSubmissionStore) acquire(scope agentSubmissionScope, id string, fingerprint [32]byte) (*agentSubmissionRecord, agentSubmissionRole) {
@@ -65,26 +86,40 @@ func (s *agentSubmissionStore) acquire(scope agentSubmissionScope, id string, fi
 	if s.sessions == nil {
 		s.sessions = map[agentSubmissionScope]*agentSubmissionSession{}
 	}
+	if session := s.sessions[scope]; session != nil {
+		if existing := session.records[id]; existing != nil {
+			if existing.fingerprint != fingerprint {
+				return nil, agentSubmissionConflict
+			}
+			if existing.complete {
+				return existing, agentSubmissionReplay
+			}
+			return existing, agentSubmissionWait
+		}
+	}
+	if accepted := s.accepted[scope]; accepted != nil {
+		if identity, ok := accepted[id]; ok {
+			if identity.fingerprint != fingerprint {
+				return nil, agentSubmissionConflict
+			}
+			return nil, agentSubmissionExpired
+		}
+	}
+	if len(s.sessions) >= maxAgentSubmissionSessions {
+		s.evictSessionLocked()
+	}
 	session := s.sessions[scope]
 	if session == nil {
-		if len(s.order) >= maxAgentSubmissionSessions {
-			s.evictSessionLocked()
-		}
 		session = &agentSubmissionSession{records: map[string]*agentSubmissionRecord{}}
 		s.sessions[scope] = session
 		s.order = append(s.order, scope)
 	}
-	if existing := session.records[id]; existing != nil {
-		if existing.fingerprint != fingerprint {
-			return nil, agentSubmissionConflict
+	for len(session.records) >= maxAgentSubmissionsPerSession {
+		if !s.evictRecordLocked(session) {
+			// Capacity is soft only for sends still in flight: keeping their
+			// records is what lets duplicate waiters join the original send.
+			break
 		}
-		if existing.complete {
-			return existing, agentSubmissionReplay
-		}
-		return existing, agentSubmissionWait
-	}
-	if len(session.order) >= maxAgentSubmissionsPerSession {
-		s.evictRecordLocked(session)
 	}
 	record := &agentSubmissionRecord{fingerprint: fingerprint, ready: make(chan struct{})}
 	session.records[id] = record
@@ -92,26 +127,36 @@ func (s *agentSubmissionStore) acquire(scope agentSubmissionScope, id string, fi
 	return record, agentSubmissionOwner
 }
 
-func (s *agentSubmissionStore) evictRecordLocked(session *agentSubmissionSession) {
-	for len(session.order) > 0 {
-		id := session.order[0]
-		session.order = session.order[1:]
+// evictRecordLocked removes the oldest completed detailed outcome while
+// preserving every incomplete record in the eviction order.
+func (s *agentSubmissionStore) evictRecordLocked(session *agentSubmissionSession) bool {
+	for i := 0; i < len(session.order); {
+		id := session.order[i]
 		record := session.records[id]
-		if record == nil || !record.complete {
+		if record == nil {
+			session.order = append(session.order[:i], session.order[i+1:]...)
+			continue
+		}
+		if !record.complete {
+			i++
 			continue
 		}
 		delete(session.records, id)
-		return
+		session.order = append(session.order[:i], session.order[i+1:]...)
+		return true
 	}
+	return false
 }
 
+// evictSessionLocked clears the oldest detailed cache that has no in-flight
+// sends. Compact accepted identities live in a separate map, so a live
+// stream's accepted submissions survive activity in other conversations.
 func (s *agentSubmissionStore) evictSessionLocked() {
-	attempts := len(s.order)
-	for i := 0; i < attempts && len(s.order) > 0; i++ {
-		scope := s.order[0]
-		s.order = s.order[1:]
+	for i := 0; i < len(s.order); {
+		scope := s.order[i]
 		session := s.sessions[scope]
 		if session == nil {
+			s.order = append(s.order[:i], s.order[i+1:]...)
 			continue
 		}
 		busy := false
@@ -122,13 +167,36 @@ func (s *agentSubmissionStore) evictSessionLocked() {
 			}
 		}
 		if busy {
-			// Keep active senders; the session cap is soft by at most the
-			// number of conversations with a request currently in flight.
-			s.order = append(s.order, scope)
+			i++
 			continue
 		}
 		delete(s.sessions, scope)
+		s.order = append(s.order[:i], s.order[i+1:]...)
 		return
+	}
+}
+
+func (s *agentSubmissionStore) removeSessionRecordLocked(scope agentSubmissionScope, id string, record *agentSubmissionRecord) {
+	session := s.sessions[scope]
+	if session == nil || session.records[id] != record {
+		return
+	}
+	delete(session.records, id)
+	for i, existing := range session.order {
+		if existing == id {
+			session.order = append(session.order[:i], session.order[i+1:]...)
+			break
+		}
+	}
+	if len(session.records) != 0 {
+		return
+	}
+	delete(s.sessions, scope)
+	for i, existing := range s.order {
+		if existing == scope {
+			s.order = append(s.order[:i], s.order[i+1:]...)
+			break
+		}
 	}
 }
 
@@ -141,37 +209,86 @@ func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, r
 	record.body = body
 	record.turnID = turnID
 	record.complete = true
+	if retain && result.status >= http.StatusOK && result.status < http.StatusBadRequest {
+		if session := s.sessions[scope]; session != nil && session.records[id] == record {
+			if s.accepted == nil {
+				s.accepted = map[agentSubmissionScope]map[string]agentSubmissionAccepted{}
+			}
+			accepted := s.accepted[scope]
+			if accepted == nil {
+				accepted = map[string]agentSubmissionAccepted{}
+				s.accepted[scope] = accepted
+			}
+			accepted[id] = agentSubmissionAccepted{fingerprint: record.fingerprint, turnID: turnID}
+		}
+	}
 	close(record.ready)
 	if !retain {
 		// Waiters already hold record and read its snapshot after ready closes;
 		// removing it from the session lets a later intentional retry with the
 		// same submission_id start fresh after a definitive refusal.
-		if session := s.sessions[scope]; session != nil && session.records[id] == record {
-			delete(session.records, id)
-			for i, existing := range session.order {
-				if existing == id {
-					session.order = append(session.order[:i], session.order[i+1:]...)
-					break
-				}
-			}
-		}
+		s.removeSessionRecordLocked(scope, id, record)
 	}
 	s.mu.Unlock()
 }
 
 func (s *agentSubmissionStore) abandon(scope agentSubmissionScope, id string, record *agentSubmissionRecord) {
 	s.mu.Lock()
-	if session := s.sessions[scope]; session != nil && session.records[id] == record {
-		delete(session.records, id)
-		for i, existing := range session.order {
-			if existing == id {
-				session.order = append(session.order[:i], session.order[i+1:]...)
+	s.removeSessionRecordLocked(scope, id, record)
+	close(record.ready)
+	s.mu.Unlock()
+}
+
+// acceptedSubmission looks up the compact identity retained after a detailed
+// accepted outcome has expired from the bounded cache.
+func (s *agentSubmissionStore) acceptedSubmission(scope agentSubmissionScope, id string) (agentSubmissionAccepted, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	identity, ok := s.accepted[scope][id]
+	return identity, ok
+}
+
+// forget drops every detailed and compact record for one stream. Called when
+// the stream closes so dead conversations cannot retain accepted identities.
+func (s *agentSubmissionStore) forget(scope agentSubmissionScope) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sessions[scope]; ok {
+		delete(s.sessions, scope)
+		for i, existing := range s.order {
+			if existing == scope {
+				s.order = append(s.order[:i], s.order[i+1:]...)
 				break
 			}
 		}
 	}
-	close(record.ready)
-	s.mu.Unlock()
+	delete(s.accepted, scope)
+}
+
+// prune drops every record whose stream is no longer live, keeping bounded
+// memory as conversations close or are reaped without an API close call.
+func (s *agentSubmissionStore) prune(live func(agentSubmissionScope) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.sessions) > 0 {
+		keptOrder := s.order[:0]
+		for _, scope := range s.order {
+			if _, ok := s.sessions[scope]; !ok {
+				continue
+			}
+			if live(scope) {
+				keptOrder = append(keptOrder, scope)
+				continue
+			}
+			delete(s.sessions, scope)
+		}
+		s.order = keptOrder
+	}
+	for scope := range s.accepted {
+		if !live(scope) {
+			delete(s.accepted, scope)
+		}
+	}
 }
 
 type agentSubmissionResult struct {
@@ -230,16 +347,17 @@ func agentSubmissionRetainsOutcome(status int, delivery agentPromptDelivery) boo
 	return delivery.deliveryCouldHaveOccurred
 }
 
-func agentAttachmentTurnOutcome(s *agent.Session, turnID string) string {
-	if s == nil || turnID == "" {
-		return "unknown"
+func agentAttachmentTurnSnapshot(s *agent.Session, turnID string) (outcome string, runningTurnID string) {
+	if s == nil {
+		return "unknown", ""
 	}
-	switch outcome := s.AttachmentTurnOutcome(turnID); outcome {
+	outcome, runningTurnID = s.AttachmentTurnSnapshot(turnID)
+	switch outcome {
 	case "running", "done", "failed", "stopped":
-		return outcome
 	default:
-		return "unknown"
+		outcome = "unknown"
 	}
+	return outcome, runningTurnID
 }
 
 // writeReplayedAgentSubmission answers a cached or waited idempotent retry.
@@ -249,7 +367,7 @@ func agentAttachmentTurnOutcome(s *agent.Session, turnID string) string {
 // runtime reconciles to the accepted outcome instead of replaying the fault.
 func (ro *Router) writeReplayedAgentSubmission(w http.ResponseWriter, r *http.Request, s *agent.Session, result agentSubmissionResult) {
 	response := result.response
-	outcome := agentAttachmentTurnOutcome(s, result.turnID)
+	outcome, runningTurnID := agentAttachmentTurnSnapshot(s, result.turnID)
 	if result.turnID != "" {
 		if response.status >= http.StatusInternalServerError && outcome != "unknown" {
 			// Delivery was uncertain when the original request failed, but the
@@ -258,14 +376,15 @@ func (ro *Router) writeReplayedAgentSubmission(w http.ResponseWriter, r *http.Re
 			header := http.Header{"Content-Type": []string{"application/json"}}
 			header.Set("X-Exhibit-Submission-Replayed", "true")
 			writeJSONBody(w, http.StatusAccepted, header, map[string]any{
-				"accepted": true, "turn_id": result.turnID, "turn_outcome": outcome,
+				"accepted": true, "turn_id": result.turnID,
+				"turn_outcome": outcome, "running_turn_id": runningTurnID,
 			})
 			return
 		}
-		if merged, ok := agentSubmissionReplayWithTurn(response, result.turnID, outcome); ok {
-			writeBufferedAgentResponse(w, merged)
-			return
-		}
+	}
+	if merged, ok := agentSubmissionReplayWithTurn(response, result.turnID, outcome, runningTurnID); ok {
+		writeBufferedAgentResponse(w, merged)
+		return
 	}
 	if response.status == http.StatusAccepted {
 		writeReplayedAgentSubmission(w, response)
@@ -274,7 +393,24 @@ func (ro *Router) writeReplayedAgentSubmission(w http.ResponseWriter, r *http.Re
 	writeBufferedAgentResponse(w, response)
 }
 
-func agentSubmissionReplayWithTurn(response bufferedAgentResponse, turnID, outcome string) (bufferedAgentResponse, bool) {
+// writeExpiredAgentSubmission answers an exact retry whose accepted identity
+// is still known for this live stream but whose detailed response aged out of
+// the bounded cache. It commits to the original acceptance (never a second
+// dispatch) while reporting an unverifiable outcome so the page holds work.
+func (ro *Router) writeExpiredAgentSubmission(w http.ResponseWriter, r *http.Request, s *agent.Session, turnID string) {
+	_, runningTurnID := agentAttachmentTurnSnapshot(s, turnID)
+	header := http.Header{"Content-Type": []string{"application/json"}}
+	header.Set("X-Exhibit-Submission-Replayed", "true")
+	body := map[string]any{
+		"accepted": true, "turn_outcome": "unknown", "running_turn_id": runningTurnID,
+	}
+	if turnID != "" {
+		body["turn_id"] = turnID
+	}
+	writeJSONBody(w, http.StatusAccepted, header, body)
+}
+
+func agentSubmissionReplayWithTurn(response bufferedAgentResponse, turnID, outcome, runningTurnID string) (bufferedAgentResponse, bool) {
 	var body map[string]any
 	if json.Unmarshal(response.body.Bytes(), &body) != nil || body == nil {
 		return bufferedAgentResponse{}, false
@@ -282,8 +418,11 @@ func agentSubmissionReplayWithTurn(response bufferedAgentResponse, turnID, outco
 	if response.status == http.StatusAccepted {
 		body["accepted"] = true
 	}
-	body["turn_id"] = turnID
+	if turnID != "" {
+		body["turn_id"] = turnID
+	}
 	body["turn_outcome"] = outcome
+	body["running_turn_id"] = runningTurnID
 	encoded, err := json.Marshal(body)
 	if err != nil {
 		return bufferedAgentResponse{}, false
@@ -333,8 +472,32 @@ func writeBufferedAgentResponse(w http.ResponseWriter, response bufferedAgentRes
 	_, _ = w.Write(response.body.Bytes())
 }
 
+// pruneDeadAgentSubmissions drops idempotency records for streams that are no
+// longer live (closed, reaped, or replaced by a resumed process with a new
+// streamID). It keeps compact accepted identities only for the lifetime of
+// their live stream.
+func (ro *Router) pruneDeadAgentSubmissions() {
+	if ro.cfg.Agent == nil {
+		return
+	}
+	ro.agentSubmissions.prune(func(scope agentSubmissionScope) bool {
+		s := ro.cfg.Agent.Get(scope.ownerID, scope.sessionID)
+		return s != nil && s.StreamID == scope.streamID
+	})
+}
+
+func (ro *Router) forgetAgentSubmissions(s *agent.Session) {
+	if s == nil {
+		return
+	}
+	ro.agentSubmissions.forget(agentSubmissionScope{
+		ownerID: s.OwnerID, sessionID: s.ID, streamID: s.StreamID,
+	})
+}
+
 func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Request, s *agent.Session, upload *agentPromptUpload, deliver func(http.ResponseWriter) agentPromptDelivery) {
-	scope := agentSubmissionScope{ownerID: ownerIDFromCtx(r.Context()), sessionID: s.ID}
+	ro.pruneDeadAgentSubmissions()
+	scope := agentSubmissionScope{ownerID: ownerIDFromCtx(r.Context()), sessionID: s.ID, streamID: s.StreamID}
 	fingerprint := agentPromptUploadFingerprint(upload)
 	record, role := ro.agentSubmissions.acquire(scope, upload.SubmissionID, fingerprint)
 	switch role {
@@ -342,6 +505,16 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 		ro.writeAgentUploadError(w, r, newAgentUploadError(
 			http.StatusConflict, "submission_conflict",
 			messages.Text(requestLocale(r), "server.api.agentUpload.submissionConflict"), nil))
+		return
+	case agentSubmissionExpired:
+		identity, ok := ro.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+		if !ok {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(
+				http.StatusConflict, "submission_conflict",
+				messages.Text(requestLocale(r), "server.api.agentUpload.submissionConflict"), nil))
+			return
+		}
+		ro.writeExpiredAgentSubmission(w, r, s, identity.turnID)
 		return
 	case agentSubmissionReplay:
 		ro.writeReplayedAgentSubmission(w, r, s, ro.agentSubmissions.snapshot(record))

@@ -155,6 +155,7 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 		}
 		admission = agent.AttachmentAdmission{
 			TurnID:           turnID,
+			SubmissionID:     upload.SubmissionID,
 			Attachments:      resolved,
 			Inherited:        !selection.Specified && len(inheritedIDs) > 0,
 			ExpectedRevision: expected,
@@ -421,6 +422,7 @@ func (ro *Router) StartAgentAttachmentMaintenance(ctx context.Context) {
 }
 
 func (ro *Router) sweepAgentAttachmentStaging(ctx context.Context, now time.Time) {
+	ro.pruneDeadAgentSubmissions()
 	count, err := ro.ExpireAbandonedAgentAttachmentStaging(ctx, now)
 	if err != nil {
 		slog.WarnContext(ctx, "expire abandoned attachment staging failed", slog.String("err", err.Error()))

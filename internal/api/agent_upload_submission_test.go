@@ -1,0 +1,622 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestAgentPromptSubmissionHeaderMustMatchBody(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Header", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "header check", "submission_id": "header-1", "attachment_revision": 0}
+	files := []agentUploadTestFile{{name: "header.txt", contentType: "text/plain", data: []byte("header")}}
+	body, contentType := buildAgentUploadMultipart(t, request, files, true)
+
+	mismatchReq := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+	mismatchReq.Header.Set("Authorization", authHeader())
+	mismatchReq.Header.Set("Content-Type", contentType)
+	mismatchReq.Header.Set(agentSubmissionIDHeader, "different-submission")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, mismatchReq)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Empty(t, promptLines(t, writes), "a mismatched submission header reaches no runtime prompt")
+	rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a mismatched submission header stages no files")
+
+	matchingReq := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+	matchingReq.Header.Set("Authorization", authHeader())
+	matchingReq.Header.Set("Content-Type", contentType)
+	matchingReq.Header.Set(agentSubmissionIDHeader, "header-1")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, matchingReq)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Len(t, promptLines(t, writes), 1)
+
+	// A legacy multipart caller that omits the header still works because the
+	// request body carries the same submission_id.
+	legacy := map[string]any{"message": "legacy header", "submission_id": "header-2", "attachment_revision": 1}
+	w = doAgentUploadMultipart(t, r, path, legacy, nil)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Len(t, promptLines(t, writes), 2)
+}
+
+type blockingUploadBody struct {
+	data    []byte
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	pos     int
+}
+
+func newBlockingUploadBody(data []byte) *blockingUploadBody {
+	return &blockingUploadBody{data: data, started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (b *blockingUploadBody) Read(p []byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pos >= len(b.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, b.data[b.pos:])
+	b.pos += n
+	return n, nil
+}
+
+func (b *blockingUploadBody) Close() error { return nil }
+
+func TestAgentPromptAbortWhileMultipartBodyPausedCannotDispatch(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Paused body", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "paused upload", "submission_id": "paused-1", "attachment_revision": 0}
+	files := []agentUploadTestFile{{name: "paused.txt", contentType: "text/plain", data: []byte("paused")}}
+	body, contentType := buildAgentUploadMultipart(t, request, files, true)
+	blocking := newBlockingUploadBody(body)
+
+	promptDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, path, blocking)
+		req.ContentLength = int64(len(body))
+		req.Header.Set("Authorization", authHeader())
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set(agentSubmissionIDHeader, "paused-1")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		promptDone <- w
+	}()
+	select {
+	case <-blocking.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("multipart upload did not start reading its paused body")
+	}
+
+	// Stop arrives before the server has read a single multipart byte. It
+	// cancels this submission by header + matching stream, not the session.
+	abortReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+session.ID+"/abort?stream_id="+session.StreamID, nil)
+	abortReq.Header.Set("Authorization", authHeader())
+	abortReq.Header.Set(agentSubmissionIDHeader, "paused-1")
+	abortW := httptest.NewRecorder()
+	r.ServeHTTP(abortW, abortReq)
+	require.Equal(t, http.StatusNoContent, abortW.Code, abortW.Body.String())
+
+	close(blocking.release)
+	var w *httptest.ResponseRecorder
+	select {
+	case w = <-promptDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("paused prompt did not finish after its body resumed")
+	}
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"code":"attachment_stopped"`)
+	assert.Empty(t, promptLines(t, writes), "a stopped upload never reaches Pi")
+	rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a stopped upload releases its staged rows")
+}
+
+type blockingPutBlob struct {
+	blob.Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingPutBlob) Put(ctx context.Context, id string, r io.Reader) error {
+	b.once.Do(func() { close(b.entered) })
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return b.Store.Put(ctx, id, r)
+}
+
+func TestAgentPromptAbortDuringDelayedStorageCannotDispatch(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Stalled storage", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+
+	blocker := &blockingPutBlob{Store: r.cfg.Blob, entered: make(chan struct{}), release: make(chan struct{})}
+	r.cfg.Blob = blocker
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "stalled storage", "submission_id": "storage-1", "attachment_revision": 0}
+	files := []agentUploadTestFile{{name: "storage.txt", contentType: "text/plain", data: []byte("storage")}}
+	body, contentType := buildAgentUploadMultipart(t, request, files, true)
+
+	promptDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("Authorization", authHeader())
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set(agentSubmissionIDHeader, "storage-1")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		promptDone <- w
+	}()
+	select {
+	case <-blocker.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("upload did not reach delayed storage preparation")
+	}
+
+	abortReq := httptest.NewRequest(http.MethodPost, "/api/agent/sessions/"+session.ID+"/abort?stream_id="+session.StreamID, nil)
+	abortReq.Header.Set("Authorization", authHeader())
+	abortReq.Header.Set(agentSubmissionIDHeader, "storage-1")
+	abortW := httptest.NewRecorder()
+	r.ServeHTTP(abortW, abortReq)
+	require.Equal(t, http.StatusNoContent, abortW.Code, abortW.Body.String())
+
+	close(blocker.release)
+	var w *httptest.ResponseRecorder
+	select {
+	case w = <-promptDone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("delayed storage prompt did not finish after storage released")
+	}
+	r.cfg.Blob = blocker.Store
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"code":"attachment_stopped"`)
+	assert.Empty(t, promptLines(t, writes), "storage delayed past Stop never reaches Pi")
+	rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "the stopped request releases staged attachment rows")
+}
+
+func TestAgentTicketAndReplayIncludeExactTurnSnapshot(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, r, map[string]any{"title": "Snapshot", "body": "<html><body>x</body></html>"})
+	_, session, writes := newOutcomeAttachmentSession(t, r, id)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	firstRequest := map[string]any{"message": "FIRST_TURN_DONE this file", "submission_id": "snap-first", "attachment_revision": 0}
+	firstFiles := []agentUploadTestFile{{name: "first.txt", contentType: "text/plain", data: []byte("first")}}
+	w := doAgentUploadMultipart(t, r, path, firstRequest, firstFiles)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var firstAccepted replayedOutcomeBody
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &firstAccepted))
+	require.NotEmpty(t, firstAccepted.TurnID)
+	firstReplay := pollReplayedSubmissionOutcome(t, r, path, firstRequest, firstFiles)
+	assert.Equal(t, "done", firstReplay.TurnOutcome)
+
+	secondRequest := map[string]any{
+		"message": "SECOND_TURN_RUNNING this file", "submission_id": "snap-second",
+		"attachment_revision": 1, "attachment_ids": []string{},
+	}
+	w = doAgentUploadMultipart(t, r, path, secondRequest, nil)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var secondAccepted replayedOutcomeBody
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &secondAccepted))
+	require.NotEmpty(t, secondAccepted.TurnID)
+
+	ticketPath := "/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID + "&turn_id=" + firstAccepted.TurnID
+	w = doJSON(t, r, "POST", ticketPath, nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var ticket struct {
+		TurnOutcome string `json:"turn_outcome"`
+		RunningTurn string `json:"running_turn_id"`
+		TurnID      string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ticket))
+	assert.Equal(t, "done", ticket.TurnOutcome)
+	assert.Equal(t, secondAccepted.TurnID, ticket.RunningTurn)
+	assert.Empty(t, ticket.TurnID)
+
+	ticketPath = "/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID + "&turn_id=" + secondAccepted.TurnID
+	w = doJSON(t, r, "POST", ticketPath, nil)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ticket))
+	assert.Equal(t, "running", ticket.TurnOutcome)
+	assert.Equal(t, secondAccepted.TurnID, ticket.RunningTurn)
+
+	// The detailed replay carries both the exact requested outcome and the
+	// current running turn identity in the same snapshot.
+	w = doAgentUploadMultipart(t, r, path, firstRequest, firstFiles)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	var replay struct {
+		Accepted    bool   `json:"accepted"`
+		TurnID      string `json:"turn_id"`
+		TurnOutcome string `json:"turn_outcome"`
+		RunningTurn string `json:"running_turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &replay))
+	assert.True(t, replay.Accepted)
+	assert.Equal(t, firstAccepted.TurnID, replay.TurnID)
+	assert.Equal(t, "done", replay.TurnOutcome)
+	assert.Equal(t, secondAccepted.TurnID, replay.RunningTurn)
+	assert.Len(t, promptLines(t, writes), 2)
+}
+
+func TestAgentSubmissionExpiredReplayAfterPerSessionEvictionIsUnverifiable(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, r, map[string]any{"title": "Per-session eviction", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	send := func(name string) *httptest.ResponseRecorder {
+		request := map[string]any{"message": "turn " + name, "submission_id": name, "attachment_ids": []string{}}
+		return doJSON(t, r, "POST", path, request)
+	}
+	w := send("first")
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var first struct {
+		Accepted bool   `json:"accepted"`
+		TurnID   string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &first))
+	require.NotEmpty(t, first.TurnID)
+	for i := 0; i < maxAgentSubmissionsPerSession; i++ {
+		w = send(fmt.Sprintf("filler-%d", i))
+		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	}
+	require.Len(t, promptLines(t, writes), 1+maxAgentSubmissionsPerSession)
+
+	w = send("first")
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	var expired struct {
+		Accepted    bool   `json:"accepted"`
+		TurnID      string `json:"turn_id"`
+		TurnOutcome string `json:"turn_outcome"`
+		RunningTurn string `json:"running_turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &expired))
+	assert.True(t, expired.Accepted)
+	assert.Equal(t, first.TurnID, expired.TurnID)
+	assert.Equal(t, "unknown", expired.TurnOutcome, "an expired detailed outcome is unverifiable")
+	assert.Len(t, promptLines(t, writes), 1+maxAgentSubmissionsPerSession, "an expired accepted replay never dispatches again")
+
+	// The retained compact identity still rejects conflicting reuse of the id.
+	conflict := map[string]any{"message": "changed message", "submission_id": "first", "attachment_ids": []string{}}
+	w = doJSON(t, r, "POST", path, conflict)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "submission_conflict")
+	assert.Len(t, promptLines(t, writes), 1+maxAgentSubmissionsPerSession)
+}
+
+func TestAgentSubmissionGlobalEvictionPreservesLiveAcceptedIdentity(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, r, map[string]any{"title": "Global eviction", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "live first", "submission_id": "live-first", "attachment_ids": []string{}}
+	w := doJSON(t, r, "POST", path, request)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var first struct {
+		Accepted bool   `json:"accepted"`
+		TurnID   string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &first))
+	require.NotEmpty(t, first.TurnID)
+	require.Len(t, promptLines(t, writes), 1)
+
+	scope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: session.ID, streamID: session.StreamID}
+	for i := 0; i < maxAgentSubmissionSessions; i++ {
+		other := agentSubmissionScope{
+			ownerID: defaultOwnerID, sessionID: fmt.Sprintf("other-conversation-%d", i), streamID: "other-stream",
+		}
+		rec, role := r.agentSubmissions.acquire(other, "filler", [32]byte{byte(i), byte(i >> 8), 1})
+		require.Equal(t, agentSubmissionOwner, role)
+		r.agentSubmissions.complete(other, "filler", rec, bufferedAgentResponse{
+			header: http.Header{"Content-Type": []string{"application/json"}}, status: http.StatusAccepted,
+		}, "", true)
+	}
+
+	// The global cap evicted this live conversation's detailed outcome while
+	// keeping its compact accepted identity.
+	r.agentSubmissions.mu.Lock()
+	_, detailedStill := r.agentSubmissions.sessions[scope]
+	r.agentSubmissions.mu.Unlock()
+	assert.False(t, detailedStill, "the global session cap evicted the detailed outcome")
+	identity, ok := r.agentSubmissions.acceptedSubmission(scope, "live-first")
+	require.True(t, ok, "the live stream's accepted identity survives detailed eviction")
+	assert.Equal(t, first.TurnID, identity.turnID)
+
+	w = doJSON(t, r, "POST", path, request)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	var expired struct {
+		Accepted    bool   `json:"accepted"`
+		TurnID      string `json:"turn_id"`
+		TurnOutcome string `json:"turn_outcome"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &expired))
+	assert.True(t, expired.Accepted)
+	assert.Equal(t, first.TurnID, expired.TurnID)
+	assert.Equal(t, "unknown", expired.TurnOutcome)
+	assert.Len(t, promptLines(t, writes), 1, "global eviction cannot turn an exact accepted retry into a second paid turn")
+
+	// Pruning the dead synthetic streams left the live stream's compact
+	// identity intact and did not retain dead stream records.
+	r.agentSubmissions.mu.Lock()
+	assert.LessOrEqual(t, len(r.agentSubmissions.sessions), 1)
+	assert.Len(t, r.agentSubmissions.accepted, 1)
+	_, deadDetailed := r.agentSubmissions.sessions[agentSubmissionScope{
+		ownerID: defaultOwnerID, sessionID: "other-conversation-0", streamID: "other-stream",
+	}]
+	assert.False(t, deadDetailed)
+	r.agentSubmissions.mu.Unlock()
+}
+
+func TestAgentSubmissionEvictionPreservesIncompleteRecords(t *testing.T) {
+	var submissions agentSubmissionStore
+	scope := agentSubmissionScope{ownerID: 1, sessionID: "s", streamID: "stream"}
+	inflight, role := submissions.acquire(scope, "inflight", [32]byte{0})
+	require.Equal(t, agentSubmissionOwner, role)
+	require.NotNil(t, inflight)
+	for i := 0; i < maxAgentSubmissionsPerSession-1; i++ {
+		id := fmt.Sprintf("done-%d", i)
+		rec, role := submissions.acquire(scope, id, [32]byte{byte(i + 1)})
+		require.Equal(t, agentSubmissionOwner, role)
+		submissions.complete(scope, id, rec, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
+	}
+	_, role = submissions.acquire(scope, "overflow", [32]byte{99})
+	require.Equal(t, agentSubmissionOwner, role)
+	submissions.mu.Lock()
+	session := submissions.sessions[scope]
+	require.NotNil(t, session)
+	_, inflightStill := session.records["inflight"]
+	inOrder := false
+	for _, id := range session.order {
+		if id == "inflight" {
+			inOrder = true
+			break
+		}
+	}
+	_, oldestDoneStill := session.records["done-0"]
+	recordCount := len(session.records)
+	submissions.mu.Unlock()
+	assert.True(t, inflightStill, "an in-flight record is never evicted as if it were a completed outcome")
+	assert.True(t, inOrder, "an in-flight record stays in eviction ordering")
+	assert.False(t, oldestDoneStill, "the oldest completed outcome is evicted instead")
+	assert.Equal(t, maxAgentSubmissionsPerSession, recordCount)
+
+	_, role = submissions.acquire(scope, "inflight", [32]byte{0})
+	assert.Equal(t, agentSubmissionWait, role, "a duplicate waiter still joins the in-flight record")
+
+	// A burst of concurrent in-flight sends is allowed to exceed the soft cap
+	// without losing any in-flight record from ordering. Once they complete,
+	// later activity trims the details back to the bound.
+	burst := agentSubmissionScope{ownerID: 1, sessionID: "burst", streamID: "stream"}
+	var firstBurst *agentSubmissionRecord
+	for i := 0; i < maxAgentSubmissionsPerSession+3; i++ {
+		id := fmt.Sprintf("burst-%d", i)
+		rec, role := submissions.acquire(burst, id, [32]byte{byte(i)})
+		require.Equal(t, agentSubmissionOwner, role)
+		if firstBurst == nil {
+			firstBurst = rec
+		}
+	}
+	submissions.complete(burst, "burst-0", firstBurst, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
+	rec, role := submissions.acquire(burst, "burst-new", [32]byte{200})
+	require.Equal(t, agentSubmissionOwner, role)
+	submissions.complete(burst, "burst-new", rec, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
+	for i := 1; i < maxAgentSubmissionsPerSession+3; i++ {
+		id := fmt.Sprintf("burst-%d", i)
+		rec, _ := submissions.acquire(burst, id, [32]byte{byte(i)})
+		if rec != nil {
+			submissions.complete(burst, id, rec, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
+		}
+	}
+	_, _ = submissions.acquire(burst, "burst-trim", [32]byte{201})
+	submissions.mu.Lock()
+	burstSession := submissions.sessions[burst]
+	require.NotNil(t, burstSession)
+	assert.LessOrEqual(t, len(burstSession.records), maxAgentSubmissionsPerSession,
+		"completed burst details trim back to the bounded capacity")
+	submissions.mu.Unlock()
+}
+
+func TestAgentSubmissionStreamScopeAfterRestartAndDeadStreamCleanup(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Restart", "body": "<html><body>x</body></html>"})
+	require.NoError(t, r.cfg.Store.SaveTranscript(ctx, defaultOwnerID, store.Transcript{
+		ArtifactID: id, SessionID: "reused-conversation", Title: "seed",
+		SessionFile: `{"type":"message","id":"seed","message":{"role":"user","content":"seed"}}` + "\n",
+	}))
+	writes := filepath.Join(t.TempDir(), "prompts")
+	script := scriptedAttachmentPi(t, writes, false)
+	creds := agentscope.NewRegistry()
+	mgr, err := agent.New(agent.Config{PiBin: script, WorkRoot: t.TempDir(), Credentials: creds}, r.cfg.Store)
+	require.NoError(t, err)
+	r.cfg.Agent = mgr
+	r.cfg.AgentCredentials = creds
+	create := func() (*agent.Session, error) {
+		return mgr.Create(ctx, agent.CreateOpts{
+			OwnerID: defaultOwnerID, ArtifactID: id, Provider: "anthropic", APIKey: "test",
+			ResumeSessionID: "reused-conversation",
+		})
+	}
+	first, err := create()
+	require.NoError(t, err)
+	firstScope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: first.ID, streamID: first.StreamID}
+	path := "/api/agent/sessions/" + first.ID + "/prompt?idle_only=1&stream_id=" + first.StreamID
+	request := map[string]any{"message": "same submission id", "submission_id": "restart-1", "attachment_ids": []string{}}
+	w := doJSON(t, r, "POST", path, request)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var firstAccepted struct {
+		TurnID string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &firstAccepted))
+	require.NotEmpty(t, firstAccepted.TurnID)
+	_, ok := r.agentSubmissions.acceptedSubmission(firstScope, "restart-1")
+	require.True(t, ok)
+
+	mgr.Close(defaultOwnerID, first.ID)
+	var second *agent.Session
+	require.Eventually(t, func() bool {
+		created, err := create()
+		if err == nil {
+			second = created
+			return true
+		}
+		return false
+	}, 5*time.Second, 20*time.Millisecond, "the closed process did not release its conversation")
+	t.Cleanup(func() { mgr.Close(defaultOwnerID, second.ID) })
+	require.NotEqual(t, first.StreamID, second.StreamID)
+	secondPath := "/api/agent/sessions/" + second.ID + "/prompt?idle_only=1&stream_id=" + second.StreamID
+	w = doJSON(t, r, "POST", secondPath, request)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Empty(t, w.Header().Get("X-Exhibit-Submission-Replayed"), "a resumed stream is a fresh idempotency scope")
+	var secondAccepted struct {
+		TurnID string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &secondAccepted))
+	require.NotEmpty(t, secondAccepted.TurnID)
+	assert.NotEqual(t, firstAccepted.TurnID, secondAccepted.TurnID)
+	require.Len(t, promptLines(t, writes), 2)
+	_, oldLive := r.agentSubmissions.acceptedSubmission(firstScope, "restart-1")
+	assert.False(t, oldLive, "the replaced stream's accepted identity is dropped")
+
+	// Closing the live stream's route immediately drops its idempotency state.
+	secondScope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: second.ID, streamID: second.StreamID}
+	_, ok = r.agentSubmissions.acceptedSubmission(secondScope, "restart-1")
+	require.True(t, ok)
+	w = doJSON(t, r, "DELETE", "/api/agent/sessions/"+second.ID+"?stream_id="+second.StreamID, nil)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	_, ok = r.agentSubmissions.acceptedSubmission(secondScope, "restart-1")
+	assert.False(t, ok, "closing the stream forgets its accepted identities")
+}
+
+func scopedAbortTrackingPi(t *testing.T, writes, aborts string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "pi")
+	body := `#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"prompt"'*)
+      printf '%s\n' "$line" >> '` + writes + `'
+      if [ -f "$EXHIBIT_ATTACHMENTS_FILE" ]; then
+        ref=$(sed -n 's/.*"ref":"\([^"]*\)".*/\1/p' "$EXHIBIT_ATTACHMENTS_FILE" 2>/dev/null | head -n 1)
+        if [ -n "$ref" ]; then
+          printf '{"type":"extension_ui_request","method":"notify","message":"exhibit_attachments:bound %s"}\n' "$ref"
+        fi
+      fi
+      id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+      printf '{"type":"response","id":"%s","success":true}\n' "$id"
+      printf '{"type":"agent_start"}\n'
+      ;;
+    *'"type":"abort"'*)
+      printf '%s\n' "$line" >> '` + aborts + `'
+      id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+      printf '{"type":"response","id":"%s","success":true}\n' "$id"
+      ;;
+  esac
+done
+`
+	require.NoError(t, os.WriteFile(script, []byte(body), 0700))
+	return script
+}
+
+func TestAgentScopedAbortNeverAbortsDifferentSubmission(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Scoped abort", "body": "<html><body>x</body></html>"})
+	writes := filepath.Join(t.TempDir(), "prompts")
+	aborts := filepath.Join(t.TempDir(), "aborts")
+	script := scopedAbortTrackingPi(t, writes, aborts)
+	creds := agentscope.NewRegistry()
+	mgr, err := agent.New(agent.Config{PiBin: script, WorkRoot: t.TempDir(), Credentials: creds}, r.cfg.Store)
+	require.NoError(t, err)
+	session, err := mgr.Create(ctx, agent.CreateOpts{
+		OwnerID: defaultOwnerID, ArtifactID: id, Provider: "anthropic", APIKey: "test",
+	})
+	require.NoError(t, err)
+	r.cfg.Agent = mgr
+	r.cfg.AgentCredentials = creds
+	t.Cleanup(func() { mgr.Close(defaultOwnerID, session.ID) })
+
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "keep running", "submission_id": "run-a", "attachment_ids": []string{}}
+	w := doJSON(t, r, "POST", path, request)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Len(t, promptLines(t, writes), 1)
+
+	abort := func(streamID, submissionID string) *httptest.ResponseRecorder {
+		target := "/api/agent/sessions/" + session.ID + "/abort?stream_id=" + streamID
+		req := httptest.NewRequest(http.MethodPost, target, nil)
+		req.Header.Set("Authorization", authHeader())
+		req.Header.Set(agentSubmissionIDHeader, submissionID)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// A Stop naming another submission is a mismatch: it tombstones that id
+	// but must never session-wide abort the running turn.
+	w = abort(session.StreamID, "run-b")
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "submission_mismatch")
+	assert.Empty(t, promptLines(t, aborts), "a mismatched submission never reaches Pi as an abort")
+
+	// A Stop aimed at a different process stream is refused for the same
+	// reason and also never reaches Pi.
+	w = abort("other-process", "run-a")
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Empty(t, promptLines(t, aborts))
+
+	// The exact owning submission still stops its own turn with the scoped abort.
+	w = abort(session.StreamID, "run-a")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	var abortsSent []string
+	require.Eventually(t, func() bool {
+		abortsSent = promptLines(t, aborts)
+		return len(abortsSent) == 1
+	}, 5*time.Second, 10*time.Millisecond, "the owning submission's scoped abort reached Pi")
+	assert.Contains(t, abortsSent[0], `"type":"abort"`)
+}

@@ -563,6 +563,10 @@
     "message": "The submission did not finish. Check whether it reached the conversation before retrying.",
     "description": "Error when a repeated submission_id waited on an in-flight send that was abandoned before producing a response."
   },
+  "server.api.agentUpload.submissionMismatch": {
+    "message": "This stop does not match the current request or conversation.",
+    "description": "Error when a scoped abort names a different stream or submission than the running attachment request."
+  },
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
     "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."

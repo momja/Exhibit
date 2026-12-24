@@ -51,6 +51,10 @@ const (
 	maxAgentAttachmentIDBytes        = 255
 	maxAgentAttachmentSubmissionMax  = 256
 	agentAttachmentStagingTTL        = 15 * time.Minute
+
+	// agentSubmissionIDHeader mirrors the multipart request body submission_id
+	// so Stop can cancel an upload before the server finishes reading its body.
+	agentSubmissionIDHeader = "X-Exhibit-Submission-ID"
 )
 
 var errAgentUploadBodyTooLarge = errors.New("attachment upload body exceeds its limit")
@@ -207,6 +211,22 @@ func parseAgentPromptUpload(r *http.Request, loc messages.Locale) (*agentPromptU
 		return nil, agentUploadReadFailure(loc, err, limited)
 	}
 	return decodeAgentPromptUpload(body, loc, false)
+}
+
+// validateAgentPromptSubmissionHeader checks the optional submission header
+// against the parsed request body. A legacy multipart caller that supplies no
+// header still works because the body carries submission_id; if the header is
+// present it must name the same submission.
+func validateAgentPromptSubmissionHeader(r *http.Request, upload *agentPromptUpload, loc messages.Locale) error {
+	values := r.Header.Values(agentSubmissionIDHeader)
+	if len(values) == 0 {
+		return nil
+	}
+	if len(values) != 1 || upload == nil || values[0] == "" || values[0] != upload.SubmissionID {
+		return newAgentUploadError(http.StatusBadRequest, "invalid_attachment",
+			messages.Text(loc, "server.api.agentUpload.invalidRequest"), nil)
+	}
+	return nil
 }
 
 func parseAgentMultipartUpload(r *http.Request, boundary string, loc messages.Locale) (*agentPromptUpload, error) {
