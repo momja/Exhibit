@@ -1244,13 +1244,13 @@
     "message": "Couldn’t confirm account deletion. Reload the page to check. Don’t try again.",
     "description": "Error on Settings when the server could not be reached during account deletion."
   },
-  "agentQuestions.progress": {
-    "message": "{answered} of {total} answered",
-    "description": "Progress through the agent's questions. {answered} and {total} are numbers."
+  "agentQuestions.position": {
+    "message": "Question {position} of {total}",
+    "description": "Above the agent's question, its place in the set. {position} and {total} are numbers."
   },
   "agentQuestions.unanswered": {
-    "message": "Answer each question before sending, or skip these questions.",
-    "description": "Error when sending answers with some questions unanswered."
+    "message": "Add an answer to continue.",
+    "description": "Error when moving on from, or sending, one of the agent's questions that has no answer yet."
   },
   "assetsExport.exporting": {
     "message": "Exporting…",
