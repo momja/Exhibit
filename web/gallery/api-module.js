@@ -6,6 +6,13 @@ export function apiFetch(path, options) {
   return window.apiFetch(path, options);
 }
 
+// A response header of ours, under either name: a server rolled back to before
+// the rename sends only the old one.
+export function responseHeader(response, name) {
+  const current = name.toLowerCase();
+  return response.headers.get(current) || response.headers.get(current.replace('jigsmith', 'exhibit'));
+}
+
 // Do not follow a login redirect as if it were an authenticated response.
 // The one classification for an editor mutation's answer.
 // kind: ok (a valid representation, when `validate` is given and
@@ -21,8 +28,7 @@ export async function readMutationResponse(response, validate) {
     return !validate || validate(data) ? { kind: 'ok', data: data ?? {} } : { kind: 'unreadable', data };
   }
   const serverError = typeof data?.error === 'string' && data.error ? data.error : null;
-  const marked = typeof response.headers?.get === 'function' &&
-    (response.headers.get('x-jigsmith-error') || response.headers.get('x-exhibit-error'));
+  const marked = typeof response.headers?.get === 'function' && responseHeader(response, 'X-Jigsmith-Error');
   const reason = response.status >= 500
     ? (marked && serverError ? serverError : null)
     : serverError || response.statusText || null;

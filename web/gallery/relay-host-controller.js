@@ -1,5 +1,5 @@
 import { Controller } from '../stimulus/stimulus.js';
-import { viewerFetch } from './api-module.js';
+import { viewerFetch, responseHeader } from './api-module.js';
 import { requestRelay } from './relay-request.js';
 import { msg } from './messages.js';
 import { currentPermission, reviewBlocks } from './reviewed-access.js';
@@ -168,7 +168,7 @@ export default class extends Controller {
         signal, headers: { 'X-Jigsmith-Relay-Policy': this.policyValue }
       });
       if (!response.ok) throw new Error(msg('relay.readPermissionsFailed'));
-      return { ...await response.json(), revision: response.headers.get('X-Jigsmith-Prompt-Revision') };
+      return { ...await response.json(), revision: responseHeader(response, 'X-Jigsmith-Prompt-Revision') };
     });
     if (!grant || !this.active || signal.aborted) return false;
     if (grant.allowed) return true;

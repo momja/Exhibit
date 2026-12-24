@@ -1,5 +1,5 @@
 import { modalFor } from './modal.js';
-import { viewerFetch, apiFetch } from './api-module.js';
+import { viewerFetch, apiFetch, responseHeader } from './api-module.js';
 import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
 import { msg } from './messages.js';
 import { currentPermission, reviewBlocks, reviewCovers } from './reviewed-access.js';
@@ -55,7 +55,7 @@ export function connectInferenceHost({ artifactId, title }) {
     const cached = states.get(sender);
     if (fresh || !cached || cached.channel !== channel || cached.source !== source) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
-        .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Jigsmith-Prompt-Revision') } : {})
+        .then(async r => r.ok ? { ...await r.json(), promptRevision: responseHeader(r, 'X-Jigsmith-Prompt-Revision') } : {})
         .catch(() => ({}))
         .then(state => {
           // The first request can hit a worker that failed to start. Let the

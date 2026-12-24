@@ -59,15 +59,17 @@ describe("live preview diagnostics", () => {
 		};
 		const preview = { version: 7, width: 800, height: 600, events: [] };
 		const clean = await read({ available: true, current: true, preview });
-		assert.deepEqual(clean.details, { jigsmith: "diagnostics_read", count: 0 });
+		assert.deepEqual(clean.details, { jigsmith: "diagnostics_read", exhibit: "diagnostics_read", count: 0 });
 		assert.match(clean.content[0].text, /matches the current version/);
 		const stale = await read({ available: true, current: false, preview });
 		assert.match(stale.content[0].text, /older version/);
 		const missing = await read({ available: false });
 		assert.equal(missing.details.jigsmith, "diagnostics_unavailable");
+		assert.equal(missing.details.exhibit, "diagnostics_unavailable", "readable after a rollback");
 		const blocked = await read({ code: "agent_state_private" }, 403);
 		assert.equal(blocked.isError, true);
 		assert.equal(blocked.details.jigsmith, "state_private");
+		assert.equal(blocked.details.exhibit, "state_private");
 		assert.match(blocked.content[0].text, /Private mode blocks preview diagnostics/);
 	});
 });
@@ -1120,7 +1122,7 @@ describe("private saved data", () => {
 			// A failed call the conversation can name, not a coded action
 			// result the model could act on.
 			assert.equal(result.isError, true);
-			assert.deepEqual(result.details, { jigsmith: "state_private" });
+			assert.deepEqual(result.details, { jigsmith: "state_private", exhibit: "state_private" });
 			assert.match(result.content[0].text, /private from agents.*Nothing was read or changed.*Do not retry/);
 		}
 	});

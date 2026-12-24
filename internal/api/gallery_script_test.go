@@ -89,6 +89,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"image-metadata.test.mjs",
 		"complete-payload.test.mjs",
 		"inference-host.test.mjs",
+		"relay-host-controller.test.mjs",
 		"pip.test.mjs",
 		"index.search.test.mjs",
 		"scroll-chrome.test.mjs",

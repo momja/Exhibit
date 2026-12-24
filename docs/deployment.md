@@ -993,9 +993,14 @@ both are present.
 |---|---|
 | `EXHIBIT_*` variables | Read when the `JIGSMITH_*` variable is unset or empty |
 | `/exhibit-mcp` in the image | Links to `/jigsmith-mcp` |
-| Sign-in cookies | Accepted until they expire or you sign out |
+| Sign-in cookies | Accepted until they expire or you sign out. The password and OIDC session cookie keeps its old name, `exhibit_session`; anyone who signed in on the first Jigsmith release signs in once more |
 | `exhibit-ui-v1`, `exhibit-actions`, `exhibit-handlers`, `exhibitActions`, `exhibit-bar`, `--exhibit-bar` and `window.exhibit` in artifacts | Work like the new names, with no planned end |
 | Exported bundles with `exhibit.json` | Run with `jigsmith-run`. Their own `serve.mjs` still reads only `EXHIBIT_*` variables |
+
+If you go back to Exhibit after running the first Jigsmith release, questions
+answered, themes chosen and diagnostics checked on that release look expired or
+unavailable in saved conversations. Later releases store them so that both
+versions can show them. Nothing is lost, and upgrading again shows them.
 
 Four things need care:
 

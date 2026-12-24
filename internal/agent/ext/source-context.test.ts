@@ -191,12 +191,16 @@ test('split-turn compaction never appends obsolete preparation after retained re
  assert.equal(reads,2,'external changes still project the latest validated source');
 });
 
-test('a resumed conversation still projects a read recorded before the rename', async () => {
+test('a resumed conversation still projects a read recorded under the new name', async () => {
  const r=rig();await r.emit('session_start');const first=r.user('u1');
  await r.emit('context',{messages:[first]});
- for (const entry of r.entries) if (entry.customType===SOURCE_READ_ENTRY) entry.customType='exhibit_source_read';
+ for (const entry of r.entries) if (entry.customType===SOURCE_READ_ENTRY) entry.customType='jigsmith_source_read';
  await r.emit('session_start');const second=r.user('u2');
  const {messages}=await r.emit('context',{messages:[first,second]});
  assertPair(messages.slice(0,3),'SOURCE-r1');assertPair(messages,'SOURCE-r1');
  assert.equal(messages.length,6,'the restored read and the new one each follow their own message');
+});
+
+test('reads are stored under the name a server rolled back to before the rename knows', () => {
+ assert.equal(SOURCE_READ_ENTRY,'exhibit_source_read');
 });

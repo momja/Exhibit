@@ -28,6 +28,9 @@ test("ask_user waits for a whole batch and returns the person's choices and word
 	});
 	respond(JSON.stringify({ answers }));
 	const response = await result;
+	// A server rolled back to before the rename reads "exhibit".
+	assert.equal(response.details.jigsmith, "questions_answered");
+	assert.equal(response.details.exhibit, "questions_answered");
 	assert.deepEqual(response.details.answers, answers);
 	assert.equal(response.details.cancelled, false);
 	assert.match(response.content[0].text, /user's own instructions/);
@@ -52,6 +55,7 @@ test("skipping or aborting never invents an answer", async () => {
 		const controller = new AbortController();
 		if (aborted) controller.abort();
 		const response = await tool.execute("call-1", { questions }, controller.signal, null, { ui: { input: async () => undefined } });
+		assert.equal(response.details.exhibit, "questions_answered");
 		assert.equal(response.details.cancelled, true);
 		assert.equal(response.details.expired, aborted);
 		assert.deepEqual(response.details.answers, []);

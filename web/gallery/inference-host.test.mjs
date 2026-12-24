@@ -327,3 +327,25 @@ test('approved preview requests still run after the viewer consents to AI usage'
     }
   }
 });
+
+// A tab left open across a rollback gets only the old header (Exh-i55c).
+for (const header of ['X-Jigsmith-Prompt-Revision', 'X-Exhibit-Prompt-Revision']) {
+  test(`allowing AI sends back the revision read from ${header}`, async () => {
+    let sent;
+    const p = page(async () => Response.json({ value: 'summary' }),
+      () => Response.json({ ...availableState, approved: false, consented: false }, { headers: { [header]: '7' } }));
+    const { dialog, allow } = approvalDialog(null);
+    // The host opens the dialog through the shared modal; press Allow there.
+    const show = dialog.showModal;
+    dialog.showModal = function () { show.call(this); queueMicrotask(() => allow.dispatchEvent(new Event('click'))); };
+    globalThis.window.apiFetch = async (_, options) => { sent = options.headers; return Response.json({}); };
+    globalThis.CustomEvent ??= class extends Event {};
+    const stop = connectInferenceHost({ artifactId: () => 'a1' });
+    try {
+      assert.deepEqual(await p.call({ prompt: 'Summarize' }), [{ ok: true, value: 'summary' }]);
+      assert.equal(sent['X-Jigsmith-Prompt-Revision'], '7');
+    } finally {
+      stop();
+    }
+  });
+}

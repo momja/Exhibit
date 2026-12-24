@@ -68,7 +68,8 @@ export function registerQuestions(pi: ExtensionAPI) {
 			}
 			return {
 				content,
-				details: { jigsmith: "questions_answered", expired: cancelled && !blocked && signal?.aborted === true, requestId: response.requestId, questions: params.questions, answers, message, cancelled, blocked },
+				// "exhibit" is read by a server rolled back to before the rename.
+				details: { jigsmith: "questions_answered", exhibit: "questions_answered", expired: cancelled && !blocked && signal?.aborted === true, requestId: response.requestId, questions: params.questions, answers, message, cancelled, blocked },
 			};
 		},
 	});

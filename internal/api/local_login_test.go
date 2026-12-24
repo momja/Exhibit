@@ -324,29 +324,61 @@ func TestLocalLogoutRevokesImmediately(t *testing.T) {
 	assert.Contains(t, w.Header().Get("Location"), "/auth/login")
 }
 
-// A browser that signed in before and after the rename holds two sessions
-// under two cookie names, and signing out ends both (Exh-i55c).
-func TestLogoutRevokesTheSessionFromBeforeTheRename(t *testing.T) {
-	ro, st := newLocalLoginRouter(t)
-	old, current := runLocalLogin(t, ro), runLocalLogin(t, ro)
-	require.NotEqual(t, old.Value, current.Value)
+// A server rolled back to before the rename replaces and clears only this
+// cookie. A second name would hold a session its sign-out cannot end (Exh-3chj).
+func TestSignInWritesOnlyTheCookieAnOlderServerKnows(t *testing.T) {
+	ro, _ := newLocalLoginRouter(t)
+	w := submitLogin(t, ro, testUsername, testPassword, "")
+	require.Equal(t, http.StatusFound, w.Code)
+	assert.NotNil(t, cookiesFrom(w)["exhibit_session"])
+	assert.Nil(t, cookiesFrom(w)["jigsmith_session"])
+}
 
-	req := httptest.NewRequest("POST", "/auth/logout", nil)
-	req.AddCookie(&http.Cookie{Name: "exhibit_session", Value: old.Value})
-	req.AddCookie(current)
+// The first Jigsmith release alone kept its session under jigsmith_session. A
+// browser holding one may also hold an older session for another account, so it
+// is signed out of both rather than into either (Exh-3chj).
+func TestFirstJigsmithSessionEndsWithAnyOlderOne(t *testing.T) {
+	ro, st := newLocalLoginRouter(t)
+	older, first := runLocalLogin(t, ro), runLocalLogin(t, ro)
+
+	req := httptest.NewRequest("GET", "/api/artifacts", nil)
+	req.AddCookie(older)
+	req.AddCookie(&http.Cookie{Name: "jigsmith_session", Value: first.Value})
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, req)
-	require.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 
-	for _, session := range []*http.Cookie{old, current} {
+	for _, session := range []*http.Cookie{older, first} {
 		_, err := st.GetSession(context.Background(), session.Value)
 		assert.ErrorIs(t, err, store.ErrNotFound)
 	}
-	for _, name := range []string{sessionCookieName, "exhibit_session"} {
+	for _, name := range []string{"exhibit_session", "jigsmith_session"} {
 		cleared := cookiesFrom(w)[name]
 		require.NotNil(t, cleared, name)
 		assert.Negative(t, cleared.MaxAge, name)
 	}
+}
+
+// Signing in from such a browser leaves only the new session.
+func TestSignInReplacesTheFirstJigsmithSession(t *testing.T) {
+	ro, st := newLocalLoginRouter(t)
+	first := runLocalLogin(t, ro)
+
+	form := url.Values{"username": {testUsername}, "password": {testPassword}}
+	req := httptest.NewRequest("POST", "/auth/local", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "jigsmith_session", Value: first.Value})
+	w := httptest.NewRecorder()
+	ro.ServeHTTP(w, req)
+	require.Equal(t, http.StatusFound, w.Code)
+
+	// The last Set-Cookie for a name is the one a browser keeps.
+	assert.Negative(t, cookiesFrom(w)["jigsmith_session"].MaxAge)
+	session, err := st.GetSession(context.Background(), cookiesFrom(w)["exhibit_session"].Value)
+	require.NoError(t, err)
+	assert.NotEqual(t, first.Value, session.ID)
+	_, err = st.GetSession(context.Background(), first.Value)
+	assert.ErrorIs(t, err, store.ErrNotFound)
 }
 
 // --- the page ----------------------------------------------------------
