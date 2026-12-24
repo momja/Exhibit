@@ -356,17 +356,21 @@ func agentSubmissionRetainsOutcome(status int, delivery agentPromptDelivery) boo
 	return delivery.deliveryCouldHaveOccurred
 }
 
-func agentAttachmentTurnSnapshot(s *agent.Session, turnID string) (outcome string, runningTurnID string) {
-	if s == nil {
-		return "unknown", ""
-	}
-	outcome, runningTurnID = s.AttachmentTurnSnapshot(turnID)
+func normalizeAgentAttachmentOutcome(outcome, runningTurnID string) (string, string) {
 	switch outcome {
 	case "running", "done", "failed", "stopped":
 	default:
 		outcome = "unknown"
 	}
 	return outcome, runningTurnID
+}
+
+func agentAttachmentTurnSnapshot(s *agent.Session, turnID string) (outcome string, runningTurnID string) {
+	if s == nil {
+		return "unknown", ""
+	}
+	outcome, runningTurnID = s.AttachmentTurnSnapshot(turnID)
+	return normalizeAgentAttachmentOutcome(outcome, runningTurnID)
 }
 
 func writeAcceptedAgentSubmissionReplay(w http.ResponseWriter, turnID, outcome, runningTurnID string) {

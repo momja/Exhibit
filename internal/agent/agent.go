@@ -1234,14 +1234,53 @@ type AttachmentState struct {
 	Prepared bool
 }
 
-func (s *Session) AttachmentState() AttachmentState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *Session) attachmentStateLocked() AttachmentState {
 	return AttachmentState{
 		Transcript: s.attachmentSnapshotLocked(),
 		Sequence:   s.eventSequence,
 		Running:    s.streaming,
 		Prepared:   s.prepared && !s.promptInFlight && !s.stopping && !s.closed,
+	}
+}
+
+func (s *Session) AttachmentState() AttachmentState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attachmentStateLocked()
+}
+
+// StreamSnapshot is the session state one page's stream ticket describes:
+// the replay cursor and transcript baseline, the running/prepared flags, the
+// active attachment set and the exact outcome of one requested attachment
+// turn. Every field is read under the session and attachment locks together,
+// so a terminal outcome is never paired with a cursor that precedes the
+// turn's broadcast effects.
+type StreamSnapshot struct {
+	State             AttachmentState
+	ActiveAttachments ActiveAttachmentState
+	TurnOutcome       string
+	RunningTurnID     string
+}
+
+func (s *Session) StreamSnapshot(turnID string) StreamSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	outcome := attachmentOutcomeUnknown
+	if turnID != "" {
+		if known := s.turnOutcomes[turnID]; known != "" {
+			outcome = known
+		}
+	}
+	return StreamSnapshot{
+		State: s.attachmentStateLocked(),
+		ActiveAttachments: ActiveAttachmentState{
+			Attachments:        cloneAttachmentSummaries(s.activeAttachmentSummaries),
+			AttachmentRevision: s.attachmentRevision,
+		},
+		TurnOutcome:   outcome,
+		RunningTurnID: s.currentTurnID,
 	}
 }
 

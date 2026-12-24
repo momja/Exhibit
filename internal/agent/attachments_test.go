@@ -930,3 +930,46 @@ func TestAbortAttachmentSubmissionScopesCancellationAndNeverAbortsAnotherTurn(t 
 		require.Len(t, s.ActiveAttachments().Attachments, 1, "accepted active files stay for persistence")
 	})
 }
+
+// A ticket's outcome, running flag, cursor and transcript baseline describe
+// one moment: a settled turn's sequence includes its saves and the baseline
+// matches the boundary the page is handed.
+func TestStreamSnapshotPairsOutcomeCursorAndBaseline(t *testing.T) {
+	s := newAttachmentSession(t)
+	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+	s.mgr = &Manager{st: noopAgentStore{}}
+	s.stdin = deadPipe{}
+	s.mu.Lock()
+	s.transcriptBaseline = []TranscriptMessage{{Role: "user", Text: "baseline row"}}
+	s.mu.Unlock()
+
+	staged, err := s.stageAttachments(AttachmentAdmission{
+		TurnID: "stream-turn", SubmissionID: "stream-sub",
+		Attachments: []ResolvedAttachment{{ID: "stream-file", Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+	s.noteAttachmentPromptAccepted(staged)
+	s.handleAttachmentSignal("bound " + staged.ref)
+	s.handleLine([]byte(`{"type":"agent_start"}`))
+
+	running := s.StreamSnapshot("stream-turn")
+	assert.Equal(t, "running", running.TurnOutcome)
+	assert.Equal(t, "stream-turn", running.RunningTurnID)
+	assert.True(t, running.State.Running)
+	assert.Equal(t, []AttachmentSummary{{ID: "stream-file", Name: "a.txt", MimeType: "text/plain", Size: 1}}, running.ActiveAttachments.Attachments)
+	require.Len(t, running.State.Transcript.Messages, 1)
+	assert.Equal(t, "baseline row", running.State.Transcript.Messages[0].Text)
+
+	s.handleLine([]byte(`{"type":"tool_execution_end","toolName":"write_artifact","toolCallId":"save-1","isError":false,"result":{"details":{"exhibit":"artifact_saved","action":"updated","title":"Saved"}}}`))
+	saveSequence := s.AttachmentState().Sequence
+	s.handleLine([]byte(`{"type":"agent_settled"}`))
+
+	settled := s.StreamSnapshot("stream-turn")
+	assert.Equal(t, "done", settled.TurnOutcome)
+	assert.Empty(t, settled.RunningTurnID)
+	assert.False(t, settled.State.Running)
+	assert.GreaterOrEqual(t, settled.State.Sequence, saveSequence, "the ticket cursor covers the turn's save")
+	require.Len(t, settled.State.Transcript.Messages, 1)
+	assert.Equal(t, "baseline row", settled.State.Transcript.Messages[0].Text)
+}

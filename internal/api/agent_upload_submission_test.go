@@ -818,3 +818,144 @@ func TestAgentSubmissionDefiniteNonDeliveryRetiresForRetry(t *testing.T) {
 	assert.Equal(t, agentSubmissionOwner, role, "a definite non-delivery can be retried")
 	require.NotNil(t, rec)
 }
+
+type gatedAgentStatePrivateStore struct {
+	Store
+	entered chan struct{}
+	release <-chan struct{}
+	once    sync.Once
+}
+
+func (s *gatedAgentStatePrivateStore) AgentStatePrivate(ctx context.Context, ownerID int64, artifactID string) (bool, error) {
+	s.once.Do(func() {
+		close(s.entered)
+		<-s.release
+	})
+	return s.Store.AgentStatePrivate(ctx, ownerID, artifactID)
+}
+
+func ticketRacePi(t *testing.T, writes, gate string) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "pi")
+	body := `#!/bin/sh
+while IFS= read -r line; do
+  case "$line" in
+    *'"type":"prompt"'*)
+      printf '%s\n' "$line" >> '` + writes + `'
+      if [ -f "$EXHIBIT_ATTACHMENTS_FILE" ]; then
+        ref=$(sed -n 's/.*"ref":"\([^"]*\)".*/\1/p' "$EXHIBIT_ATTACHMENTS_FILE" 2>/dev/null | head -n 1)
+        if [ -n "$ref" ]; then
+          printf '{"type":"extension_ui_request","method":"notify","message":"exhibit_attachments:bound %s"}\n' "$ref"
+        fi
+      fi
+      id=$(printf '%s\n' "$line" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+      printf '{"type":"response","id":"%s","success":true}\n' "$id"
+      printf '{"type":"agent_start"}\n'
+      while [ ! -f '` + gate + `' ]; do sleep 0.01; done
+      printf '{"type":"tool_execution_end","toolName":"write_artifact","toolCallId":"race-save","isError":false,"result":{"details":{"exhibit":"artifact_saved","action":"updated","title":"Saved during ticket"}}}\n'
+      printf '{"type":"agent_settled"}\n'
+      ;;
+  esac
+done
+`
+	require.NoError(t, os.WriteFile(script, []byte(body), 0700))
+	return script
+}
+
+// A settlement landing while a ticket request is reading privacy must never
+// return the terminal outcome with a cursor from before the settlement's save.
+func TestAgentTicketSnapshotCoversSettlementDuringTicketConstruction(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Ticket race", "body": "<html><body>x</body></html>"})
+	writes := filepath.Join(t.TempDir(), "prompts")
+	gate := filepath.Join(t.TempDir(), "settle-gate")
+	creds := agentscope.NewRegistry()
+	mgr, err := agent.New(agent.Config{PiBin: ticketRacePi(t, writes, gate), WorkRoot: t.TempDir(), Credentials: creds}, r.cfg.Store)
+	require.NoError(t, err)
+	session, err := mgr.Create(ctx, agent.CreateOpts{
+		OwnerID: defaultOwnerID, ArtifactID: id, Provider: "anthropic", APIKey: "test",
+	})
+	require.NoError(t, err)
+	r.cfg.Agent, r.cfg.AgentCredentials = mgr, creds
+	t.Cleanup(func() { mgr.Close(defaultOwnerID, session.ID) })
+
+	// Hold the stream open from before the save so settlement's broadcast
+	// sequence is observed before the ticket response is allowed to finish.
+	events, unsubscribe, _ := session.Subscribe()
+	defer unsubscribe()
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "SAVE_AND_SETTLE this file", "submission_id": "ticket-race", "attachment_revision": 0}
+	files := []agentUploadTestFile{{name: "race.txt", contentType: "text/plain", data: []byte("race")}}
+	w := doAgentUploadMultipart(t, r, path, request, files)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var accepted replayedOutcomeBody
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+	require.NotEmpty(t, accepted.TurnID)
+
+	realStore := r.cfg.Store
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	r.cfg.Store = &gatedAgentStatePrivateStore{Store: realStore, entered: entered, release: release}
+	t.Cleanup(func() { r.cfg.Store = realStore })
+
+	ticketPath := "/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID + "&turn_id=" + accepted.TurnID
+	ticketDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, ticketPath, nil)
+		req.Header.Set("Authorization", authHeader())
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		ticketDone <- rec
+	}()
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("ticket did not reach the privacy read")
+	}
+
+	require.NoError(t, os.WriteFile(gate, []byte("go"), 0600))
+	var settledSequence uint64
+	var sawSave bool
+	require.Eventually(t, func() bool {
+		for {
+			select {
+			case event := <-events:
+				var decoded struct {
+					Type string `json:"type"`
+				}
+				if json.Unmarshal(event.Data, &decoded) != nil {
+					continue
+				}
+				if decoded.Type == "exhibit_artifact_saved" {
+					sawSave = true
+				}
+				if decoded.Type == "agent_settled" {
+					settledSequence = event.Sequence
+					return sawSave
+				}
+			default:
+				return false
+			}
+		}
+	}, 10*time.Second, 10*time.Millisecond, "settlement and its save must broadcast while the ticket waits")
+	close(release)
+
+	var ticket struct {
+		StreamSequence uint64 `json:"stream_sequence"`
+		TurnOutcome    string `json:"turn_outcome"`
+		RunningTurn    string `json:"running_turn_id"`
+	}
+	select {
+	case rec := <-ticketDone:
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ticket))
+	case <-time.After(10 * time.Second):
+		t.Fatal("ticket request did not complete after privacy released")
+	}
+	assert.Equal(t, "done", ticket.TurnOutcome)
+	assert.Empty(t, ticket.RunningTurn)
+	assert.GreaterOrEqual(t, ticket.StreamSequence, settledSequence,
+		"a terminal ticket cursor must cover the settlement and its save")
+}

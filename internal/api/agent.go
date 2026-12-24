@@ -317,7 +317,7 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 		writeError(w, 409, messages.Text(requestLocale(r), "server.api.agent.activeElsewhere"))
 		return
 	}
-	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached)
+	resp, err := ro.streamResponse(r.Context(), s, opts.ResumeSessionID != "" || attached, nil)
 	if err != nil {
 		if !attached {
 			// The caller never learned the ID of the process we created.
@@ -342,22 +342,32 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 	writeJSON(w, status, resp)
 }
 
-func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
-	state := s.AttachmentState()
+func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool, turnID *string) (map[string]any, error) {
 	private, revision, err := ro.sessionPrivacy(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	activeAttachments := s.ActiveAttachments()
+	requestedTurnID := ""
+	if turnID != nil {
+		requestedTurnID = *turnID
+	}
+	snapshot := s.StreamSnapshot(requestedTurnID)
+	state := snapshot.State
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
 		"private_state": private, "privacy_revision": revision,
-		"attachments": activeAttachments.Attachments, "attachment_revision": activeAttachments.AttachmentRevision,
+		"attachments":         snapshot.ActiveAttachments.Attachments,
+		"attachment_revision": snapshot.ActiveAttachments.AttachmentRevision,
+	}
+	if turnID != nil {
+		outcome, runningTurnID := normalizeAgentAttachmentOutcome(snapshot.TurnOutcome, snapshot.RunningTurnID)
+		resp["turn_outcome"] = outcome
+		resp["running_turn_id"] = runningTurnID
 	}
 	if includeBaseline {
-		snapshot := state.Transcript
-		rows, err := ro.overlayAgentAttachmentMessages(ctx, s.OwnerID, s.ArtifactID(), s.ID, snapshot.Messages)
+		baseline := state.Transcript
+		rows, err := ro.overlayAgentAttachmentMessages(ctx, s.OwnerID, s.ArtifactID(), s.ID, baseline.Messages)
 		if err != nil {
 			return nil, err
 		}
@@ -366,7 +376,7 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 			return nil, err
 		}
 		resp["transcript_html"] = transcript
-		resp["transcript_since"] = snapshot.Since
+		resp["transcript_since"] = baseline.Since
 	}
 	ticket, err := ro.sseTickets.Issue(s.ID, s.OwnerID)
 	if err != nil {
@@ -401,15 +411,16 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
-	resp, err := ro.streamResponse(r.Context(), s, !r.URL.Query().Has("since"))
+	query := r.URL.Query()
+	var turnID *string
+	if query.Has("turn_id") {
+		id := query.Get("turn_id")
+		turnID = &id
+	}
+	resp, err := ro.streamResponse(r.Context(), s, !query.Has("since"), turnID)
 	if err != nil {
 		serverError(w, r, "prepare agent stream", err)
 		return
-	}
-	if r.URL.Query().Has("turn_id") {
-		outcome, runningTurnID := agentAttachmentTurnSnapshot(s, r.URL.Query().Get("turn_id"))
-		resp["turn_outcome"] = outcome
-		resp["running_turn_id"] = runningTurnID
 	}
 	resp["expires_in_sec"] = int(sseTicketTTL / time.Second)
 	writeJSON(w, http.StatusCreated, resp)
