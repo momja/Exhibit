@@ -527,14 +527,20 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><head><script src="https://allowed.example.com/x.js"></script></head><body>hi</body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
 		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#save-button"))))
 		page.wait(`!!document.querySelector('[data-network-review-heading]')`)
+		// The page freezes for an approval, so Title cannot be typed into
+		// mid-flight: type before the press and prove it survives.
+		page.eval(`(() => { const t = document.getElementById('title'); t.value += ' Draft'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
 		installGate(page, "/api/artifacts/", "PATCH", "hold200")
 		before := writeCount(page, "/api/artifacts/", "PATCH")
 		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`button[onclick*="approveOrigins"]`))))
 		page.wait(`window.__gated === true`)
-		focusTitle(page)
+		require.True(t, page.evalBool(`document.querySelector('main').inert`), "no decision can be made under the approval")
 		page.eval(`window.__releaseGate()`)
 		page.wait(`document.getElementById('scan-result').style.display === 'none'`)
-		finishTyping(t, page, "source-panel")
+		require.False(t, page.evalBool(`document.querySelector('main').inert`))
+		require.Equal(t, "Held allow Draft", titleValue(page))
+		require.Equal(t, "source-panel", currentSection(page))
+		require.Equal(t, "source-panel-title", activeID(page), "focus recovered to the section that started it")
 		require.Equal(t, before+1, writeCount(page, "/api/artifacts/", "PATCH"), "only the allow write was sent")
 	})
 

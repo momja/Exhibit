@@ -529,9 +529,12 @@ func TestAccessChoicesPerControlBrowser(t *testing.T) {
 				page.eval(`document.querySelector(` + jsQuote(grantBox(grantID)) + `).click()`)
 				page.wait(`!document.querySelector(` + jsQuote(grantBox(grantID)) + `).checked`)
 				otherWriterApproval(t, r, id, false, []string{})
+				// The wanted choices already show, so only the new approval
+				// generation says the refresh has replaced the controls.
+				page.eval(`window.__reviewed = document.querySelector('[data-action-settings-target="summary"]').dataset.approval`)
 				titleEdit(page)
 				pressSave(t, page)
-				page.wait(`document.querySelector('#actions-panel input[name="modify"]').checked && !document.querySelector(` + jsQuote(grantBox(grantID)) + `).checked`)
+				page.wait(`document.querySelector('[data-action-settings-target="summary"]').dataset.approval !== window.__reviewed && document.querySelector('#actions-panel input[name="modify"]').checked && !document.querySelector(` + jsQuote(grantBox(grantID)) + `).checked`)
 				saveAccess(t, page)
 				waitAccessSaved(page)
 				policy := accessPolicy(t, r, id)
