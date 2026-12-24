@@ -167,7 +167,10 @@ func TestLoginDescentSkippedWhenLayersAreLate(t *testing.T) {
 		document.body.classList.contains('login-descent-skip') &&
 		getComputedStyle(document.querySelector('.login-scene-composite')).opacity === '1'`,
 		chromedp.WithPollingTimeout(2500*time.Millisecond))))
-	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.body.classList.contains('login-descent-go') && document.querySelectorAll('.login-layers-stage img').length === 0 && document.getAnimations().filter(a => a.animationName.startsWith('login-descent')).length === 0`))
+	// The skip's 300ms opacity crossfade can still be listed when the poll above
+	// sees opacity 1. A CSS transition has no animationName, so match on a
+	// missing name as no descent animation.
+	ok, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.body.classList.contains('login-descent-go') && document.querySelectorAll('.login-layers-stage img').length === 0 && document.getAnimations().filter(a => (a.animationName ?? '').startsWith('login-descent')).length === 0`))
 	require.NoError(t, err)
 	require.True(t, ok)
 }
@@ -197,7 +200,7 @@ func TestLoginDescentCancelledByReducedMotionMidRun(t *testing.T) {
 	require.NoError(t, chromedp.Do(ctx, chromedp.Poll[chromedp.Void](`document.querySelectorAll('.login-layers-stage img').length === 0 && document.body.classList.contains('login-descent-skip')`, chromedp.WithPollingTimeout(5*time.Second))))
 	motion("no-preference")
 	time.Sleep(500 * time.Millisecond)
-	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.body.classList.contains('login-descent-go') && document.querySelectorAll('.login-layers-stage img').length === 0 && getComputedStyle(document.querySelector('.login-scene-composite')).opacity === '1' && document.getAnimations().filter(a => a.animationName.startsWith('login-descent')).length === 0`))
+	ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.body.classList.contains('login-descent-go') && document.querySelectorAll('.login-layers-stage img').length === 0 && getComputedStyle(document.querySelector('.login-scene-composite')).opacity === '1' && document.getAnimations().filter(a => (a.animationName ?? '').startsWith('login-descent')).length === 0`))
 	require.NoError(t, err)
 	require.True(t, ok, "a cancelled descent never restarts")
 }
