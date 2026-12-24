@@ -5,7 +5,10 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import guard, { configFromEnv, userWords, screen, GUARD_SIGNAL, CLASSIFIER_BLOCK_THRESHOLD } from "./guard.ts";
+import guard, { configFromEnv, userWords, attachedText, screen, GUARD_SIGNAL, CLASSIFIER_BLOCK_THRESHOLD } from "./guard.ts";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const FENCE = "-----BEGIN EXHIBIT UNTRUSTED DATA abc123-----";
 
@@ -143,6 +146,61 @@ describe("screen with a classifier model", () => {
 			assert.equal(reg.calls[0].options.maxRetries, 0);
 		}
 	});
+});
+
+describe("attached text screening", () => {
+  it("reads only the bounded pending text files, never image bytes or paths outside scratch", () => {
+    const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-attach-"));
+    try {
+      mkdirSync(join(dir, "files"));
+      writeFileSync(join(dir, "files/text.bin"), "CSV_MARKER");
+      writeFileSync(join(dir, "files/image.bin"), "IMAGE_BYTES");
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, pending: { ref: "r", turn_id: "t", inherited: false, attachments: [
+        { id: "1", name: "data.csv", mime_type: "text/csv", size: 10, kind: "text", file: "files/text.bin" },
+        { id: "2", name: "shot.png", mime_type: "image/png", size: 11, kind: "image", file: "files/image.bin" },
+        { id: "3", name: "escape.csv", mime_type: "text/csv", size: 10, kind: "text", file: "../outside" },
+      ] } }));
+      const text = attachedText(join(dir, "manifest.json"));
+      assert.match(text, /CSV_MARKER/);
+      assert.ok(!text.includes("IMAGE_BYTES"));
+      assert.ok(!text.includes("outside"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    assert.equal(attachedText(""), "");
+    assert.equal(attachedText("/nonexistent/manifest.json"), "");
+  });
+  it("includes text attachment content in the input screen", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-screen-"));
+    const previous = process.env.EXHIBIT_ATTACHMENTS_FILE;
+    try {
+      mkdirSync(join(dir, "files"));
+      writeFileSync(join(dir, "files/text.bin"), "hidden attached text");
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, pending: { ref: "r", turn_id: "t", inherited: false, attachments: [
+        { id: "1", name: "data.csv", mime_type: "text/csv", size: 20, kind: "text", file: "files/text.bin" },
+      ] } }));
+      process.env.EXHIBIT_ATTACHMENTS_FILE = join(dir, "manifest.json");
+      const registry = chatRegistry("ALLOW");
+      const c = { notes: [], modelRegistry: registry, ui: { notify: (msg: string) => c.notes.push(msg) } };
+      const env = { EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "guard-key" };
+      const saved = { ...process.env };
+      Object.assign(process.env, env);
+      let handler: any = null;
+      try {
+        guard({ on: (event: string, h: any) => { if (event === "input") handler = h; } } as any);
+      } finally {
+        Object.assign(process.env, saved);
+      }
+      const result = await handler({ type: "input", text: "typed request", source: "rpc" }, c);
+      assert.deepEqual(result, { action: "continue" });
+      assert.match(registry.calls[0].context.messages[0].content, /typed request/);
+      assert.match(registry.calls[0].context.messages[0].content, /hidden attached text/);
+    } finally {
+      if (previous === undefined) delete process.env.EXHIBIT_ATTACHMENTS_FILE;
+      else process.env.EXHIBIT_ATTACHMENTS_FILE = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("input hook", () => {

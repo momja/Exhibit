@@ -1,0 +1,588 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+)
+
+// Conversation attachments (Exh-b81t) are admitted separately from Pi's
+// inline images. The API validates and authorizes their bytes; this package
+// stages only the effective set in the session's private scratch directory,
+// lets the Pi extension project that set into provider requests, and records
+// display metadata beside each accepted user entry. Bytes never enter Pi's
+// session file, RPC events or custom entries.
+const (
+	attachmentCustomType = "exhibit_attachments"
+	attachmentsDirName   = "attachments"
+	attachmentsFilesDir  = "files"
+	attachmentManifest   = "manifest.json"
+	maxAttachments       = 8
+)
+
+// AttachmentSummary is the only attachment shape that leaves this package:
+// an opaque ID and display metadata, never bytes, paths or blob references.
+type AttachmentSummary struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	MimeType    string `json:"mime_type"`
+	Size        int64  `json:"size"`
+	Unavailable bool   `json:"unavailable,omitempty"`
+}
+
+// ResolvedAttachment is one server-validated attachment supplied by the API
+// for one prompt. Data is copied into private session scratch before dispatch.
+type ResolvedAttachment struct {
+	ID       string
+	Name     string
+	MimeType string
+	Size     int64
+	Data     []byte
+}
+
+// ResolvedAttachmentSet is the narrow seam between the API's validation/
+// storage layer and the live runtime. The API resolves and authorizes bytes;
+// the runtime never queries storage. AttachmentAdmission is the ordinary
+// implementation.
+type ResolvedAttachmentSet interface {
+	ResolvedAttachments() []ResolvedAttachment
+	InheritedAttachments() bool
+	ExpectedAttachmentRevision() *uint64
+}
+
+// AttachmentAdmission is the complete effective attachment set for one prompt.
+// A zero/empty Attachments slice means the active set is explicitly cleared.
+// Inherited marks follow-ups that carry the previous live active set rather
+// than a new selection. ExpectedRevision, when set, makes admission fail with
+// ErrAttachmentsChanged if another tab changed the active set in the meantime.
+type AttachmentAdmission struct {
+	Attachments      []ResolvedAttachment
+	Inherited        bool
+	ExpectedRevision *uint64
+}
+
+func (a AttachmentAdmission) ResolvedAttachments() []ResolvedAttachment { return a.Attachments }
+func (a AttachmentAdmission) InheritedAttachments() bool                { return a.Inherited }
+func (a AttachmentAdmission) ExpectedAttachmentRevision() *uint64       { return a.ExpectedRevision }
+
+// ActiveAttachmentState is the live active set and its revision, for pages,
+// History reuse and follow-up resolution.
+type ActiveAttachmentState struct {
+	Attachments        []AttachmentSummary `json:"attachments"`
+	AttachmentRevision uint64              `json:"attachment_revision"`
+}
+
+// ErrAttachmentsChanged means the caller prepared a send against an active
+// set that another request changed before admission.
+var ErrAttachmentsChanged = errors.New("the conversation's active attachments changed before the request was sent")
+
+type manifestSet struct {
+	Ref         string                    `json:"ref,omitempty"`
+	TurnID      string                    `json:"turn_id"`
+	Inherited   bool                      `json:"inherited"`
+	Attachments []attachmentManifestEntry `json:"attachments"`
+}
+
+type attachmentManifestEntry struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MimeType string `json:"mime_type"`
+	Size     int64  `json:"size"`
+	Kind     string `json:"kind"`
+	File     string `json:"file"`
+}
+
+type attachmentManifestFile struct {
+	Version int          `json:"version"`
+	Pending *manifestSet `json:"pending,omitempty"`
+}
+
+type stagedAttachments struct {
+	ref       string
+	turnID    string
+	inherited bool
+	entries   []attachmentManifestEntry
+	summaries []AttachmentSummary
+}
+
+type pendingAttachment struct {
+	staged *stagedAttachments
+	bound  bool
+	echoed bool
+}
+
+func attachmentKind(mimeType string) string {
+	if strings.HasPrefix(strings.ToLower(mimeType), "image/") {
+		return "image"
+	}
+	return "text"
+}
+
+func (e attachmentManifestEntry) summary() AttachmentSummary {
+	return AttachmentSummary{ID: e.ID, Name: e.Name, MimeType: e.MimeType, Size: e.Size}
+}
+
+func cloneAttachmentSummaries(in []AttachmentSummary) []AttachmentSummary {
+	out := make([]AttachmentSummary, len(in))
+	copy(out, in)
+	return out
+}
+
+func summariesEqual(a, b []AttachmentSummary) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Session) attachmentsDir() string {
+	return filepath.Join(s.workDir, attachmentsDirName)
+}
+
+func (s *Session) attachmentManifestPath() string {
+	return filepath.Join(s.attachmentsDir(), attachmentManifest)
+}
+
+func (s *Session) stageAttachments(admission ResolvedAttachmentSet) (*stagedAttachments, error) {
+	if admission == nil {
+		return nil, nil
+	}
+	resolved := admission.ResolvedAttachments()
+	if len(resolved) > maxAttachments {
+		return nil, fmt.Errorf("at most %d attachments may be sent", maxAttachments)
+	}
+	staged := &stagedAttachments{
+		ref:       uuid.NewString(),
+		turnID:    uuid.NewString(),
+		inherited: admission.InheritedAttachments(),
+		entries:   make([]attachmentManifestEntry, 0, len(resolved)),
+		summaries: make([]AttachmentSummary, 0, len(resolved)),
+	}
+	if len(resolved) == 0 {
+		return staged, nil
+	}
+	if s.workDir == "" {
+		return nil, errors.New("session scratch directory is unavailable")
+	}
+	dir := s.attachmentsDir()
+	filesDir := filepath.Join(dir, attachmentsFilesDir)
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create attachment scratch: %w", err)
+	}
+	for _, attachment := range resolved {
+		if attachment.ID == "" || attachment.Name == "" || attachment.MimeType == "" {
+			s.removeStagedFiles(staged.entries)
+			return nil, errors.New("attachment requires an id, name and content type")
+		}
+		name := uuid.NewString() + ".bin"
+		relative := filepath.ToSlash(filepath.Join(attachmentsFilesDir, name))
+		full := filepath.Join(dir, filepath.FromSlash(relative))
+		if err := os.WriteFile(full, attachment.Data, 0o600); err != nil {
+			s.removeStagedFiles(staged.entries)
+			return nil, fmt.Errorf("stage attachment: %w", err)
+		}
+		entry := attachmentManifestEntry{
+			ID:       attachment.ID,
+			Name:     attachment.Name,
+			MimeType: attachment.MimeType,
+			Size:     int64(len(attachment.Data)),
+			Kind:     attachmentKind(attachment.MimeType),
+			File:     relative,
+		}
+		staged.entries = append(staged.entries, entry)
+		staged.summaries = append(staged.summaries, entry.summary())
+	}
+	return staged, nil
+}
+
+func (s *Session) removeStagedFiles(entries []attachmentManifestEntry) {
+	if s.workDir == "" {
+		return
+	}
+	dir := s.attachmentsDir()
+	for _, entry := range entries {
+		if entry.File == "" {
+			continue
+		}
+		clean := filepath.Clean(filepath.Join(dir, filepath.FromSlash(entry.File)))
+		if clean == dir || !strings.HasPrefix(clean, dir+string(filepath.Separator)) {
+			continue
+		}
+		if err := os.Remove(clean); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("remove attachment scratch file", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		}
+	}
+}
+
+// writeAttachmentManifestLocked writes only the one-use pending set. The
+// extension consumes that reference once and keeps its projection in memory;
+// old custom entries are never read back into a provider request.
+func (s *Session) writeAttachmentManifestLocked() error {
+	if s.workDir == "" {
+		return nil
+	}
+	dir := s.attachmentsDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create attachment scratch: %w", err)
+	}
+	var manifest attachmentManifestFile
+	manifest.Version = 1
+	if pending := s.pendingAttachment; pending != nil && !pending.bound && pending.staged != nil {
+		manifest.Pending = &manifestSet{
+			Ref:         pending.staged.ref,
+			TurnID:      pending.staged.turnID,
+			Inherited:   pending.staged.inherited,
+			Attachments: pending.staged.entries,
+		}
+	}
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	path := s.attachmentManifestPath()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write attachment manifest: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("publish attachment manifest: %w", err)
+	}
+	return nil
+}
+
+func (s *Session) armPendingAttachments(staged *stagedAttachments, expected *uint64) error {
+	if staged == nil {
+		return nil
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if expected != nil && s.attachmentRevision != *expected {
+		return ErrAttachmentsChanged
+	}
+	if s.pendingAttachment != nil && !s.pendingAttachment.bound {
+		return errors.New("another attachment set is already pending")
+	}
+	s.pendingAttachment = &pendingAttachment{staged: staged}
+	if err := s.writeAttachmentManifestLocked(); err != nil {
+		s.pendingAttachment = nil
+		return err
+	}
+	return nil
+}
+
+// checkAttachmentRevision compares the active revision before any scratch
+// bytes are written, and again under the manifest writer at admission.
+func (s *Session) checkAttachmentRevision(admission ResolvedAttachmentSet) error {
+	if admission == nil {
+		return nil
+	}
+	expected := admission.ExpectedAttachmentRevision()
+	if expected == nil {
+		return nil
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if s.attachmentRevision != *expected {
+		return ErrAttachmentsChanged
+	}
+	return nil
+}
+
+func (s *Session) discardStagedAttachments(staged *stagedAttachments) {
+	if staged == nil {
+		return
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if pending := s.pendingAttachment; pending != nil && pending.staged != nil && pending.staged.ref == staged.ref {
+		if pending.bound {
+			return
+		}
+		s.pendingAttachment = nil
+		_ = s.writeAttachmentManifestLocked()
+		s.removeStagedFiles(staged.entries)
+		return
+	}
+	// Staged before admission (or after a bind already moved it to active):
+	// delete only files that are not part of the live active set.
+	for _, entry := range staged.entries {
+		if s.activeAttachmentHasFileLocked(entry.File) {
+			return
+		}
+	}
+	s.removeStagedFiles(staged.entries)
+}
+
+func (s *Session) activeAttachmentHasFileLocked(file string) bool {
+	for _, entry := range s.activeAttachmentEntries {
+		if entry.File == file {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) bindPendingAttachments(ref string) {
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	if pending == nil || pending.staged == nil || pending.staged.ref != ref || pending.bound {
+		s.attachmentMu.Unlock()
+		return
+	}
+	oldEntries := s.activeAttachmentEntries
+	newEntries := pending.staged.entries
+	newSummaries := cloneAttachmentSummaries(pending.staged.summaries)
+	changed := !summariesEqual(s.activeAttachmentSummaries, newSummaries)
+	s.activeAttachmentEntries = newEntries
+	s.activeAttachmentSummaries = newSummaries
+	if changed {
+		s.attachmentRevision++
+	}
+	revision := s.attachmentRevision
+	pending.bound = true
+	if pending.echoed {
+		s.pendingAttachment = nil
+	}
+	_ = s.writeAttachmentManifestLocked() // pending is consumed once bound
+	s.attachmentMu.Unlock()
+
+	s.removeStagedFiles(oldEntries)
+	if changed {
+		s.broadcastAttachmentState(newSummaries, revision)
+	}
+}
+
+func (s *Session) failPendingAttachments(ref string) {
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	matched := pending != nil && pending.staged != nil && (ref == "-" || pending.staged.ref == ref)
+	if matched && !pending.bound {
+		staged := pending.staged
+		s.pendingAttachment = nil
+		_ = s.writeAttachmentManifestLocked()
+		s.attachmentMu.Unlock()
+		s.removeStagedFiles(staged.entries)
+		s.broadcastAttachmentFailure()
+		return
+	}
+	if matched && pending.bound && pending.echoed {
+		s.pendingAttachment = nil
+	}
+	s.attachmentMu.Unlock()
+	// A failure after bind has already cleared the pending object (the bind
+	// signal and echo are both complete), yet the accepted turn still needs a
+	// visible failure notice.
+	s.broadcastAttachmentFailure()
+}
+
+func (s *Session) broadcastAttachmentFailure() {
+	s.broadcast([]byte(`{"type":"extension_error","error":"attachment projection failed"}`))
+}
+
+func (s *Session) broadcastAttachmentState(summaries []AttachmentSummary, revision uint64) {
+	if summaries == nil {
+		summaries = []AttachmentSummary{}
+	}
+	ev, _ := json.Marshal(map[string]any{
+		"type":                "exhibit_attachments",
+		"attachments":         summaries,
+		"attachment_revision": revision,
+	})
+	s.broadcast(ev)
+}
+
+// takePendingEchoMetadata returns the metadata for the next accepted user
+// message_end. It also consumes the pending turn once both echo and bind are
+// complete. The returned summaries are a private copy.
+func (s *Session) takePendingEchoMetadata() ([]AttachmentSummary, string, bool, bool) {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	pending := s.pendingAttachment
+	if pending == nil || pending.staged == nil || pending.echoed {
+		return nil, "", false, false
+	}
+	summaries := cloneAttachmentSummaries(pending.staged.summaries)
+	turnID := pending.staged.turnID
+	inherited := pending.staged.inherited
+	pending.echoed = true
+	if pending.bound {
+		s.pendingAttachment = nil
+	}
+	return summaries, turnID, inherited, true
+}
+
+// ActiveAttachments reports the live active set and its revision.
+func (s *Session) ActiveAttachments() ActiveAttachmentState {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	return ActiveAttachmentState{
+		Attachments:        cloneAttachmentSummaries(s.activeAttachmentSummaries),
+		AttachmentRevision: s.attachmentRevision,
+	}
+}
+
+// MarkAttachmentsUnavailable updates active summaries whose stored blob was
+// removed. The active set stays visible to every tab with the unavailable
+// marker and a new revision.
+func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
+	if len(ids) == 0 {
+		return s.ActiveAttachments().AttachmentRevision
+	}
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			wanted[id] = true
+		}
+	}
+	s.attachmentMu.Lock()
+	changed := false
+	for i := range s.activeAttachmentSummaries {
+		if wanted[s.activeAttachmentSummaries[i].ID] && !s.activeAttachmentSummaries[i].Unavailable {
+			s.activeAttachmentSummaries[i].Unavailable = true
+			changed = true
+		}
+	}
+	if changed {
+		s.attachmentRevision++
+	}
+	revision := s.attachmentRevision
+	summaries := cloneAttachmentSummaries(s.activeAttachmentSummaries)
+	s.attachmentMu.Unlock()
+	if changed {
+		s.broadcastAttachmentState(summaries, revision)
+	}
+	return revision
+}
+
+// attachmentEchoMetadata adds the accepted metadata to Pi's user message_end
+// on its way to subscribers. Existing messages without an attachment turn are
+// returned byte-for-byte unchanged.
+func (s *Session) attachmentEchoMetadata(line []byte, probeType string, message json.RawMessage) []byte {
+	if probeType != "message_end" {
+		return line
+	}
+	var role struct {
+		Role string `json:"role"`
+	}
+	if json.Unmarshal(message, &role) != nil || role.Role != "user" {
+		return line
+	}
+	summaries, turnID, inherited, ok := s.takePendingEchoMetadata()
+	if !ok {
+		return line
+	}
+	if summaries == nil {
+		summaries = []AttachmentSummary{}
+	}
+	var event map[string]json.RawMessage
+	if json.Unmarshal(line, &event) != nil {
+		return line
+	}
+	var msg map[string]json.RawMessage
+	if json.Unmarshal(message, &msg) != nil {
+		return line
+	}
+	encodedSummaries, err := json.Marshal(summaries)
+	if err != nil {
+		return line
+	}
+	encodedTurn, _ := json.Marshal(turnID)
+	encodedInherited, _ := json.Marshal(inherited)
+	msg["attachments"] = encodedSummaries
+	msg["turn_id"] = encodedTurn
+	msg["inherited"] = encodedInherited
+	encodedMessage, err := json.Marshal(msg)
+	if err != nil {
+		return line
+	}
+	event["message"] = encodedMessage
+	encodedEvent, err := json.Marshal(event)
+	if err != nil {
+		return line
+	}
+	return encodedEvent
+}
+
+// Cleanup for sessions that end with an unbound pending set. The active files
+// live under workDir, which removeScratch deletes on shutdown.
+func (s *Session) cleanupPendingAttachmentsOnSettle() {
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	if pending == nil {
+		s.attachmentMu.Unlock()
+		return
+	}
+	if pending.bound {
+		s.pendingAttachment = nil
+		s.attachmentMu.Unlock()
+		return
+	}
+	staged := pending.staged
+	recorded := pending.echoed
+	s.pendingAttachment = nil
+	_ = s.writeAttachmentManifestLocked()
+	s.attachmentMu.Unlock()
+	if staged != nil {
+		s.removeStagedFiles(staged.entries)
+	}
+	if recorded {
+		s.broadcastAttachmentFailure()
+	}
+}
+
+// PromptAttachments is Prompt with a server-validated attachment admission.
+func (s *Session) PromptAttachments(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, admission ResolvedAttachmentSet) error {
+	return s.promptWithAttachments(ctx, message, images, selection, timeZone, false, nil, admission)
+}
+
+// PromptIdleAttachments is PromptIdle with a server-validated attachment admission.
+func (s *Session) PromptIdleAttachments(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, admission ResolvedAttachmentSet) error {
+	return s.promptWithAttachments(ctx, message, images, selection, timeZone, true, nil, admission)
+}
+
+// PromptHeldToAttachments is PromptHeldTo with a server-validated attachment
+// admission. Admission and privacy are checked together at the moment the
+// prompt is written to Pi.
+func (s *Session) PromptHeldToAttachments(ctx context.Context, expectPrivate bool, artifactDefault func() (bool, error), idleOnly bool, message string, images []ImageContent, selection []string, timeZone string, admission ResolvedAttachmentSet) error {
+	return s.promptWithAttachments(ctx, message, images, selection, timeZone, idleOnly, func() error {
+		private, _, err := s.StatePrivate(artifactDefault)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrPrivacyUnknown, err)
+		}
+		if private != expectPrivate {
+			return ErrPrivacyChanged
+		}
+		return nil
+	}, admission)
+}
+
+func (s *Session) handleAttachmentSignal(detail string) {
+	verb, rest, _ := strings.Cut(detail, " ")
+	switch verb {
+	case "bound":
+		s.bindPendingAttachments(strings.TrimSpace(rest))
+	case "failed":
+		ref, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		if ref == "" {
+			ref = "-"
+		}
+		s.failPendingAttachments(ref)
+	}
+}
+
+func (s *Session) broadcastTranscriptUnsaved() {
+	s.broadcast([]byte(`{"type":"exhibit_transcript_unsaved"}`))
+}

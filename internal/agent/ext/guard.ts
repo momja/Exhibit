@@ -38,7 +38,8 @@
  *   EXHIBIT_GUARD_DATA_FENCE optional: a line prefix after which the message
  *                            is host-attached data, not the user's words
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 /**
@@ -106,6 +107,42 @@ export function userWords(text: string, dataFence: string): string {
 	const at = text.indexOf("\n" + dataFence);
 	if (text.startsWith(dataFence)) return "";
 	return at < 0 ? text : text.slice(0, at);
+}
+
+/**
+ * Text attachments admitted with the current prompt are part of what the model
+ * will read, so the screen judges them too. The bounded one-use pending
+ * manifest is host-written; only listed UTF-8 text files are included, never
+ * image bytes or arbitrary paths. Missing/unreadable files are left to the
+ * projector, which fails and aborts the turn visibly before any provider call.
+ */
+export function attachedText(manifestPath: string): string {
+	if (!manifestPath) return "";
+	try {
+		const info = statSync(manifestPath);
+		if (!info.isFile() || info.size > (512 << 10)) return "";
+		const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+		const pending = manifest?.version === 1 ? manifest?.pending : null;
+		if (!pending || !Array.isArray(pending.attachments)) return "";
+		const base = dirname(manifestPath);
+		const pieces: string[] = [];
+		let total = 0;
+		for (const entry of pending.attachments.slice(0, 8)) {
+			if (entry?.kind !== "text" || typeof entry?.file !== "string" || typeof entry?.name !== "string") continue;
+			const path = resolve(base, entry.file);
+			const rel = relative(base, path);
+			if (!rel || rel.startsWith("..") || isAbsolute(rel)) continue;
+			const file = statSync(path);
+			if (!file.isFile() || file.size > (64 << 10) || typeof entry.size !== "number" || file.size !== entry.size) continue;
+			total += file.size;
+			if (total > (64 << 10)) break;
+			const text = readFileSync(path, "utf8");
+			pieces.push(`Attached file ${entry.name}:\n${text}`);
+		}
+		return pieces.join("\n\n");
+	} catch {
+		return "";
+	}
 }
 
 /** The instruction a chat model screens with. The message itself travels separately, JSON-encoded. */
@@ -200,7 +237,9 @@ export default function (pi: ExtensionAPI) {
 	if (!cfg) return;
 	pi.on("input", async (event, ctx) => {
 		if (event.source === "extension") return { action: "continue" };
-		const allowed = await screenUserInput(ctx, userWords(event.text, cfg.dataFence), cfg);
+		const words = userWords(event.text, cfg.dataFence);
+		const attached = attachedText(process.env.EXHIBIT_ATTACHMENTS_FILE || "");
+		const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg);
 		return { action: allowed ? "continue" : "handled" };
 	});
 }

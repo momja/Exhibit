@@ -44,6 +44,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { applyEdits } from "./edit.ts";
 import { installSourceContext, type ArtifactSourceSnapshot } from "./source-context.ts";
+import { installAttachments } from "./attachments.ts";
 import { registerAPIConnectors } from "./api-connectors.ts";
 import { registerPermissions } from "./permissions.ts";
 import { registerQuestions } from "./questions.ts";
@@ -628,6 +629,9 @@ export default function (pi: ExtensionAPI) {
 				...(widgetSnapshot ? { widget_revision: widgetSnapshot.revision } : {}) }, sourceAssets)
 			: null,
 	});
+	// Registered after source matching so the user message content hash used
+	// by source-context still matches before attachment projection copies it.
+	installAttachments(pi);
 
 	register({
 		name: "get_artifact",

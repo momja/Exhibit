@@ -34,6 +34,7 @@ func TestExtensionSuite(t *testing.T) {
 		"edit.test.ts",
 		"exhibit.test.ts",
 		"source-context.test.ts",
+		"attachments.test.ts",
 		"guard.test.ts",
 		"questions.test.ts",
 		"api-connectors.test.ts",

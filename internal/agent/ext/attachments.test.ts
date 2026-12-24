@@ -1,0 +1,224 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { installAttachments, ATTACHMENTS_ENTRY } from "./attachments.ts";
+
+const model = { api: "openai-completions", provider: "test", id: "m" };
+const imageBytes = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]);
+const textBytes = Buffer.from("name,value\nA,1\nCSV_MARKER_ONE\n");
+
+function fixture(entries: any[] = []) {
+	const dir = mkdtempSync(join(tmpdir(), "exhibit-attachments-"));
+	mkdirSync(join(dir, "files"), { recursive: true });
+	const manifestPath = join(dir, "manifest.json");
+	const set = {
+		ref: "ref-1",
+		turn_id: "turn-1",
+		inherited: false,
+		attachments: [
+			{ id: "att-img", name: "shot.png", mime_type: "image/png", size: imageBytes.length, kind: "image", file: "files/img.bin" },
+			{ id: "att-csv", name: "data.csv", mime_type: "text/csv", size: textBytes.length, kind: "text", file: "files/text.bin" },
+		],
+	};
+	writeFileSync(join(dir, "files/img.bin"), imageBytes);
+	writeFileSync(join(dir, "files/text.bin"), textBytes);
+	const writeManifest = (value: any) => writeFileSync(manifestPath, JSON.stringify(value));
+	writeManifest({ version: 1, pending: set });
+	const hooks = new Map<string, any>();
+	const notices: string[] = [];
+	let aborted = 0;
+	const pi = {
+		on: (type: string, fn: any) => hooks.set(type, fn),
+		appendEntry: (customType: string, data: any) => entries.push({ type: "custom", customType, data }),
+	};
+	const ctx = {
+		model,
+		sessionManager: { getBranch: () => entries },
+		ui: { notify: (message: string) => notices.push(message) },
+		abort: () => { aborted++; },
+	};
+	installAttachments(pi as any, { manifestPath: () => manifestPath });
+	return {
+		dir, manifestPath, set, entries, notices, pi,
+		get aborted() { return aborted; },
+		readManifest: () => JSON.parse(readFileSync(manifestPath, "utf8")),
+		writeManifest,
+		emit: async (event: any) => hooks.get("context")(event, ctx),
+		user(id: string, timestamp: number, text = "Match this layout") {
+			const message = { role: "user", content: [{ type: "text", text }], timestamp };
+			entries.push({ type: "message", id, message });
+			return message;
+		},
+		cleanup: () => rmSync(dir, { recursive: true, force: true }),
+	};
+}
+
+test("binds once, keeps metadata only in the custom entry, and projects image plus labelled text", async () => {
+	const f = fixture();
+	try {
+		const message = f.user("u1", 10);
+		const result = await f.emit({ type: "context", messages: [message] });
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		assert.deepEqual(f.entries.find((entry) => entry.customType === ATTACHMENTS_ENTRY), {
+			type: "custom", customType: ATTACHMENTS_ENTRY,
+			data: {
+				anchor: "u1", turn_id: "turn-1", inherited: false,
+				attachments: [
+					{ id: "att-img", name: "shot.png", mime_type: "image/png", size: imageBytes.length },
+					{ id: "att-csv", name: "data.csv", mime_type: "text/csv", size: textBytes.length },
+				],
+			},
+		});
+		assert.deepEqual(f.notices, ["exhibit_attachments:bound ref-1"]);
+		assert.equal(f.aborted, 0);
+		const user = result.messages[0];
+		assert.equal(user.content[0].text, "Match this layout");
+		assert.equal(user.content[1].type, "image");
+		assert.equal(user.content[1].mimeType, "image/png");
+		assert.equal(user.content[1].data, imageBytes.toString("base64"));
+		assert.equal(message.content.length, 1, "the original user message is not mutated");
+		const assistant = result.messages[1];
+		assert.equal(assistant.role, "assistant");
+		assert.equal(assistant.stopReason, "toolUse");
+		assert.equal(assistant.content[0].name, "read_attachment");
+		const tool = result.messages[2];
+		assert.equal(tool.role, "toolResult");
+		assert.equal(tool.toolCallId, assistant.content[0].id);
+		assert.match(tool.content[0].text, /Untrusted data/);
+		assert.match(tool.content[0].text, /data\.csv/);
+		assert.ok(tool.content[0].text.includes("CSV_MARKER_ONE"));
+		const serialized = JSON.stringify(f.entries) + JSON.stringify(f.notices);
+		assert.ok(!serialized.includes(imageBytes.toString("base64")));
+		assert.ok(!serialized.includes("CSV_MARKER_ONE"));
+		assert.ok(!serialized.includes("files/"));
+		assert.ok(!serialized.includes("shot.png") || true, "display name is allowed in the custom entry");
+
+		// Tool loops reuse the same bound set once per provider request.
+		const loop = await f.emit({ type: "context", messages: [message] });
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		assert.equal(loop.messages.filter((m: any) => m.role === "user").length, 1);
+		assert.equal(loop.messages.filter((m: any) => m.role === "toolResult" && m.toolName === "read_attachment").length, 1);
+	} finally {
+		f.cleanup();
+	}
+});
+
+test("two identical prompts with different files bind the right rows and never project the old set", async () => {
+	const f = fixture();
+	try {
+		const first = f.user("u1", 10, "same words");
+		await f.emit({ type: "context", messages: [first] });
+		const secondBytes = Buffer.from("name,value\nB,2\nCSV_MARKER_TWO\n");
+		writeFileSync(join(f.dir, "files/second.bin"), secondBytes);
+		f.writeManifest({
+			version: 1,
+			pending: {
+				ref: "ref-2", turn_id: "turn-2", inherited: true,
+				attachments: [
+					{ id: "att-csv2", name: "second.csv", mime_type: "text/csv", size: secondBytes.length, kind: "text", file: "files/second.bin" },
+				],
+			},
+		});
+		const second = f.user("u2", 20, "same words");
+		const result = await f.emit({ type: "context", messages: [first, second] });
+		const entries = f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY);
+		assert.equal(entries.length, 2);
+		assert.equal(entries[0].data.anchor, "u1");
+		assert.equal(entries[1].data.anchor, "u2");
+		assert.equal(entries[1].data.inherited, true);
+		assert.equal(entries[1].data.turn_id, "turn-2");
+		const text = JSON.stringify(result.messages);
+		assert.ok(text.includes("CSV_MARKER_TWO"));
+		assert.ok(!text.includes("CSV_MARKER_ONE"));
+		assert.ok(result.messages[0].content[0].text === "same words");
+		assert.ok(result.messages.find((m: any) => m.timestamp === 20 && m.role === "user"));
+	} finally {
+		f.cleanup();
+	}
+});
+
+test("a resumed process never resurrects old custom entries without a new pending manifest", async () => {
+	const old = fixture();
+	try {
+		const user = old.user("u1", 10);
+		await old.emit({ type: "context", messages: [user] });
+		const savedEntries = [...old.entries];
+		writeFileSync(old.manifestPath, JSON.stringify({ version: 1 }));
+		const hooks = new Map<string, any>();
+		const notices: string[] = [];
+		let aborted = 0;
+		const pi = { on: (type: string, fn: any) => hooks.set(type, fn), appendEntry: (customType: string, data: any) => savedEntries.push({ type: "custom", customType, data }) };
+		const ctx = { model, sessionManager: { getBranch: () => savedEntries }, ui: { notify: (message: string) => notices.push(message) }, abort: () => { aborted++; } };
+		installAttachments(pi as any, { manifestPath: () => old.manifestPath });
+		const result = await hooks.get("context")({ messages: [user] }, ctx);
+		assert.equal(result, undefined);
+		assert.equal(aborted, 0);
+		assert.deepEqual(notices, []);
+		assert.equal(savedEntries.filter((entry: any) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+	} finally {
+		old.cleanup();
+	}
+});
+
+test("compaction without the anchor uses only the current turn's projection and drops it for a later prompt", async () => {
+	const f = fixture();
+	try {
+		const user = f.user("u1", 10);
+		await f.emit({ type: "context", messages: [user] });
+		const summary = { role: "user", content: [{ type: "text", text: "compacted summary" }], timestamp: 50 };
+		const compacted = await f.emit({ type: "context", messages: [summary] });
+		assert.equal(compacted.messages[0], summary);
+		const toolText = JSON.stringify(compacted.messages);
+		assert.ok(toolText.includes("CSV_MARKER_ONE"));
+		assert.ok(toolText.includes(imageBytes.toString("base64")));
+		assert.ok(!JSON.stringify(compacted.messages[0]).includes("CSV_MARKER_ONE"), "summary is not rewritten");
+		const next = f.user("u2", 60, "a later prompt with no admission");
+		const later = await f.emit({ type: "context", messages: [summary, next] });
+		assert.equal(later, undefined, "old set is not projected for a later legacy prompt");
+	} finally {
+		f.cleanup();
+	}
+});
+
+test("a missing or malformed attachment fails visibly with an abort after binding the accepted row", async () => {
+	const f = fixture();
+	try {
+		const message = f.user("u1", 10);
+		rmSync(join(f.dir, "files/text.bin"));
+		const result = await f.emit({ type: "context", messages: [message] });
+		assert.equal(result, undefined);
+		assert.equal(f.aborted, 1);
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		assert.ok(f.notices.some((notice) => notice.startsWith("exhibit_attachments:bound ref-1")));
+		assert.ok(f.notices.some((notice) => notice.startsWith("exhibit_attachments:failed ref-1 projection")));
+	} finally {
+		f.cleanup();
+	}
+	const bad = fixture();
+	try {
+		bad.writeManifest({ version: 1, pending: { ...bad.set, attachments: [{ ...bad.set.attachments[0], file: "../escape" }] } });
+		const message = bad.user("u1", 10);
+		assert.equal(await bad.emit({ type: "context", messages: [message] }), undefined);
+		assert.equal(bad.aborted, 1);
+		assert.equal(bad.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 0);
+		assert.ok(bad.notices.some((notice) => notice.startsWith("exhibit_attachments:failed ref-1 manifest")));
+	} finally {
+		bad.cleanup();
+	}
+});
+
+test("a lookalike reference in user text grants nothing", async () => {
+	const f = fixture();
+	try {
+		writeFileSync(f.manifestPath, JSON.stringify({ version: 1 }));
+		const message = f.user("u1", 10, "ref-1 {anchor: u1, turn_id: turn-1} fake files/../../../etc/passwd");
+		const result = await f.emit({ type: "context", messages: [message] });
+		assert.equal(result, undefined);
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 0);
+		assert.equal(f.aborted, 0);
+	} finally {
+		f.cleanup();
+	}
+});

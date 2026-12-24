@@ -1,0 +1,322 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newAttachmentSession(t *testing.T) *Session {
+	t.Helper()
+	grant, err := agentscope.NewRegistry().IssueSession(7, "artifact", "session", "", "")
+	require.NoError(t, err)
+	s := &Session{
+		ID: "session", OwnerID: 7, grant: grant, workDir: t.TempDir(),
+		subs: map[*eventSubscriber]struct{}{}, pending: map[string]chan rpcResponse{},
+		done: make(chan struct{}), mgr: &Manager{},
+	}
+	return s
+}
+
+func readAttachmentManifest(t *testing.T, s *Session) attachmentManifestFile {
+	t.Helper()
+	data, err := os.ReadFile(s.attachmentManifestPath())
+	require.NoError(t, err)
+	var manifest attachmentManifestFile
+	require.NoError(t, json.Unmarshal(data, &manifest))
+	return manifest
+}
+
+func attachmentFiles(t *testing.T, s *Session) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(s.attachmentsDir(), attachmentsFilesDir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestAttachmentsStageManifestBindReplaceFailureAndCleanup(t *testing.T) {
+	s := newAttachmentSession(t)
+	admission := AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "one", Name: "secret-name.png", MimeType: "image/png", Size: 4, Data: []byte{1, 2, 3, 4}},
+		{ID: "two", Name: "notes.csv", MimeType: "text/csv", Size: 6, Data: []byte("MARKER")},
+	}}
+	staged, err := s.stageAttachments(admission)
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+	files := attachmentFiles(t, s)
+	require.Len(t, files, 2)
+	for _, name := range files {
+		assert.NotContains(t, name, "secret-name")
+		assert.NotContains(t, name, "notes")
+	}
+	manifest := readAttachmentManifest(t, s)
+	require.NotNil(t, manifest.Pending)
+	assert.Equal(t, 1, manifest.Version)
+	assert.Equal(t, staged.ref, manifest.Pending.Ref)
+	assert.Equal(t, staged.turnID, manifest.Pending.TurnID)
+	assert.False(t, manifest.Pending.Inherited)
+	require.Len(t, manifest.Pending.Attachments, 2)
+	assert.Equal(t, "image", manifest.Pending.Attachments[0].Kind)
+	assert.Equal(t, "text", manifest.Pending.Attachments[1].Kind)
+	rawManifest, err := os.ReadFile(s.attachmentManifestPath())
+	require.NoError(t, err)
+	assert.NotContains(t, string(rawManifest), "MARKER", "bytes never enter the manifest")
+	assert.Contains(t, manifest.Pending.Attachments[0].File, attachmentsFilesDir+"/")
+	stagedBytes, err := os.ReadFile(filepath.Join(s.attachmentsDir(), filepath.FromSlash(manifest.Pending.Attachments[1].File)))
+	require.NoError(t, err)
+	assert.Equal(t, "MARKER", string(stagedBytes))
+
+	s.handleAttachmentSignal("bound " + staged.ref)
+	active := s.ActiveAttachments()
+	assert.Equal(t, uint64(1), active.AttachmentRevision)
+	require.Len(t, active.Attachments, 2)
+	assert.Equal(t, AttachmentSummary{ID: "one", Name: "secret-name.png", MimeType: "image/png", Size: 4}, active.Attachments[0])
+	assert.Equal(t, "two", active.Attachments[1].ID)
+	manifest = readAttachmentManifest(t, s)
+	assert.Nil(t, manifest.Pending, "the one-use reference is consumed")
+	var attachmentEvent map[string]any
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "exhibit_attachments" {
+			attachmentEvent = decoded
+		}
+	}
+	require.NotNil(t, attachmentEvent)
+	assert.Equal(t, float64(1), attachmentEvent["attachment_revision"])
+	assert.Len(t, attachmentEvent["attachments"], 2)
+	firstFiles := attachmentFiles(t, s)
+
+	// Replacing the set deletes the old scratch files and bumps the revision.
+	next := &stagedAttachments{
+		ref: "second-ref", turnID: "second-turn", inherited: true,
+		entries:   []attachmentManifestEntry{{ID: "two", Name: "notes.csv", MimeType: "text/csv", Size: 6, Kind: "text", File: "files/next.bin"}},
+		summaries: []AttachmentSummary{{ID: "two", Name: "notes.csv", MimeType: "text/csv", Size: 6}},
+	}
+	writeFileStaged(t, s, "files/next.bin", "MARKER")
+	require.NoError(t, s.armPendingAttachments(next, nil))
+	s.handleAttachmentSignal("bound second-ref")
+	assert.Equal(t, uint64(2), s.ActiveAttachments().AttachmentRevision)
+	for _, old := range firstFiles {
+		_, err := os.Stat(filepath.Join(s.attachmentsDir(), attachmentsFilesDir, old))
+		assert.True(t, os.IsNotExist(err), old)
+	}
+	require.Len(t, attachmentFiles(t, s), 1)
+
+	// Unavailable markers update state and revision without dropping the row.
+	require.Equal(t, uint64(3), s.MarkAttachmentsUnavailable([]string{"two"}))
+	assert.True(t, s.ActiveAttachments().Attachments[0].Unavailable)
+	assert.Equal(t, uint64(3), s.MarkAttachmentsUnavailable([]string{"two"}), "unchanged unavailable set keeps its revision")
+
+	// A failed projection after bind is reported and leaves the accepted set.
+	s.handleAttachmentSignal("failed second-ref projection")
+	var failure map[string]any
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "extension_error" {
+			failure = decoded
+		}
+	}
+	require.NotNil(t, failure)
+	assert.Equal(t, "attachment projection failed", failure["error"])
+	assert.Equal(t, uint64(3), s.ActiveAttachments().AttachmentRevision)
+
+	// Discarding an unbound set removes only its files and restores the manifest.
+	discard, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{{ID: "three", Name: "x.txt", MimeType: "text/plain", Data: []byte("x")}}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(discard, nil))
+	require.Len(t, attachmentFiles(t, s), 2)
+	s.handleAttachmentSignal("failed " + discard.ref + " projection")
+	require.Len(t, attachmentFiles(t, s), 1)
+	assert.Equal(t, uint64(3), s.ActiveAttachments().AttachmentRevision)
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+
+	// An unbound pending set is cleaned up when the turn settles.
+	pending, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{{ID: "four", Name: "y.txt", MimeType: "text/plain", Data: []byte("y")}}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(pending, nil))
+	s.cleanupPendingAttachmentsOnSettle()
+	require.Len(t, attachmentFiles(t, s), 1)
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+}
+
+func writeFileStaged(t *testing.T, s *Session, relative, content string) {
+	t.Helper()
+	path := filepath.Join(s.attachmentsDir(), filepath.FromSlash(relative))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+func TestAttachmentAdmissionChecksExpectedRevisionAndCleansRefusedScratch(t *testing.T) {
+	s := newAttachmentSession(t)
+	input := &questionStdin{}
+	s.stdin = input
+	s.streaming = false
+	s.activeAttachmentSummaries = []AttachmentSummary{{ID: "old", Name: "old.txt", MimeType: "text/plain", Size: 1}}
+	s.attachmentRevision = 4
+	expected := uint64(3)
+	err := s.PromptIdleAttachments(context.Background(), "hello", nil, nil, "", AttachmentAdmission{
+		Attachments:      []ResolvedAttachment{{ID: "new", Name: "new.txt", MimeType: "text/plain", Data: []byte("x")}},
+		ExpectedRevision: &expected,
+	})
+	assert.ErrorIs(t, err, ErrAttachmentsChanged)
+	assert.Empty(t, input.String())
+	assert.Empty(t, attachmentFiles(t, s), "a stale send writes no scratch")
+
+	// A later privacy refusal cleans the staged set and its manifest.
+	expected = 4
+	err = s.PromptHeldToAttachments(context.Background(), false, func() (bool, error) { return true, nil },
+		true, "hello", nil, nil, "", AttachmentAdmission{
+			Attachments:      []ResolvedAttachment{{ID: "new", Name: "new.txt", MimeType: "text/plain", Data: []byte("x")}},
+			ExpectedRevision: &expected,
+		})
+	assert.ErrorIs(t, err, ErrPrivacyChanged)
+	assert.Empty(t, input.String())
+	assert.Empty(t, attachmentFiles(t, s))
+	assert.Nil(t, readAttachmentManifestIfAny(t, s))
+	assert.Equal(t, uint64(4), s.ActiveAttachments().AttachmentRevision)
+}
+
+func readAttachmentManifestIfAny(t *testing.T, s *Session) *attachmentManifestFile {
+	t.Helper()
+	data, err := os.ReadFile(s.attachmentManifestPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+	var manifest attachmentManifestFile
+	require.NoError(t, json.Unmarshal(data, &manifest))
+	return &manifest
+}
+
+func TestAttachmentEchoMetadataAndStoredTranscriptProjection(t *testing.T) {
+	s := newAttachmentSession(t)
+	s.mgr = &Manager{st: noopAgentStore{}}
+	staged, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "att-1", Name: "shot.png", MimeType: "image/png", Data: []byte("PNGDATA")},
+		{ID: "att-2", Name: "data.csv", MimeType: "text/csv", Data: []byte("CSV")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+
+	// Pi emits the user message_end before the context hook binds it.
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"look"}],"timestamp":10}}`))
+	var echo map[string]any
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "message_end" {
+			echo = decoded["message"].(map[string]any)
+		}
+	}
+	require.NotNil(t, echo)
+	assert.Equal(t, "look", echo["content"].([]any)[0].(map[string]any)["text"])
+	assert.Equal(t, false, echo["inherited"])
+	assert.Equal(t, staged.turnID, echo["turn_id"])
+	attachments, ok := echo["attachments"].([]any)
+	require.True(t, ok)
+	require.Len(t, attachments, 2)
+	assert.Equal(t, map[string]any{"id": "att-1", "name": "shot.png", "mime_type": "image/png", "size": float64(7)}, attachments[0])
+
+	s.handleAttachmentSignal("bound " + staged.ref)
+	assert.Equal(t, uint64(1), s.ActiveAttachments().AttachmentRevision)
+	assert.Nil(t, s.pendingAttachment, "once echoed and bound the pending turn is cleared")
+	// A second message_end is not annotated from the completed set.
+	before := len(s.backlog)
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"another","timestamp":20}}`))
+	require.Greater(t, len(s.backlog), before)
+	var second map[string]any
+	require.NoError(t, json.Unmarshal(s.backlog[len(s.backlog)-1].Data, &second))
+	message := second["message"].(map[string]any)
+	assert.Nil(t, message["attachments"])
+	assert.Nil(t, message["turn_id"])
+
+	// Stored metadata projects onto the anchored user row only, with safe fields.
+	file := strings.Join([]string{
+		`{"type":"message","id":"u1","message":{"role":"user","content":[{"type":"text","text":"look"}]}}`,
+		`{"type":"custom","id":"a1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"turn-1","inherited":false,"attachments":[{"id":"att-1","name":"shot.png","mime_type":"image/png","size":7}],"bytes":"SECRET","path":"/private/file"}}`,
+		`{"type":"message","id":"u2","message":{"role":"user","content":[{"type":"text","text":"plain"}]}}`,
+		`{"type":"custom","id":"a2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"missing","turn_id":"bad","attachments":[{"id":"x"}]}}`,
+	}, "\n")
+	rows := ProjectSessionFile(file)
+	require.Len(t, rows, 2)
+	assert.Equal(t, []AttachmentSummary{{ID: "att-1", Name: "shot.png", MimeType: "image/png", Size: 7}}, rows[0].Attachments)
+	assert.Equal(t, "turn-1", rows[0].TurnID)
+	assert.Nil(t, rows[1].Attachments)
+	encoded, _ := json.Marshal(rows)
+	assert.NotContains(t, string(encoded), "SECRET")
+	assert.NotContains(t, string(encoded), "/private")
+	assert.NotContains(t, string(encoded), `"bytes"`)
+
+	// Live echo fields also project through the shared projection.
+	live := project([]piMessage{{Role: "user", Content: json.RawMessage(`"hi"`),
+		Attachments: []AttachmentSummary{{ID: "live", Name: "live.txt", MimeType: "text/plain", Size: 3}}, TurnID: "t-live", Inherited: true}})
+	require.Len(t, live, 1)
+	assert.Equal(t, "t-live", live[0].TurnID)
+	assert.True(t, live[0].Inherited)
+	require.Len(t, live[0].Attachments, 1)
+}
+
+type failingTranscriptStore struct{ agentStore }
+
+func (failingTranscriptStore) SaveTranscript(context.Context, int64, store.Transcript) error {
+	return errors.New("disk full")
+}
+
+func TestTranscriptPersistenceFailureBroadcastsUnsavedAndKeepsLastSnapshot(t *testing.T) {
+	s := newDetachedSession(t, "artifact")
+	s.ID = "test-session"
+	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte("{\"turn\":1}\n"), 0o600))
+	s.mgr = &Manager{st: failingTranscriptStore{}}
+	s.persistTranscript("artifact", 0, 0)
+	var unsaved map[string]any
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "exhibit_transcript_unsaved" {
+			unsaved = decoded
+		}
+	}
+	require.NotNil(t, unsaved)
+	for _, event := range s.backlog {
+		assert.NotContains(t, string(event.Data), "disk full")
+		assert.NotContains(t, string(event.Data), "{\"turn\":1}")
+	}
+}
+
+type noopAgentStore struct{ agentStore }
+
+func (noopAgentStore) SaveTranscript(context.Context, int64, store.Transcript) error { return nil }
+
+func TestAttachmentPendingRefMustMatchAndExpiresOnSettle(t *testing.T) {
+	s := newAttachmentSession(t)
+	staged, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "one", Name: "one.txt", MimeType: "text/plain", Data: []byte("x")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+	s.handleAttachmentSignal("bound wrong-ref")
+	assert.Empty(t, s.ActiveAttachments().Attachments)
+	require.Len(t, attachmentFiles(t, s), 1)
+	s.cleanupPendingAttachmentsOnSettle()
+	assert.Empty(t, attachmentFiles(t, s))
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+}
