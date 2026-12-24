@@ -4443,17 +4443,9 @@
     "message": "Compare widget versions",
     "description": "Heading in the Home Screen panel of a tool’s settings page when the saved widget or its artifact changed on the server while the owner was editing."
   },
-  "templates.home.createTool": {
-    "message": "Create artifact and widget",
-    "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Submit button."
-  },
   "templates.home.currentDefinition": {
     "message": "Current saved definition",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Heading of the current JSON in the comparison."
-  },
-  "templates.home.dailyGoal": {
-    "message": "Daily goal",
-    "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of a number field for templates that track a daily target, e.g. glasses of water."
   },
   "templates.home.definition": {
     "message": "Edit JSON",
@@ -4606,26 +4598,6 @@
   "templates.home.stop": {
     "message": "Stop",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that stops the AI agent while it writes the widget."
-  },
-  "templates.home.style": {
-    "message": "Style",
-    "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of the menu of visual styles."
-  },
-  "templates.home.template": {
-    "message": "Template",
-    "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of the menu of ready-made tools."
-  },
-  "templates.home.templatesIntro": {
-    "message": "Create a working artifact and an iPhone or iPad widget without using the agent.",
-    "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. The agent is the AI assistant."
-  },
-  "templates.home.templatesTitle": {
-    "message": "Start with a Home Screen template",
-    "description": "Panel title on the page for adding a tool. Opens ready-made tools that come with an iPhone and iPad Home Screen widget."
-  },
-  "templates.home.title": {
-    "message": "Title",
-    "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of the field for the new tool’s title."
   },
   "templates.home.useLayout": {
     "message": "Use layout",

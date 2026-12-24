@@ -7,13 +7,7 @@ export async function checklist(page, api, evidence, step) {
   const second = 'Plan a walk';
   const key = 'checklist.v1';
   if (step === 'checklist-create') {
-    await page.goto('/new');
-    const templates = page.locator('.home-starters');
-    await templates.locator('summary').click();
-    await templates.getByRole('combobox', { name: 'Template', exact: true }).selectOption('checklist');
-    await templates.getByLabel('Title').fill(title);
-    await templates.getByRole('button', { name: 'Create tool and widget' }).click();
-    await page.waitForURL(/\/edit#home-screen$/);
+    await api('/api/home-templates', 'POST', { kind: 'checklist', title });
   }
   const tools = (await api('/api/artifacts/')).filter(t => t.title === title);
   expect(tools).toHaveLength(1);

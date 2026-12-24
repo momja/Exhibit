@@ -37,7 +37,7 @@ const files = [
   "themes.css", "page-theme.js",
   "theme-picker.css",
   "new.css", "new.js",
-  "home-editor-controller.js", "home-editor.css", "home-templates-controller.js", "home-preview.js", "home-generation.js",
+  "home-editor-controller.js", "home-editor.css", "home-preview.js", "home-generation.js",
   "detail.css", "detail.js", "preview-refresh.js", "state-feed.js", "direct-open.js", "pip.js", "pip-placement.js",
   // Modify mode on the owner's artifact page (Exh-64uv): the shell and the
   // four feature modules modify-services.js wires together.
