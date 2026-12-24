@@ -499,6 +499,42 @@
     "message": "Uploaded file {index} is not used by attachments",
     "description": "Error when an uploaded file part is not named by the message's ordered attachments list. {index} is the file's position, starting at 1."
   },
+  "server.api.modifyUpload.attachmentChanged": {
+    "message": "The conversation's files changed. Review the current files before sending again.",
+    "description": "Error when a file-aware message was written against a different active file selection or omitted one while the conversation has active files."
+  },
+  "server.api.modifyUpload.attachmentFailed": {
+    "message": "The attachment request could not be prepared.",
+    "description": "Error when the live conversation could not bind or project the selected conversation files for a prompt."
+  },
+  "server.api.modifyUpload.attachmentPending": {
+    "message": "Another attachment prompt is already being admitted.",
+    "description": "Error when a second file-aware prompt starts while the conversation is still admitting one."
+  },
+  "server.api.modifyUpload.artifactRequired": {
+    "message": "Files can only be attached to a conversation on an existing artifact.",
+    "description": "Error when a create-mode conversation tries to upload or reuse conversation files before it has an artifact."
+  },
+  "server.api.modifyUpload.attachmentsDisabled": {
+    "message": "Attaching files to Modify conversations is turned off on this server.",
+    "description": "Error when a client tries to upload or send conversation files while the operators have not enabled Modify attachments."
+  },
+  "server.api.modifyUpload.idleRequired": {
+    "message": "File-aware messages must use idle admission.",
+    "description": "Error when a file-aware prompt omits idle_only=1."
+  },
+  "server.api.modifyUpload.modifyRequired": {
+    "message": "Files can only be attached in a Modify conversation.",
+    "description": "Error when a conversation that is not a browser Modify conversation tries to upload or reuse conversation files."
+  },
+  "server.api.modifyUpload.streamRequired": {
+    "message": "File-aware messages must name the conversation's live stream.",
+    "description": "Error when a file-aware prompt omits stream_id or names a different live process."
+  },
+  "server.api.modifyUpload.submissionRequired": {
+    "message": "File-aware messages must carry a submission id.",
+    "description": "Error when a multipart file-aware prompt omits the X-Exhibit-Submission-ID header."
+  },
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
     "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."

@@ -108,6 +108,11 @@ func limitRequestBody(limit int64) func(http.Handler) http.Handler {
 	}
 }
 
+// modifyUploadBody is the one adapter that reaches the request stream for the
+// bounded multipart Modify upload parser (Exh-b81t), so the router-wide body
+// ceiling still wraps every read it makes and no other file owns r.Body.
+func modifyUploadBody(r *http.Request) io.Reader { return r.Body }
+
 // narrowBody adds a route-specific budget without relaxing the global cap.
 func narrowBody(w http.ResponseWriter, r *http.Request, n int64) {
 	r.Body = http.MaxBytesReader(w, r.Body, n)

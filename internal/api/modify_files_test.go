@@ -328,15 +328,10 @@ func TestModifyAttachmentRoutesOwnerHeadersDeletionAndLiveProtection(t *testing.
 		ArtifactID: artifactID, SessionID: "sess-1", Title: "saved", SessionFile: file,
 		AttachmentIDs: []string{docID},
 	}))
-	var invalidated []string
-	ro.SetModifyAttachmentInvalidator(func(ownerID int64, artifact, session, attachment string) {
-		invalidated = append(invalidated, attachment)
-	})
 	result, err := ro.deleteModifyAttachmentScoped(ctx, defaultOwnerID, artifactID, "sess-1", docID)
 	require.NoError(t, err)
 	assert.False(t, result.Deleted)
 	assert.True(t, result.Attachment.Unavailable)
-	assert.Equal(t, []string{docID}, invalidated)
 	att, err := ro.cfg.Store.GetAttachment(ctx, defaultOwnerID, artifactID, "sess-1", docID)
 	require.NoError(t, err)
 	require.NotNil(t, att)
@@ -368,12 +363,6 @@ func TestModifyAttachmentRoutesOwnerHeadersDeletionAndLiveProtection(t *testing.
 	still, err := ro.cfg.Store.GetAttachment(ctx, defaultOwnerID, artifactID, "sess-1", stagedID)
 	require.NoError(t, err)
 	require.NotNil(t, still)
-
-	// Runtime use-check hook can also protect a pending save.
-	ro.SetModifyAttachmentUseCheck(func(context.Context, *store.Attachment) (bool, error) { return true, nil })
-	_, err = ro.deleteModifyAttachmentScoped(ctx, defaultOwnerID, artifactID, "sess-1", stagedID)
-	require.ErrorIs(t, err, store.ErrAttachmentInUse)
-	ro.SetModifyAttachmentUseCheck(nil)
 
 	staged.Release()
 	req = httptest.NewRequest(http.MethodDelete, "/api/artifacts/"+artifactID+"/transcripts/sess-1/attachments/"+stagedID, nil)

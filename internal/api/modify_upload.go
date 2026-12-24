@@ -94,10 +94,6 @@ func modifyUploadTooLarge(loc messages.Locale, limit int64) *modifyUploadError {
 	}
 }
 
-// modifyUploadBody is the one adapter that reaches the request stream, so the
-// router-wide body ceiling still wraps every read this parser makes.
-func modifyUploadBody(request *http.Request) io.Reader { return request.Body }
-
 type modifyUploadWire struct {
 	agentPromptRequest
 	AttachmentRevision json.RawMessage `json:"attachment_revision"`

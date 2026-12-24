@@ -8,6 +8,7 @@ import (
 
 	"github.com/momja/Exhibit/internal/agent"
 	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/store"
 )
 
 const (
@@ -55,6 +56,26 @@ func (ro *Router) submissionPromptRefusal(r *http.Request, s *agent.Session) fun
 			return agent.SubmissionRefusal{Status: http.StatusConflict, Message: messages.Text(loc, "server.agent.reviewConnection")}
 		case errors.Is(err, agent.ErrPromptBlocked):
 			return agent.SubmissionRefusal{Status: http.StatusUnprocessableEntity, Message: agent.GuardrailBlockedReply}
+		case errors.Is(err, agent.ErrAttachmentsChanged):
+			return agent.SubmissionRefusal{
+				Status:  http.StatusConflict,
+				Code:    "attachment_changed",
+				Message: messages.Text(loc, "server.api.modifyUpload.attachmentChanged"),
+			}
+		case errors.Is(err, agent.ErrInvalidReference):
+			return agent.SubmissionRefusal{Status: http.StatusBadRequest, Code: "invalid_attachment", Message: err.Error()}
+		case errors.Is(err, agent.ErrReferencePending):
+			return agent.SubmissionRefusal{
+				Status:  http.StatusConflict,
+				Code:    "attachment_pending",
+				Message: messages.Text(loc, "server.api.modifyUpload.attachmentPending"),
+			}
+		case errors.Is(err, agent.ErrReferenceFailed):
+			return agent.SubmissionRefusal{
+				Status:  http.StatusConflict,
+				Code:    "attachment_failed",
+				Message: messages.Text(loc, "server.api.modifyUpload.attachmentFailed"),
+			}
 		case errors.Is(err, agent.ErrSubmissionStopped):
 			return agent.SubmissionRefusal{Status: http.StatusConflict, Message: err.Error()}
 		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
@@ -74,13 +95,13 @@ func (ro *Router) writeSubmissionRefusal(w http.ResponseWriter, r *http.Request,
 		writeSubmissionError(w, r, err)
 		return
 	}
-	writeSubmissionResult(w, r, result)
+	writeSubmissionResult(w, r, s, result)
 }
 
-func writeSubmissionResult(w http.ResponseWriter, r *http.Request, result agent.SubmissionResult) {
+func writeSubmissionResult(w http.ResponseWriter, r *http.Request, s *agent.Session, result agent.SubmissionResult) {
 	switch result.Status {
 	case agent.SubmissionRefused:
-		writeSubmissionRefusalResult(w, r, result)
+		writeSubmissionRefusalResult(w, r, s, result)
 	case agent.SubmissionAccepted, agent.SubmissionDone, agent.SubmissionStopped, agent.SubmissionFailed:
 		setSubmissionHeaders(w, result.Status, result.Replayed)
 		writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
@@ -90,7 +111,7 @@ func writeSubmissionResult(w http.ResponseWriter, r *http.Request, result agent.
 	}
 }
 
-func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, result agent.SubmissionResult) {
+func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, s *agent.Session, result agent.SubmissionResult) {
 	setSubmissionHeaders(w, agent.SubmissionRefused, result.Replayed)
 	refusal := result.Refusal
 	if refusal == nil {
@@ -108,6 +129,15 @@ func writeSubmissionRefusalResult(w http.ResponseWriter, r *http.Request, result
 		body["private_state"] = *refusal.PrivateState
 		body["privacy_revision"] = refusal.PrivacyRevision
 	}
+	if refusal.Code == "attachment_changed" && s != nil {
+		state := s.AttachmentState()
+		summaries := state.Attachments
+		if summaries == nil {
+			summaries = []store.AttachmentSummary{}
+		}
+		body["attachments"] = summaries
+		body["attachment_revision"] = state.AttachmentRevision
+	}
 	w.Header().Set("X-Exhibit-Error", "true")
 	writeJSON(w, status, body)
 }
@@ -118,7 +148,11 @@ func writeSubmissionError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, agent.ErrSubmissionConflict):
 		setSubmissionHeaders(w, agent.SubmissionRefused, false)
-		writeError(w, http.StatusConflict, err.Error())
+		w.Header().Set("X-Exhibit-Error", "true")
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": agent.ErrSubmissionConflict.Error(),
+			"code":  "submission_conflict",
+		})
 	case errors.Is(err, agent.ErrSubmissionCapacity):
 		setSubmissionHeaders(w, agent.SubmissionRefused, false)
 		writeError(w, http.StatusServiceUnavailable, err.Error())

@@ -106,6 +106,7 @@ var writeRoutes = []struct {
 	{"PUT", "/api/artifacts/{artifactID}/state", true},
 	{"DELETE", "/api/artifacts/{artifactID}/state", false},
 	{"DELETE", "/api/artifacts/{artifactID}/grants", false},
+	{"DELETE", "/api/artifacts/{artifactID}/transcripts/{sessionID}/attachments/{attachmentID}", false},
 	{"POST", "/api/artifacts/{artifactID}/agent-connections", true},
 	{"POST", "/api/artifacts/{artifactID}/agent-api-proposals", true},
 	{"POST", "/api/artifacts/{artifactID}/connections", true},

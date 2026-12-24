@@ -68,13 +68,11 @@ type modifyAttachmentKey struct {
 }
 
 // modifyAttachmentState is the small in-memory part of the file slice:
-// reservations for IDs currently being admitted, plus optional runtime hooks.
-// It deliberately holds no file lifecycle state; SQL owns that.
+// reservations for IDs currently being admitted. It deliberately holds no file
+// lifecycle state; SQL owns that and the live agent session owns use checks.
 type modifyAttachmentState struct {
 	mu           sync.Mutex
 	reservations map[modifyAttachmentKey]int
-	invalidate   func(ownerID int64, artifactID, sessionID, attachmentID string)
-	useCheck     func(context.Context, *store.Attachment) (bool, error)
 }
 
 func (s *modifyAttachmentState) reserve(keys []modifyAttachmentKey) func() {
@@ -118,36 +116,6 @@ func (s *modifyAttachmentState) reserved(key modifyAttachmentKey) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reservations[key] > 0
-}
-
-func (s *modifyAttachmentState) invalidator() func(int64, string, string, string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.invalidate
-}
-
-func (s *modifyAttachmentState) useCheckFunc() func(context.Context, *store.Attachment) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.useCheck
-}
-
-// SetModifyAttachmentInvalidator installs the runtime callback invoked after
-// an attachment in a conversation is discarded or tombstoned, so a live active
-// selection can drop it or mark it unavailable.
-func (ro *Router) SetModifyAttachmentInvalidator(fn func(ownerID int64, artifactID, sessionID, attachmentID string)) {
-	ro.modifyAttachments.mu.Lock()
-	ro.modifyAttachments.invalidate = fn
-	ro.modifyAttachments.mu.Unlock()
-}
-
-// SetModifyAttachmentUseCheck lets the runtime veto removal while a pending
-// save or live turn references an attachment. Reservation and active-run
-// checks still apply on their own.
-func (ro *Router) SetModifyAttachmentUseCheck(fn func(context.Context, *store.Attachment) (bool, error)) {
-	ro.modifyAttachments.mu.Lock()
-	ro.modifyAttachments.useCheck = fn
-	ro.modifyAttachments.mu.Unlock()
 }
 
 func modifyFileError(loc messages.Locale, status int, code, messageKey string, args ...any) *modifyUploadError {
@@ -491,6 +459,8 @@ func (ro *Router) ReleaseModifyStagedUploads(ctx context.Context, ownerID int64,
 // there is deliberately no live-runtime expiry here until active sets can
 // supply every protected ID.
 func (ro *Router) ExpireModifyAttachmentStagingAtStartup(ctx context.Context, now time.Time) (int, error) {
+	// Called at startup before live sessions can reference staged files, so
+	// every expired staging row is safe to release.
 	queued, err := ro.cfg.Store.ExpireAllStagedAttachments(ctx, now, nil)
 	if err != nil {
 		return 0, err
@@ -615,20 +585,8 @@ func (ro *Router) deleteModifyAttachmentScoped(ctx context.Context, ownerID int6
 		if ro.modifyAttachments.reserved(key) {
 			return fmt.Errorf("%w: reserved by an in-flight prompt", store.ErrAttachmentInUse)
 		}
-		if ro.cfg.Agent != nil {
-			if session := ro.cfg.Agent.Get(ownerID, sessionID); session != nil &&
-				session.ArtifactID() == artifactID && session.AttachmentState().Running {
-				return fmt.Errorf("%w: conversation is running", store.ErrAttachmentInUse)
-			}
-		}
-		if check := ro.modifyAttachments.useCheckFunc(); check != nil {
-			used, err := check(ctx, att)
-			if err != nil {
-				return err
-			}
-			if used {
-				return fmt.Errorf("%w: used by a live turn or pending save", store.ErrAttachmentInUse)
-			}
+		if ro.cfg.Agent != nil && ro.cfg.Agent.AttachmentInUse(ownerID, artifactID, sessionID, attachmentID) {
+			return fmt.Errorf("%w: used by a live turn or pending save", store.ErrAttachmentInUse)
 		}
 		switch att.Status {
 		case store.AttachmentStaged:
@@ -658,13 +616,13 @@ func (ro *Router) deleteModifyAttachmentScoped(ctx context.Context, ownerID int6
 		}
 		return nil
 	}()
-	if result.Attachment.ID != "" {
-		if invalidate := ro.modifyAttachments.invalidator(); invalidate != nil {
-			invalidate(ownerID, artifactID, sessionID, attachmentID)
-		}
-	}
 	if err != nil {
 		return modifyAttachmentDeleteResult{}, err
+	}
+	if result.Attachment.ID != "" && ro.cfg.Agent != nil {
+		if session := ro.cfg.Agent.Get(ownerID, sessionID); session != nil && session.ArtifactID() == artifactID {
+			session.MarkAttachmentsUnavailable([]string{attachmentID})
+		}
 	}
 	if len(queued) > 0 {
 		if err := ro.reclaimBlobs(context.WithoutCancel(ctx), queued); err != nil {

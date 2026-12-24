@@ -354,10 +354,15 @@ func (ro *Router) streamResponseWithSubmission(ctx context.Context, s *agent.Ses
 	if err != nil {
 		return nil, err
 	}
+	summaries := state.Attachments
+	if summaries == nil {
+		summaries = []store.AttachmentSummary{}
+	}
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
 		"private_state": private, "privacy_revision": revision,
+		"attachments": summaries, "attachment_revision": state.AttachmentRevision,
 	}
 	if submissionID != "" {
 		resp["submission"] = submission
@@ -482,6 +487,10 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if agentPromptIsMultipart(r) {
+		ro.agentPromptMultipart(w, r, s, idleOnly)
+		return
+	}
 	submissionID := r.Header.Get(agentSubmissionIDHeader)
 	if submissionID != "" {
 		if !idleOnly {
@@ -541,37 +550,17 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		descriptors = append(descriptors, descriptor)
 	}
 	if submissionID != "" {
-		var heldTo func() error
-		if req.ExpectPrivateState != nil {
-			expected := *req.ExpectPrivateState
-			heldTo = func() error {
-				private, _, err := s.StatePrivate(ro.artifactPrivacyDefault(r.Context(), s))
-				if err != nil {
-					return fmt.Errorf("%w: %w", agent.ErrPrivacyUnknown, err)
-				}
-				if private != expected {
-					return agent.ErrPrivacyChanged
-				}
-				return nil
-			}
-		}
+		heldTo := ro.modifyPromptHeldTo(r, s, req.ExpectPrivateState)
 		result, err := s.PromptSubmission(r.Context(), submissionID, fingerprint, idleOnly, heldTo,
 			req.Message, images, descriptors, req.TimeZone, ro.submissionPromptRefusal(r, s))
-		if err != nil {
-			if errors.Is(err, agent.ErrInvalidSubmissionID) || errors.Is(err, agent.ErrSubmissionConflict) || errors.Is(err, agent.ErrSubmissionCapacity) {
-				writeSubmissionError(w, r, err)
-				return
-			}
-			if result.Status == agent.SubmissionRefused || result.Status == agent.SubmissionAccepted ||
-				result.Status == agent.SubmissionDone || result.Status == agent.SubmissionStopped ||
-				result.Status == agent.SubmissionFailed || result.Status == agent.SubmissionUnknown {
-				writeSubmissionResult(w, r, result)
-				return
-			}
-			writeSubmissionError(w, r, err)
-			return
-		}
-		writeSubmissionResult(w, r, result)
+		ro.writePromptSubmissionOutcome(w, r, s, result, err)
+		return
+	}
+	// A live attachment set requires an explicit selection. Ordinary JSON has
+	// none, so it is a legacy missing selection and is refused before writing.
+	attachmentState := s.AttachmentState()
+	if len(attachmentState.Attachments) > 0 {
+		writeModifyAttachmentChanged(w, r, attachmentState)
 		return
 	}
 	send := func() error {
