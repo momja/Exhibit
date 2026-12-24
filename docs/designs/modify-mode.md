@@ -79,6 +79,30 @@ The detail page obtains a signed render URL and fresh host policy from `GET /api
 
 **Undo.** At admission record the current sequence from the owner artifact GET. When a body/widget save settles, read `GET /api/artifacts/:id/versions`; offer one Undo to the baseline only when every intervening contiguous version had `origin: "agent"` and this session's `session_id`, the candidate is still head, and no later request is sending, queued or running. Hide Undo if the version check fails or the stream was incomplete. Use the existing restore with the conditional query parameter specified in package E. Confirm **Restore vN? This restores code and saved data and may discard data saved since that version.** The restore makes a new version and snapshots the displaced one. If the head changes before commit, show **Artifact changed elsewhere** and link to `/artifacts/:id/edit#versions-panel` (the existing Activity destination in `internal/api/activity.go`). After a restore, show the same Load update action. State-only edits lack a code version to restore and get no Undo. See `internal/api/versions.go:63–149` and `internal/store/versions.go` `RestoreVersion`.
 
+### Conversation files (Exh-b81t)
+
+Behind `MODIFY_ATTACHMENTS_ENABLED` (off by default), the composer and reply
+field accept picked, pasted or dropped static PNG/JPEG/WebP and UTF-8
+TXT/Markdown/CSV/JSON files, with previews, typed size/name chips and a notice
+that the agent can quote or incorporate references. Files stay local with their
+draft or queue slot until Send accepts the turn; a rejection or hold keeps them.
+Marks keep their existing transport and behavior, and mixed requests count mark
+images against the same image limits. The feature switch hides the picker when
+off while History still displays and removes saved files.
+
+The composer tracks the live active set and revision and shows the active set;
+a new selection replaces it and Clear sends an explicit empty selection that
+leaves History intact. Each History or live message row shows ordered
+previews/chips with lazy owner-only loading, unavailable markers after removal,
+and explicit **Use again** selection.
+Reading History calls no provider. Confirmed removal warns that it applies to
+all earlier uses in the conversation and releases availability while preserving
+unavailable rows; it is refused while a live turn or pending save uses the file.
+A resumed conversation or Restore and continue starts with no active files, and
+History offers reuse initially off; Restore changes only artifact state. Server
+projection, receipts, guard policy and storage details live in
+[agent.md](../agent.md#conversation-files-exh-b81t).
+
 ## 3. Marks and the sandbox boundary
 
 The picker already exists. `internal/render/snippet.go` injects `__exSnippet` activate/deactivate, hover/click selection, `descriptorFor`, and a best-effort SVG/canvas screenshot. `internal/render/render.go` `injectPreambleWithHostMode` puts it next to the shim on eligible host-present renders. Extend that picker for read-only point and region capture. Preserve the old picker and its screenshot behavior. A mark's raw strokes stay in the host. The iframe receives a point or rectangle and a correlation ID, plus an outline sampled from the ink for an enclosure. Borrow the demo's grouped strokes, arrow tip versus circle region, and visible target outlines (demo `queueStroke`, `classify`, `resolveGroup`, `paintMarks`). The pen recognizes loosely closed loops, including thin ovals and loops drawn through multiple turns in one stroke. A standalone loop gets its own mark even when drawn next to a multi-stroke mark. Arrows can have one or more head strokes. Arrow recognition uses the shaft's progress toward the tip and the head's reversal or the apex of a closed triangle at the shaft's end, drawn before or after the shaft. Never convert synthetic taps, wheel events or drag gestures into arbitrary artifact actions. Toggle the pen off to interact or scroll. A non-drag in pen mode captures a point, which also gives a simple touch alternative to drawing. A text-only request works by keyboard and assistive technology.
