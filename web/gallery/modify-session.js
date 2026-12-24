@@ -1230,6 +1230,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         registry: activePromptRequests,
         run,
         readErrorBody: true,
+        readSuccessBody: headers => isAttachmentRun(run) || submissionReplayed(headers),
         onResponse(headers) {
           if (!headers?.ok || disposed || leaving || sessionId !== run.sessionId || admitted !== run) return;
           const replayed = submissionReplayed(headers);
@@ -1763,8 +1764,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // one deadline. The returned promise settles on timeout or cancellation even
   // if the fetch implementation ignores the abort signal, so a stalled proof
   // or acknowledgement cannot keep a run or waiter pending past its deadline.
+  // Callers may settle a successful response on its headers with
+  // readSuccessBody; error bodies and acknowledgements still wait within it.
   function boundedJsonRequest(url, options, {
-    timeoutMs, registry, run = null, readErrorBody = false, onResponse = null
+    timeoutMs, registry, run = null, readErrorBody = false, readSuccessBody = true, onResponse = null
   }) {
     const controller = new AbortController();
     let settled = false;
@@ -1815,6 +1818,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       resolveHeadersOnce(response);
       if (onResponse) onResponse(response);
       if (!response.ok && !readErrorBody) {
+        settle({ response, data: null });
+        return;
+      }
+      const waitForBody = !response.ok
+        || (typeof readSuccessBody === 'function' ? readSuccessBody(response) : readSuccessBody);
+      if (!waitForBody) {
         settle({ response, data: null });
         return;
       }

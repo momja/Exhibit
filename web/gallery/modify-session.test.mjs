@@ -7452,3 +7452,220 @@ test("disposing with a pending attachment prompt clears its deadline without fin
   assert.equal(h.finished.length, finishedBefore, "teardown does not finish a run after disposal");
   assert.equal(h.ticks.pending(), 0, "teardown clears the pending prompt deadline");
 });
+
+// --- ordinary JSON prompt headers: no acknowledgement-body deadline --------
+
+for (const timing of ["before", "after"]) {
+  test(`a fresh ordinary JSON prompt completes on headers with a stalled body and settles ${timing} the deadline`, async () => {
+    const ack = deferred();
+    let bodyRead = false;
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, {
+          id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+          attachments: [], attachment_revision: 0
+        }),
+        prompt: () => {
+          prompts++;
+          const response = json(202, { accepted: true, turn_id: "turn-1" });
+          return { ...response, json: () => { bodyRead = true; return ack.promise; } };
+        }
+      }
+    });
+    await h.session.prepare();
+    let settled = null;
+    const sending = h.session.submit(draft("Ordinary fresh")).then(result => { settled = result; return result; });
+    await h.settle();
+    assert.equal(prompts, 1);
+    assert.ok(settled, "an ordinary successful JSON prompt completes on response headers");
+    assert.equal(settled.kind, "accepted");
+    assert.equal((await sending).kind, "accepted");
+    assert.equal(bodyRead, false, "the ordinary acknowledgement body is not read");
+    assert.equal(h.lastRun().phase, "working");
+    assert.equal(h.stopHidden(), false, "Stop is live while the accepted turn runs");
+    assert.equal(h.ticks.pending(), 0, "no acknowledgement deadline remains after headers");
+
+    if (timing === "before") {
+      await h.ticks.advance(30_000);
+      await h.settle();
+    } else {
+      await h.ticks.advance(60_000);
+      await h.settle();
+      assert.equal(h.lastRun().phase, "working", "the former deadline does not make the turn idle");
+      assert.equal(h.stopHidden(), false, "Stop stays available after the former deadline");
+      assert.equal(h.finished.length, 0);
+      assert.equal(settled.kind, "accepted");
+      assert.equal(h.ticks.pending(), 0);
+    }
+
+    h.echo("Ordinary fresh", 1, "turn-1");
+    h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+    await h.settle();
+    assert.equal(h.finished.length, 1);
+    assert.equal(h.finished[0].outcome, "done");
+    assert.equal(h.finished[0].complete, true);
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.stopHidden(), true);
+    assert.equal(h.ticks.pending(), 0);
+
+    if (timing === "before") {
+      await h.ticks.advance(60_000);
+      await h.settle();
+      assert.equal(h.finished.length, 1, "the cleared deadline cannot report the settled turn again");
+      assert.equal(h.finished[0].outcome, "done");
+      assert.equal(h.finished[0].complete, true);
+      assert.equal(h.lastRun().phase, "idle");
+    }
+    ack.resolve({ accepted: true, turn_id: "turn-1" });
+    await h.settle();
+    assert.equal(h.finished.length, 1, "a late acknowledgement body is ignored");
+    assert.equal(bodyRead, false);
+    h.dispose();
+  });
+
+  test(`a queued ordinary JSON prompt completes on headers with a stalled body and settles ${timing} the deadline`, async () => {
+    const ack = deferred();
+    let bodyRead = false;
+    let prompts = 0;
+    const promptCalls = [];
+    const h = await harness({
+      responses: {
+        create: () => json(201, {
+          id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+          attachments: [], attachment_revision: 0
+        }),
+        prompt: call => {
+          prompts++;
+          promptCalls.push(call);
+          if (prompts === 1) return json(202, { accepted: true, turn_id: "turn-a" });
+          const response = json(202, { accepted: true, turn_id: "turn-b" });
+          return { ...response, json: () => { bodyRead = true; return ack.promise; } };
+        }
+      }
+    });
+    await h.session.prepare();
+    assert.equal((await h.session.submit({ ...draft("First ordinary"), id: "draft-a" })).kind, "accepted");
+    assert.equal((await h.session.submit({ ...draft("Second ordinary"), id: "draft-b" })).kind, "queued");
+    assert.equal(h.queueRow.hidden(), false);
+    assert.equal(h.queueRow.prompt(), "Second ordinary");
+    assert.equal(h.queueRow.sendHidden(), true, "the queued change waits while the first turn runs");
+
+    h.echo("First ordinary", 1, "turn-a");
+    h.emit({ type: "agent_settled", turn_id: "turn-a", turn_outcome: "done" });
+    await h.settle();
+    await h.settle();
+    assert.equal(prompts, 2, "the queued change auto-sends after the first settles");
+    assert.equal(typeof promptCalls[1].body, "string", "the queued text-only send is ordinary JSON");
+    const secondBody = JSON.parse(promptCalls[1].body);
+    assert.equal(secondBody.message, "Second ordinary");
+    assert.equal("attachment_ids" in secondBody, false);
+    assert.equal("submission_id" in secondBody, false);
+    assert.equal(h.queueRow.hidden(), true, "response headers release the queue without waiting for the body");
+    assert.equal(bodyRead, false, "the queued ordinary acknowledgement body is not read");
+    assert.equal(h.lastRun().phase, "working");
+    assert.equal(h.stopHidden(), false);
+    assert.equal(h.ticks.pending(), 0, "no acknowledgement deadline remains for the queued send");
+    assert.equal(h.finished.length, 1);
+    assert.equal(h.finished[0].draftId, "draft-a");
+
+    if (timing === "before") {
+      await h.ticks.advance(30_000);
+      await h.settle();
+    } else {
+      await h.ticks.advance(60_000);
+      await h.settle();
+      assert.equal(h.lastRun().phase, "working", "the former deadline does not make the queued turn idle");
+      assert.equal(h.stopHidden(), false, "Stop stays available after the former deadline");
+      assert.equal(h.queueRow.hidden(), true, "the admitted queued change does not return to the queue");
+      assert.equal(h.queueRow.sendHidden(), true);
+      assert.equal(h.finished.length, 1);
+      assert.equal(h.ticks.pending(), 0);
+    }
+
+    h.echo("Second ordinary", 2, "turn-b");
+    h.emit({ type: "agent_settled", turn_id: "turn-b", turn_outcome: "done" });
+    await h.settle();
+    assert.equal(h.finished.length, 2);
+    assert.equal(h.finished[1].draftId, "draft-b");
+    assert.equal(h.finished[1].outcome, "done");
+    assert.equal(h.finished[1].complete, true);
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.stopHidden(), true);
+    assert.equal(h.api.prompts().length, 2, "no duplicate prompt is sent");
+
+    if (timing === "before") {
+      await h.ticks.advance(60_000);
+      await h.settle();
+      assert.equal(h.finished.length, 2, "the cleared deadline cannot return the settled queued change");
+      assert.equal(h.finished[1].outcome, "done");
+      assert.equal(h.finished[1].complete, true);
+      assert.equal(h.queueRow.hidden(), true);
+      assert.equal(h.lastRun().phase, "idle");
+    }
+    ack.resolve({ accepted: true, turn_id: "turn-b" });
+    await h.settle();
+    assert.equal(h.finished.length, 2, "a late queued acknowledgement body is ignored");
+    assert.equal(h.api.prompts().length, 2);
+    assert.equal(bodyRead, false);
+    h.dispose();
+  });
+}
+
+test("an inherited active-set follow-up keeps its bounded attachment acknowledgement", async () => {
+  const ack = deferred();
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 2
+      }),
+      prompt: call => {
+        prompts++;
+        const { request, files } = multipartBody(call);
+        requests.push(request);
+        assert.equal(files.length, 0);
+        if (prompts === 1) {
+          const response = json(202, { accepted: true, turn_id: "turn-1" });
+          return { ...response, json: () => ack.promise };
+        }
+        return json(202, { accepted: true, turn_id: "turn-1" });
+      }
+    }
+  });
+  await h.session.prepare();
+  let settled = null;
+  const sending = h.session.submit(draft("Inherit the screenshot")).then(result => { settled = result; return result; });
+  await h.settle();
+  assert.equal(settled, null, "an active-set inheritance send still waits for its acknowledgement body");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].attachment_revision, 2);
+  assert.equal("attachment_ids" in requests[0], false, "the follow-up inherits the active set");
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(h.stopHidden(), false);
+  assert.ok(h.ticks.pending() > 0, "the acknowledgement deadline still bounds the inherited send");
+
+  await h.ticks.advance(60_000);
+  await h.settle();
+  await h.settle();
+  const result = await sending;
+  assert.equal(result.kind, "held");
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.stopHidden(), true);
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.equal(h.ticks.pending(), 0);
+
+  const retried = await h.session.submit(draft("Inherit the screenshot"));
+  await h.settle();
+  assert.equal(retried.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id,
+    "the timed-out inherited send keeps its frozen identity");
+  assert.equal(requests[1].attachment_revision, 2);
+  assert.equal("attachment_ids" in requests[1], false, "the retry still inherits the active set");
+  h.dispose();
+});
