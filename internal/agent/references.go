@@ -675,12 +675,16 @@ func (s *Session) markReferencesPersisted(ids []string) {
 }
 
 // MarkAttachmentsUnavailable replaces removed active summaries with their
-// unavailable marker and advances the revision only if the set changed.
+// unavailable marker and advances the revision only if the set changed. Every
+// removed ID also tombstones retained echoes and publishes a live removal
+// signal, even when that ID is no longer in the active selection.
 func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	wanted := make(map[string]bool, len(ids))
+	ordered := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if id != "" {
+		if id != "" && !wanted[id] {
 			wanted[id] = true
+			ordered = append(ordered, id)
 		}
 	}
 	s.attachmentMu.Lock()
@@ -697,6 +701,10 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	revision := s.attachmentRevision
 	summaries := cloneAttachmentSummaries(s.activeReferences)
 	s.attachmentMu.Unlock()
+	if len(ordered) == 0 {
+		return revision
+	}
+	s.tombstoneRetainedReferences(wanted)
 	if changed {
 		ev, _ := json.Marshal(map[string]any{
 			"type":                "exhibit_attachments",
@@ -705,7 +713,72 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 		})
 		s.broadcast(ev)
 	}
+	for _, id := range ordered {
+		ev, _ := json.Marshal(map[string]any{
+			"type":          "exhibit_attachment_removed",
+			"attachment_id": id,
+		})
+		s.broadcast(ev)
+	}
 	return revision
+}
+
+// tombstoneRetainedReferences replaces affected retained replay records with
+// fresh immutable bytes, preserving each record's sequence. Unaffected records
+// keep their original bytes, and subscribers already holding an old echo still
+// receive the live removal signal that follows.
+func (s *Session) tombstoneRetainedReferences(wanted map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.backlog {
+		replaced, changed := markRetainedReferenceRecord(s.backlog[i].Data, wanted)
+		if !changed {
+			continue
+		}
+		s.backlogBytes += len(replaced) - len(s.backlog[i].Data)
+		s.backlog[i].Data = replaced
+	}
+}
+
+func markRetainedReferenceRecord(line []byte, wanted map[string]bool) ([]byte, bool) {
+	var record map[string]json.RawMessage
+	if json.Unmarshal(line, &record) != nil || record == nil {
+		return line, false
+	}
+	raw, ok := record["attachments"]
+	if !ok {
+		return line, false
+	}
+	var summaries []map[string]json.RawMessage
+	if json.Unmarshal(raw, &summaries) != nil || len(summaries) == 0 {
+		return line, false
+	}
+	changed := false
+	for _, summary := range summaries {
+		var id string
+		if summary == nil || json.Unmarshal(summary["id"], &id) != nil || !wanted[id] {
+			continue
+		}
+		var unavailable bool
+		if json.Unmarshal(summary["unavailable"], &unavailable) == nil && unavailable {
+			continue
+		}
+		summary["unavailable"] = json.RawMessage("true")
+		changed = true
+	}
+	if !changed {
+		return line, false
+	}
+	encodedSummaries, err := json.Marshal(summaries)
+	if err != nil {
+		return line, false
+	}
+	record["attachments"] = encodedSummaries
+	replaced, err := json.Marshal(record)
+	if err != nil {
+		return line, false
+	}
+	return replaced, true
 }
 
 // AttachmentInUse reports whether the live session still needs attachmentID:

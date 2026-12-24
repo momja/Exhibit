@@ -369,7 +369,11 @@ func (ro *Router) streamResponseWithSubmission(ctx context.Context, s *agent.Ses
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
-		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", snapshot.Messages)
+		rows, err := ro.overlayTranscriptAttachments(ctx, s.OwnerID, s.ArtifactID(), s.ID, snapshot.Messages)
+		if err != nil {
+			return nil, err
+		}
+		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", rows)
 		if err != nil {
 			return nil, err
 		}
@@ -889,7 +893,12 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// the replay, and resume after the settlement rather than the ticket.
 	var attachment []byte
 	if prefix.Since != 0 {
-		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", prefix.Messages)
+		messagesForPrefix, err := ro.overlayTranscriptAttachments(r.Context(), s.OwnerID, s.ArtifactID(), s.ID, prefix.Messages)
+		if err != nil {
+			serverError(w, r, "overlay agent attachment history", err)
+			return
+		}
+		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", messagesForPrefix)
 		if err != nil {
 			serverError(w, r, "render agent attachment", err)
 			return
