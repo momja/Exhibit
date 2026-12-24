@@ -77,6 +77,7 @@ func TestGalleryPhoneChromeBrowser(t *testing.T) {
 
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/shared"), chromedp.WaitVisible(chromedp.CSS(`.gallery-more button`))))
 	poll(shown, "both bars start on screen")
+	poll(`getComputedStyle(document.querySelector('[data-app-header]')).boxShadow !== 'none'`, "the header casts a shadow over the cards")
 
 	// Keep a real touch down across several frames. A timed transition
 	// would run ahead of the cards during the pause or lag on reversal.

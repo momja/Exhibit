@@ -49,7 +49,8 @@ func TestGalleryRedesignBrowser(t *testing.T) {
 			_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: int64(width), Height: 844, DeviceScaleFactor: 1, Mobile: width < 768})
 			require.NoError(t, err)
 			require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/search?q=Owned"), chromedp.WaitVisible(chromedp.CSS(`#search-gallery`))))
-			poll(`document.querySelector('[data-href="/artifacts/owned-tool"] [data-action-menu-target="trigger"]') && window.clerkCalls?.mount===1`)
+			// The action must be visible before any pointer or keyboard interaction.
+			poll(`document.querySelector('[data-href="/artifacts/owned-tool"] [data-action-menu-target="trigger"]')?.checkVisibility({opacityProperty: true, visibilityProperty: true}) && window.clerkCalls?.mount===1`)
 			run(`window.originalHeader=document.querySelector('header');window.originalDocument=document;document.querySelector('[data-href="/artifacts/owned-tool"] .card-actions-trigger').click()`)
 			poll(`document.querySelector('.card-actions-menu:not([hidden])')`)
 			run(`document.querySelector('.card-actions-menu:not([hidden]) [data-action-menu-event-param="exhibit:star"]').click()`)

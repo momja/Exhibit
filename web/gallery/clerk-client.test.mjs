@@ -145,6 +145,7 @@ for (const [name, comeBack] of [
 }
 
 test('an already loaded page starts Clerk at the next idle period', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const page = fakePage(t, 'complete');
   const { clerkClientAfterLoad } = await import(`data:text/javascript,${encodeURIComponent(source)}#complete`);
   clerkClientAfterLoad().catch(() => {});

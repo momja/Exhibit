@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,16 +19,14 @@ import (
 	"github.com/momja/Exhibit/internal/egress"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func testService(t *testing.T) (*Service, string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "app.db")
-	db, err := store.OpenSQLite(path)
-	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	db, path := storetest.Open(t)
 	box, err := secrets.Load("connection-test-key", "")
 	require.NoError(t, err)
 	s := New(Config{CustomEnabled: true, Store: db, Box: box, StandinsEnabled: true, GateFactory: func(origins []string) (*egress.Gate, error) { return egress.NewForTests(origins, egress.Limits{}) }})

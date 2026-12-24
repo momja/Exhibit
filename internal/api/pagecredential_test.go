@@ -17,7 +17,7 @@ import (
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/messages"
 	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -222,14 +222,7 @@ const pageCredentialToken = "operator-service-token-9f3c1a"
 func newPageCredentialRouter(t *testing.T, idp auth.IdentityProvider, opts ...func(*Config)) (*Router, string) {
 	t.Helper()
 
-	f, err := os.CreateTemp("", "test-pagecred-*.db")
-	require.NoError(t, err)
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-
-	st, err := store.OpenSQLite(f.Name())
-	require.NoError(t, err)
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	blobDir, err := os.MkdirTemp("", "test-pagecred-blobs-*")
 	require.NoError(t, err)

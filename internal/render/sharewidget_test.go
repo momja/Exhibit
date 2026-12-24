@@ -3,13 +3,13 @@ package render
 import (
 	"context"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 )
 
 // newShareWidgetFixture builds a Renderer holding one artifact that has a body,
@@ -20,16 +20,7 @@ import (
 func newShareWidgetFixture(t *testing.T) (*Renderer, *store.SQLiteStore, string, string) {
 	t.Helper()
 
-	dbf, err := os.CreateTemp(t.TempDir(), "sharewidget-*.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dbf.Close()
-	st, err := store.OpenSQLite(dbf.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	bl, err := blob.NewFSStore(t.TempDir())
 	if err != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/momja/Exhibit/internal/mcpserver"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -39,9 +40,7 @@ type remoteFixture struct {
 func newRemoteFixture(t *testing.T) *remoteFixture {
 	t.Helper()
 	dir := t.TempDir()
-	database, err := store.OpenSQLite(filepath.Join(dir, "exhibit.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, database.Close()) })
+	database, _ := storetest.Open(t)
 	blobs, err := blob.NewFSStore(filepath.Join(dir, "blobs"))
 	require.NoError(t, err)
 	box, err := secrets.Load("remote-test-secret", "")

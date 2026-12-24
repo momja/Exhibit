@@ -15,6 +15,7 @@ import (
 	"github.com/momja/Exhibit/internal/blob"
 	"github.com/momja/Exhibit/internal/secrets"
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -69,14 +70,7 @@ func newIdentityTestRouter(t *testing.T, idp auth.IdentityProvider) (*Router, st
 func newLoginTestRouter(t *testing.T, idp auth.IdentityProvider, cred *auth.Credential, opts ...func(*Config)) (*Router, store.Store) {
 	t.Helper()
 
-	f, err := os.CreateTemp("", "test-auth-*.db")
-	require.NoError(t, err)
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-
-	st, err := store.OpenSQLite(f.Name())
-	require.NoError(t, err)
-	t.Cleanup(func() { st.Close() })
+	st, _ := storetest.Open(t)
 
 	blobDir, err := os.MkdirTemp("", "test-auth-blobs-*")
 	require.NoError(t, err)

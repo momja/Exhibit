@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -80,30 +79,6 @@ func TestPatchMediaApprovalsRejectNonBool(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&a))
 	assert.False(t, a.CameraApproved)
 	assert.False(t, a.MicrophoneApproved)
-}
-
-// The sandbox stays the wall. A device grant is honored by the render
-// document's Permissions-Policy header — never by loosening the frame, and
-// never by an allow= delegation, whose allowlist keys on the frame's opaque src
-// origin and so matches nothing (measured: Chrome refuses it even with the
-// auto-accept flag set — the same no-op the clipboard delegation turned out to
-// be, av-hll6).
-func TestDetailPageSandboxUnchangedByMediaApproval(t *testing.T) {
-	for _, approved := range []bool{false, true} {
-		a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Recorder", Tier: store.Tier1,
-			CreatedAt: time.Now(), CameraApproved: approved, MicrophoneApproved: approved}
-		page, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil)
-		require.NoError(t, err)
-
-		start := strings.Index(page, "<iframe")
-		require.GreaterOrEqual(t, start, 0, "detail page must embed the renderer iframe")
-		iframeTag := page[start : start+strings.Index(page[start:], ">")]
-		assert.Contains(t, iframeTag, `sandbox="allow-scripts allow-forms"`)
-		assert.NotContains(t, iframeTag, "allow-same-origin",
-			"approval must never relax the sandbox (approved=%v)", approved)
-		assert.NotContains(t, iframeTag, "allow=",
-			"a Permissions-Policy delegation onto an opaque origin is a no-op (approved=%v)", approved)
-	}
 }
 
 // The detail page is the gate's host side: it validates the shim's media

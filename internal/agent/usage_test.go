@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Exhibit/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,9 +19,7 @@ import (
 // lines the read loop would.
 func newMeteringSession(t *testing.T, platformPaid bool) (*Session, *store.SQLiteStore) {
 	t.Helper()
-	db, err := store.OpenSQLite(filepath.Join(t.TempDir(), "test.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
+	db, _ := storetest.Open(t)
 	s := newDetachedSession(t, "")
 	s.OwnerID = 7
 	s.provider = "anthropic"
