@@ -147,7 +147,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 	assert.Equal(t, 2, firstReads, "stale warm snapshot is refreshed")
 	file, err := os.ReadFile(s.sessionFile)
 	require.NoError(t, err)
-	assert.Contains(t, string(file), `"customType":"jigsmith_source_read"`)
+	assert.Contains(t, string(file), `"customType":"exhibit_source_read"`)
 	assert.NotContains(t, string(file), `"role":"custom"`, "raw data is never a customMessage that becomes a user message")
 	// Give Pi enough user-authored history to exceed its default retained
 	// tail. No source is put in that history to manufacture compaction.
@@ -190,7 +190,7 @@ func TestRealPiPreparedSourceLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	// This is inactive stored data, never an edit to a live Pi JSONL. Keeping
 	// entry ids/parents while ignoring custom data models a pre-feature resume.
-	kept.SessionFile = strings.ReplaceAll(kept.SessionFile, `"customType":"jigsmith_source_read"`, `"customType":"legacy_data"`)
+	kept.SessionFile = strings.ReplaceAll(kept.SessionFile, `"customType":"exhibit_source_read"`, `"customType":"legacy_data"`)
 	require.NoError(t, m.st.SaveTranscript(context.Background(), 7, *kept))
 	legacy := create(id)
 	mu.Lock()

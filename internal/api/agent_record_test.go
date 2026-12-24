@@ -96,7 +96,7 @@ func TestAConversationIsKeptWithTheVersionItLeftBehind(t *testing.T) {
 	header := strings.SplitN(kept.SessionFile, "\n", 2)[0]
 	assert.Contains(t, header, `"cwd":"/"`)
 	assert.Contains(t, kept.SessionFile, `"role":"user"`)
-	assert.Contains(t, kept.SessionFile, `"customType":"jigsmith_source_read"`)
+	assert.Contains(t, kept.SessionFile, `"customType":"exhibit_source_read"`)
 
 	// And what a person sees of it is what they saw live.
 	msgs := agent.Messages(kept)

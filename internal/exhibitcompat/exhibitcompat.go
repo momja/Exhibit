@@ -17,18 +17,21 @@ import (
 // Names in artifact source. An artifact keeps working unedited, so these have
 // no planned end.
 const (
-	UIClass         = "exhibit-ui-v1"
-	UIStyleAttr     = "data-exhibit-ui"
-	ActionsID       = "exhibit-actions"
-	HandlersID      = "exhibit-handlers"
-	BundleManifest  = "exhibit.json"
-	BundleFormat    = "exhibit-relay"
-	SourceReadEntry = "exhibit_source_read"
+	UIClass        = "exhibit-ui-v1"
+	UIStyleAttr    = "data-exhibit-ui"
+	ActionsID      = "exhibit-actions"
+	HandlersID     = "exhibit-handlers"
+	BundleManifest = "exhibit.json"
+	BundleFormat   = "exhibit-relay"
 )
 
-// ThemeRequestEntry is how a stored conversation marks that a theme card was
-// opened. History is read from those bytes, so it has no planned end.
-const ThemeRequestEntry = "exhibit_theme_request"
+// How a stored conversation marks that the source was read, or a theme card
+// opened. Jigsmith still writes these, so that a server rolled back to before
+// the rename shows the history. They have no planned end.
+const (
+	SourceReadEntry   = "exhibit_source_read"
+	ThemeRequestEntry = "exhibit_theme_request"
+)
 
 // The iOS app from before the rename identifies itself with this pair. It has no
 // planned end either: nothing updates an app that is already installed.

@@ -102,12 +102,16 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 		if json.Unmarshal(line, &entry) != nil {
 			continue
 		}
+		// Custom entries are written under their exhibitcompat names. The
+		// jigsmith_ forms are in conversations recorded before that was so.
 		switch {
-		case entry.Type == "custom" && (entry.CustomType == "jigsmith_source_read" || entry.CustomType == exhibitcompat.SourceReadEntry):
+		case entry.Type == "custom" && (entry.CustomType == exhibitcompat.SourceReadEntry || entry.CustomType == "jigsmith_source_read"):
 			// A host-prepared read is recorded explicitly, never attributed to
 			// the model as a tool it chose to call. Snapshot bytes stay private.
 			msgs = append(msgs, piMessage{Role: "prepared_source"})
-		case entry.Type == "custom" && (entry.CustomType == themeRequestEntry || entry.CustomType == exhibitcompat.ThemeRequestEntry):
+		case entry.Type == "custom" && (entry.CustomType == exhibitcompat.ThemeRequestEntry || entry.CustomType == "jigsmith_theme_request"):
+			// Recorded beside the tool call when its dialog opens, binding a
+			// unique token to that specific call occurrence.
 			var data struct {
 				ToolCallID string `json:"toolCallId"`
 				Token      string `json:"token"`

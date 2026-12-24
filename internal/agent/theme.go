@@ -13,10 +13,6 @@ import (
 // settings themes, so the agent cannot offer invented options or pre-select one.
 const themeDialogTitle = "jigsmith:theme:v1"
 
-// The extension records this custom entry beside the tool call when its dialog
-// opens, binding a unique token to that specific call occurrence.
-const themeRequestEntry = "jigsmith_theme_request"
-
 // A committed outcome is keyed by the dialog's unique token, not a provider
 // tool-call id that can be reused across calls.
 type committedTheme struct {

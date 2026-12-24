@@ -18,7 +18,9 @@ export function registerTheme(pi: ExtensionAPI) {
 			// Bind this dialog to the exact tool-call occurrence in Pi's session
 			// file, even when a provider reuses tool-call ids across turns.
 			const token = randomUUID();
-			pi.appendEntry("jigsmith_theme_request", { toolCallId, token });
+			// Stored under the name from before the rename, so that a server
+			// rolled back to then reads the conversation.
+			pi.appendEntry("exhibit_theme_request", { toolCallId, token });
 			// input() supports AbortSignal in RPC mode; Jigsmith recognizes this
 			// private title and renders the settings swatches in chat.
 			const reply = await ctx.ui.input("jigsmith:theme:v1", JSON.stringify({ toolCallId, token }), { signal });
@@ -47,6 +49,7 @@ export function registerTheme(pi: ExtensionAPI) {
 				content: [{ type: "text", text }],
 				details: {
 					jigsmith: "theme_chosen",
+					exhibit: "theme_chosen", // read by a server rolled back to before the rename
 					status,
 					theme: look,
 					cancelled: status !== "selected",
