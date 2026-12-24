@@ -730,48 +730,46 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
 });
 
 // Approves the ticked sites for the source revision on screen at the press.
-// Save stays locked throughout, so no newer source or review can appear
-// under the decision being sent.
+// The page is frozen until the answer, so no newer source, review or
+// Permissions edit can appear under the decision being sent.
 async function approveOrigins(event) {
   if (editorSaveStatus().saving) return;
   const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
-  const reviewedRevision = document.getElementById('body').dataset.revision;
-  // Both decision buttons hold while the approval is in flight: a
-  // delayed answer must never race a Continue that reports Saved.
-  const buttons = [...document.querySelectorAll('#scan-result .scan-actions button')];
-  buttons.forEach(button => { button.disabled = true; });
-  const releaseSave = lockEditorSave();
   const status = document.getElementById('network-approval-status');
-  const say = text => { if (status) status.textContent = text; };
+  if (status) status.textContent = '';
+  const unfreeze = lockEditorSave({ freeze: msg('edit.applying') });
+  let problem;
   try {
-    say(msg("edit.applying"));
-    const current = await readAllowlist();
-    if (!current) {
-      say(msg('edit.networkApprovalUnconfirmed'));
-      return;
-    }
-    const withdrawn = rebaseOnServerAllowlist(current);
-    const merged = [...new Set([...current.filter(origin => !withdrawn.includes(origin)), ...selected])];
-    const result = await patchAllowlist(merged, reviewedRevision);
-    if (result.kind === 'unconfirmed') {
-      // An unanswered approval is an unsettled allowlist write like any
-      // other: the next Save reads first, then sends the draft —
-      // removing a landed site again, granting nothing if it never came.
-      artifactWrites.record('allowlist', current, merged);
-    }
-    if (result.kind !== 'ok') {
-      say(result.message);
-      return;
-    }
-    // The approval is the latest decision on these sites.
-    allowlist = [...new Set([...allowlist, ...selected])];
-    adoptServerAllowlist(result.allowlist);
-    finishEdit(true, starter);
+    problem = await sendApproval(selected, document.getElementById('body').dataset.revision);
   } finally {
-    releaseSave();
-    buttons.forEach(button => { button.disabled = false; });
+    unfreeze();
   }
+  if (!problem) {
+    finishEdit(true, starter);
+    return;
+  }
+  if (status) status.textContent = problem;
+  recoverFocus(starter, null, starter, status);
+}
+
+// Returns what went wrong, or null once the server confirmed the sites.
+async function sendApproval(selected, reviewedRevision) {
+  const current = await readAllowlist();
+  if (!current) return msg('edit.networkApprovalUnconfirmed');
+  rebaseOnServerAllowlist(current);
+  const merged = [...new Set([...current.filter(origin => !withdrawnOrigins.has(origin)), ...selected])];
+  const result = await patchAllowlist(merged, reviewedRevision);
+  if (result.kind === 'unconfirmed') {
+    // An unanswered approval is an unsettled allowlist write like any
+    // other: the next Save reads first, then sends the draft —
+    // removing a landed site again, granting nothing if it never came.
+    artifactWrites.record('allowlist', current, merged);
+  }
+  if (result.kind !== 'ok') return result.message;
+  allowlist = [...new Set([...allowlist, ...selected])];
+  adoptServerAllowlist(result.allowlist);
+  return null;
 }
 
 // The server's allowlist now, or null when it cannot be read.
@@ -818,16 +816,18 @@ function confirmAllowlist(confirmed) {
   Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
 }
 
-// Adopts a fresh read and returns the sites an earlier unconfirmed write
-// may have added that are not in the draft: nobody has decided to keep them.
+// Sites an unconfirmed write may have allowed that the draft does not
+// hold: nobody has decided to keep them, however many attempts it takes.
+let withdrawnOrigins = new Set();
+
 function rebaseOnServerAllowlist(current) {
   const earlier = artifactWrites.take('allowlist');
-  const withdrawn = (earlier?.submitted ?? [])
-    .filter(origin => !earlier.base.includes(origin) && !allowlist.includes(origin));
+  const submitted = (earlier?.submitted ?? []).filter(origin => !earlier.base.includes(origin));
+  const stillAllowed = [...withdrawnOrigins].filter(origin => savedArtifact.allowlist.includes(origin));
+  withdrawnOrigins = new Set([...submitted, ...stillAllowed].filter(origin => !allowlist.includes(origin)));
   adoptServerAllowlist(current);
-  allowlist = allowlist.filter(origin => !withdrawn.includes(origin));
+  allowlist = allowlist.filter(origin => !withdrawnOrigins.has(origin));
   renderSecurityPanel();
-  return withdrawn;
 }
 
 function finishEdit(returnFocus = false, starter) {

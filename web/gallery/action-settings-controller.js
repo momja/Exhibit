@@ -19,9 +19,11 @@ export default class extends Controller {
       const id = event.detail?.id || null;
       // A drop announced while this section was hidden is kept until
       // the section opens, then moves beside the heading; leaving for
-      // a genuinely different section spends it.
+      // a genuinely different section spends it, unless a running Save
+      // did the leaving: then it is there again on return.
       if (event.detail?.changed !== false) {
-        if (this.droppedBeside) this.clearDroppedNotice();
+        if (this.droppedBeside && editorSaveStatus().saving) this.droppedBeside = false;
+        else if (this.droppedBeside) this.clearDroppedNotice();
         else if (id === 'actions-panel' && this.droppedMessage) this.showDroppedBeside();
       }
       this.clearUnsavedEditsNotice();
@@ -405,7 +407,7 @@ export default class extends Controller {
         summary.dataset.actionStatus !== confirmationStatus) confirmation = null;
     this.refreshConfirmation = null;
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
-    if (this.droppedBeside) this.clearDroppedNotice();
+    if (this.droppedBeside && !editorSaveStatus().saving) this.clearDroppedNotice();
     this.pendingMap();
     // The rendered controls are the base; each pending entry is
     // reapplied to its own control, settled or dropped with notice.

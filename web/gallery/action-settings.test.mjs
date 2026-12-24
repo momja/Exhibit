@@ -459,11 +459,12 @@ for (const [changed, value] of [['source', 'rev2'], ['approval', 'gen2']]) {
   });
 }
 
-test('a drop during a Save that opens the network review is still explained afterwards', async () => {
+for (const startedIn of ['', 'actions-panel']) {
+test(`a drop during a Save from ${startedIn || 'the index'} that opens the network review is still explained afterwards`, async () => {
   const { controller, modify, dropped, summary, session, page } = await setup();
   const body = page.document.body;
   const release = session.bindNoticeWithdrawal();
-  body.dataset.currentSettingsSection = '';
+  body.dataset.currentSettingsSection = startedIn;
   modify.checked = true;
   controller.syncPending();
   const show = id => {
@@ -486,15 +487,15 @@ test('a drop during a Save that opens the network review is still explained afte
   });
   await session.saveEditorChanges();
   assert.match(session.editorSaveStatus().shown, /Review network access/, 'the review leads');
-  assert.match(session.editorSaveStatus().notice, /code changed/, 'the explanation waits behind it');
   reviewing = false;
   session.clearSaveIssue();
-  assert.match(session.editorSaveStatus().shown, /code changed/, 'and shows once the review is decided');
+  if (!startedIn) assert.match(session.editorSaveStatus().shown, /code changed/, 'it shows once the review is decided');
   show('actions-panel');
   assert.equal(dropped.hidden, false);
   assert.match(dropped.textContent, /code changed/);
   release();
 });
+}
 
 test('an unrelated failed refresh does not bring back an old confirmation', async () => {
   const { controller, modify, summary, status } = await setup(async () => ({ ok: true, json: async () => ({}) }));

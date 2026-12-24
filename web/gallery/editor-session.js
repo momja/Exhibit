@@ -10,7 +10,6 @@ let reports = []; // { kind: 'issue' | 'notice', message, ... }, oldest first
 let saveLocks = 0;
 let freezeLocks = 0;
 let freezeMessage = null;
-let freezeDismiss = null;
 
 const issueReport = () => reports.find(report => report.kind === 'issue');
 const noticeReport = () => reports.find(report => report.kind === 'notice');
@@ -92,8 +91,8 @@ export function announceEditorNotice(message, focusTarget, starter) {
 }
 
 // The one operation lock, in two strengths: a plain lock holds
-// only Save; a freeze also inerts <main> (its message rides the
-// header notice, since inert silences <main>'s live regions).
+// only Save; a freeze also inerts <main> (its message leads the
+// header meanwhile, since inert silences <main>'s live regions).
 export function lockEditorSave(options) {
   const freeze = typeof options?.freeze === 'string' && options.freeze ? options.freeze : null;
   saveLocks++;
@@ -102,7 +101,6 @@ export function lockEditorSave(options) {
       freezeMessage = freeze;
       const main = document.querySelector?.('main');
       if (main) main.inert = true;
-      freezeDismiss = announceEditorNotice(freeze);
     }
     freezeLocks++;
   }
@@ -117,7 +115,6 @@ export function lockEditorSave(options) {
       if (freezeLocks === 0) {
         const main = document.querySelector?.('main');
         if (main) main.inert = false;
-        freezeDismiss?.();
         freezeMessage = null;
       }
     }

@@ -563,27 +563,6 @@ test('a stale-source approval keeps the review and grants nothing', async () => 
   assert.equal(page.context.artifactDirty(), true, 'the pending review itself is still unsaved work');
 });
 
-test('both decision buttons are disabled while an approval is in flight', async () => {
-  let finishPatch;
-  const patchAnswer = new Promise(resolve => { finishPatch = resolve; });
-  const page = await loadReview([
-    { ok: true, json: async () => ({ network_allowlist: [SITE_A] }) },
-    patchAnswer,
-  ]);
-  const allow = { disabled: false }, cont = { disabled: false };
-  page.document.querySelectorAll = selector => selector === '.al-origin:checked' ? [{ value: SITE_B }]
-    : selector.includes('scan-actions') ? [allow, cont] : [];
-  const approving = page.context.approveOrigins();
-  while (page.api.calls.filter(c => c.method === 'PATCH').length < 2)
-    await new Promise(resolve => setImmediate(resolve));
-  assert.equal(allow.disabled, true, 'Allow selected sites holds while the approval is away');
-  assert.equal(cont.disabled, true, 'Continue without allowing holds too');
-  finishPatch({ ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A, SITE_B] } }) });
-  await approving;
-  assert.equal(allow.disabled, false);
-  assert.equal(cont.disabled, false);
-});
-
 test('header Save waits out an approval, which stays bound to the source it reviewed', async () => {
   let finishRead;
   const page = await loadReview([
@@ -687,4 +666,43 @@ test('an unconfirmed approval never restores a site revoked in another tab', asy
   page.context.finishEdit();
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.deepEqual(JSON.parse(page.api.calls.filter(c => c.method === 'PATCH')[2].body).network_allowlist, []);
+});
+
+for (const second of [503, 401]) {
+  test(`a site unticked after two unconfirmed approvals is withdrawn by the third (second answer ${second})`, async () => {
+    const lost = { ok: false, status: 503, json: async () => ({}) };
+    const holds = (...sites) => ({ ok: true, json: async () => ({ network_allowlist: sites }) });
+    const page = await loadReview([
+      holds(SITE_A), lost,
+      holds(SITE_A, SITE_B), { ...lost, status: second },
+      holds(SITE_A, SITE_B), { ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A] } }) },
+    ]);
+    await page.context.approveOrigins();
+    await page.context.approveOrigins();
+    page.document.querySelectorAll = () => [];
+    await page.context.approveOrigins();
+    assert.deepEqual(JSON.parse(page.api.calls.filter(c => c.method === 'PATCH')[3].body).network_allowlist, [SITE_A]);
+    assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [SITE_A]);
+    assert.equal(page.context.artifactDirty(), false);
+  });
+}
+
+test('the page is frozen while an approval is away, so no newer decision can be overwritten', async () => {
+  let finishPatch;
+  const page = await loadReview([
+    { ok: true, json: async () => ({ network_allowlist: [SITE_A, SITE_B] }) },
+    new Promise(resolve => { finishPatch = resolve; }),
+  ]);
+  const main = { inert: false };
+  page.document.querySelector = selector => selector === 'main' ? main : null;
+  const approving = page.context.approveOrigins();
+  while (page.api.calls.filter(c => c.method === 'PATCH').length < 2)
+    await new Promise(resolve => setImmediate(resolve));
+  assert.equal(main.inert, true, 'neither decision button nor Permissions can be used');
+  assert.equal(page.session.editorSaveStatus().frozen, true);
+  assert.equal(page.session.editorSaveStatus().shown, 'Applying…');
+  finishPatch({ ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A, SITE_B] } }) });
+  await approving;
+  assert.equal(page.session.editorSaveStatus().frozen, false);
+  assert.equal(main.inert, false);
 });

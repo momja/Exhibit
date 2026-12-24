@@ -404,8 +404,12 @@ export default class extends Controller {
     }
     if (error.status === 400 || error.status === 422) {
       this.failedValidationBody = submittedBody;
-      // The parser's detail describes the submitted text only.
-      if (this.hasDefinitionIssueTarget && this.sourceTarget.value === submittedBody) {
+      // The refusal describes the submitted text, not one typed since.
+      if (this.sourceTarget.value !== submittedBody) {
+        const message = msg('home.editor.draftChanged');
+        return { message, local: message, standalone: true, focus: saveFocus };
+      }
+      if (this.hasDefinitionIssueTarget) {
         this.definitionIssueTarget.textContent = error.message;
         this.definitionIssueTarget.hidden = false;
       }

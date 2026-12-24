@@ -135,7 +135,8 @@ test('a validation refusal of text already corrected shows no parser detail agai
     throw Object.assign(new Error('bad json'), { status: 422 });
   };
   targets.definitionIssueTarget.hidden = true;
-  await controller.save({ shared: true });
+  const outcome = await controller.save({ shared: true });
+  assert.equal(outcome.message, 'Draft changed. Check the preview before saving.');
   assert.equal(targets.definitionIssueTarget.hidden, true);
   assert.equal(controller.failedValidationBody, '{"title":');
 });
