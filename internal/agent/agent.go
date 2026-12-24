@@ -2089,7 +2089,10 @@ func (s *Session) handleLine(line []byte) {
 				s.noteWidgetSaved(res.Details)
 			case "home_widget_saved":
 				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
-					fields := map[string]any{"type": "exhibit_home_widget_saved", "artifactId": id}
+					fields := map[string]any{
+						"type": "exhibit_home_widget_saved", "artifactId": id,
+						"versionCreated": detailsVersionCreated(res.Details),
+					}
 					s.addAttachmentEffectTurnID(fields)
 					event, _ := json.Marshal(fields)
 					s.broadcast(event)
@@ -2129,6 +2132,14 @@ func (s *Session) redact(doc []byte) []byte {
 	return redactModelIdentity(doc)
 }
 
+// detailsVersionCreated reports whether a successful save tool recorded an
+// artifact version. Older tool results omit the flag; their saves keep the
+// previous meaning and count as version-creating.
+func detailsVersionCreated(details map[string]any) bool {
+	created, ok := details["versionCreated"].(bool)
+	return !ok || created
+}
+
 // noteArtifactSaved emits the synthetic event the chat UI uses to re-render
 // the live preview, after a create/update tool call lands.
 //
@@ -2147,13 +2158,14 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 		return
 	}
 	fields := map[string]any{
-		"type":       "exhibit_artifact_saved",
-		"artifactId": artifactID,
-		"action":     details["action"],
-		"title":      details["title"],
-		"renderUrl":  details["renderUrl"],
-		"footprint":  details["footprint"],
-		"warnings":   details["warnings"],
+		"type":           "exhibit_artifact_saved",
+		"artifactId":     artifactID,
+		"action":         details["action"],
+		"title":          details["title"],
+		"renderUrl":      details["renderUrl"],
+		"footprint":      details["footprint"],
+		"warnings":       details["warnings"],
+		"versionCreated": detailsVersionCreated(details),
 	}
 	s.addAttachmentEffectTurnID(fields)
 	ev, _ := json.Marshal(fields)
@@ -2189,10 +2201,11 @@ func (s *Session) noteWidgetSaved(details map[string]any) {
 		return
 	}
 	fields := map[string]any{
-		"type":       "exhibit_widget_saved",
-		"artifactId": artifactID,
-		"widgetUrl":  details["widgetUrl"],
-		"unapproved": details["unapproved"],
+		"type":           "exhibit_widget_saved",
+		"artifactId":     artifactID,
+		"widgetUrl":      details["widgetUrl"],
+		"unapproved":     details["unapproved"],
+		"versionCreated": detailsVersionCreated(details),
 	}
 	s.addAttachmentEffectTurnID(fields)
 	ev, _ := json.Marshal(fields)

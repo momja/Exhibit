@@ -243,6 +243,7 @@ describe("network warnings and native connection tools", () => {
 				return pi.tools.get(name).execute("save", params);
 			});
 			assert.deepEqual(result.details.warnings, warnings, name);
+			assert.equal(result.details.versionCreated, true, name);
 			assert.match(result.content[0].text, /third party/);
 			assert.match(result.content[0].text, /opaque, unreadable/);
 		}
@@ -980,6 +981,67 @@ for (const resource of ['artifact', 'widget']) {
   });
 }
 
+describe("versionCreated save details", () => {
+	it("reports changed and unchanged body saves", async (t) => {
+		needExhibit(t);
+		for (const [body, returnedRevision, expected] of [
+			["<p>new</p>", "source-2", true],
+			["<p>old</p>", "source-1", false],
+		]) {
+			const pi = makePi();
+			await exhibitMod.default(pi);
+			const { fetch } = makeFetch({
+				body: "<p>old</p>",
+				patchResult: { ...PATCH_OK, artifact: { ...PATCH_OK.artifact, source_revision: returnedRevision } },
+			});
+			const result = await withFetch(fetch, async () => {
+				await pi.tools.get("get_artifact").execute("read", {});
+				return pi.tools.get("write_artifact").execute("save", { body });
+			});
+			assert.equal(result.details.exhibit, "artifact_saved");
+			assert.equal(result.details.versionCreated, expected, returnedRevision);
+		}
+	});
+
+	it("reports changed and unchanged widget saves", async (t) => {
+		needExhibit(t);
+		for (const [widgetBody, returnedRevision, expected] of [
+			["<p>new</p>", "widget-2", true],
+			["<p>old</p>", "widget-1", false],
+		]) {
+			const pi = makePi();
+			await exhibitMod.default(pi);
+			const { fetch } = makeFetch({
+				widgetBody: "<p>old</p>",
+				widgetPutResult: { ...WIDGET_PUT_OK, widget_revision: returnedRevision },
+			});
+			const result = await withFetch(fetch, async () => {
+				await pi.tools.get("get_widget").execute("read", {});
+				return pi.tools.get("set_widget").execute("save", { body: widgetBody });
+			});
+			assert.equal(result.details.exhibit, "widget_saved");
+			assert.equal(result.details.versionCreated, expected, returnedRevision);
+		}
+	});
+
+	it("reports changed and unchanged Home Screen widget saves", async () => {
+		for (const [returnedRevision, expected] of [["def2", true], ["def1", false]]) {
+			const pi = makePi();
+			exhibitMod.default(pi);
+			const doc = { home_widget_revision: "def1", source_revision: "html1", compatible: true, body: "" };
+			const response = (value) => ({ status: 200, ok: true, text: async () => JSON.stringify(value) });
+			const result = await withFetch(async (_url, opts) => opts.method === "GET"
+				? response(doc)
+				: response({ ...doc, home_widget_revision: returnedRevision }), async () => {
+				await pi.tools.get("get_home_widget").execute("read", {});
+				return pi.tools.get("set_home_widget").execute("save", { body: '{"schema":1}' });
+			});
+			assert.equal(result.details.exhibit, "home_widget_saved");
+			assert.equal(result.details.versionCreated, expected, returnedRevision);
+		}
+	});
+});
+
 describe("hosted actions", () => {
 	it("exposes only approved writes and passes a conflict to Pi without retrying", async () => {
 		const pi = makePi();
@@ -1049,7 +1111,7 @@ describe("native Home Screen definitions", () => {
 			await assert.rejects(change(), /get_home_widget/);
 			await read();
 			const result = await change();
-			assert.deepEqual(result.details, { exhibit: "home_widget_saved", artifactId: "artifact-1" });
+			assert.deepEqual(result.details, { exhibit: "home_widget_saved", artifactId: "artifact-1", versionCreated: true });
 		});
 		assert.equal(writes.length, 3);
 		for (const write of writes) {

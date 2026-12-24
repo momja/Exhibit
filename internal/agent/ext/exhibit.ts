@@ -307,6 +307,12 @@ export default function (pi: ExtensionAPI) {
 		if (typeof value !== "string" || !value) throw new Error("The API returned no source revision; read the source again before saving.");
 		return value;
 	}
+	// A save that changes no content runs as a check-only commit and returns
+	// the unchanged content revision. A save that creates a version writes a
+	// fresh content blob, so its returned revision differs from the baseline.
+	function versionCreated(before: string, after: unknown): boolean {
+		return before !== revision(after);
+	}
 	function needSnapshot(snapshot: Snapshot | null, resource: "artifact" | "widget", needBody = false): Snapshot {
 		if (needBody && snapshot?.missing) throw new Error("This artifact has no widget yet — create it with set_widget first.");
 		if (!snapshot || (needBody && snapshot.body === null)) {
@@ -445,6 +451,7 @@ export default function (pi: ExtensionAPI) {
 				renderUrl: r.render_url,
 				footprint,
 				warnings,
+				versionCreated: true,
 			});
 		},
 	});
@@ -468,9 +475,10 @@ export default function (pi: ExtensionAPI) {
 		// parameter (av-hrtv note) — these tools take no artifact id, which is
 		// what stops a model from being talked into naming one (av-e0yj).
 		let r: any;
+		let savedRevision = "";
 		try {
 			r = await api("PATCH", "/api/artifacts/" + encodeURIComponent(target), patch);
-			const savedRevision = revision(r.artifact?.source_revision);
+			savedRevision = revision(r.artifact?.source_revision);
 			if (sourceSnapshot === baseline) {
 				sourceSnapshot = { body, revision: savedRevision };
 				sourceMetadata = { ...sourceMetadata, ...r.artifact };
@@ -506,6 +514,7 @@ export default function (pi: ExtensionAPI) {
 			// a different question from `footprint` above, which is about
 			// approval rather than change.
 			footprintChanged: r.footprint_changed === true,
+			versionCreated: versionCreated(baseline.revision, savedRevision),
 		});
 	}
 
@@ -792,11 +801,12 @@ export default function (pi: ExtensionAPI) {
 	async function saveWidget(target: string, body: string, edits?: { oldText: string; newText: string }[]) {
 		const baseline = needSnapshot(widgetSnapshot, "widget");
 		let r: any;
+		let savedRevision = "";
 		try {
 			r = await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/widget", {
 				expected_widget_revision: baseline.revision, ...(edits ? { edits } : { body }),
 			});
-			const savedRevision = revision(r.widget_revision);
+			savedRevision = revision(r.widget_revision);
 			if (widgetSnapshot === baseline) widgetSnapshot = { body, revision: savedRevision };
 		} catch (error) {
 			widgetSnapshot = null;
@@ -818,6 +828,7 @@ export default function (pi: ExtensionAPI) {
 			artifactId: target,
 			widgetUrl: r.widget_url,
 			unapproved,
+			versionCreated: versionCreated(baseline.revision, savedRevision),
 		});
 	}
 
@@ -952,13 +963,15 @@ export default function (pi: ExtensionAPI) {
 			const saved = await api("PUT", "/api/artifacts/" + encodeURIComponent(target) + "/home-widget", {
 				body: params.body, expected_home_widget_revision: before.revision, expected_source_revision: before.source,
 			});
+			const savedRevision = revision(saved.home_widget_revision);
 			if (!homeSnapshot) {
-				homeSnapshot = { artifact: target, revision: revision(saved.home_widget_revision), source: revision(saved.source_revision) };
+				homeSnapshot = { artifact: target, revision: savedRevision, source: revision(saved.source_revision) };
 			}
 			return ok(saved.compatible
 				? "Saved the Home Screen definition. The user reviews access in Exhibit on their device."
 				: "The saved definition still needs an owner compatibility review.", {
 				exhibit: "home_widget_saved", artifactId: target,
+				versionCreated: versionCreated(before.revision, savedRevision),
 			});
 		},
 	});
