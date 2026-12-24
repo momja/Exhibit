@@ -545,6 +545,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (submissionMemo && !changedSession) {
       if (submissionMemo.key === key) {
         reuse = true;
+        if (submissionMemo.uncertain && submissionMemo.matchKey === baseKey) uncertainReplay = true;
       } else if (submissionMemo.uncertain && submissionMemo.matchKey === baseKey) {
         // The server may have accepted the first attempt: its active set and
         // revision can have moved as a result even though the draft did not
@@ -663,7 +664,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // not look as though it has. An observer has nothing to stop by definition.
   function renderControls() {
     const run = admitted;
-    const replayLocked = Boolean(run && (run.replayPending || run.stopBlocked));
+    const replayLocked = Boolean(run && (run.reconciling || run.replayPending || run.stopBlocked));
     if (ui.stop) ui.stop.hidden = observing || replayLocked || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
     // Send on a held row waits for the request in flight; a button that would
     // do nothing is not offered. A change held because its files moved must be
@@ -810,7 +811,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       themeSaved: false, permissionSaved: false,
       complete: true, echoMatched: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false,
-      turnId: '', replayPending: false, stopBlocked: false
+      turnId: '', replayPending: false, stopBlocked: false,
+      reconciling: false, replayed: false, acceptedReplay: false,
+      reconcileOutcome: '', reconcileRunningTurnId: '', reconcileSettleSeen: false,
+      reconcileProvenRunning: false, reconcileForeignRunning: false,
+      reconcileTicketPending: false, reconcileEvents: [],
+      reconcileResponseOutcome: '', reconcileResponseRunningTurnId: '',
+      submissionId: entry.submissionId || '', attachmentAware: usesMultipart(entry),
+      streamId: ''
     };
     return admitted;
   }
@@ -868,6 +876,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { kind: 'held', message: ATTACHMENTS_CHANGED, review: true };
     }
     if (usesMultipart(entry)) rememberSubmission(entry);
+    if (usesMultipart(entry)) {
+      run.submissionId = entry.submissionId || '';
+      run.attachmentAware = true;
+      run.streamId = streamId || '';
+      if (entry.retryOfUncertain) {
+        // A retry may replay an already accepted turn. Do not expose Stop,
+        // attribute another turn's events, or advance the queue until the
+        // exact turn identity and outcome are known.
+        run.reconciling = true;
+        run.replayPending = true;
+        run.stopBlocked = true;
+        renderControls();
+      }
+    }
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
     let response = null;
     let uncertain = false;
@@ -889,7 +911,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (entry.request.attachmentIds !== undefined) payload.attachment_ids = entry.request.attachmentIds;
         form.append('request', JSON.stringify(payload));
         for (const item of entry.request.files || []) form.append('files', item.file, item.name);
-        run.submission = apiFetch(sessionPath() + '/prompt?' + query, { method: 'POST', body: form });
+        run.submission = apiFetch(sessionPath() + '/prompt?' + query, {
+          method: 'POST', body: form,
+          headers: { 'X-Exhibit-Submission-ID': entry.submissionId }
+        });
       } else {
         run.submission = apiFetch(sessionPath() + '/prompt?' + query,
           { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: zone, ...expected }) });
@@ -923,23 +948,41 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // runtime outcome, this page must not expose Stop or attribute a
         // settlement to the retried submission.
         run.acceptedReplay = true;
+        run.reconciling = true;
         run.replayPending = true;
         run.stopBlocked = true;
+        renderControls();
       }
       rememberSession(run.sessionId);
       // SSE can settle or open a question before the prompt response arrives.
       if (admitted === run && phase === 'sending') setPhase('working');
       const accepted = await response.json().catch(() => ({}));
       if (typeof accepted?.turn_id === 'string' && accepted.turn_id && !run.turnId) {
-        run.turnId = accepted.turn_id;
-      }
-      if (replayed && admitted === run && !disposed && !leaving) {
-        await reconcileReplayedRun(run, accepted);
-        return { kind: 'accepted', replayed: true };
+        run.turnId = accepted.turn_id.trim();
       }
       if (replayed) {
+        if (admitted === run && !disposed && !leaving) {
+          await reconcileReplayedRun(run, accepted);
+        }
+        return { kind: 'accepted', replayed: true };
+      }
+      if (run.reconciling) {
+        // The retry was a fresh acceptance, not a replay. Its turn identity
+        // now makes the events buffered while it was pending attributable.
+        run.reconciling = false;
         run.replayPending = false;
         run.stopBlocked = false;
+        consumeReconcileEvents(run);
+        if (admitted === run && !run.finished) {
+          if (run.reconcileSettleSeen) {
+            if (run.failure) { run.outcome = 'failed'; run.complete = false; }
+            else run.outcome = 'done';
+            finishRun(run);
+          } else {
+            renderControls();
+            publishRun();
+          }
+        }
       }
       return { kind: 'accepted' };
     }
@@ -1244,22 +1287,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let streamId = null;
   let lastSequence = 0;
   let attachmentRows = null;
-  let replaySnapshot = null;     // an accepted replay awaiting its authoritative cursor
-  let pendingReplayRun = null;   // a replay whose ticket request is being retried
+  let pendingReplayRun = null;   // a replay whose reconciliation ticket is being retried
   let suspended = false;         // in the back-forward cache: the session is kept
 
   function beginStream(started) {
     streamId = started?.stream_id ?? null;
     lastSequence = Number(started?.transcript_since) || 0;
     attachmentRows = null;
-    replaySnapshot = null;
     pendingReplayRun = null;
   }
 
-  function streamQuery() {
+  function streamQuery({ turnId = '' } = {}) {
     const query = new URLSearchParams({ since: String(lastSequence) });
     if (streamId) query.set('stream_id', streamId);
     if (attachmentRows !== null) query.set('attach', '1');
+    if (turnId) query.set('turn_id', turnId);
     return '?' + query;
   }
 
@@ -1321,13 +1363,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // a fresh state before making this conversation writable.
         if (observing && sequence > observedThrough) reconnectEvents({ quiet: true });
         else completeObservedReplay();
-        completeReplaySnapshot();
         return;
       }
       if (sequence > 0) attachmentRows = null;
       handleEvent(payload, sequence);
       completeObservedReplay();
-      completeReplaySnapshot();
     };
     source.onmessage = receive;
     if (attachmentRows !== null) source.addEventListener?.('exhibit_attachment', receive);
@@ -1349,105 +1389,232 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   // An accepted exact retry replays the recorded 202 without starting a new
-  // turn. Its body names the exact accepted turn and the runtime's fresh
-  // outcome for that turn; a fresh session ticket alone cannot say whose turn
-  // is running. Only a matching identity and a known outcome may finish the
-  // run or expose Stop; anything else stays incomplete and holds the queue.
+  // turn. Its response and the turn-scoped ticket snapshot both name the exact
+  // accepted turn and the runtime's fresh outcome for it; a session-wide
+  // running flag cannot say whose turn is running. Only a matching turn
+  // identity and a known outcome or matching settle may finish the run or
+  // expose Stop; anything else stays incomplete and holds the queue.
   const REPLAY_OUTCOMES = new Set(['running', 'done', 'failed', 'stopped']);
 
-  function finishUnverifiedReplay(run) {
+  function replayTurnID(value) {
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  function replayOutcome(value) {
+    const outcome = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return REPLAY_OUTCOMES.has(outcome) || outcome === 'unknown' ? outcome : 'unknown';
+  }
+
+  function eventTurnID(ev) {
+    if (!ev || typeof ev !== 'object') return '';
+    if (ev.type === 'message_end') return replayTurnID(ev.message?.turn_id);
+    return replayTurnID(ev.turn_id ?? ev.turnId);
+  }
+
+  function recordReconcileEvent(run, signal) {
+    if (!run) return;
+    if (!Array.isArray(run.reconcileEvents)) run.reconcileEvents = [];
+    if (run.reconcileEvents.length >= 16) return;
+    run.reconcileEvents.push(signal);
+  }
+
+  function consumeReconcileEvents(run) {
+    if (!run) return;
+    const signals = Array.isArray(run.reconcileEvents) ? run.reconcileEvents : [];
+    run.reconcileEvents = [];
+    for (const signal of signals) {
+      if (!signal?.turnId || signal.turnId !== run.turnId) continue;
+      if (signal.type === 'echo') {
+        if (!run.echoMatched && carriesSubmittedPrompt(signal.text, run.request.message)) {
+          run.echoMatched = true;
+        }
+      } else if (signal.type === 'settled') {
+        run.reconcileSettleSeen = true;
+      }
+    }
+  }
+
+  function noteForeignRunning(run, runningTurnId) {
+    if (run && runningTurnId && run.turnId && runningTurnId !== run.turnId) {
+      run.reconcileForeignRunning = true;
+    }
+  }
+
+  function holdReconciledQueue(run, outcome, complete, foreign, ticketPending) {
+    if (!slot || slot.held) return;
+    const reason = foreign ? msg("modify.session.anotherRequestReachedThisConversation")
+      : (complete ? HELD_STATUS : heldReason(outcome, complete));
+    if (foreign || ticketPending || outcome !== 'done' || !complete) {
+      fillSlot(slot, { held: true, reason });
+    }
+  }
+
+  function finishReconciledRun(run, outcome, { ticketPending = false } = {}) {
     if (!run || run.finished) return;
+    run.reconciling = true;
+    run.replayPending = false;
+    run.stopBlocked = true;
+    run.replayed = true;
+    run.acceptedReplay = true;
+    const normalized = replayOutcome(outcome);
+    if (normalized === 'done') {
+      run.outcome = 'done';
+      run.complete = !run.gapped && !run.external;
+    } else if (normalized === 'failed') {
+      run.outcome = 'failed';
+      run.failure = true;
+      run.complete = false;
+    } else if (normalized === 'stopped') {
+      run.outcome = 'stopped';
+      run.complete = false;
+    } else {
+      run.outcome = 'unknown';
+      run.complete = false;
+    }
+    holdReconciledQueue(run, run.outcome, run.complete,
+      Boolean(run.reconcileForeignRunning), ticketPending);
+    finishRun(run);
+  }
+
+  function finishUnverifiedReplay(run, { ticketPending = false } = {}) {
+    if (!run || run.finished) return;
+    run.reconciling = true;
     run.replayPending = false;
     run.stopBlocked = true;
     run.replayUnverified = true;
     run.complete = false;
     run.outcome = 'unknown';
+    holdReconciledQueue(run, 'unknown', false,
+      Boolean(run.reconcileForeignRunning), ticketPending);
     finishRun(run);
+  }
+
+  function settleDuringReconciliation(run, outcomeHint = '') {
+    if (!run || run.finished || !run.reconcileSettleSeen) return false;
+    const terminal = outcomeHint === 'done' || outcomeHint === 'failed' || outcomeHint === 'stopped';
+    const outcome = terminal ? outcomeHint
+      : (run.reconcileOutcome === 'done' || run.reconcileOutcome === 'failed' || run.reconcileOutcome === 'stopped'
+        ? run.reconcileOutcome : (run.failure ? 'failed' : 'done'));
+    finishReconciledRun(run, outcome, { ticketPending: run.reconcileTicketPending });
+    return true;
+  }
+
+  function applyReplayTicketSnapshot(run, data) {
+    if (!run || run.finished) return;
+    const ticketTurnId = replayTurnID(data?.turn_id);
+    if (ticketTurnId && ticketTurnId !== run.turnId) {
+      finishUnverifiedReplay(run);
+      return;
+    }
+    const hasTicketOutcome = typeof data?.turn_outcome === 'string';
+    let outcome = replayOutcome(data?.turn_outcome);
+    if (!hasTicketOutcome && run.reconcileResponseOutcome) outcome = run.reconcileResponseOutcome;
+    const hasRunningID = data?.running_turn_id !== undefined && data?.running_turn_id !== null;
+    const runningTurnId = hasRunningID
+      ? replayTurnID(data.running_turn_id) : run.reconcileResponseRunningTurnId;
+    run.reconcileOutcome = outcome;
+    run.reconcileRunningTurnId = runningTurnId;
+    noteForeignRunning(run, runningTurnId);
+    if (outcome === 'done' || outcome === 'failed' || outcome === 'stopped') {
+      finishReconciledRun(run, outcome);
+      return;
+    }
+    if (outcome === 'running' && runningTurnId === run.turnId) {
+      run.reconcileProvenRunning = true;
+      run.replayPending = false;
+      run.stopBlocked = true;
+      run.replayed = true;
+      run.complete = !run.gapped;
+      if (run.reconcileSettleSeen) {
+        finishReconciledRun(run, run.failure ? 'failed' : 'done');
+        return;
+      }
+      if (admitted === run && !run.finished) {
+        setPhase(pendingQuestions.size ? 'asking' : 'working');
+        renderControls();
+        publishRun();
+      }
+      return;
+    }
+    finishUnverifiedReplay(run);
   }
 
   async function reconcileReplayedRun(run, accepted) {
     if (!sessionId || run.finished) return;
-    const acceptedTurnId = typeof accepted?.turn_id === 'string' ? accepted.turn_id.trim() : '';
-    const outcome = typeof accepted?.turn_outcome === 'string' ? accepted.turn_outcome.trim().toLowerCase() : '';
+    const acceptedTurnId = replayTurnID(accepted?.turn_id);
     const identityMatches = Boolean(acceptedTurnId) && (!run.turnId || run.turnId === acceptedTurnId);
-    if (!identityMatches || !REPLAY_OUTCOMES.has(outcome)) {
+    if (!identityMatches) {
       if (acceptedTurnId && !run.turnId) run.turnId = acceptedTurnId;
       finishUnverifiedReplay(run);
       return;
     }
     run.turnId = acceptedTurnId;
-    run.replayOutcome = outcome;
+    run.reconciling = true;
+    run.replayPending = true;
+    run.stopBlocked = true;
+    consumeReconcileEvents(run);
+
+    const responseOutcome = replayOutcome(accepted?.turn_outcome);
+    const responseRunningId = replayTurnID(accepted?.running_turn_id);
+    run.reconcileResponseOutcome = responseOutcome;
+    run.reconcileResponseRunningTurnId = responseRunningId;
+    run.reconcileOutcome = responseOutcome;
+    run.reconcileRunningTurnId = responseRunningId;
+    noteForeignRunning(run, responseRunningId);
+    if (responseOutcome === 'unknown') {
+      finishUnverifiedReplay(run);
+      return;
+    }
+    run.reconcileTicketPending = true;
+    if (responseOutcome === 'running' && responseRunningId === run.turnId) {
+      run.reconcileProvenRunning = true;
+      run.replayPending = false;
+      run.stopBlocked = true;
+      run.replayed = true;
+      run.complete = !run.gapped;
+      if (admitted === run && !run.finished) {
+        setPhase(pendingQuestions.size ? 'asking' : 'working');
+        renderControls();
+        publishRun();
+      }
+      if (run.reconcileSettleSeen) {
+        settleDuringReconciliation(run, run.failure ? 'failed' : 'done');
+      }
+    } else if (run.reconcileSettleSeen) {
+      // A matching settle received while the retry or ticket was pending is
+      // proof for this exact turn even before the ticket answers.
+      settleDuringReconciliation(run);
+    }
+
     const watching = sessionId;
+    const process = streamId;
+    const originalSource = eventSource;
     let response = null;
     try {
-      response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery(), { method: 'POST' });
+      response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery({ turnId: acceptedTurnId }),
+        { method: 'POST' });
     } catch {
       // Fall through: the replay was accepted, so keep reconciling through
       // the ordinary stream backoff rather than stranding the run.
     }
-    const data = response?.ok ? await response.json().catch(() => ({})) : null;
-    if (disposed || leaving || sessionId !== watching || admitted !== run || run.finished) return;
+    const data = response?.ok ? await response.json().catch(() => null) : null;
+    if (disposed || leaving || sessionId !== watching || streamId !== process) return;
     if (!data?.sse_ticket) {
-      pendingReplayRun = run;
-      reconnectEvents({ quiet: true });
+      if (!run.finished) {
+        pendingReplayRun = run;
+        reconnectEvents({ quiet: true });
+      }
       return;
     }
+    run.reconcileTicketPending = false;
     reportPrivacy(data);
     reportAttachments(data);
-    replaySnapshot = {
-      run,
-      through: Math.max(lastSequence, Number(data.stream_sequence) || 0),
-      running: data.running === true,
-      outcome
-    };
-    closeEvents();
-    connectEvents(data.sse_ticket);
-    completeReplaySnapshot();
-  }
-
-  function completeReplaySnapshot() {
-    const snapshot = replaySnapshot;
-    if (!snapshot || lastSequence < snapshot.through) return;
-    replaySnapshot = null;
-    const { run, running, outcome } = snapshot;
-    if (run.finished || admitted !== run || disposed || leaving) return;
-    if (outcome === 'running') {
-      // The fresh runtime outcome named this exact turn as running. A ticket
-      // that cannot also vouch for a running turn is not enough to expose
-      // Stop or claim completion.
-      if (!running) {
-        finishUnverifiedReplay(run);
-        return;
-      }
-      run.replayPending = false;
-      run.stopBlocked = false;
-      run.replayed = true;
-      run.complete = !run.gapped;
-      setPhase(pendingQuestions.size ? 'asking' : 'working');
-      return;
+    if (!run.finished) applyReplayTicketSnapshot(run, data);
+    if ((!eventSource || eventSource === originalSource) && !disposed && !leaving) {
+      closeEvents();
+      connectEvents(data.sse_ticket);
     }
-    // A terminal outcome is exact proof for this turn. The ticket's running
-    // bit may still describe a later, unrelated turn: never expose Stop and
-    // never advance queued work into it.
-    run.replayPending = false;
-    run.stopBlocked = true;
-    run.replayed = true;
-    run.acceptedReplay = true;
-    if (outcome === 'done') {
-      run.outcome = 'done';
-      run.complete = !run.gapped;
-    } else if (outcome === 'failed') {
-      run.outcome = 'failed';
-      run.failure = true;
-      run.complete = false;
-    } else if (outcome === 'stopped') {
-      run.outcome = 'stopped';
-      run.complete = false;
-    }
-    if (running && slot && !slot.held) {
-      fillSlot(slot, { held: true, reason: msg("modify.session.anotherRequestReachedThisConversation") });
-    }
-    finishRun(run);
+    if (pendingReplayRun === run) pendingReplayRun = null;
   }
 
   function reconnectEvents({ quiet = false } = {}) {
@@ -1472,12 +1639,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       retryTimer = null;
       if (!sessionId) return;
       const watching = sessionId;
+      const replayTicketRun = pendingReplayRun && admitted === pendingReplayRun && !pendingReplayRun.finished
+        ? pendingReplayRun : null;
       const controller = new AbortController();
       ticketController = controller;
       const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
       let response = null;
       try {
-        response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery(),
+        response = await apiFetch(sessionPath(watching) + '/ticket' +
+          streamQuery(replayTicketRun ? { turnId: replayTicketRun.turnId } : {}),
           { method: 'POST', signal: controller.signal });
       } catch { /* offline, aborted or timed out: try again with more backoff */ }
       const data = response?.ok ? await response.json().catch(() => ({})) : null;
@@ -1498,20 +1668,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!data.sse_ticket) { reconnectEvents(); return; }
       reportPrivacy(data);
       reportAttachments(data);
-      if (pendingReplayRun && admitted === pendingReplayRun && !pendingReplayRun.finished) {
-        const run = pendingReplayRun;
-        pendingReplayRun = null;
-        replaySnapshot = {
-          run,
-          through: Math.max(lastSequence, Number(data.stream_sequence) || 0),
-          running: data.running === true,
-          outcome: run.replayOutcome || ''
-        };
+      const replayRun = pendingReplayRun && admitted === pendingReplayRun && !pendingReplayRun.finished
+        ? pendingReplayRun : null;
+      if (replayRun) {
+        replayRun.reconcileTicketPending = false;
+        applyReplayTicketSnapshot(replayRun, data);
       }
+      if (pendingReplayRun && (pendingReplayRun.finished || admitted !== pendingReplayRun)) pendingReplayRun = null;
+      else if (replayRun) pendingReplayRun = null;
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
-      completeReplaySnapshot();
     }, wait);
   }
 
@@ -1728,7 +1895,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     conversationId = null;
     submissionMemo = null;
-    replaySnapshot = null;
     pendingReplayRun = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
@@ -1765,7 +1931,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     conversationId = null;
     submissionMemo = null;
-    replaySnapshot = null;
     pendingReplayRun = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
@@ -1788,7 +1953,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
-    const userText = echo === null ? undefined : matchEcho(echo);
+    const userText = echo === null ? undefined : matchEcho(echo, ev);
     document.dispatchEvent(new CustomEvent('exhibit:agent-event', { detail: { sessionId, event: ev } }));
     transcript.renderEvent(ev, { userText });
     if (observing) keepQuestionsLast();
@@ -1801,12 +1966,29 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // makes this run unfit for automatic sending or Undo (design §4, §5). After a
   // gap the replay re-delivers earlier turns' prompts too, so an unmatched
   // prompt there is not evidence of anything and is left unattributed.
-  function matchEcho(text) {
+  //
+  // While a retry is being reconciled its exact turn identity comes only from
+  // the replay response, never from matching words: another turn can echo the
+  // same text. Such echoes are buffered by their own turn id until that id is
+  // known, and only the matching id can complete or be attributed to the run.
+  function matchEcho(text, ev = null) {
     const run = admitted;
     if (!run || run.finished) return undefined;
-    if (run.echoMatched) { noteExternalWork(); return undefined; }
+    const turn = eventTurnID(ev);
+    if (run.reconciling) {
+      if (!turn) return undefined;
+      if (!run.turnId) {
+        recordReconcileEvent(run, { type: 'echo', turnId: turn, text });
+        return undefined;
+      }
+      if (turn !== run.turnId) return undefined;
+    }
+    if (run.echoMatched) {
+      if (!run.reconciling) noteExternalWork();
+      return undefined;
+    }
     if (!carriesSubmittedPrompt(text, run.request.message)) {
-      if (run.complete) noteExternalWork();
+      if (!run.reconciling && run.complete) noteExternalWork();
       return undefined;
     }
     run.echoMatched = true;
@@ -1867,6 +2049,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'agent_end': {
         if (!admitted || admitted.finished || ev.willRetry) break;
+        // A provider failure before the retry's turn identity is proven cannot
+        // belong to it: another turn may have ended. Only attribute it after
+        // the exact replay turn is known to be the running turn.
+        if (admitted.reconciling && !admitted.reconcileProvenRunning) break;
+        const turn = eventTurnID(ev);
+        if (turn && admitted.turnId && turn !== admitted.turnId) break;
         // Failed messages may be retried automatically; only the last one counts.
         const message = ev.messages?.findLast?.(item => item.role === 'assistant');
         if (message?.stopReason === 'error') admitted.failure = true;
@@ -1888,15 +2076,26 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           setPhase('working');
         }
         break;
-      case 'agent_settled':
-        // A settle closes this run only when it belongs to it: our own turn, or
-        // the foreign turn this page saw. A replay whose identity is still
-        // being confirmed does not attribute this settle; reconciliation reads
-        // the exact turn outcome from the server instead.
-        if (admitted?.replayPending) admitted.replaySettleSeen = true;
-        else if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped || admitted.replayed)) finishRun(admitted);
+      case 'agent_settled': {
+        // A settle closes a replay run only when its turn_id names this exact
+        // accepted turn. An unlabelled or foreign settle never finishes a
+        // retry: the ticket snapshot or a matching labelled settle does.
+        const run = admitted;
+        const turn = eventTurnID(ev);
+        if (run && run.reconciling) {
+          if (!run.turnId) {
+            if (turn) recordReconcileEvent(run, { type: 'settled', turnId: turn });
+            break;
+          }
+          if (!turn || turn !== run.turnId) break;
+          run.reconcileSettleSeen = true;
+          settleDuringReconciliation(run);
+          break;
+        }
+        if (run && !run.finished && (run.echoMatched || run.external || run.gapped || run.replayed)) finishRun(run);
         else if (observing && !historical) noteObservedSettle();
         break;
+      }
       case 'exhibit_interaction':
         if (admitted?.echoMatched && ev.kind === 'permission' && ev.decisionCommitted &&
             !ev.pending && ev.state !== 'cancelled') admitted.permissionSaved = true;
@@ -2172,17 +2371,33 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   async function stop() {
     const run = admitted;
     // Stop is the run owner's control; an observer stops nothing, and a
-    // replay still confirming its turn identity has no proven turn to abort.
-    if (observing || !run || run.finished || run.replayPending || run.stopBlocked) return;
+    // retry being reconciled never has a proven turn to abort.
+    if (observing || !run || run.finished || run.stopRequested ||
+        run.reconciling || run.replayPending || run.stopBlocked) return;
     run.stopRequested = true;
+    // A fresh send after Stop is a new intentional submission, never a replay
+    // of the stopped one.
+    if (run.submissionId && submissionMemo?.id === run.submissionId) submissionMemo = null;
     if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.youStoppedThisChange") });
     stageLabel = msg("modify.session.stopping");
     publishRun();
     // Still starting, there is nothing to abort: the send sees the Stop
     // before its request leaves.
     if (!sessionId) return;
+    const attachmentAbort = Boolean(run.attachmentAware && run.submissionId);
+    const abortPath = attachmentAbort
+      ? sessionPath() + '/abort?' + new URLSearchParams({ stream_id: run.streamId || streamId || '' })
+      : sessionPath() + '/abort';
+    const abortOptions = attachmentAbort
+      ? { method: 'POST', headers: { 'X-Exhibit-Submission-ID': run.submissionId } }
+      : { method: 'POST' };
     try {
-      await apiFetch(sessionPath() + '/abort', { method: 'POST' });
+      const response = await apiFetch(abortPath, abortOptions);
+      // A scoped abort that does not match a live submission cancels nothing;
+      // never fall back to a session-wide abort that could hit another turn.
+      if (attachmentAbort && response && !response.ok && !disposed && !leaving && admitted === run) {
+        transcript.addError(msg("modify.session.couldNotReachTheAgentTo"));
+      }
     } catch {
       if (!disposed && !leaving && admitted === run) {
         transcript.addError(msg("modify.session.couldNotReachTheAgentTo"));

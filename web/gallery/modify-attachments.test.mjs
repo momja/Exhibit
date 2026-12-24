@@ -971,8 +971,56 @@ test("History confirms removal, disables the file, and drops it from the reuse c
   assert.equal(env.items[0].classList.contains("is-unavailable"), true);
   assert.equal(uses[0].hidden, true);
   const boxes = env.card.querySelectorAll("[data-reuse-attachment]");
+  assert.equal(boxes.length, 1, "the removed file is gone from the choice, not just unchecked");
+  assert.equal(boxes[0].value, "att-2");
   assert.equal(boxes[0].checked, false);
-  assert.equal(boxes[1].checked, false);
+  assert.equal(env.card.querySelector(".history-reuse").textContent.includes("shot.png"), false);
+  history.dispose();
+});
+
+test("History derives reuse from the last attachment turn, including an explicit clear", async () => {
+  const env = historyPage();
+  const view = attachmentView(env, {
+    items: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }]
+  });
+  // A later explicit clear is an attachment turn with an empty set: the
+  // server template renders its marker group, and the chooser must stop there
+  // instead of reaching back to the earlier set.
+  const clear = makeElementTree(env.doc, "div");
+  clear.className = "modify-attachments";
+  clear.setAttribute("data-attachments", "");
+  clear.setAttribute("data-turn-id", "turn-clear");
+  clear.hidden = true;
+  clear.appendChild(makeElementTree(env.doc, "ul"));
+  view.appendChild(clear);
+  env.setView(view);
+  const history = (await env.page.loadModule(HISTORY)).connectModifyHistory({
+    root: env.root, artifactId: "art-1",
+    session: { currentConversationId: () => "sess-1", async resume() { return { kind: "continued" }; } }
+  });
+  await history.showTranscript("sess-1");
+  assert.equal(env.card.querySelector(".history-reuse"), null, "an explicit empty set offers nothing to reuse");
+  assert.equal(view.querySelectorAll("[data-reuse-attachment]").length, 0);
+  await history.showTranscript("sess-1");
+  assert.equal(env.card.querySelector(".history-reuse"), null);
+  history.dispose();
+});
+
+test("History removal of the last file removes its reuse chooser", async () => {
+  const env = historyPage();
+  const view = attachmentView(env, {
+    items: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }]
+  });
+  env.setView(view);
+  const history = (await env.page.loadModule(HISTORY)).connectModifyHistory({
+    root: env.root, artifactId: "art-1",
+    session: { currentConversationId: () => "sess-1", async resume() { return { kind: "continued" }; } }
+  });
+  await history.showTranscript("sess-1");
+  assert.ok(env.card.querySelector(".history-reuse"));
+  await env.history.click(view.querySelectorAll("[data-attachment-remove]")[0]);
+  assert.equal(env.items[0].classList.contains("is-unavailable"), true);
+  assert.equal(env.card.querySelector(".history-reuse"), null, "removing the last file leaves no stale choice");
   history.dispose();
 });
 

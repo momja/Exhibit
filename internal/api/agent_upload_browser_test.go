@@ -473,8 +473,9 @@ func TestModifyAttachmentsEndToEndBrowser(t *testing.T) {
 				rows[1].querySelector('.modify-attachments.is-inherited') &&
 				rows[1].textContent.includes('rows.csv') &&
 				rows[2].querySelectorAll('[data-attachment-item]').length === 0 &&
-				document.querySelectorAll('#resume-card [data-reuse-attachment]').length === 2 &&
-				[...document.querySelectorAll('#resume-card [data-reuse-attachment]')].every(box => !box.checked);
+				rows[2].querySelector('[data-attachments]') &&
+				document.querySelectorAll('#resume-card [data-reuse-attachment]').length === 0 &&
+				!document.querySelector('#resume-card .history-reuse');
 		})()`)
 	}, 10*time.Second, 50*time.Millisecond)
 	page.stable()
@@ -1333,4 +1334,181 @@ func TestModifyAttachmentDefinitiveServerFailureRetryBrowser(t *testing.T) {
 	assert.Greater(t, h.recordedTurnCount(), 0, "the retry reaches the model")
 	page.stable()
 	page.capture("25-390-retry-after-staging-failure")
+}
+
+type browserStagePauseStore struct {
+	Store
+	mu      sync.Mutex
+	armed   bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *browserStagePauseStore) arm() (chan struct{}, chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.armed = true
+	s.entered = make(chan struct{}, 1)
+	s.release = make(chan struct{})
+	return s.entered, s.release
+}
+
+func (s *browserStagePauseStore) StageAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, rows []store.NewAttachment, expiresAt time.Time) error {
+	s.mu.Lock()
+	if s.armed {
+		s.armed = false
+		entered, release := s.entered, s.release
+		s.mu.Unlock()
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return s.Store.StageAttachments(ctx, ownerID, artifactID, sessionID, rows, expiresAt)
+	}
+	s.mu.Unlock()
+	return s.Store.StageAttachments(ctx, ownerID, artifactID, sessionID, rows, expiresAt)
+}
+
+func TestAgentTranscriptRendersExplicitClearAttachmentTurn(t *testing.T) {
+	rows := []agent.TranscriptMessage{
+		{Role: "user", Text: "Use these files", TurnID: "turn-1", Attachments: []agent.AttachmentSummary{{ID: "att-1", Name: "shot.png", MimeType: "image/png", Size: 10}}},
+		{Role: "user", Text: "Use no files", TurnID: "turn-2", Attachments: []agent.AttachmentSummary{}},
+	}
+	html, err := renderPage(messages.EnglishUS, "agentTranscriptRows", rows)
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(html, "data-attachments"), "both attachment turns render a group, including an explicit empty set")
+	assert.Contains(t, html, `data-turn-id="turn-1"`)
+	assert.Contains(t, html, `data-turn-id="turn-2" hidden`)
+}
+
+func TestModifyAttachmentStopDuringUploadAndStagingBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Stop upload", "body": counterBody})
+	realStore := ro.cfg.Store
+	app := attachmentTestApp(t, ro, ro)
+	paused := &browserStagePauseStore{Store: realStore}
+	ro.cfg.Store = paused
+	_, csvPath, _ := attachmentTestFiles(t)
+
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		window.__prompts = [];
+		window.__aborts = [];
+		window.__pauseNextPrompt = true;
+		window.__releasePausedPrompt = null;
+		const original = window.fetch.bind(window);
+		window.fetch = async (input, init = {}) => {
+			const url = typeof input === 'string' ? input : input.url;
+			const method = String(init.method || (typeof input !== 'string' ? input.method : 'GET') || 'GET').toUpperCase();
+			const headers = Object.assign({}, init.headers || {});
+			const header = name => {
+				const key = Object.keys(headers).find(item => item.toLowerCase() === name.toLowerCase());
+				return key === undefined ? '' : String(headers[key]);
+			};
+			let prompt = null;
+			let abortRecord = null;
+			if (method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url) && init.body instanceof FormData) {
+				let submissionId = '';
+				try { submissionId = JSON.parse(init.body.get('request')).submission_id || ''; } catch {}
+				prompt = { url, submissionId, header: header('X-Exhibit-Submission-ID'), status: 0 };
+				window.__prompts.push(prompt);
+				if (window.__pauseNextPrompt) {
+					window.__pauseNextPrompt = false;
+					await new Promise(resolve => { window.__releasePausedPrompt = resolve; });
+				}
+			}
+			if (method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/abort/.test(url)) {
+				abortRecord = { url, header: header('X-Exhibit-Submission-ID'), status: 0 };
+				window.__aborts.push(abortRecord);
+			}
+			const response = await original(input, init);
+			if (prompt) prompt.status = response.status;
+			if (abortRecord) abortRecord.status = response.status;
+			return response;
+		};
+	})()`)
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Stop during upload';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+
+	// Cycle 1: Stop while the multipart body has not reached the server yet.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'sending' && document.querySelector('#modify-stop').hidden === false && typeof window.__releasePausedPrompt === 'function'`)
+	page.eval(`document.querySelector('#modify-stop').click()`)
+	page.wait(`window.__aborts.length === 1 && window.__aborts[0].status === 204`)
+	page.eval(`window.__releasePausedPrompt()`)
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-stop').hidden`)
+	page.wait(`document.querySelector('#modify-request').value === 'Stop during upload' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.wait(`document.querySelector('#modify-draft-status')?.textContent.includes('stopped before the agent accepted')`)
+	page.wait(`window.__prompts[0]?.status === 409`)
+	assert.Equal(t, "0", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`),
+		"a stopped upload creates no accepted user row")
+	assert.Zero(t, agentTurns(h), "a stopped upload never reaches the provider")
+
+	// Cycle 2: Stop during delayed storage preparation, after the multipart
+	// body was parsed but before final admission. Retrying the unchanged draft
+	// is an intentional fresh send with a new submission id.
+	entered, release := paused.arm()
+	page.eval(`window.__pauseNextPrompt = false`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	select {
+	case <-entered:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the multipart prompt never reached storage preparation")
+	}
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'sending' && document.querySelector('#modify-stop').hidden === false`)
+	page.eval(`document.querySelector('#modify-stop').click()`)
+	page.wait(`window.__aborts.length === 2 && window.__aborts[1].status === 204`)
+	close(release)
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-stop').hidden`)
+	page.wait(`document.querySelector('#modify-request').value === 'Stop during upload' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.wait(`document.querySelector('#modify-draft-status')?.textContent.includes('stopped before the agent accepted')`)
+	page.wait(`window.__prompts.length === 2 && window.__prompts[1]?.status === 409`)
+	assert.Equal(t, "0", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`),
+		"a stopped staging turn creates no accepted user row")
+	assert.Zero(t, agentTurns(h), "a stopped staging turn never reaches the provider")
+	assert.True(t, page.bool(`(() => {
+		const p0 = window.__prompts[0], p1 = window.__prompts[1], a0 = window.__aborts[0], a1 = window.__aborts[1];
+		if (!p0 || !p1 || !a0 || !a1) return false;
+		const stream = item => new URL(item.url, location.origin).searchParams.get('stream_id');
+		return Boolean(p0.submissionId) && p0.header === p0.submissionId &&
+			Boolean(p1.submissionId) && p1.header === p1.submissionId &&
+			p0.submissionId !== p1.submissionId &&
+			a0.header === p0.submissionId && a1.header === p1.submissionId &&
+			Boolean(stream(p0)) && stream(p0) === stream(p1) &&
+			a0.url.includes('stream_id=' + encodeURIComponent(stream(p0))) &&
+			a1.url.includes('stream_id=' + encodeURIComponent(stream(p1)));
+	})()`), "prompts and scoped aborts carry matching submission ids and stream ids, and the fresh send uses a new id")
+	require.Eventually(t, func() bool {
+		attachments, err := realStore.ListAttachments(context.Background(), defaultOwnerID, id, strings.Split(strings.Split(page.string(`window.__prompts[0].url`), "/sessions/")[1], "/")[0])
+		return err == nil && len(attachments) == 0
+	}, 10*time.Second, 50*time.Millisecond, "stopped uploads release every staged row")
+	promptURL := page.string(`window.__prompts[0].url`)
+	sid := strings.Split(strings.Split(promptURL, "/sessions/")[1], "/")[0]
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+	page.stable()
+	page.capture("26-390-stop-upload-staging")
 }

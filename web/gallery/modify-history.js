@@ -131,11 +131,14 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     syncReuseControls(view);
   }
 
+  // The last accepted attachment turn is authoritative even when it is an
+  // explicit empty set: the template renders a marker group for that turn, so
+  // stopping at the last group (instead of the last nonempty one) never offers
+  // files a later clear already dropped.
   function lastSetSummaries(view) {
     if (!view) return [];
     const groups = Array.from(view.querySelectorAll?.('[data-attachments]') || []);
-    const withFiles = groups.filter(group => (group.querySelectorAll?.('[data-attachment-item]') || []).length > 0);
-    const group = withFiles[withFiles.length - 1];
+    const group = groups[groups.length - 1];
     if (!group) return [];
     const seen = new Set();
     const out = [];
@@ -577,7 +580,9 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       onRemoved: summary => {
         selectedReuse.delete(summary.id);
         setFeedback('');
-        syncReuseControls(byId(VIEW_SELECTOR));
+        const view = byId(VIEW_SELECTOR);
+        addReuseChooser(view);
+        syncReuseControls(view);
       },
       onError: message => setFeedback(message, { retry: false })
     })) return;
@@ -624,7 +629,10 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     const view = byId(VIEW_SELECTOR);
     if (!view || state.view !== 'transcript') return;
     attachmentViews.markUnavailable(view, id);
-    if (detail.fromStream) addReuseChooser(view);
+    // Every confirmed removal rebuilds the chooser from what is still
+    // available, whether the removal came from another tab/stream or from this
+    // History-only view's own remove button.
+    addReuseChooser(view);
     syncReuseControls(view);
   });
 
