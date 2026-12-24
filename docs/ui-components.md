@@ -58,6 +58,40 @@ gallery navigation.
 
 ## Shared controls
 
+- The artifact edit page is a settings index plus one section at a time:
+  rows are real `#fragment` links grouped around a value, and the
+  `settings-navigation` controller (the only place that knows the
+  breakpoint, history and focus) shows the target `<section>` and
+  announces it with a bubbling `jigsmith:section-shown` event that
+  editors and cold data listen for instead of details toggles.
+  The event's `detail.changed` says whether the effective section
+  really changed (a re-show withdraws nothing), and `detail.fallback`
+  names where a vanished section landed. Sections update their row's
+  value or attention only through `updateSettingsRow` from
+  [settings-navigation-controller.js](../web/gallery/settings-navigation-controller.js);
+  navigation recomputes a row from a partial only after a successful
+  swap, never from a failed one.
+
+- Uncertain writes (a lost answer, a 5xx, a 409, or a success whose
+  required representation cannot be read) are one record per field or
+  entry, owned by [unknown-outcome.js](../web/gallery/unknown-outcome.js):
+  the next save first makes one bounded read (10s, coalesced, really
+  aborted), installs what it confirms, and only then writes what is
+  on screen now. A third value stays a conflict until the owner
+  decides; Discard reads and resets, and never writes. Mutation
+  answers are classified once by `readMutationResponse` in
+  [api-module.js](../web/gallery/api-module.js); a 5xx sentence is
+  shown only under the server's `X-Jigsmith-Error` mark, never a bare
+  proxy status phrase.
+
+- Focus after an operation settles goes through
+  [focus-reveal.js](../web/gallery/focus-reveal.js): it lands only on a
+  control that can really take focus (a mounted editor through its
+  `ArtifactEditor.mount` handle), reveals it and any companion
+  message below the pinned header, and never steals focus from a
+  person typing elsewhere. The save session defers its landing until
+  the header report shows at full height.
+
 - Render `actionMenu` with an [actionMenuView](../internal/api/actionmenu.go),
   a unique ID across paged results and a descriptive label. Use `menuLink`
   for navigation or `menuEvent` for a bubbling feature event. Listen on a
@@ -90,9 +124,17 @@ gallery navigation.
   inside the scrolling `.modal-body`. A fieldset itself may refuse to scroll.
 - Explain an unfamiliar idea with a [help tip](#help-tips).
 - Register editor sections with [editor-session.js](../web/gallery/editor-session.js)
-  using `isDirty`, `save` and `discard`. Return `true` only on save success.
-  Call `editorChanged()` for updates without an input event. Edits made
-  during a save stay dirty.
+  using `isDirty`, `save` and `discard`. `save` returns `true` on success,
+  a failure outcome `{message, focus}` captured when it fails, or a
+  `{pending: true, message}` outcome for work its own button must finish;
+  the session turns that one outcome into the header report and focus
+  landing, so sections never read a shared status element back. Call
+  `editorChanged()` for updates without an input event. Edits made
+  during a save stay dirty. The session saves in one explicit order
+  (Home Screen, artifact, saved data, then own-button sections), stops
+  at the first genuine failure, and keeps at most two reports — an
+  issue and a notice — each withdrawn by the handle its owner holds;
+  only the displayed report offers Show.
 
 ## Help tips
 
@@ -127,8 +169,8 @@ button.
    Pass `""` for no note.
 2. Render
    `{{template "helpTipButton" (helpTipButton "pen-help" (msg "…About"))}}` by the
-   control. It works inside swapped regions. For a `.details-panel`, put it right
-   after the `<summary>`; it then ends the header row while the panel is open.
+   control. It works inside swapped regions. For a `.settings-section`, put it
+   right after the `<h2>`; it then ends the heading row.
 3. To open it on first use, call `showHelpTipOnce(dialog, trigger)` from
    [help-tip.js](../web/gallery/help-tip.js). The browser remembers a tip by its
    ID, so keep the ID when editing copy. Change it only if everyone should see

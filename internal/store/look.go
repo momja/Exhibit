@@ -13,7 +13,7 @@ import (
 // a users row.
 func (s *SQLiteStore) GetLibraryLook(ctx context.Context, ownerID OwnerID) (string, error) {
 	var look string
-	err := s.db.QueryRowContext(ctx,
+	err := s.reads.QueryRowContext(ctx,
 		`SELECT look FROM owner_library_look WHERE owner_id = ?`, int64(ownerID)).Scan(&look)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil

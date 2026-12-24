@@ -97,7 +97,9 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 
 			open := func(panel, tip string) {
 				info := `document.querySelector('#` + panel + ` .help-tip-btn')`
-				b.eval(`document.getElementById('` + panel + `').open = true; ` + info + `.scrollIntoView({block:'center'})`)
+				b.eval(`location.hash = '` + panel + `'`)
+				b.wait(info + `.getClientRects().length > 0`)
+				b.eval(info + `.scrollIntoView({block:'center'})`)
 				b.check(`!document.querySelector('.help-tip[open]')`)
 				captureHelpTip(b, tip+"-info", width)
 				// The controller may still be connecting on the first press.
@@ -108,29 +110,27 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 				b.check(`!document.querySelector('.help-tip[open]') && document.activeElement === ` + info)
 			}
 			open("security-panel", "permissions-help")
-			// The icon ends the header row without taking any of the title's.
+			// The icon ends the heading row without taking any of the title's.
 			b.check(`(() => {
 				const panel = document.getElementById('security-panel');
-				const text = panel.querySelector('summary > span').getBoundingClientRect();
+				const title = document.createRange();
+				title.selectNodeContents(panel.querySelector('h2'));
+				const text = title.getBoundingClientRect();
 				const icon = panel.querySelector('.help-tip-btn').getBoundingClientRect();
 				return icon.width >= 44 && icon.height >= 44 && text.right <= icon.left + 1 &&
 					document.documentElement.scrollWidth <= innerWidth;
 			})()`)
 			open("actions-panel", "actions-help")
 
-			// A refreshed panel brings a new button to the same tip.
-			b.eval(`window.oldInfo = document.querySelector('#actions-panel .help-tip-btn');
+			// A refresh behind an open tip leaves the tip open and returns focus.
+			info := `document.querySelector('#actions-panel .help-tip-btn')`
+			b.eval(info + `.focus(); ` + info + `.click();
+				window.oldBody = document.querySelector('#actions-panel-body .panel-body');
 				document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
-			b.wait(`!oldInfo.isConnected && !!document.querySelector('#actions-panel .help-tip-btn')`)
-			open("actions-panel", "actions-help")
-
-			// Refreshed behind an open tip, the panel still gets focus back.
-			b.eval(`window.oldInfo = document.querySelector('#actions-panel .help-tip-btn'); oldInfo.focus(); oldInfo.click();
-				document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
-			b.wait(`!oldInfo.isConnected && !!document.querySelector('#actions-panel .help-tip-btn')`)
+			b.wait(`!oldBody.isConnected && !!document.querySelector('#actions-panel-body .panel-body')`)
 			b.check(`document.getElementById('actions-help').open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
-			b.check(`document.activeElement === document.querySelector('#actions-panel .help-tip-btn')`)
+			b.check(`document.activeElement === ` + info)
 		})
 	}
 }

@@ -51,7 +51,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 	page := app.URL + "/artifacts/" + id
 	editor := browserTab(t, browser)
 	require.NoError(t, chromedp.Do(editor, chromedp.Navigate(page+"/edit"),
-		chromedp.Click(chromedp.CSS("#actions-panel summary")),
+		chromedp.Click(chromedp.CSS(`[data-settings-row="actions-panel"]`)),
 		chromedp.Click(chromedp.CSS("#actions-panel input[name=modify]")),
 		chromedp.Click(chromedp.CSS(`#actions-panel input[name=grant][value="`+issued.Grant.ID+`"]`))))
 	for _, grant := range []store.AgentGrant{issued.Grant, other.Grant} {
@@ -77,9 +77,11 @@ func TestHostedActionsBrowser(t *testing.T) {
 		}
 	}
 	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel [data-action='action-settings#save']")), chromedp.KeyEvent(kb.Enter),
-		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && document.querySelector('#actions-panel').open &&
+		// Focus lands on the apply button beside the confirmation, so
+		// both are on screen together (the heading is a panel away).
+		chromedp.Poll[chromedp.Void](`!!document.querySelector('#action-protected') && !document.querySelector('#actions-panel').hidden &&
 			document.querySelector('#actions-panel [role=status]').textContent === 'Actions approved.' &&
-			document.activeElement === document.querySelector('#actions-panel summary')`, chromedp.WithPollingTimeout(5*time.Second))))
+			document.activeElement === document.querySelector('#actions-panel [data-action="action-settings#save"]')`, chromedp.WithPollingTimeout(5*time.Second))))
 	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
 	require.NoError(t, err)
 	require.True(t, p.Modify)
@@ -114,9 +116,12 @@ func TestHostedActionsBrowser(t *testing.T) {
 	poll(`document.querySelector('#note').value===''`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(".r-del"), inFrame)))
 	waitRuns(t, tab, frame, 1, "the app-only removal works from the form")
+	// The protected-data check above left the editor on Saved data; reopen
+	// Actions before pausing from it.
+	require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-settings-row="actions-panel"]').click()`)))
 	require.NoError(t, chromedp.Do(editor, chromedp.Focus(chromedp.CSS("#actions-panel .btn-sec")), chromedp.KeyEvent(kb.Enter),
-		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel summary').textContent.includes('Paused') &&
-			document.querySelector('#actions-panel').open && document.querySelector('#actions-panel [role=status]').textContent === 'Actions paused.'`, chromedp.WithPollingTimeout(5*time.Second))))
+		chromedp.Poll[chromedp.Void](`document.querySelector('#actions-panel .action-status-text').textContent.includes('Paused') &&
+			!document.querySelector('#actions-panel').hidden && document.querySelector('#actions-panel [role=status]').textContent === 'Actions paused.'`, chromedp.WithPollingTimeout(5*time.Second))))
 	require.Contains(t, doWithToken(t, r, "GET", path, pi.Token(), nil).Body.String(), "approval_required")
 }
 
@@ -186,7 +191,7 @@ func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
 				window.failRead = () => resolve(new Response('', {status: 503, statusText: 'Test outage'}));
 			});
 		};
-	})()`), chromedp.Click(chromedp.CSS("#state-summary")),
+	})()`), chromedp.Click(chromedp.CSS(`[data-settings-row="state-panel"]`)),
 		chromedp.Poll[chromedp.Void](`!!window.failRead`, chromedp.WithPollingTimeout(5*time.Second))))
 	status := func() string {
 		t.Helper()
@@ -199,10 +204,61 @@ func checkProtectedStateFeedback(t *testing.T, editor context.Context) {
 	}
 	require.Contains(t, status(), "Loading")
 	require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](`window.failRead()`),
-		chromedp.Poll[chromedp.Void](`document.querySelector('#state-status').textContent.includes('Test outage')`, chromedp.WithPollingTimeout(5*time.Second))))
-	require.Contains(t, status(), "Could not load saved data")
+		chromedp.Poll[chromedp.Void](`document.querySelector('#state-status').textContent.includes("Couldn't load saved data")`, chromedp.WithPollingTimeout(5*time.Second))))
+	require.Contains(t, status(), "Couldn't load saved data")
 	hidden, err := chromedp.Run(editor, chromedp.Evaluate[bool](`
 		['state-save', 'state-cancel', 'state-add-btn'].every(id => !document.getElementById(id).getClientRects().length)`))
 	require.NoError(t, err)
 	require.True(t, hidden)
+}
+
+func TestHeaderSaveSavesOtherSectionsBeforeActionsBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	r, _ := newScopedTestRouter(t)
+	id := hostedTracker(t, r)
+	app := serveInferenceBrowser(t, r, 0)
+	editor := browserTab(t, browser)
+	eval := func(js string) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(editor, chromedp.Evaluate[chromedp.Void](js)))
+	}
+	wait := func(js string) {
+		t.Helper()
+		require.NoError(t, chromedp.Do(editor, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(10*time.Second))), js)
+	}
+	require.NoError(t, chromedp.Do(editor, chromedp.EmulateViewport(390, 900),
+		chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit"),
+		chromedp.Click(chromedp.CSS(`[data-settings-row="actions-panel"]`)),
+		chromedp.Click(chromedp.CSS("#actions-panel input[name=modify]"))))
+	eval(`(() => { const el = document.getElementById('title'); el.value = 'Saved before actions'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+	eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:show-section', { detail: { id: 'state-panel' } }))`)
+	wait(`document.querySelector('#state-add-btn:not([disabled])')`)
+	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS("#state-add-details summary")),
+		chromedp.SetValue(chromedp.CSS("#state-add-key"), "browserkey"),
+		chromedp.Click(chromedp.CSS("#state-add-btn"))))
+	eval(`(() => { const input = document.querySelector('.state-row[data-key="browserkey"] input'); input.value = 'browser-note-marker'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`)
+
+	// Save and leave with the same mix: the dialog's Save must save the
+	// title and the saved-data field, then stop at Actions — opened, with
+	// its choice intact — instead of leaving the page.
+	eval(`(() => { const a = Object.assign(document.createElement('a'), { href: '/' }); document.body.appendChild(a); a.click(); })()`)
+	wait(`document.querySelector('.editor-leave-dialog')?.open`)
+	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS(`[data-action="unsaved-changes#saveAndLeave"]`))))
+	wait(`!document.querySelector('.editor-leave-dialog')?.open && !document.querySelector('#actions-panel').hidden &&
+		document.querySelector('#actions-panel input[name=modify]').checked &&
+		document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Needs review'`)
+	art, err := r.cfg.Store.GetArtifact(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.Equal(t, "Saved before actions", art.Title)
+	state, err := r.stateStore.GetStateAsViewer(t.Context(), store.ViewerID(defaultOwnerID), id)
+	require.NoError(t, err)
+	require.Contains(t, state["browserkey"], "browser-note-marker")
+
+	// Approve now works: everything else is saved.
+	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS(`#actions-panel [data-action="action-settings#save"]`))))
+	wait(`!!document.querySelector('#action-protected')`)
+	p, err := r.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)
+	require.NoError(t, err)
+	require.True(t, p.Modify)
 }

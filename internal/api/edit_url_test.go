@@ -516,8 +516,9 @@ func TestGalleryEditPage(t *testing.T) {
 	assert.Contains(t, w.Header().Get("Content-Type"), "text/html")
 
 	page := w.Body.String()
-	// The edit page pre-fills the title and the (HTML-escaped) source body.
-	assert.Contains(t, page, `value="Editable"`)
+	// The edit page pre-fills the title (a wrapping textarea, so a long
+	// title stays readable) and the (HTML-escaped) source body.
+	assert.Contains(t, page, `>Editable</textarea>`)
 	assert.Contains(t, page, html.EscapeString(body))
 }
 

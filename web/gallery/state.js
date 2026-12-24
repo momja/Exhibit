@@ -24,9 +24,12 @@
  */
 
 import { apiFetch } from './api-module.js';
-import { withStateOperation } from './state-operations.js';
-import { registerEditorSection, editorChanged } from './editor-session.js';
+import { waitForStateOperation, withStateOperation } from './state-operations.js';
+import { announceEditorNotice, clearSaveIssue, registerEditorSection, editorChanged, waitForSectionIdle } from './editor-session.js';
+import { focusAndReveal, recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
+import { createWriteRecovery } from './unknown-outcome.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 
 (function () {
   const panel = document.getElementById('state-panel');
@@ -34,7 +37,6 @@ import { msg } from './messages.js';
 
   const rowsEl = document.getElementById('state-rows');
   const statusEl = document.getElementById('state-status');
-  const summaryEl = document.getElementById('state-summary-text');
 
   // Objects nest, but not without end: past this many levels the labelled-field
   // model stops being readable, and the value falls back to the read-only view.
@@ -127,6 +129,7 @@ import { msg } from './messages.js';
   //            so an untouched value is a true no-op even if the stored text
   //            was formatted differently.
   //   deleted — pending row removal, applied by Save, forgotten by Cancel
+
   function parseEntry(key, raw) {
     let value, json = true;
     try {
@@ -137,6 +140,7 @@ import { msg } from './messages.js';
       // deleting (av-ms3r, since fixed). They are indistinguishable from an
       // intentional "" and are shown as what they are: an empty text value
       // the user can delete.
+
       value = raw;
       json = false;
     }
@@ -147,6 +151,124 @@ import { msg } from './messages.js';
 
   function serialize(entry) {
     return entry.json ? JSON.stringify(entry.value) : String(entry.value);
+  }
+
+  // The name of one edit, kept across resends of that same edit and
+  // renewed only when the submitted value changes — the identity the
+  // server honours for a retried write (Exh-3qkq, as in detail.js), so
+  // a resend after a lost answer is not taken for a conflict.
+
+  let writeSequence = 0;
+  function newWriteName() {
+    if (globalThis.crypto?.getRandomValues) {
+      return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    }
+    return 'w' + Date.now().toString(36) + (++writeSequence).toString(36);
+  }
+
+  function writeNameFor(entry, submitted) {
+    if (entry.writeFor !== submitted) {
+      entry.writeFor = submitted;
+      entry.writeId = newWriteName();
+    }
+    return entry.writeId;
+  }
+
+  function signedOutError() {
+    const error = new Error(msg('editorSession.signedOut'));
+    error.standalone = true;
+    error.status = 401;
+    return error;
+  }
+
+  // The key-named 5xx failure: flagged where it is created, never
+  // recognised later by reading the (translated) message text.
+  function saveKeyError(key) {
+    const error = new Error(msg('state.saveKeyFailed', { key: key }));
+    error.keyNamed = true;
+    return error;
+  }
+
+  // Unsettled writes are owned by the recovery module: it decides each
+  // entry's lost PUT/DELETE against one bounded read and installs what
+  // the read confirms into raw/saved before the next write. Settling
+  // also renews the entry's write identity, so no old receipt proves
+  // a later value.
+
+  const writes = createWriteRecovery({
+    read: () => readState(10000),
+    decode: (data, keys) => {
+      const values = {};
+      for (const key of keys) values[key] = Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
+      return { values };
+    },
+    adopt: (key, serverValue, { outcome }) => {
+      const entry = entries.find(e => e.key === key);
+      if (!entry) return;
+      delete entry.writeFor;
+      delete entry.writeId;
+      if (outcome === 'landed') entry.raw = entry.saved = serverValue;
+    },
+  });
+
+  // Until one read decides an unsettled write, the entry is unsaved
+  // work whenever the screen differs from EITHER its base or its
+  // submitted value: putting the old text back (or undoing a lost
+  // delete) is not Saved while the server may hold the write.
+
+  function unknownUnsaved(entry) {
+    return writes.isDirty(entry.key, entry.deleted ? null : serialize(entry));
+  }
+
+  function conflictError() {
+    const error = new Error(msg('state.conflictSave'));
+    error.standalone = true;
+    error.conflict = true;
+    return error;
+  }
+
+  function unreachableData() {
+    const error = new Error(msg('editorSession.unreachableData'));
+    error.standalone = true;
+    return error;
+  }
+
+  // One whole-map read with the bound the caller asks for; the
+  // recovery module asks for 10s. A 401 is the signed-out report, any
+  // other failure the unreachable one.
+  async function readState(timeoutMs = 0) {
+    let timer = null;
+    let signal;
+    if (timeoutMs && typeof AbortController !== 'undefined') {
+      const controller = new AbortController();
+      signal = controller.signal;
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+    }
+    try {
+      const resp = await api('GET', stateURL(), undefined, signal);
+      if (resp.status === 401) throw signedOutError();
+      if (!resp.ok) throw unreachableData();
+      const data = await resp.json().catch(() => null);
+      if (!data || typeof data !== 'object') throw unreachableData();
+      return data;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // Decide each unsettled write against ONE bounded read through the
+  // recovery module, then let the ordinary save loop judge what is
+  // still to send against the bases that read establishes. No lost
+  // write is ever resent: its receipt cannot say what the server
+  // holds now.
+
+  async function reconcileUnknownWrites() {
+    if (!writes.hasOutstanding()) return false;
+    const result = await writes.read();
+    if (result.ok) return true;
+    if (result.reason === 'signed-out') throw signedOutError();
+    if (result.reason === 'conflict') throw conflictError();
+    throw unreachableData();
   }
 
   function isChanged(entry) {
@@ -175,6 +297,16 @@ import { msg } from './messages.js';
     const i = el('i', 'ph ' + name);
     i.setAttribute('aria-hidden', 'true');
     return i;
+  }
+
+  // The shared disclosure caret (panelCaret), cloned from the server-
+  // rendered template: right while collapsed, down while open.
+  function caret() {
+    const span = el('span', 'state-caret');
+    const template = document.getElementById('panel-caret-template');
+    if (template?.content) span.append(template.content.cloneNode(true));
+    else span.append(icon('ph-caret-right details-caret details-caret-closed'), icon('ph-caret-down details-caret details-caret-open'));
+    return span;
   }
 
   function iconButton(glyph, label, className, onClick) {
@@ -208,13 +340,75 @@ import { msg } from './messages.js';
     return s;
   }
 
-  function setStatus(text) {
+  // Whether a status is the routine dirty notice is stated by its
+  // setter, never guessed back from its wording: phone CSS keeps the
+  // routine notice live-only so the dirty bar stays one row, while real
+  // messages (errors, results) stay visible on a row of their own.
+
+  function setStatus(text, routine = false) {
     statusEl.textContent = text;
+    statusEl.dataset.routine = routine ? 'true' : 'false';
+    syncSaveBar();
     editorChanged();
   }
 
+  function stateDirty() {
+    // A staged deletion is dirty while it names a confirmed value —
+    // or carries an unanswered write a later Save must still check.
+    return entries.some(entry => entry.deleted ? (entry.saved !== null || writes.has(entry.key)) : (isChanged(entry) || unknownUnsaved(entry)));
+  }
+
+  // The local Save/Discard pair exists only while the working copy differs
+  // from the last confirmed one — secondary to the header Save, but always
+  // reachable when there is something to decide.
+
+  let operationsInFlight = 0;
+  // Adding a key before the first read succeeds would let a local value
+  // silently replace the server's on retry, so the add controls stay
+  // disabled until then and the failure offers an explicit Retry.
+  function syncAddKeyControls() {
+    const disabled = !loaded || protectedData();
+    const details = document.getElementById('state-add-details');
+    // Add key is not offered at all until the first read lands: a key
+    // added blind could silently replace the server's value on retry.
+    if (details) { details.inert = disabled; details.hidden = disabled; }
+    for (const id of ['state-add-key', 'state-add-type', 'state-add-btn']) {
+      const control = document.getElementById(id);
+      if (control) control.disabled = disabled;
+    }
+    const retry = document.getElementById('state-retry');
+    if (retry) retry.hidden = loaded || operationsInFlight > 0;
+  }
+
+  // Protection arrived (from elsewhere) while a draft exists: the
+  // draft stays in the working copy until Discard, but it can no
+  // longer be saved, and the rows show the confirmed server values.
+  let strandedDraft = false, protectedDismiss = null;
+
+  function syncSaveBar() {
+    syncAddKeyControls();
+    // The bar is visible whenever there is a status worth reading or an
+    // edit worth deciding on; its buttons appear only for unsaved edits.
+    // Visibility never depends on what the status text happens to say.
+
+    const bar = document.getElementById('state-savebar');
+    const dirty = stateDirty();
+    if (bar) bar.hidden = operationsInFlight === 0 && !dirty && !statusEl.textContent;
+    const saveBtn = document.getElementById('state-save');
+    if (saveBtn) saveBtn.hidden = !dirty || protectedData();
+    const cancelBtn = document.getElementById('state-cancel');
+    if (cancelBtn) cancelBtn.hidden = !(dirty || strandedDraft);
+  }
+
+  // Dirtiness is computed from the working copy, never assumed: undoing
+  // a staged deletion (or retyping the saved value) returns to clean,
+  // and the routine notice and bar go away with it.
   function markDirty() {
-    setStatus(msg('state.unsaved'));
+    if (stateDirty()) setStatus(msg('state.unsaved'), true);
+    // Back to clean (an undo, a retyped value): whatever result was
+    // showing — a failed delete's error included — no longer belongs
+    // to this draft, so it clears with the dirtiness.
+    else setStatus('');
   }
 
   // --- controls ---------------------------------------------------------
@@ -223,51 +417,57 @@ import { msg } from './messages.js';
   // (an item added, a property removed), which is also what keeps the inferred
   // form model in step with the value it describes.
 
-  function buildControl(value, node, depth, assign, restructure) {
+  function buildControl(value, node, depth, assign, restructure, label) {
     switch (node.kind) {
-      case 'number': return numberInput(value, assign);
-      case 'boolean': return checkbox(value, assign);
+      case 'number': return numberInput(value, assign, label);
+      case 'boolean': return checkbox(value, assign, label);
       case 'list': return buildList(value, node, depth, restructure);
       case 'records': return buildRecords(value, node, depth, restructure);
       case 'object': return buildObject(value, node, depth, restructure);
-      default: return textInput(value, assign);
+      default: return textInput(value, assign, label);
     }
   }
 
-  function textInput(value, assign) {
+  function textInput(value, assign, label) {
     const inp = el('input', 'field state-input');
     inp.type = 'text';
+    if (label) inp.setAttribute('aria-label', label);
     inp.value = value;
     inp.addEventListener('input', () => { assign(inp.value); markDirty(); });
     return inp;
   }
 
-  function numberInput(value, assign) {
+  function numberInput(value, assign, label) {
     const inp = el('input', 'field state-input');
     inp.type = 'number';
+    if (label) inp.setAttribute('aria-label', label);
     inp.step = 'any';
     inp.value = String(value);
     // A cleared or half-typed field ("-", "1e") is not a number yet, so the
     // model keeps its last valid value rather than taking NaN — which
     // JSON.stringify would silently store as null. Blur restores the display.
+    let lastValid = value;
     inp.addEventListener('input', () => {
       const n = Number(inp.value);
       if (inp.value === '' || Number.isNaN(n)) return;
+      lastValid = n;
       assign(n);
       markDirty();
     });
     inp.addEventListener('blur', () => {
       const n = Number(inp.value);
-      if (inp.value === '' || Number.isNaN(n)) inp.value = String(value);
+      if (inp.value === '' || Number.isNaN(n)) inp.value = String(lastValid);
     });
     return inp;
   }
 
-  function checkbox(value, assign) {
+  function checkbox(value, assign, name) {
     const label = el('label', 'state-toggle');
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = !!value;
+    // Named by the property it holds, never by its own true/false text.
+    if (name) box.setAttribute('aria-label', name);
     const text = el('span', 'text-sm muted');
     text.textContent = box.checked ? 'true' : 'false';
     box.addEventListener('change', () => {
@@ -284,13 +484,20 @@ import { msg } from './messages.js';
     items.forEach((item, i) => {
       const row = el('div', 'state-list-row');
       row.appendChild(buildControl(item, { kind: typeof item }, depth + 1,
-        v => { items[i] = v; }, restructure));
-      row.appendChild(moveButton('ph-arrow-up', msg('state.moveUp'), i > 0,
+        v => { items[i] = v; }, restructure, msg('state.itemName', { index: i + 1 })));
+      row.appendChild(moveButton('ph-arrow-up', msg('state.moveUpItem', { position: i + 1 }), i > 0,
         () => { swap(items, i, i - 1); markDirty(); restructure(); }));
-      row.appendChild(moveButton('ph-arrow-down', msg('state.moveDown'), i < items.length - 1,
+      row.appendChild(moveButton('ph-arrow-down', msg('state.moveDownItem', { position: i + 1 }), i < items.length - 1,
         () => { swap(items, i, i + 1); markDirty(); restructure(); }));
-      row.appendChild(iconButton('ph-x', msg('state.removeItem'), 'btn btn-sm btn-sec',
-        () => { items.splice(i, 1); markDirty(); restructure(); }));
+      row.appendChild(iconButton('ph-x', msg('state.removeItemTitle', { position: i + 1 }), 'btn btn-sm btn-sec',
+        () => {
+          items.splice(i, 1); markDirty();
+          restructure(newRow => {
+            const rows = newRow.querySelectorAll('.state-list-row');
+            (rows[Math.min(i, rows.length - 1)]?.querySelector('input,select') ||
+             [...newRow.querySelectorAll('.state-inline-add')].pop())?.focus();
+          });
+        }));
       box.appendChild(row);
     });
     if (!items.length) box.appendChild(hint(msg('state.emptyList')));
@@ -302,26 +509,108 @@ import { msg } from './messages.js';
     return box;
   }
 
+  // A record's stable identity is the record object itself, never its
+  // caption: two records can share a title, and two sibling collections
+  // can hold records with the same title. The caption is only the
+  // accessible name, disambiguated by position when it collides.
+
+  const recordIds = new WeakMap();
+  let recordSequence = 0;
+  function recordId(record) {
+    if (!recordIds.has(record)) recordIds.set(record, ++recordSequence);
+    return recordIds.get(record);
+  }
+  const collectionIds = new WeakMap();
+  let collectionSequence = 0;
+  function collectionId(items) {
+    if (!collectionIds.has(items)) collectionIds.set(items, ++collectionSequence);
+    return collectionIds.get(items);
+  }
+
   function buildRecords(items, node, depth, restructure) {
     const box = el('div', 'state-records');
+    box.dataset.collectionId = collectionId(items);
+    const cardEls = [];
+    // A title edit can create or resolve a caption collision, which
+    // renames siblings too: refresh every record's labels in this
+    // collection, not just the edited one's.
+    const refreshLabels = () => {
+      cardEls.forEach(({ record: sibling, index, card, toggle, titleEl, upBtn, downBtn, removeBtn }) => {
+        const title = recordTitle(sibling, index);
+        const label = labelFor(sibling, index);
+        titleEl.textContent = title;
+        card.dataset.recordTitle = title;
+        if (label !== title) toggle.setAttribute('aria-label', label);
+        else toggle.removeAttribute('aria-label');
+        upBtn.setAttribute('aria-label', msg('state.moveUpRecord', { title: label }));
+        downBtn.setAttribute('aria-label', msg('state.moveDownRecord', { title: label }));
+        removeBtn.setAttribute('aria-label', msg('state.removeRecordTitle', { title: label }));
+      });
+    };
+    const titles = items.map((record, i) => recordTitle(record, i));
+    const labelFor = (record, i) => {
+      const title = recordTitle(record, i);
+      const collisions = items.filter((other, j) => recordTitle(other, j) === title).length;
+      return collisions > 1 ? msg('state.recordPositioned', { title, position: i + 1 }) : title;
+    };
     items.forEach((record, i) => {
+      const title = titles[i];
+      const label = labelFor(record, i);
       const card = el('div', 'state-record');
+      card.dataset.recordId = recordId(record);
+      card.dataset.recordTitle = title;
       const head = el('div', 'state-record-head');
-      const label = el('span', 'text-sm muted');
-      label.textContent = '#' + (i + 1);
-      head.append(label, el('span', 'spacer'),
-        moveButton('ph-arrow-up', msg('state.moveUp'), i > 0,
-          () => { swap(items, i, i - 1); markDirty(); restructure(); }),
-        moveButton('ph-arrow-down', msg('state.moveDown'), i < items.length - 1,
-          () => { swap(items, i, i + 1); markDirty(); restructure(); }),
-        iconButton('ph-x', msg('state.removeRecord'), 'btn btn-sm btn-sec',
-          () => { items.splice(i, 1); markDirty(); restructure(); }));
+      const toggle = el('button', 'state-record-toggle');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', 'false');
+      const titleEl = el('span', 'state-record-name');
+      titleEl.textContent = title;
+      if (label !== title) toggle.setAttribute('aria-label', label);
+      toggle.append(caret(), titleEl);
+      const body = el('div', 'state-record-body');
+      body.hidden = true;
+      toggle.addEventListener('click', () => {
+        body.hidden = !body.hidden;
+        toggle.setAttribute('aria-expanded', String(!body.hidden));
+      });
+      head.appendChild(toggle);
       card.appendChild(head);
+      const actions = el('div', 'state-record-actions');
+      const upBtn = moveButton('ph-arrow-up', msg('state.moveUpRecord', { title: label }), i > 0,
+        () => { swap(items, i, i - 1); markDirty(); restructure(); });
+      const downBtn = moveButton('ph-arrow-down', msg('state.moveDownRecord', { title: label }), i < items.length - 1,
+        () => { swap(items, i, i + 1); markDirty(); restructure(); });
+      const removeBtn = iconButton('ph-x', msg('state.removeRecordTitle', { title: label }), 'btn btn-sm btn-sec',
+        () => {
+          const successor = items[i + 1] || items[i - 1];
+          items.splice(i, 1); markDirty();
+          restructure(newRow => {
+            // The successor is found by its own id inside this
+            // collection, never by position across the whole row: a
+            // sibling collection's records come later in the row.
+            const collection = [...newRow.querySelectorAll('.state-records')]
+              .find(candidate => String(candidate.dataset.collectionId) === String(collectionId(items)));
+            const next = successor && collection && [...collection.querySelectorAll('.state-record')]
+              .find(card => String(card.dataset.recordId) === String(recordId(successor)))
+              ?.querySelector('.state-record-toggle');
+            (next || collection?.querySelector('.state-inline-add'))?.focus();
+          });
+        });
+      actions.append(el('span', 'spacer'), upBtn, downBtn, removeBtn);
+      cardEls.push({ record, index: i, card, toggle, titleEl, upBtn, downBtn, removeBtn });
+      body.appendChild(actions);
       node.columns.forEach(col => {
         const control = buildControl(record[col.key], { kind: typeof record[col.key] },
-          depth + 1, v => { record[col.key] = v; }, restructure);
-        card.appendChild(labelledField(col.key, control));
+          depth + 1, v => {
+            record[col.key] = v;
+            // The caption is this record's identity: keep it, every
+            // sibling's collision label, and the buttons naming them
+            // current as its title field is edited.
+            refreshLabels();
+          }, restructure, col.key);
+        body.appendChild(labelledField(col.key, control));
       });
+      card.appendChild(body);
       box.appendChild(card);
     });
     box.appendChild(addButton(msg('state.addRecord'), () => {
@@ -329,7 +618,17 @@ import { msg } from './messages.js';
       node.columns.forEach(col => { blank[col.key] = zeroFor(col.type); });
       items.push(blank);
       markDirty();
-      restructure();
+      restructure(newRow => {
+        // Open the new record — found by its id in this collection, so
+        // a sibling collection later in the row cannot steal the focus
+        // — and put focus in its first field.
+        const collection = [...newRow.querySelectorAll('.state-records')]
+          .find(candidate => String(candidate.dataset.collectionId) === String(collectionId(items)));
+        const created = collection && [...collection.querySelectorAll('.state-record')]
+          .find(card => String(card.dataset.recordId) === String(recordId(blank)));
+        created?.querySelector('.state-record-toggle')?.click();
+        created?.querySelector('.state-record-body input, .state-record-body select, .state-record-body textarea')?.focus();
+      });
     }));
     return box;
   }
@@ -338,10 +637,13 @@ import { msg } from './messages.js';
     const box = el('div', 'state-object');
     node.fields.forEach(field => {
       const control = buildControl(obj[field.key], field.node, depth + 1,
-        v => { obj[field.key] = v; }, restructure);
+        v => { obj[field.key] = v; }, restructure, field.key);
       const wrap = labelledField(field.key, control);
-      wrap.appendChild(iconButton('ph-x', msg('state.removeProperty'), 'btn btn-sm btn-sec',
-        () => { delete obj[field.key]; markDirty(); restructure(); }));
+      wrap.appendChild(iconButton('ph-x', msg('state.removePropertyTitle', { name: field.key }), 'btn btn-sm btn-sec',
+        () => {
+          delete obj[field.key]; markDirty();
+          restructure(newRow => newRow.querySelector('.state-adder input')?.focus());
+        }));
       box.appendChild(wrap);
     });
     if (!node.fields.length) box.appendChild(hint(msg('state.noProperties')));
@@ -349,13 +651,36 @@ import { msg } from './messages.js';
     return box;
   }
 
+  let fieldSequence = 0;
   function labelledField(name, control) {
     const wrap = el('div', 'state-field');
-    const label = el('span', 'state-field-label');
-    label.textContent = name;
-    label.title = name;
-    wrap.append(label, control);
+    // A bare input or select gets an explicit label association; wrappers
+    // (a checkbox's own label, a container's nested fields) already carry
+    // their labelling, so theirs stays a plain caption.
+    if (control.tagName === 'INPUT' || control.tagName === 'SELECT' || control.tagName === 'TEXTAREA') {
+      control.id = 'state-field-' + (++fieldSequence);
+      const label = el('label', 'state-field-label');
+      label.htmlFor = control.id;
+      label.textContent = name;
+      label.title = name;
+      wrap.append(label, control);
+    } else {
+      const label = el('span', 'state-field-label');
+      label.textContent = name;
+      label.title = name;
+      wrap.append(label, control);
+    }
     return wrap;
+  }
+
+  // A record's identity at a glance: its first useful text value (the
+  // author, the title), never an interior id the person did not choose.
+  function recordTitle(record, index) {
+    // The first text field that says what the record is — an id field names
+    // it only when nothing more useful exists.
+    const usable = Object.entries(record).filter(([, value]) => typeof value === 'string' && value.trim());
+    const named = usable.find(([key]) => !/^(id|_id|key)$/i.test(key)) || usable[0];
+    return named ? named[1] : msg('state.record', { index: index + 1 });
   }
 
   // The same key+type question the top-level add-key row asks, scoped to one
@@ -366,6 +691,7 @@ import { msg } from './messages.js';
     const name = el('input', 'field state-input');
     name.type = 'text';
     name.placeholder = msg('state.newProperty');
+    name.setAttribute('aria-label', msg('state.newProperty'));
     const type = typeSelect(depth + 1);
     const add = () => {
       const key = name.value.trim();
@@ -387,6 +713,7 @@ import { msg } from './messages.js';
 
   function typeSelect(depth) {
     const sel = el('select', 'select state-type-select');
+    sel.setAttribute('aria-label', msg('state.propertyType'));
     const kinds = [['string', msg('state.select.text')], ['number', msg('state.select.number')], ['boolean', msg('state.select.trueFalse')], ['list', msg('state.select.list')]];
     // Only offer a nested object while one would still render as fields.
     if (depth < MAX_OBJECT_DEPTH) kinds.push(['object', msg('state.select.object')]);
@@ -405,12 +732,39 @@ import { msg } from './messages.js';
     items[b] = t;
   }
 
+  // Protection is monotonic for a page's life (a restore reloads):
+  // the server-rendered note usually carries it, and a successful
+  // approval PUT sets it at once via the event, before its refresh.
+  let protectedNow = false;
   function protectedData() {
-    return !!document.getElementById('action-protected');
+    return protectedNow || !!document.querySelector('#action-protected');
   }
 
-  document.body.addEventListener('jigsmith:protected-data', () => {
-    if (loaded) render();
+  // The serialization the server confirmed for an entry: what a
+  // protected row shows, never the working copy's unsaved value.
+  function savedValue(entry) {
+    if (entry.saved === null) return entry.value;
+    try { return JSON.parse(entry.saved); } catch { return entry.saved; }
+  }
+
+  document.body.addEventListener('jigsmith:protected-data', event => {
+    if (event.detail?.protected) protectedNow = true;
+    if (!loaded) { updateSummary(); return; }
+    const became = stateDirty() && !strandedDraft;
+    if (stateDirty()) strandedDraft = true;
+    render();
+    if (strandedDraft) {
+      // The protection message appears once: beside the rows while
+      // this section shows, in the header while it is hidden.
+      // Protection supersedes any failed or pending saved-data write's
+      // report, so that issue is withdrawn rather than left to resurface
+      // when this notice goes.
+
+      clearSaveIssue('state-panel');
+      setStatus(msg('state.protectedDraft'));
+      const sectionVisible = typeof panel.getClientRects !== 'function' || panel.getClientRects().length > 0;
+      if (became && !sectionVisible) protectedDismiss = announceEditorNotice(msg('state.protectedDraft'));
+    }
   });
 
   function readOnlyView(value) {
@@ -425,8 +779,17 @@ import { msg } from './messages.js';
 
   // --- rows -------------------------------------------------------------
 
+  function countPhrase(node, value) {
+    if (!node) return '';
+    if (node.kind === 'records') return msg('state.recordCount', { count: value.length });
+    if (node.kind === 'list') return msg('state.itemCount', { count: value.length });
+    if (node.kind === 'object') return msg('state.propertyCount', { count: node.fields.length });
+    return '';
+  }
+
   function buildRow(entry) {
-    const node = entry.json ? describe(entry.value, 0) : { kind: 'string' };
+    const shownValue = protectedData() && entry.saved !== null ? savedValue(entry) : entry.value;
+    const node = entry.json ? describe(shownValue, 0) : { kind: 'string' };
     const row = el('div', 'state-row' + (entry.deleted ? ' is-deleted' : ''));
     row.dataset.key = entry.key;
 
@@ -435,37 +798,182 @@ import { msg } from './messages.js';
     key.textContent = entry.key;
     key.title = entry.key;
     const badge = el('span', 'badge state-type');
-    badge.textContent = node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge');
-    head.append(key, badge, el('span', 'spacer'));
+    const count = countPhrase(node, shownValue);
+    badge.textContent = (node ? TYPE_LABELS[node.kind] : msg('state.readOnlyBadge')) + (count ? ' · ' + count : '');
 
     if (protectedData()) {
-      row.append(head, readOnlyView(entry.value));
+      // The confirmed server value is the row. A draft protection
+      // stranded is still shown — as read-only text labelled not
+      // saved, so the owner can copy what they typed before
+      // discarding it — never dressed as the saved value.
+
+      const draftStranded = strandedDraft && !entry.deleted &&
+        (entry.saved === null || serialize(entry) !== entry.saved);
+      if (entry.saved !== null || draftStranded) head.append(key, badge);
+      if (entry.saved !== null) row.append(head, readOnlyView(shownValue));
+      if (draftStranded) {
+        const draft = el('div', 'state-draft-not-saved');
+        const label = el('div', 'text-sm muted');
+        label.textContent = msg('state.draftNotSaved');
+        const pre = document.createElement('pre');
+        pre.textContent = entry.json ? JSON.stringify(entry.value, null, 2) : String(entry.value);
+        draft.append(label, pre);
+        row.append(draft);
+      }
       return row;
     }
     if (entry.deleted) {
       const note = el('span', 'text-sm muted');
       note.textContent = msg('state.deletedOnSave');
-      head.append(note, iconButton('ph-arrow-counter-clockwise', msg('state.keepKey'),
-        'btn btn-sm btn-sec', () => { entry.deleted = false; render(); markDirty(); }));
-    } else {
-      head.appendChild(iconButton('ph-trash', msg('state.deleteKey'), 'btn btn-sm btn-sec', () => {
-        // A key added in this session was never written, so dropping it needs
-        // no server round-trip and leaves nothing to undo on Save.
-        if (entry.saved === null) entries = entries.filter(e => e !== entry);
-        else entry.deleted = true;
+      const undo = el('button', 'btn btn-sm btn-sec state-undo');
+      undo.type = 'button';
+      undo.append(icon('ph-arrow-counter-clockwise'), document.createTextNode(' ' + msg('state.undoDelete')));
+      undo.addEventListener('click', () => {
+        entry.deleted = false;
         render();
         markDirty();
-      }));
+        // The Undo button itself is replaced by the restored row:
+        // land on that row's toggle instead of <body>.
+        const rebuilt = [...rowsEl.querySelectorAll('.state-row')].find(candidate => candidate.dataset.key === entry.key);
+        focusAndReveal(rebuilt?.querySelector('.state-key-toggle'));
+      });
+      head.append(key, badge, el('span', 'spacer'), note, undo);
+      row.appendChild(head);
+      return row;
     }
+
+    const body = el('div', 'state-key-body');
+    const toggle = el('button', 'state-key-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.append(key, badge);
+    toggle.addEventListener('click', () => {
+      body.hidden = !body.hidden;
+      toggle.setAttribute('aria-expanded', String(!body.hidden));
+    });
+    toggle.prepend(caret());
+    head.append(toggle, el('span', 'spacer'), iconButton('ph-trash', msg('state.deleteKeyTitle', { key: entry.key }), 'btn btn-sm btn-sec', () => {
+      // A key added in this session was never written, so dropping it needs
+      // no server round-trip and leaves nothing to undo on Save. One whose
+      // save answer was lost may well be on the server, though: removing its
+      // row stages a deletion instead, and the next Save checks and deletes
+      // the key if it landed.
+
+      if (entry.saved === null && !writes.has(entry.key)) entries = entries.filter(e => e !== entry);
+      else entry.deleted = true;
+      render();
+      markDirty();
+      // The button just used is gone (or the row dropped): land on Undo
+      // for a staged deletion, else the next row's delete control.
+      const rebuilt = [...rowsEl.querySelectorAll('.state-row')].find(candidate => candidate.dataset.key === entry.key);
+      focusAndReveal(rebuilt?.querySelector('.state-undo'));
+      if (!rebuilt) focusAndReveal(document.getElementById('state-add-key'));
+      else if (!rebuilt.querySelector('.state-undo')) focusAndReveal(rebuilt.querySelector('.state-key-toggle'));
+    }));
     row.appendChild(head);
 
-    if (!entry.deleted) {
-      const restructure = () => { row.replaceWith(buildRow(entry)); };
-      row.appendChild(node
-        ? buildControl(entry.value, node, 0, v => { entry.value = v; }, restructure)
-        : readOnlyView(entry.value));
-    }
+    // Rebuilding this row must not strand focus or collapse the record
+    // being worked in: capture what was open and focused, rebuild, then
+    // restore both (the element they belonged to is gone either way).
+    const restructure = restoreFocus => {
+      const active = document.activeElement;
+      const container = active && row.contains(active) ? active : null;
+      const recordCard = container?.closest('.state-record');
+      const focusInfo = container ? {
+        label: container.getAttribute?.('aria-label'),
+        glyph: (container.querySelector?.('i')?.className || '').split(/\s+/).find(c => c.startsWith('ph' + '-arrow') || c === 'ph' + '-x' || c === 'ph' + '-plus'),
+        recordId: recordCard?.dataset.recordId,
+        fieldLabel: container.closest('.state-field')?.querySelector(':scope > label')?.textContent,
+        tag: container.tagName,
+      } : null;
+      const openRecords = new Set([...row.querySelectorAll('.state-record-toggle')]
+        .filter(t => t.getAttribute('aria-expanded') === 'true' ||
+          !t.closest('.state-record')?.querySelector(':scope > .state-record-body')?.hidden)
+        .map(t => t.closest('.state-record')?.dataset.recordId));
+      const keyOpen = toggle.getAttribute('aria-expanded') === 'true' || !body.hidden;
+      const newRow = buildRow(entry);
+      row.replaceWith(newRow);
+      if (!keyOpen) newRow.querySelector('.state-key-toggle')?.click();
+      for (const t of newRow.querySelectorAll('.state-record-toggle')) {
+        if (openRecords.has(t.closest('.state-record')?.dataset.recordId)) t.click();
+      }
+      if (restoreFocus) restoreFocus(newRow);
+      else if (focusInfo) {
+        const scope = (focusInfo.recordId && [...newRow.querySelectorAll('.state-record')].find(card => card.dataset.recordId === focusInfo.recordId)) || newRow;
+        let target = null;
+        if (focusInfo.label) {
+          target = [...scope.querySelectorAll('button')].find(b =>
+            b.getAttribute('aria-label') === focusInfo.label &&
+            (!focusInfo.glyph || b.querySelector(`.${focusInfo.glyph}`)));
+        }
+        if (!target && focusInfo.fieldLabel) {
+          target = [...scope.querySelectorAll('input,select,textarea')].find(input =>
+            input.id && scope.querySelector(`label[for="${(window.CSS?.escape || (v => v))(input.id)}"]`)?.textContent === focusInfo.fieldLabel);
+        }
+        // The same arrow may now be disabled (a record moved to the end):
+        // focus its opposite arrow in the same record instead of dropping
+        // focus to the page.
+        if (target?.disabled) {
+          const other = [...scope.querySelectorAll('button')].find(b => !b.disabled &&
+            [...b.querySelectorAll('i')].some(i => (i.className || '').includes('arrow-up') || (i.className || '').includes('arrow-down')));
+          if (other) target = other;
+        }
+        (target || scope.querySelector('button,input,select,textarea'))?.focus();
+      }
+    };
+    const control = node ? buildControl(entry.value, node, 0, v => { entry.value = v; }, restructure, entry.key) : null;
+    body.appendChild(node
+      ? (control.tagName === 'INPUT' || control.tagName === 'SELECT' ? labelledField(entry.key, control) : control)
+      : readOnlyView(entry.value));
+    row.appendChild(body);
     return row;
+  }
+
+  // A save re-renders every row from the working copy; that must not
+  // collapse the record being worked in or jump the scroll position
+  // the person saved from. Capture both, restore both (the same
+  // open-state bookkeeping an in-row rebuild already does).
+
+  function captureOpenView() {
+    const open = new Map();
+    for (const row of rowsEl.querySelectorAll('.state-row')) {
+      const records = new Set([...row.querySelectorAll('.state-record')]
+        .filter(card => card.querySelector('.state-record-toggle')?.getAttribute('aria-expanded') === 'true')
+        .map(card => card.dataset.recordId));
+      open.set(row.dataset.key, {
+        keyClosed: row.querySelector('.state-key-toggle')?.getAttribute('aria-expanded') === 'false', records,
+      });
+    }
+    return { scrollY: typeof window !== 'undefined' ? window.scrollY : 0, open };
+  }
+
+  function restoreOpenView(view) {
+    for (const row of rowsEl.querySelectorAll('.state-row')) {
+      const saved = view.open.get(row.dataset.key);
+      if (!saved) continue;
+      // Set the open state directly, not by clicking the toggles: a
+      // save runs with the controls fieldset disabled, and a
+      // programmatic click on a disabled button does nothing.
+      if (saved.keyClosed) {
+        const toggle = row.querySelector('.state-key-toggle');
+        toggle?.setAttribute('aria-expanded', 'false');
+        const body = row.querySelector('.state-key-body');
+        if (body) body.hidden = true;
+      }
+      for (const card of row.querySelectorAll('.state-record')) {
+        if (!saved.records.has(card.dataset.recordId)) continue;
+        card.querySelector('.state-record-toggle')?.setAttribute('aria-expanded', 'true');
+        const body = card.querySelector('.state-record-body');
+        if (body) body.hidden = false;
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, view.scrollY);
+  }
+
+  function renderPreservingView() {
+    const view = captureOpenView();
+    render();
+    restoreOpenView(view);
   }
 
   function render() {
@@ -473,6 +981,11 @@ import { msg } from './messages.js';
     if (!entries.length) rowsEl.appendChild(emptyNotice());
     else entries.forEach(entry => rowsEl.appendChild(buildRow(entry)));
     updateSummary();
+    syncSaveBar();
+    // Export stays offered even when empty (the old page offered it):
+    // an empty JSON file is a usable backup start. Erase needs data.
+    const eraseBtn = document.getElementById('state-erase');
+    if (eraseBtn) eraseBtn.hidden = !entries.some(e => e.saved !== null);
   }
 
   function emptyNotice() {
@@ -485,20 +998,25 @@ import { msg } from './messages.js';
   }
 
   function updateSummary() {
-    if (!loaded) { summaryEl.textContent = msg('state.savedData'); return; }
+    // The index row's value: a count a person can read without opening
+    // the section. Blank until the first load says what is there —
+    // except protection, which is known the moment it arrives, loaded
+    // or not.
+
+    if (protectedData()) { updateSettingsRow('state-panel', { value: msg('settingsNav.protected') }); return; }
+    if (!loaded) { updateSettingsRow('state-panel', { value: '' }); return; }
     const live = entries.filter(e => !e.deleted).length;
-    summaryEl.textContent = live
-      ? msg('state.summary', { count: live })
-      : msg('state.summaryEmpty');
+    updateSettingsRow('state-panel', { value: live ? msg('state.summary', { count: live }) : msg('state.summaryEmpty') });
   }
 
   // --- API --------------------------------------------------------------
 
-  function api(method, path, body) {
+  function api(method, path, body, signal) {
     return apiFetch(path, {
       method,
       headers: body?.expected ? { 'X-Jigsmith-State-Match': '1' } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...(signal ? { signal } : {}),
     });
   }
 
@@ -507,6 +1025,7 @@ import { msg } from './messages.js';
   // are arbitrary artifact-chosen text, so the key travels as a query value
   // rather than a path segment — see that file for why a key of ".." made
   // this URL delete the artifact (av-hh1o).
+
   function stateURL() {
     return window.JigsmithState.url(ID);
   }
@@ -517,66 +1036,157 @@ import { msg } from './messages.js';
 
   async function loadState() {
     const sequence = ++loadSequence;
+    operationsInFlight++;
     setStatus(msg('state.loading'));
-    let resp;
     try {
-      resp = await api('GET', stateURL());
-    } catch (err) {
+      let data;
+      try {
+        data = await readState(10000);
+      } catch (err) {
+        if (sequence !== loadSequence) return;
+        setStatus(msg('state.loadFailed'));
+        return;
+      }
       if (sequence !== loadSequence) return;
-      setStatus(msg('state.loadFailed', { error: err.message }));
-      return;
+      // A key added while this cold load was in flight is not the server's
+      // to overwrite: keep unsaved local additions the response lacks.
+      const pendingAdds = entries.filter(entry => entry.saved === null && !Object.prototype.hasOwnProperty.call(data, entry.key));
+      entries = [...Object.keys(data).sort().map(key => parseEntry(key, data[key])), ...pendingAdds];
+      loaded = true;
+      render();
+      setStatus('');
+    } finally {
+      operationsInFlight--;
+      syncSaveBar();
     }
-    if (sequence !== loadSequence) return;
-    if (!resp.ok) {
-      setStatus(msg('state.loadFailed', { error: resp.statusText }));
-      return;
-    }
-    const data = await resp.json().catch(() => ({}));
-    if (sequence !== loadSequence) return;
-    entries = Object.keys(data).sort().map(key => parseEntry(key, data[key]));
-    loaded = true;
-    render();
-    setStatus('');
   }
 
-  async function saveState() {
-    const doomed = entries.filter(e => e.deleted && e.saved !== null);
-    const changed = entries.filter(e => !e.deleted && isChanged(e));
-    if (!doomed.length && !changed.length) { setStatus(msg('state.nothingToSave')); return true; }
+  async function saveState(origin) {
+    const shared = !!origin?.shared;
+    // Protection arrived over a draft: saving could only be refused.
+    // Say so plainly (the header under a shared Save, the local line
+    // under Save data) and leave Discard as the way out.
+    if (strandedDraft) {
+      const message = msg('state.protectedDraft');
+      if (!shared) setStatus(message);
+      return { message, standalone: true, focus: () => document.getElementById('state-panel-title') };
+    }
     setStatus(msg('state.saving'));
     try {
+      // Decide unanswered writes from earlier attempts against one
+      // read first (see reconcileUnknownWrites), then judge what is
+      // still to send against the bases that read establishes. A
+      // third value throws the conflict before anything is written.
+
+      const settled = await reconcileUnknownWrites();
+      const doomed = entries.filter(e => e.deleted && e.saved !== null);
+      const changed = entries.filter(e => !e.deleted && isChanged(e));
+      if (!doomed.length && !changed.length) {
+        // Settled deletions drop their rows here too, not only after
+        // the write loop: the row is gone from the server either way.
+        entries = entries.filter(e => !e.deleted);
+        renderPreservingView();
+        setStatus(settled ? msg('state.saved') : msg('state.nothingToSave'));
+        return true;
+      }
       // Deletes first: a key removed and re-added in one session must end up
       // written, not deleted. Each write is its own request — a handful of
       // keys per artifact makes batching cost more clarity than it saves.
+
+      async function writeEntry(entry, submitted, send) {
+        const record = () => writes.record(entry.key, entry.raw ?? null, submitted);
+        let resp;
+        try {
+          resp = await send();
+        } catch (e) {
+          record();
+          throw e;
+        }
+        if (resp.status === 409) { record(); throw conflictError(); }
+        if (resp.status === 401) throw signedOutError();
+        if (resp.status >= 500) record();
+        return resp;
+      }
       for (const entry of doomed) {
-        const resp = await api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw } });
-        if (resp.status === 409) throw new Error(msg('state.conflictSave'));
-        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key, status: resp.statusText }));
-        entry.saved = null; // A later conflict must not repeat this deletion.
+        const resp = await writeEntry(entry, null,
+          () => api('DELETE', stateDeleteURL(entry.key), { expected: { value: entry.raw }, write: writeNameFor(entry, '\u0000delete') }));
+        if (!resp.ok) throw new Error(msg('state.deleteError', { key: entry.key }));
+        // A later conflict must not repeat this deletion, and Undo then
+        // Save recreates the key: the confirmed absence is its base.
+        entry.saved = entry.raw = null;
       }
       for (const entry of changed) {
         const value = serialize(entry);
-        const resp = await api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null } });
-        if (resp.status === 409) throw new Error(msg('state.conflictSave'));
-        if (!resp.ok) throw new Error(msg('state.saveError', { key: entry.key, status: resp.statusText }));
+        const resp = await writeEntry(entry, value,
+          () => api('PUT', stateURL(), { key: entry.key, value, expected: { value: entry.raw ?? null }, write: writeNameFor(entry, value) }));
+        if (!resp.ok) {
+          if (resp.status >= 500) throw saveKeyError(entry.key);
+          const refused = await resp.json().catch(() => ({}));
+          throw new Error(refused.error || msg('state.saveError', { key: entry.key }));
+        }
         entry.raw = value;
         entry.saved = value; // a retry after a later failure re-sends only the rest
       }
     } catch (err) {
-      setStatus('✗ ' + err.message);
-      render();
-      return false;
+      // A policy refresh still in flight may be about to say this data
+      // is protected: wait for it (bounded) before reporting a bare
+      // conflict the protection message would then contradict.
+      await waitForSectionIdle('actions-panel');
+      renderPreservingView();
+      if (strandedDraft || protectedData()) {
+        strandedDraft = stateDirty() || strandedDraft;
+        // Protection arrived over this write: never the conflict it
+        // displaced, and shown once — in the header under a shared
+        // Save (the outcome below), beside the rows under this
+        // section's own button.
+
+        const message = msg('state.protectedDraft');
+        if (!shared) setStatus(message);
+        else setStatus('');
+        return { message, standalone: true, focus: () => document.getElementById('state-panel-title') };
+      }
+      const unreachable = err instanceof TypeError;
+      const message = unreachable ? msg('editorSession.unreachableData') : err.message;
+      if (!shared) setStatus('✗ ' + message);
+      else setStatus('');
+      // A reason that already names the thing (the key-named failure,
+      // the signed-out sentence) is the whole report, not a clause.
+      // The key-named failure also opts into naming what saved first.
+      const keyNamed = !!err.keyNamed;
+      const standalone = unreachable || !!err.standalone || keyNamed;
+      return standalone ? { message, standalone: true, savedPrefix: keyNamed } : { message };
     }
     entries = entries.filter(e => !e.deleted);
-    render();
+    renderPreservingView();
     setStatus(msg('state.saved'));
     return true;
   }
 
-  // Cancel rebuilds the working copy from what the server last confirmed, so
-  // it lands exactly where a page reload would: pending deletes forgotten,
-  // added keys dropped, edited values back to stored.
-  function cancelEdits() {
+  // Cancel rebuilds from the last confirmed state, never by writing.
+  // With a write outstanding it first reads the server (panel held,
+  // through withStateOperation); a failed read keeps the draft.
+  async function cancelEdits() {
+    if (!writes.hasOutstanding()) { cancelEditsNow(); return; }
+    setStatus(msg('state.checkingSaved'));
+    const result = await writes.read();
+    if (!result.raw) {
+      setStatus(msg('state.discardCheckFailed'));
+      return;
+    }
+    // Discard decides nothing: whatever the read found (conflict
+    // included), the server wins and the records are gone.
+    writes.reset();
+    entries = Object.keys(result.raw).sort().map(key => parseEntry(key, result.raw[key]));
+    loaded = true;
+    cancelEditsNow();
+  }
+
+  function cancelEditsNow() {
+    strandedDraft = false;
+    writes.reset();
+    // Discarding the protected draft withdraws the protection notice
+    // everywhere, header included.
+    protectedDismiss?.();
     entries = entries.filter(e => e.saved !== null).map(e => parseEntry(e.key, e.raw));
     render();
     setStatus(msg('state.editsDiscarded'));
@@ -585,23 +1195,39 @@ import { msg } from './messages.js';
   async function eraseAll() {
     const ok = window.confirm(msg('state.eraseConfirm', { title: TITLE }));
     if (!ok) return;
+    operationsInFlight++;
     setStatus(msg('state.erasing'));
+    // Erase is guarded by what this page last confirmed, exactly as
+    // a save is: first decide any unanswered write by one read
+    // (which only reads, and only when something is uncertain),
+    // then check the erase against the confirmed entries. A value
+    // another writer added or changed since then meets a 409
+    // below — never a silent erase of work this page never saw.
+
+    try { await reconcileUnknownWrites(); } catch (err) {
+      setStatus(err?.conflict ? msg('state.conflictErase') : msg('state.eraseFailed'));
+      operationsInFlight--; syncSaveBar();
+      return;
+    }
+    const all = Object.fromEntries(entries.filter(e => e.saved !== null).map(e => [e.key, e.raw]));
     let resp;
     try {
-      const all = Object.fromEntries(entries.filter(e => e.saved !== null).map(e => [e.key, e.raw]));
       resp = await api('DELETE', stateDeleteURL(), { expected: { all } });
       if (resp.status === 409) {
         setStatus(msg('state.conflictErase'));
+        operationsInFlight--; syncSaveBar();
         return;
       }
     } catch (err) {
-      setStatus(msg('state.eraseFailed', { error: err.message }));
+      setStatus(msg('state.eraseFailed'));
+      operationsInFlight--; syncSaveBar();
       return;
     }
-    if (!resp.ok) { setStatus(msg('state.eraseFailed', { error: resp.statusText })); return; }
+    if (!resp.ok) { setStatus(msg('state.eraseFailed')); operationsInFlight--; syncSaveBar(); return; }
     entries = [];
     render();
     setStatus(msg('state.erased'));
+    operationsInFlight--; syncSaveBar();
   }
 
   // --- wiring -----------------------------------------------------------
@@ -610,6 +1236,7 @@ import { msg } from './messages.js';
   const addTypeSelect = document.getElementById('state-add-type');
 
   function addKey() {
+    if (!loaded) return;
     const key = addKeyInput.value.trim();
     if (!key) { setStatus(msg('state.keyNameRequired')); return; }
     if (entries.some(e => e.key === key)) { setStatus(msg('state.keyExists', { key })); return; }
@@ -629,11 +1256,23 @@ import { msg } from './messages.js';
   }
 
   document.getElementById('state-add-btn').addEventListener('click', addKey);
+  document.getElementById('state-retry')?.addEventListener('click', async () => {
+    const retryButton = document.getElementById('state-retry');
+    await loadState();
+    // The Retry button hid itself when the read landed (or stays for
+    // the next try): recover focus onto what replaced it.
+    if (loaded) {
+      recoverFocus(document.getElementById('state-add-details')?.querySelector('summary'), document.getElementById('state-panel-title'), retryButton);
+    } else {
+      recoverFocus(document.getElementById('state-retry'), document.getElementById('state-panel-title'), retryButton);
+    }
+  });
+  syncAddKeyControls();
   addKeyInput.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); addKey(); }
   });
-  document.getElementById('state-save').addEventListener('click', () => withStateOperation(saveState));
-  document.getElementById('state-cancel').addEventListener('click', cancelEdits);
+  document.getElementById('state-save').addEventListener('click', () => withStateOperation(() => saveState()));
+  document.getElementById('state-cancel').addEventListener('click', () => withStateOperation(cancelEdits));
   document.getElementById('state-erase').addEventListener('click', () => withStateOperation(eraseAll));
 
   // An import replaces the inspector's client-side working copy, preserving
@@ -641,6 +1280,7 @@ import { msg } from './messages.js';
   document.body.addEventListener('jigsmith:state-imported', event => {
     // Replacement has committed. Discard the old draft even if the refresh
     // fails, so a later Save cannot restore keys from before the import.
+    writes.reset();
     entries = [];
     loaded = false;
     rowsEl.replaceChildren();
@@ -651,21 +1291,21 @@ import { msg } from './messages.js';
   });
 
   // State is cold data no other part of the edit page needs, so it is fetched
-  // on first open rather than inlined with the page.
-  panel.addEventListener('toggle', () => {
-    if (panel.open && !loaded) loadState();
+  // the first time this section shows rather than inlined with the page.
+  // The settings navigation announces each showing; the dataset check
+  // covers arriving on a #state-panel deep link before this script ran.
+
+  document.body.addEventListener('jigsmith:section-shown', event => {
+    if (event.detail?.id === 'state-panel' && !loaded) loadState();
   });
-  // Arriving at #state-panel opens the panel before this script runs, which
-  // fires no toggle event.
-  if (panel.open) loadState();
-  registerEditorSection('state', {
-    isDirty: () => entries.some(entry => entry.deleted ? entry.saved !== null : isChanged(entry)),
-    save: async () => {
-      const result = await withStateOperation(saveState);
-      if (!result) document.getElementById('status').textContent = statusEl.textContent;
-      return result;
-    },
-    discard: cancelEdits,
-    saveMessage: () => statusEl.textContent
+  if (document.body.dataset.currentSettingsSection === 'state-panel') loadState();
+  registerEditorSection('state-panel', {
+    isDirty: stateDirty,
+    save: origin => withStateOperation(() => saveState(origin), null, !!origin?.shared),
+    idle: () => waitForStateOperation(),
+    // The session's Discard is the leave dialog's, which leaves straight
+    // after: the local rebuild, no read (round 9, rule 1). The section's
+    // own Discard button is cancelEdits above.
+    discard: cancelEditsNow
   });
 })();

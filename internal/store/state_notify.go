@@ -40,7 +40,7 @@ func (s *SQLiteStore) noteStateChanged(artifactID string, principal int64) {
 // one query. A recipient in own-data mode follows their own rows too, so
 // principal == viewerID alone cannot tell the stream whose grant to recheck.
 func (s *SQLiteStore) StatePrincipalAsViewer(ctx context.Context, viewerID ViewerID, artifactID string) (principal ViewerID, isOwner bool, err error) {
-	owner, principal, err := s.stateTarget(ctx, viewerID, artifactID)
+	owner, principal, err := resolveStateTarget(ctx, s.reads, viewerID, artifactID)
 	return principal, err == nil && ViewerID(owner) == viewerID, err
 }
 

@@ -94,7 +94,7 @@ func readActionPolicy(ctx context.Context, q actionReader, owner int64, id strin
 }
 
 func (s *SQLiteStore) GetActionPolicy(ctx context.Context, owner int64, id string) (ActionPolicy, error) {
-	p, _, err := readActionPolicy(ctx, s.db, owner, id)
+	p, _, err := readActionPolicy(ctx, s.reads, owner, id)
 	return p, err
 }
 

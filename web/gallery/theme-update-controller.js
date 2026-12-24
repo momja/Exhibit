@@ -1,7 +1,9 @@
 import { Controller } from '../stimulus/stimulus.js';
 import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
 import { hasEditorChanges } from './editor-session.js';
+import { recoverFocus } from './focus-reveal.js';
 import { msg } from './messages.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
 
 const SLOW_AFTER = 180000;
 const MAX_RETRIES = 3;
@@ -54,6 +56,7 @@ export default class extends Controller {
 
   async start() {
     if (this.running || this.buttonTarget.disabled) return;
+    const starter = this.buttonTarget;
     if (hasEditorChanges()) {
       this.waitingForSave = true;
       this.statusTarget.textContent = msg('themeUpdate.unsavedEdits');
@@ -61,6 +64,9 @@ export default class extends Controller {
     }
     this.waitingForSave = false;
     const run = this.begin();
+    // The button disables itself for the run: focus goes to the
+    // running status it leaves behind, never to <body>.
+    if (this.hasProgressTarget) recoverFocus(this.progressTarget, null, starter);
     try {
       const response = await apiFetch(this.urlValue + '/themes/update', { method: 'POST' });
       const result = await response.json().catch(() => ({}));
@@ -112,6 +118,9 @@ export default class extends Controller {
   }
 
   showProgress() {
+    // The index row names the running job from the moment it starts,
+    // on reconnect and on return alike.
+    updateSettingsRow('presentation-panel', { value: msg('settingsNav.addingThemes') });
     this.buttonTarget.disabled = true;
     this.hintTarget.hidden = true;
     this.progressTarget.hidden = false;

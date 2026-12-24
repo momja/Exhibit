@@ -222,3 +222,26 @@ test("attachment errors after creation survive the panel refresh", async () => {
   assert.equal(t.byId("tag-add-confirm").disabled, false);
   assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
 });
+
+test("attaching an existing tag preserves the half-typed new tag across the refresh", async () => {
+  const t = await loadTags({ initial: {
+    "tag-add-select": { value: "tag-2" },
+    "tag-add-name": { value: "Half typed" },
+    "tag-add-color-hex": { value: "#112233" },
+  } });
+  t.byId('tag-add-color-picker').value = "#112233";
+  await t.clickById("tag-add-confirm");
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
+  // The refresh swap replaces the body: fresh fields start blank/default.
+  const fields = t.byId('tags-body');
+  await t.byId('tags-panel').dispatchEvent({ type: "htmx:before:request", target: fields });
+  t.byId('tag-add-name').value = "";
+  t.byId('tag-add-color-hex').value = "#6b7280";
+  t.byId('tag-add-color-picker').value = "#6b7280";
+  await t.byId('tags-panel').dispatchEvent({
+    type: "htmx:after:swap", target: fields,
+    detail: { ctx: { response: { status: 200 } } },
+  });
+  assert.equal(t.byId('tag-add-name').value, "Half typed", 'the new-tag name survives attaching an existing tag');
+  assert.equal(t.byId('tag-add-color-hex').value, "#112233", 'and so does its colour');
+});

@@ -32,7 +32,7 @@ import (
 // world — either a reference the recheck now finds, or bytes it must write
 // again.
 //
-// **Never take one of these while holding a transaction.** The database runs
+// **Never take one of these while holding a transaction.** Every write runs
 // on a single connection (OpenSQLite), so a caller sitting in a tx and waiting
 // for a blob lock would hold the connection the lock's owner needs to finish.
 // Take the lock first, do the blob write, then open the transaction — which is

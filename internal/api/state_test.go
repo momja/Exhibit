@@ -178,7 +178,7 @@ func TestEditPageRendersStatePanel(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	page := w.Body.String()
 
-	assert.Contains(t, page, `<details class="details-panel" id="state-panel">`)
+	assert.Contains(t, page, `<section class="settings-section" id="state-panel"`)
 	assert.Contains(t, page, `<div id="state-rows"></div>`)
 	assert.Contains(t, page, `id="state-save"`)
 	assert.Contains(t, page, `id="state-cancel"`)

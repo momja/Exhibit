@@ -13,7 +13,7 @@ import RelayHostController from './relay-host-controller.js';
 import ConnectionsController from './connections-controller.js';
 import UnsavedChangesController from './unsaved-changes-controller.js';
 import HomeEditorController from './home-editor-controller.js';
-import HomeTemplatesController from './home-templates-controller.js';
+import SettingsNavigationController from './settings-navigation-controller.js';
 
 import ClerkController from './clerk-controller.js';
 import AccountDeletionController from './account-deletion-controller.js';
@@ -26,7 +26,7 @@ application.register('color-picker', ColorPickerController);
 application.register('capability-popover', CapabilityPopoverController);
 application.register('unsaved-changes', UnsavedChangesController);
 application.register('home-editor', HomeEditorController);
-application.register('home-templates', HomeTemplatesController);
+application.register('settings-navigation', SettingsNavigationController);
 
 application.register('clerk', ClerkController);
 application.register('account-deletion', AccountDeletionController);

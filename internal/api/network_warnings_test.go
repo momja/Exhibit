@@ -55,7 +55,7 @@ func TestNetworkReviewPartialsUseSavedSourceAndPreserveBlockedDecisions(t *testi
 	assert.Contains(t, w.Body.String(), `data-network-warning="no_cors"`)
 	assert.Contains(t, w.Body.String(), `value="https://corsproxy.io">`)
 	assert.NotContains(t, w.Body.String(), `value="https://corsproxy.io" checked`)
-	assert.Contains(t, w.Body.String(), `onclick="approveOrigins()"`)
+	assert.Contains(t, w.Body.String(), `onclick="approveOrigins(event)"`)
 	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 
 	w = doJSON(t, ro, http.MethodGet, "/partials/network-warnings?artifact="+id, nil)

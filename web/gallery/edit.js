@@ -1,52 +1,21 @@
-/* Artifact edit page script. Served from the app origin at
- * /assets/gallery/edit.js. The page's inline bootstrap <script> defines the
- * per-request globals this file reads (and reassigns) before it loads:
- *   TOKEN / READ_ONLY - this visitor's API credential, decided server-side
- *                       per request (av-5imk); spent via api.js's apiFetch
- *   ID                - the artifact id
- *   INITIAL_SOURCE_FOOTPRINT - origins referenced by the saved artifact source
- *   allowlist         - approved network origins (mutable working copy)
- *   unapproved        - origins the current body references that carry no
- *                        decision at all (mutable working copy)
- *   blocked           - origins with an explicit block decision, i.e. a
- *                        "don't ask again" answer (mutable working copy).
- *                        They never reach the CSP; allowing one here moves it
- *                        into the allowlist and Save's PATCH upserts it as an
- *                        allow decision; forgetting one deletes the decision
- *                        outright (av-kmwj) so the runtime prompt may ask
- *                        again. Block decisions this page doesn't touch are
- *                        never cleared by Save (exhibit-x87).
- *   downloadsApproved  - persisted first-use download approval
- *   clipboardApproved  - persisted first-use clipboard approval
- *   linksApproved      - persisted first-use external-link approval
- *   cameraApproved     - persisted first-use camera approval
- *   microphoneApproved - persisted first-use microphone approval
- *   geolocationApproved - persisted first-use location approval
- *   inferenceApproved  - persisted first-use AI approval (Exh-zue3)
- *   networkUnrestricted - the "any site" switch: allowlist off (mutable, Exh-rxbp)
- *   agentStatePrivate  - saved data kept from agents by default (mutable, Exh-uf6a)
- */
+/* Artifact edit page script. The inline bootstrap defines TOKEN/ID and
+ * the mutable working copies (allowlist, unapproved, blocked, the grant
+ * flags, networkUnrestricted, agentStatePrivate) this file edits in
+ * memory; nothing hits the API until Save. INITIAL_SOURCE_FOOTPRINT is
+ * the saved source's origin scan. */
 
 import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
-import { apiFetch, apiEventSource, artifactJobURLs } from './api-module.js';
-import { registerEditorSection, editorChanged } from './editor-session.js';
+import { apiFetch, apiEventSource, artifactJobURLs, readMutationResponse } from './api-module.js';
+import { registerEditorSection, editorChanged, clearSaveIssue, editorSaveStatus, lockEditorSave } from './editor-session.js';
+import { updateSettingsRow } from './settings-navigation-controller.js';
+import { recoverFocus } from './focus-reveal.js';
+import { createWriteRecovery } from './unknown-outcome.js';
 import { modalFor } from './modal.js';
 
-// --- CodeMirror islands ----------------------------------------------------
-// Both source fields get the same editor: the artifact's own body and its
-// gallery widget are both single-file HTML documents, and there is no reason
-// one of them should be a bare textarea. The editor keeps textarea.value in
-// sync, so the save paths below are oblivious to it — and if the bundle failed
-// to load, both plain textareas still work. Line wrapping stays off so
-// long/deeply-nested lines scroll horizontally instead of reflowing.
-//
-// Mounting is deferred until a panel is actually open. CodeMirror measures the
-// DOM when it is constructed, and a closed <details> is display:none, so
-// mounting into one yields an editor with zero-width gutters and a misplaced
-// cursor when it is later revealed. Waiting for the first open sidesteps the
-// whole problem — and a panel the user never opens costs nothing.
+// CodeMirror islands over the body and widget textareas, mounted
+// only once their section shows (CodeMirror measures on mount).
 const editors = {};
 
 function mountEditorWhenOpen(panelID, textareaID) {
@@ -54,16 +23,20 @@ function mountEditorWhenOpen(panelID, textareaID) {
   const textarea = document.getElementById(textareaID);
   if (!panel || !textarea || !window.ArtifactEditor) return;
   function mount() {
-    if (editors[textareaID] || !panel.open) return;
+    if (editors[textareaID]) return;
     editors[textareaID] = ArtifactEditor.mount(textarea);
   }
-  panel.addEventListener('toggle', mount);
-  mount(); // a panel rendered open (artifact source) mounts right away
+  // The settings navigation shows one section at a time and announces it;
+  // mount only while this section is the visible one, so CodeMirror always
+  // measures a laid-out editor. The dataset check covers a section shown
+  // before this script loaded (a deep link), in any load order.
+  document.body.addEventListener('jigsmith:section-shown', event => {
+    if (event.detail?.id === panelID) mount();
+  });
+  if (document.body.dataset.currentSettingsSection === panelID) mount();
 }
 
-// Replaces a field's contents from code. The textarea alone is not enough once
-// an editor is mounted over it: the sync only runs editor -> textarea, so a
-// bare textarea.value assignment would leave the visible document stale.
+// Code must reach the mounted editor too, not just the textarea.
 function setSource(textareaID, text) {
   const textarea = document.getElementById(textareaID);
   if (textarea) textarea.value = text;
@@ -73,77 +46,37 @@ function setSource(textareaID, text) {
 mountEditorWhenOpen('source-panel', 'body');
 mountEditorWhenOpen('widget-panel', 'widget-src');
 
-// The capability popover links here as /edit#security-panel, and a fragment
-// pointing AT a <details> does not open it — the visitor would land on a
-// collapsed panel having just clicked "Manage in allowlist settings". Open
-// whichever panel the hash names.
-(function() {
-  const target = location.hash ? document.querySelector(location.hash) : null;
-  if (target && target.tagName === 'DETAILS') {
-    target.open = true;
-    target.scrollIntoView({ block: 'nearest' });
-  }
-})();
 
-// --- security panel: allowlist + capabilities (working copy, applied on Save) ---
-// The lists, capability controls and summary show the local draft.
-// Save writes only the choices the owner edited.
+// Security panel: edits mutate working copies only; Save PATCHes.
 
-// A preview or Modify may grant access while this editor is open. Send
-// only explicit choices. Count changes so toggling back during a save
-// cannot be mistaken for an untouched control.
-function approvalControl(id, field, initial) {
-  const select = document.getElementById(id);
-  const control = {select, field, saved: initial};
-  resetApproval(control);
-  select?.addEventListener('change', event => {
-    control.value = event.target.value === 'true';
-    control.edits++;
-    renderSecurityPanel();
-  });
-  return control;
-}
+// Grants can change while this page is open (a preview, Modify or another
+// tab), so only a control the owner touched ships. Each touch gets a new
+// number: toggling back during a save is still a later decision.
+const touchedFields = new Map();
+let touches = 0;
+function touch(key) { touchedFields.set(key, ++touches); }
 
-function resetApproval(control) {
-  control.value = control.saved;
-  control.edits = 0;
-  if (control.select) control.select.value = String(control.value);
-}
-
-const approvalControls = [
-  approvalControl('dl-select', 'downloads_approved', downloadsApproved),
-  approvalControl('clip-select', 'clipboard_approved', clipboardApproved),
-  approvalControl('link-select', 'links_approved', linksApproved),
-  approvalControl('cam-select', 'camera_approved', cameraApproved),
-  approvalControl('mic-select', 'microphone_approved', microphoneApproved),
-  approvalControl('geo-select', 'geolocation_approved', geolocationApproved),
-  // AI is present only on instances that offer it.
-  approvalControl('ai-select', 'inference_approved', inferenceApproved),
-];
-
-// The same holds for the Agents row (Exh-uf6a): another tab may change it, and
-// a save whose answer was lost may have changed it already, so the baseline
-// cannot say whether the row's value is on the server. A touched row ships
-// until a save confirms it. Its edits are counted, so a save's answer knows
-// whether the owner touched the row meanwhile, even back to where it was.
-let agentStatePrivateDirty = false;
-let agentStatePrivateEdits = 0;
-// Empty follows the library. Theme changes share the editor's Save and
-// Discard controls, including when the user edits again during a save.
 let themeChoices = document.getElementById('artifact-themes');
 let artifactLook = themeChoices?.dataset.look || '';
 let libraryLook = themeChoices?.dataset.libraryLook || 'folio';
 
-// The server names each theme on its radio, in the page's language. Reuse
-// that name rather than building one from the ID.
 function themeName(look) {
   return themeChoices?.querySelector(`input[value="${look}"]`)?.getAttribute('aria-label') || look;
 }
 
+function themeJobRunning() {
+  const controls = document.getElementById('theme-update-controls');
+  const progress = controls?.querySelector('[data-theme-update-target="progress"]');
+  if (progress && !progress.hidden) return true;
+  return !!controls?.querySelector('[data-theme-update-target="action"]')?.dataset.sessionId;
+}
+
 function renderPresentationPanel() {
-  const summary = document.getElementById('presentation-summary-text');
   const look = artifactLook || libraryLook;
-  summary.textContent = themeChoices ? '· ' + themeName(look) : '';
+  updateSettingsRow('presentation-panel', { value: themeJobRunning() ? msg('settingsNav.addingThemes')
+    : !themeChoices ? msg('settingsNav.notSupported')
+    : !artifactLook ? msg('settingsNav.libraryLook', { theme: themeName(libraryLook) })
+    : themeName(look) });
   const selected = themeChoices?.querySelector(`input[value="${artifactLook}"]`);
   if (selected) selected.checked = true;
 }
@@ -156,8 +89,6 @@ function chooseTheme(event) {
 themeChoices?.addEventListener('change', chooseTheme);
 renderPresentationPanel();
 
-// A theme can be saved while a previous source save is refreshing the
-// picker. An older response may already be buffered when hx-sync aborts it.
 const themeControls = document.getElementById('theme-update-controls');
 let pendingThemeRefresh;
 themeControls.addEventListener('htmx:before:request', event => {
@@ -170,8 +101,6 @@ themeControls.addEventListener('htmx:finally:request', event => {
   if (event.detail.ctx === pendingThemeRefresh) pendingThemeRefresh = null;
 });
 
-// Saving source can add or remove the opt-in. Keep a newer selection made
-// during the request if the refreshed document still offers themes.
 themeControls.addEventListener('htmx:after:swap', () => {
   themeChoices = document.getElementById('artifact-themes');
   themeChoices?.addEventListener('change', chooseTheme);
@@ -188,32 +117,60 @@ themeControls.addEventListener('htmx:after:swap', () => {
   editorChanged();
 });
 
-// The Agents row (Exh-uf6a) always renders: any instance can have connected agents.
+// The first-use permission switches. AI renders only where it is offered.
+const features = [
+  { key: 'downloadsApproved', id: 'dl-select', value: downloadsApproved },
+  { key: 'clipboardApproved', id: 'clip-select', value: clipboardApproved },
+  { key: 'linksApproved', id: 'link-select', value: linksApproved },
+  { key: 'cameraApproved', id: 'cam-select', value: cameraApproved },
+  { key: 'microphoneApproved', id: 'mic-select', value: microphoneApproved },
+  { key: 'geolocationApproved', id: 'geo-select', value: geolocationApproved },
+  { key: 'inferenceApproved', id: 'ai-select', value: inferenceApproved },
+];
+for (const feature of features) {
+  const control = document.getElementById(feature.id);
+  if (control) control.checked = feature.value;
+  control?.addEventListener('change', event => {
+    feature.value = event.target.checked;
+    touch(feature.key);
+    renderSecurityPanel();
+  });
+}
+
 const agentStateSelect = document.getElementById('agent-state-select');
 if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
 agentStateSelect?.addEventListener('change', function(e) {
   agentStatePrivate = e.target.value === 'true';
-  agentStatePrivateDirty = true;
-  agentStatePrivateEdits++;
-  editorChanged();
+  touch('agentStatePrivate');
+  renderSecurityPanel();
 });
+// Show the server's (or the saved) choice in a control nobody is editing.
+function showTouchedField(key, value) {
+  if (key === 'networkUnrestricted') {
+    networkUnrestricted = value;
+    renderNetworkMode();
+  } else if (key === 'agentStatePrivate') {
+    agentStatePrivate = value;
+    if (agentStateSelect) agentStateSelect.value = String(value);
+  } else {
+    const feature = features.find(candidate => candidate.key === key);
+    feature.value = value;
+    const control = document.getElementById(feature.id);
+    if (control) control.checked = value;
+  }
+}
 
-// Network access (Exh-rxbp). "Any site" switches the allowlist off, so the
-// select never widens on its own: choosing it opens the confirmation dialog
-// and the select stays on "Only allowed sites" unless the owner confirms.
-// Narrowing back needs no confirmation. Like every other control here, the
-// answer is a working copy until Save, and ships only when it was touched.
-let networkUnrestrictedDirty = false;
+// "Any site" opens a confirmation dialog first; the select stays
+// put until the owner confirms. Narrowing needs none.
 const netModeSelect = document.getElementById('net-mode-select');
 const netModeHint = document.getElementById('net-mode-hint');
-// The origin decisions, which "Any site" keeps but makes moot, so hides.
 const originDecisions = document.getElementById('origin-decisions');
 const netModeDialog = document.getElementById('network-unrestricted-modal');
 const netModeModal = netModeDialog && modalFor(netModeDialog);
 
 function setNetworkUnrestricted(value) {
   networkUnrestricted = value;
-  networkUnrestrictedDirty = true;
+  touch('networkUnrestricted');
   renderNetworkMode();
   renderSecurityPanel();
 }
@@ -222,6 +179,8 @@ function renderNetworkMode() {
   netModeSelect.value = String(networkUnrestricted);
   netModeHint.hidden = !networkUnrestricted;
   originDecisions.hidden = networkUnrestricted;
+  const awaiting = document.getElementById('origin-awaiting');
+  if (awaiting) awaiting.hidden = networkUnrestricted;
 }
 
 renderNetworkMode();
@@ -231,8 +190,7 @@ netModeSelect.addEventListener('change', function(e) {
     return;
   }
   if (networkUnrestricted) return;
-  // Hold the visible answer at the current value until the dialog says yes:
-  // a dismissed dialog must leave nothing to undo.
+  // Hold the visible answer until the dialog says yes.
   renderNetworkMode();
   netModeModal.show(netModeSelect);
 });
@@ -241,25 +199,25 @@ document.getElementById('network-unrestricted-confirm').addEventListener('click'
   setNetworkUnrestricted(true);
 });
 
-const originLists = document.getElementById('origin-lists');
+const originLists = document.getElementById('security-panel');
 let sourceFootprint = [...INITIAL_SOURCE_FOOTPRINT];
 originLists.addEventListener('htmx:config:request', function(e) {
   e.detail.ctx.request.body.set('draft', JSON.stringify({allowlist, blocked, unapproved}));
 });
 
-// "Forget" drops a block decision instead of overriding it: the origin returns
-// to undecided, so the runtime network prompt (av-kmwj) may ask about it again.
-// PATCH cannot express that — it replaces the allow set and deliberately leaves
-// block rows alone — so Save deletes these through the per-origin route.
-// Collected here and applied there, like every other edit on this page.
+// Forget deletes the block decision (via its own route at Save),
+// returning the origin to undecided.
 let forgotten = [];
-// A site PATCH can commit even if its reply never arrives. In that case
-// a removal back to the original list is still a decision to send.
-let allowlistUnconfirmed = false;
+let pendingOriginFocus = null;
 originLists.addEventListener('click', function(e) {
   const btn = e.target.closest('button[data-action]');
   if (!btn) return;
   const origin = btn.closest('.allowlist-row').dataset.origin;
+  // Remember where focus belonged across the re-render swap.
+  if (btn.dataset.action === 'allow' || btn.dataset.action === 'remove' || btn.dataset.action === 'forget') {
+    const peers = [...document.querySelectorAll(`[data-action="${btn.dataset.action}"]`)];
+    pendingOriginFocus = { origin, index: Math.max(0, peers.indexOf(btn)), kind: btn.dataset.action, starter: btn };
+  }
   switch (btn.dataset.action) {
     case 'remove': allowlist = allowlist.filter(o => o !== origin); break;
     case 'allow': if (!allowlist.includes(origin)) allowlist.push(origin); break;
@@ -267,6 +225,26 @@ originLists.addEventListener('click', function(e) {
     default: return;
   }
   renderSecurityPanel();
+});
+document.addEventListener('htmx:after:swap', function(e) {
+  if (!pendingOriginFocus || !e.target.closest?.('#security-panel')) return;
+  const peers = [...document.querySelectorAll(`[data-action="${pendingOriginFocus.kind}"]`)];
+  // Act only once the clicked origin is gone from its peer list.
+  if (peers.some(b => b.closest('.allowlist-row')?.dataset.origin === pendingOriginFocus.origin)) return;
+  const next = peers[pendingOriginFocus.index] || peers[pendingOriginFocus.index - 1];
+  const kind = pendingOriginFocus.kind;
+  const origin = pendingOriginFocus.origin;
+  const starter = pendingOriginFocus.starter;
+  pendingOriginFocus = null;
+  const heading = document.getElementById('security-panel-title');
+  let target = heading;
+  if (kind === 'forget') {
+    const row = [...document.querySelectorAll('.allowlist-row')].find(candidate => candidate.dataset.origin === origin);
+    target = row?.querySelector('[data-action="allow"]') || heading;
+  }
+  else if (next) target = next;
+  else if (kind === 'remove') target = document.getElementById('al-add-input');
+  recoverFocus(target, heading, starter);
 });
 
 document.getElementById('al-add-btn').addEventListener('click', function() {
@@ -289,35 +267,53 @@ function originGroups(allowed, denied, forgotten = []) {
   return {blocked: blocks, unapproved: sourceFootprint.filter(origin => !decided.has(origin))};
 }
 
-function sameAllowlist(a, b) {
-  return a.length === b.length && a.every((origin, i) => origin === b[i]);
+function applySavedAllowlist(previous, confirmed) {
+  const removed = new Set(previous.filter(origin => !allowlist.includes(origin)));
+  const added = allowlist.filter(origin => !previous.includes(origin));
+  allowlist = [...new Set([...confirmed.filter(origin => !removed.has(origin)), ...added])];
 }
 
-function applySavedAllowlist(previous, confirmed) {
-  // Rebase the working copy onto the confirmed save without losing edits
-  // made while the request was pending.
-  const before = new Set(previous);
-  const current = new Set(allowlist);
-  const kept = confirmed.filter(origin => !before.has(origin) || current.has(origin));
-  const added = allowlist.filter(origin => !before.has(origin));
-  allowlist = [...new Set([...kept, ...added])];
-}
+let lastOriginDraft = null;
 
 function renderSecurityPanel() {
   ({blocked, unapproved} = originGroups(allowlist, savedArtifact.blocked, forgotten));
-  document.body.dispatchEvent(new CustomEvent('jigsmith:origin-draft-changed'));
+  // The origin lists refresh only when the origin draft itself
+  // changed: a capability toggle (camera, downloads, ...) recomputes
+  // the summary above without touching either list.
+  const originDraft = JSON.stringify({ allowlist, blocked, unapproved, forgotten });
+  if (originDraft !== lastOriginDraft) {
+    lastOriginDraft = originDraft;
+    document.body.dispatchEvent(new CustomEvent('jigsmith:origin-draft-changed'));
+  }
 
-  const allowedFeatures = approvalControls.filter(control => control.value).length;
-  const sites = networkUnrestricted ? msg("edit.anySite")
-    : msg('edit.sites', { count: allowlist.length });
-  document.getElementById('security-summary-text').textContent =
-    msg('edit.features', { sites, count: allowedFeatures });
+  let value;
+  let attention = false;
+  // Unrestricted beats awaiting sites; privacy leads the value.
+  const privatePrefix = agentStatePrivate ? msg('settingsNav.agentDataPrivate') + ' · ' : '';
+  if (networkUnrestricted) {
+    value = privatePrefix + msg('settingsNav.anySite');
+    attention = true;
+  } else if (unapproved.length > 0) {
+    value = privatePrefix + msg('settingsNav.sitesToReview', { count: unapproved.length });
+    attention = true;
+  } else {
+    const parts = [];
+    if (agentStatePrivate) parts.push(msg('settingsNav.agentDataPrivate'));
+    if (allowlist.length > 0) parts.push(msg('settingsNav.site', { count: allowlist.length }));
+    if (features.some(feature => feature.key === 'inferenceApproved' && feature.value)) parts.push(msg('settingsNav.aiToken'));
+    const others = features.filter(feature => feature.key !== 'inferenceApproved' && feature.value).length;
+    if (others > 0) parts.push(msg('settingsNav.featureCount', { count: others }));
+    value = parts.length ? parts.join(' · ') : msg('settingsNav.asksFirst');
+  }
+  updateSettingsRow('security-panel', { value, attention });
   editorChanged();
 }
 
-// Keep the approval gate across retries when a later widget save fails.
 let pendingSourceFootprint = [];
 let pendingSourceWarnings = [];
+// Source saved, site check outstanding: stays dirty until a
+// later read returns the footprint.
+let pendingSiteCheck = false;
 let savedArtifact;
 
 function artifactDraft() {
@@ -325,149 +321,342 @@ function artifactDraft() {
     title: document.getElementById('title').value,
     body: document.getElementById('body').value,
     allowlist: [...allowlist], unapproved: [...unapproved], blocked: [...blocked], forgotten: [...forgotten],
+    ...Object.fromEntries(features.map(feature => [feature.key, feature.value])),
     networkUnrestricted, agentStatePrivate,
     artifactLook
   };
 }
 
+// Dirty is exactly "some area is dirty": the one area calculation
+// (changes, unsettled writes, a pending review, staged forgets and
+// the widget panel) is the definition, not a second copy of it.
 function artifactDirty() {
-  const {title, body, ...settings} = artifactDraft();
-  const {title: savedTitle, body: savedBody, ...savedSettings} = savedArtifact;
-  // Sources can be many megabytes. Compare their strings directly rather
-  // than serializing another copy on every input event.
-  return allowlistUnconfirmed || approvalControls.some(control => control.edits > 0) ||
-    networkUnrestrictedDirty || agentStatePrivateDirty ||
-    pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || forgotten.length > 0 ||
-    title !== savedTitle || body !== savedBody || JSON.stringify(settings) !== JSON.stringify(savedSettings) || !!widgetPanel?.isDirty();
+  return artifactDirtyAreas().length > 0;
+}
+
+function derivedListsDiffer(draft) {
+  return JSON.stringify(draft.unapproved) !== JSON.stringify(savedArtifact.unapproved) ||
+    JSON.stringify(draft.blocked) !== JSON.stringify(savedArtifact.blocked);
 }
 
 function discardArtifact() {
+  // Discard never writes and never reads (leave dialog only).
+  artifactWrites.reset();
+  touchedFields.clear();
   const draft = savedArtifact;
   document.getElementById('title').value = draft.title;
   setSource('body', draft.body);
   allowlist = [...draft.allowlist]; unapproved = [...draft.unapproved]; blocked = [...draft.blocked]; forgotten = [...draft.forgotten];
-  approvalControls.forEach(resetApproval);
-  networkUnrestricted = draft.networkUnrestricted;
-  agentStatePrivate = draft.agentStatePrivate;
-  if (agentStateSelect) agentStateSelect.value = String(agentStatePrivate);
+  for (const field of ARTIFACT_FIELDS) if (field.touched) showTouchedField(field.key, draft[field.key]);
   artifactLook = draft.artifactLook || '';
-  renderNetworkMode();
   renderPresentationPanel();
-  allowlistUnconfirmed = networkUnrestrictedDirty = agentStatePrivateDirty = false;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
+  pendingSiteCheck = false;
   document.getElementById('source-network-warnings').hidden = false;
   document.getElementById('scan-result').style.display = 'none';
   widgetPanel?.discard();
   renderSecurityPanel();
 }
 
-async function patchArtifactDraft(payload) {
-  const writesSites = 'network_allowlist' in payload;
-  const pending = allowlistUnconfirmed;
-  if (writesSites) allowlistUnconfirmed = true;
-  const response = await apiFetch('/api/artifacts/' + ID, {
-    method: 'PATCH',
-    body: JSON.stringify(payload)
-  });
-  if (writesSites) {
-    // Validation and revision failures did not save this attempt. They
-    // cannot resolve an earlier request whose outcome is still unknown.
-    if (response.ok) allowlistUnconfirmed = false;
-    else if (response.status === 400 || response.status === 409) allowlistUnconfirmed = pending;
-  }
-  return response;
+// A failure outcome: reason, index area, and where focus lands.
+function failure(message, area, focus, standalone = false) {
+  return { message, standalone, area, focus: focus || (() => document.getElementById(area + '-title') || document.getElementById('title')) };
 }
 
-async function save() {
-  const submitted = artifactDraft();
-  const submittedPrivacyEdits = agentStatePrivateEdits;
-  const title = document.getElementById('title').value.trim();
-  const body  = document.getElementById('body').value;
-  const status = document.getElementById('status');
-  if (!body.trim()) { status.textContent = msg("edit.htmlSourceRequired"); return false; }
-  status.textContent = msg("edit.saving");
-  document.getElementById('scan-result').style.display = 'none';
-  document.getElementById('source-network-warnings').hidden = false;
-  const payload = {
-    title: title || msg("edit.untitled"),
-    body,
-    expected_source_revision: document.getElementById('body').dataset.revision,
-  };
-  if (allowlistUnconfirmed || !sameAllowlist(submitted.allowlist, savedArtifact.allowlist)) {
-    payload.network_allowlist = submitted.allowlist;
+let saveStarter = null;
+
+// One field table: wire name, index area, touched-only and
+// keep-base-when-absent exceptions. Changes, payload, dirty
+// areas, recovery and adoption all derive from it.
+const ARTIFACT_FIELDS = [
+  { key: 'title', wire: 'title', area: 'title', equals: (a, b) => String(a ?? '').trim() === String(b ?? '').trim() },
+  { key: 'body', wire: 'body', area: 'source-panel' },
+  { key: 'allowlist', wire: 'network_allowlist', area: 'security-panel' },
+  { key: 'downloadsApproved', wire: 'downloads_approved', area: 'security-panel', touched: true },
+  { key: 'clipboardApproved', wire: 'clipboard_approved', area: 'security-panel', touched: true },
+  { key: 'linksApproved', wire: 'links_approved', area: 'security-panel', touched: true },
+  { key: 'cameraApproved', wire: 'camera_approved', area: 'security-panel', touched: true },
+  { key: 'microphoneApproved', wire: 'microphone_approved', area: 'security-panel', touched: true },
+  { key: 'geolocationApproved', wire: 'geolocation_approved', area: 'security-panel', touched: true },
+  { key: 'inferenceApproved', wire: 'inference_approved', area: 'security-panel', touched: true },
+  { key: 'networkUnrestricted', wire: 'network_unrestricted', area: 'security-panel', touched: true },
+  { key: 'agentStatePrivate', wire: 'agent_state_private', area: 'security-panel', touched: true, keepBaseWhenAbsent: true },
+  { key: 'artifactLook', wire: 'look', area: 'presentation-panel' },
+];
+const artifactFieldByKey = Object.fromEntries(ARTIFACT_FIELDS.map(f => [f.key, f]));
+
+function artifactChanges(draft, base) {
+  const changes = [];
+  for (const field of ARTIFACT_FIELDS) {
+    const value = draft[field.key];
+    let changed, wireValue = value;
+    if (field.touched) changed = touchedFields.has(field.key);
+    else if (field.key === 'title') {
+      wireValue = value.trim() || msg('edit.untitled');
+      changed = wireValue !== base.title;
+    } else if (field.key === 'body') changed = normalizeBody(value) !== normalizeBody(base.body);
+    else if (field.key === 'allowlist') changed = JSON.stringify(value) !== JSON.stringify(base.allowlist);
+    else changed = value !== base[field.key];
+    if (changed) changes.push({ field, value: wireValue });
   }
-  const submittedEdits = new Map();
-  for (const control of approvalControls) {
-    submittedEdits.set(control, control.edits);
-    if (control.edits) payload[control.field] = control.value;
+  return changes;
+}
+
+// The server normalises origins: compare allowlists as sets.
+function normalizeOriginForCompare(s) {
+  try {
+    const u = new URL(String(s));
+    return u.protocol.toLowerCase() + '//' + u.host.toLowerCase().replace(/\.$/, '');
+  } catch { return String(s ?? '').trim().toLowerCase(); }
+}
+// Compare bodies with line endings normalised.
+function normalizeBody(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n');
+}
+function sameFieldValue(draftKey, a, b) {
+  if (draftKey === 'body') return normalizeBody(a) === normalizeBody(b);
+  if (draftKey === 'allowlist') {
+    const norm = v => [...new Set((v || []).map(normalizeOriginForCompare))].sort();
+    return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
   }
-  if (networkUnrestrictedDirty) payload.network_unrestricted = networkUnrestricted;
-  if (agentStatePrivateDirty) payload.agent_state_private = agentStatePrivate;
-  if (submitted.artifactLook !== savedArtifact.artifactLook) {
-    payload.look = submitted.artifactLook;
-    if (submitted.title === savedArtifact.title) delete payload.title;
-    // Textareas normalize line endings. A presentation change must leave
-    // the stored source and the revision that backs this editor untouched.
-    if (body === savedArtifact.body) {
-      delete payload.body;
-      delete payload.expected_source_revision;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+// Unsettled PATCHes: one bounded read decides each sent field
+// and installs landed fields before the next write.
+let lookAppliedByRecovery = false;
+const artifactWrites = createWriteRecovery({
+  read: async (signal, keys) => {
+    const path = '/api/artifacts/' + encodeURIComponent(ID) +
+      (keys.includes('body') || pendingSiteCheck ? '/?body=true' : '');
+    const resp = await apiFetch(path, { signal });
+    if (resp.status === 401) { const e = new Error(msg('editorSession.signedOut')); e.status = 401; throw e; }
+    if (!resp.ok) { const e = new Error('unreadable'); e.status = resp.status; throw e; }
+    const data = await resp.json().catch(() => null);
+    if (!data || typeof data !== 'object') throw new Error('unreadable');
+    return data;
+  },
+  decode: (data, keys) => {
+    const values = {};
+    for (const key of keys) {
+      const field = artifactFieldByKey[key];
+      const value = data[field.wire];
+      if (value !== undefined) values[key] = field.key === 'artifactLook' ? (value || '') : value;
+    }
+    return { values };
+  },
+  adopt: (key, serverValue, { outcome, submitted, raw }) => {
+    if (outcome !== 'landed') return;
+    const field = artifactFieldByKey[key];
+    // A landed touched grant is confirmed unless retouched meanwhile.
+    if (field.touched && artifactDraft()[field.key] === submitted) touchedFields.delete(field.key);
+    savedArtifact[field.key] = field.key === 'body' ? normalizeBody(serverValue)
+      : Array.isArray(serverValue) ? [...serverValue] : serverValue;
+    if (field.key === 'allowlist') {
+      if (JSON.stringify(allowlist) === JSON.stringify(submitted)) allowlist = [...serverValue];
+      confirmAllowlist(serverValue);
+      renderSecurityPanel();
+    }
+    if (field.key === 'body') {
+      if (typeof raw.source_revision === 'string')
+        document.getElementById('body').dataset.revision = raw.source_revision;
+      pendingSourceWarnings = raw.network_warnings || [];
+      if (Array.isArray(raw.network_footprint)) installSourceFootprint(raw);
+      else pendingSiteCheck = true;
+    }
+    if (field.key === 'artifactLook' && artifactLook === serverValue && themeChoices) {
+      const savedOption = themeChoices.querySelector(`input[value="${serverValue || libraryLook}"]`);
+      if (savedOption) {
+        applyPageTheme(serverValue || libraryLook, savedOption.dataset);
+        document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
+        lookAppliedByRecovery = true;
+      }
+    }
+  },
+  equals: (key, a, b) => {
+    const field = artifactFieldByKey[key];
+    return field?.equals ? field.equals(a, b) : sameFieldValue(key, a, b);
+  },
+});
+
+
+// The transport sentence names what this save carried.
+function unreachableForFields(keys) {
+  const fields = keys.map(k => artifactFieldByKey[k]).filter(Boolean);
+  if (fields.length === 1 && fields[0].key === 'title') return msg('editorSession.unreachableTitle');
+  if (fields.length > 0 && fields.every(f => f.area === 'security-panel')) return msg('editorSession.unreachablePermissions');
+  if (fields.length === 1 && fields[0].key === 'body') return msg('editorSession.unreachableSource');
+  return msg('editorSession.unreachableChanges');
+}
+
+function unknownConflictMessage(draftKey) {
+  if (draftKey === 'title') return msg('edit.titleChangedElsewhere');
+  if (draftKey === 'artifactLook') return msg('edit.lookChangedElsewhere');
+  if (draftKey === 'body') return msg('edit.sourceChangedElsewhereYourEditsAre');
+  return msg('edit.permissionsChangedElsewhere');
+}
+
+// A landed source ends like an ordinary one: footprint installed,
+// review remembered when it changed.
+function installSourceFootprint(data) {
+  const next = [...data.network_footprint];
+  const norm = list => [...new Set(list.map(normalizeOriginForCompare))].sort();
+  if (JSON.stringify(norm(sourceFootprint)) !== JSON.stringify(norm(next))) pendingSourceFootprint = [...next];
+  sourceFootprint = next;
+  renderSecurityPanel();
+}
+
+async function save(origin) {
+  saveStarter = origin?.starter || null;
+  const submittedAreas = artifactDirtyAreas();
+  if (!document.getElementById('body').value.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
+  // An unsettled PATCH is decided by one bounded read first, then
+  // carried on as one ordinary save of what is on screen now.
+  let reconciled = null;
+  if (artifactWrites.hasOutstanding() || pendingSiteCheck) {
+    const hadRecords = artifactWrites.hasOutstanding();
+    lookAppliedByRecovery = false;
+    const result = await artifactWrites.read();
+    if (result.reason === 'signed-out') {
+      return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
+    }
+    if (!result.ok && result.reason === 'conflict') {
+      return failure(unknownConflictMessage(result.conflictKey), artifactFieldByKey[result.conflictKey].area, undefined, true);
+    }
+    if (!result.ok) {
+      if (!hadRecords) return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
+      return failure(unreachableForFields(result.keys), submittedAreas[0] || 'source-panel', undefined, true);
+    }
+    reconciled = {
+      data: result.raw,
+      warnings: result.raw?.network_warnings || [],
+      bodyLanded: result.outcomes.get('body') === 'landed',
+      landedLook: result.outcomes.get('artifactLook') === 'landed' ? result.values.get('artifactLook') : undefined,
+      lookApplied: lookAppliedByRecovery,
+    };
+    if (pendingSiteCheck && !reconciled.bodyLanded && Array.isArray(result.raw?.network_footprint)) {
+      pendingSiteCheck = false;
+      installSourceFootprint(result.raw);
+      pendingSourceWarnings = result.raw.network_warnings || pendingSourceWarnings;
     }
   }
-  const resp = await patchArtifactDraft(payload);
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    status.textContent = resp.status === 409
-      ? msg("edit.sourceChangedElsewhereYourEditsAre")
-      : msg("edit.saveFailed", { reason: data.error || resp.statusText });
-    return false;
+  const submitted = artifactDraft();
+  if (!submitted.body.trim()) return failure(msg("edit.htmlSourceRequired"), 'source-panel');
+  const submittedTouches = new Map(touchedFields);
+  const base = savedArtifact;
+  const changes = artifactChanges(submitted, base);
+  const payload = {};
+  for (const { field, value } of changes) payload[field.wire] = value;
+  if (changes.some(c => c.field.key === 'body' || c.field.area === 'security-panel'))
+    payload.expected_source_revision = document.getElementById('body').dataset.revision;
+  const recordUnsettled = () => {
+    for (const { field, value } of changes) artifactWrites.record(field.key, base[field.key], value);
+  };
+  if (Object.keys(payload).length === 0) {
+    // Nothing left to send: finish through the same success path.
+    const data = reconciled
+      ? { artifact: reconciled.data, network_warnings: reconciled.warnings }
+      : { artifact: { title: savedArtifact.title, network_allowlist: savedArtifact.allowlist, agent_state_private: savedArtifact.agentStatePrivate, source_revision: document.getElementById('body').dataset.revision } };
+    return applySavedArtifact(data, payload, submitted, submittedTouches, reconciled);
   }
-  // An answer that cannot be read names no revision; the last one known stays.
+  document.getElementById('scan-result').style.display = 'none';
+  document.getElementById('source-network-warnings').hidden = false;
+  let resp;
+  try {
+    resp = await apiFetch('/api/artifacts/' + ID, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+  } catch {
+    recordUnsettled();
+    return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
+  }
+  // An ok status naming no artifact (or, for a source save, no
+  // source revision) is unreadable: unsettled, decided by the next read.
+  // A permission PATCH is confirmed only when the answer carries every
+  // submitted permission field with the right type: a missing field
+  // would otherwise read as the submitted value, which nobody confirmed.
+  const permissionFields = ARTIFACT_FIELDS.filter(field => field.area === 'security-panel' && field.wire in payload);
+  const confirmedPermissions = artifact => permissionFields.every(field =>
+    field.key === 'allowlist' ? Array.isArray(artifact[field.wire]) : typeof artifact[field.wire] === 'boolean');
+  const classified = await readMutationResponse(resp, data =>
+    data && typeof data === 'object' && data.artifact && typeof data.artifact === 'object' &&
+    confirmedPermissions(data.artifact) &&
+    (!('body' in payload) || typeof data.artifact.source_revision === 'string'));
+  const area = 'network_allowlist' in payload ? 'security-panel' : (submittedAreas[0] || 'source-panel');
+  if (classified.kind === 'unreadable') {
+    recordUnsettled();
+    return failure(unreachableForFields(changes.map(c => c.field.key)), submittedAreas[0] || 'source-panel', undefined, true);
+  }
+  if (classified.kind === 'signed-out') {
+    return failure(msg('editorSession.signedOut'), submittedAreas[0] || 'source-panel', undefined, true);
+  }
+  if (classified.kind === 'unsettled') {
+    recordUnsettled();
+    if (resp.status === 409) {
+      // A permissions-only save (no source edit on screen) stays in
+      // Permissions with its own reload instruction; a save carrying
+      // the owner's source edits keeps the copy-your-edits message.
+      if (!('body' in payload) && permissionFields.length > 0)
+        return failure(msg('edit.permissionsSourceChanged'), 'security-panel', undefined, true);
+      return failure(msg("edit.sourceChangedElsewhereYourEditsAre"), 'source-panel', undefined, true);
+    }
+    if (classified.reason) return failure(classified.reason, area);
+    const message = 'body' in payload ? msg('edit.sourceSaveFailed') : unreachableForFields(changes.map(c => c.field.key));
+    return failure(message, submittedAreas[0] || 'source-panel', undefined, true);
+  }
+  if (classified.kind === 'refused') {
+    // The session wraps the reason; the area follows the payload.
+    return failure(classified.reason || resp.statusText, area);
+  }
+  return applySavedArtifact(classified.data, payload, submitted, submittedTouches, reconciled);
+}
+
+// The one success path: PATCH answers and reconciled reads
+// land here identically (review, theme, title, events).
+async function applySavedArtifact(data, payload, submitted, submittedTouches, reconciled = null) {
   const savedRevision = data.artifact?.source_revision;
   if ('body' in payload && typeof savedRevision === 'string') document.getElementById('body').dataset.revision = savedRevision;
-  // PATCH overrides blocks only for submitted allow decisions. A queued Forget
-  // remains an unsaved operation until its own DELETE succeeds below.
-  const savedAllowlist = data.artifact?.network_allowlist ?? submitted.allowlist;
-  const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
-  if (sameAllowlist(allowlist, submitted.allowlist)) {
-    allowlist = [...savedAllowlist];
-  } else if (!('network_allowlist' in payload)) {
-    applySavedAllowlist(submitted.allowlist, savedAllowlist);
+  // The confirmed snapshot adopts field by field; a field the
+  // answer omits confirms nothing (keepBaseWhenAbsent excepted).
+  const confirmed = { ...submitted };
+  for (const field of ARTIFACT_FIELDS) {
+    // The look stays the submitted snapshot (see theme refresh).
+    if (field.key === 'artifactLook') continue;
+    const value = data.artifact?.[field.wire];
+    if (value !== undefined) confirmed[field.key] = Array.isArray(value) ? [...value] : value;
+    else if (field.keepBaseWhenAbsent) confirmed[field.key] = savedArtifact[field.key];
   }
-  if (data.footprint_changed) sourceFootprint = data.network_footprint || [];
-  const sourceChanged = 'body' in payload && submitted.body !== savedArtifact.body;
-  const savedTitle = data.artifact?.title ?? payload.title ?? submitted.title;
-  // The row shows what the server now holds, which another tab or a save
-  // whose answer was lost may have changed, unless the owner touched the row
-  // while this save was on its way. An answer that does not say confirms
-  // nothing: a touched row stays to be saved.
-  const heldPrivate = data.artifact?.agent_state_private;
-  const privacyConfirmed = typeof heldPrivate === 'boolean';
-  savedArtifact = {...submitted, title: savedTitle,
-    agentStatePrivate: privacyConfirmed ? heldPrivate : savedArtifact.agentStatePrivate,
-    allowlist: [...savedAllowlist], forgotten: [], ...originGroups(savedAllowlist, savedBlocks)};
-  if (privacyConfirmed && agentStatePrivateEdits === submittedPrivacyEdits) {
-    agentStatePrivate = heldPrivate;
-    agentStatePrivateDirty = false;
-    if (agentStateSelect) agentStateSelect.value = String(heldPrivate);
+  const savedAllowlist = confirmed.allowlist;
+  const savedBlocks = savedArtifact.blocked.filter(origin => !savedAllowlist.includes(origin));
+  if (JSON.stringify(allowlist) === JSON.stringify(submitted.allowlist)) allowlist = [...savedAllowlist];
+  else if (!('network_allowlist' in payload)) applySavedAllowlist(submitted.allowlist, savedAllowlist);
+  if (Array.isArray(data.network_footprint) && ('body' in payload || data.footprint_changed)) {
+    sourceFootprint = data.network_footprint;
+    pendingSiteCheck = false;
+  }
+  const sourceChanged = !!reconciled?.bodyLanded || ('body' in payload && normalizeBody(submitted.body) !== normalizeBody(savedArtifact.body));
+  // Only a source save may replace the pending warnings.
+  const sourceSave = 'body' in payload || !!reconciled?.bodyLanded;
+  const savedTitle = confirmed.title;
+  savedArtifact = { ...confirmed, forgotten: [], ...originGroups(savedAllowlist, savedBlocks) };
+  // Every permission not edited since this save began shows what the
+  // server holds; submitted ones were confirmed by the answer itself.
+  for (const { key, touched } of ARTIFACT_FIELDS) {
+    if (!touched || touchedFields.get(key) !== submittedTouches.get(key)) continue;
+    touchedFields.delete(key);
+    showTouchedField(key, confirmed[key]);
   }
   if (document.getElementById('title').value === submitted.title) document.getElementById('title').value = savedTitle;
   if (typeof TITLE !== 'undefined') TITLE = savedTitle;
   document.title = msg("edit.title", { title: savedTitle });
-  // Refresh untouched controls from the owner's current settings. Edits
-  // made after submission stay pending, even when they end on the old value.
-  for (const [control, edits] of submittedEdits) {
-    control.saved = data.artifact?.[control.field] ?? payload[control.field] ?? control.saved;
-    if (control.edits === edits) resetApproval(control);
-  }
-  if (networkUnrestricted === submitted.networkUnrestricted) networkUnrestrictedDirty = false;
   if (themeChoices && data.library_look) {
     libraryLook = data.library_look;
     document.getElementById('library-theme-name').textContent = themeName(libraryLook);
   }
   renderPresentationPanel();
-  if (themeChoices && 'look' in payload) {
-    const savedLook = submitted.artifactLook || libraryLook;
+  if (themeChoices && ('look' in payload || (reconciled?.landedLook !== undefined && !reconciled?.lookApplied))) {
+    const savedLook = ('look' in payload ? submitted.artifactLook : reconciled.landedLook) || libraryLook;
     const savedOption = themeChoices.querySelector(`input[value="${savedLook}"]`);
     if (savedOption) applyPageTheme(savedLook, savedOption.dataset);
     document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
@@ -480,45 +669,33 @@ async function save() {
   }
   document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
-  pendingSourceWarnings = data.network_warnings || [];
+  if (sourceSave) pendingSourceWarnings = 'body' in payload ? (data.network_warnings || []) : (reconciled?.warnings || pendingSourceWarnings);
   document.body.dispatchEvent(new CustomEvent('jigsmith:network-warnings-changed'));
-  // Blocks the user chose to forget, applied after the PATCH so a failed save
-  // leaves every decision exactly as it was. A forget that fails is reported
-  // rather than swallowed: the row is already gone from the panel, so silence
-  // would show an origin as undecided that the next render still suppresses.
-  const originsSaved = submitted.forgotten.length === 0 || await forgetBlockedOrigins(status, submitted);
+  // Forgotten blocks are deleted after the PATCH; a failure is
+  // reported, never swallowed.
+  const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
   renderSecurityPanel();
-  if (!originsSaved) return false;
-  if (widgetPanel && (!('look' in payload) || widgetPanel.isDirty()) && !(await widgetPanel.save())) {
-    status.textContent = msg("edit.widgetSavePartial", { reason: document.getElementById('widget-status').textContent });
-    return false;
+  if (forgottenFailure) return failure(forgottenFailure, 'security-panel', undefined, true);
+  if (widgetPanel?.isDirty()) {
+    const widgetOutcome = await widgetPanel.save();
+    if (widgetOutcome !== true) return { ...widgetOutcome, area: 'widget-panel' };
   }
-  if ('agent_state_private' in payload && !privacyConfirmed) {
-    status.textContent = msg("edit.agentPrivacyUnconfirmed");
-    return false;
+  if (pendingSiteCheck) {
+    // Source installed, site check outstanding: say so, stay dirty.
+    return failure(msg('edit.siteCheckFailed'), 'source-panel', undefined, true);
   }
-  status.textContent = msg("edit.saved");
-  // If the edited body changed the network footprint, the server re-ran the
-  // scan and returned it. Re-run the explicit-approval flow so the user can
-  // review/enable new origins — the same gate ingest uses. The allowlist is
-  // never seeded from the scan; only the origins the user selects are written.
+  // A changed footprint re-runs the explicit-approval review.
   if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0) {
     showApproval();
-    status.textContent = msg("edit.savedReviewNetworkAccessBeforeLeaving");
     editorChanged();
-    return false;
+    return { pending: true, kind: 'review', message: msg('editorSession.reviewNetwork'), area: 'source-panel', focus: () => document.querySelector('[data-network-review-heading]') };
   }
   finishEdit();
   return true;
 }
 
-// Deletes each forgotten block decision through the per-origin route. Returns
-// false (and says which origin) on the first failure, leaving the rest in
-// `forgotten` so a retried Save picks up where this one stopped.
-async function forgetBlockedOrigins(status, submitted) {
-  // An origin the user forgot and then re-added to the allowlist is not
-  // forgotten — the PATCH just wrote it as an allow decision, and deleting it
-  // here would silently undo the newer of the two answers.
+// Delete forgotten blocks; stop at the first failure.
+async function forgetBlockedOrigins(submitted) {
   for (const origin of submitted.forgotten) {
     if (savedArtifact.allowlist.includes(origin)) {
       forgotten = forgotten.filter(o => o !== origin);
@@ -528,184 +705,333 @@ async function forgetBlockedOrigins(status, submitted) {
       '/origins?origin=' + encodeURIComponent(origin), {
       method: 'DELETE'
     }).catch(() => null);
-    if (!r || !r.ok) {
-      status.textContent = msg("edit.resetBlockFailed", { origin });
-      return false;
-    }
+    if (!r || !r.ok) return msg("edit.resetBlockFailed", { origin });
     forgotten = forgotten.filter(o => o !== origin);
     Object.assign(savedArtifact, originGroups(savedArtifact.allowlist, savedArtifact.blocked.filter(o => o !== origin)));
   }
-  return true;
+  return null;
 }
 
 function showApproval() {
   const scanDiv = document.getElementById('scan-result');
   document.getElementById('source-network-warnings').hidden = true;
+  // The previous review was of older source: gone before this one arrives.
+  scanDiv.replaceChildren();
   scanDiv.style.display = 'block';
   document.body.dispatchEvent(new CustomEvent('jigsmith:network-approval-changed'));
+  // The shared session opens this section and focuses the review; this
+  // path is also reached from a plain Save, whose outcome carries both.
 }
 
-async function approveOrigins() {
+// Reveal the review heading only for the save that started it.
+document.getElementById('scan-result')?.addEventListener('htmx:after:swap', function() {
+  if (document.querySelector?.('dialog[open]')) return;
+  recoverFocus(this.querySelector('[data-network-review-heading]'), null, saveStarter);
+});
+
+// Approves the ticked sites for the source revision on screen at the press.
+// The page is frozen until the answer, so no newer source, review or
+// Permissions edit can appear under the decision being sent.
+async function approveOrigins(event) {
+  if (editorSaveStatus().saving) return;
+  const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
-  const status = document.getElementById('status');
-  status.textContent = msg("edit.applying");
-  // Union with the allowlist already written by save() above — a bare
-  // overwrite would drop origins the security panel approved that the new
-  // body's footprint doesn't happen to reference.
-  const merged = Array.from(new Set([...allowlist, ...selected]));
-  const previousAllowlist = [...allowlist];
-  const r = await patchArtifactDraft({network_allowlist: merged});
-  if (!r.ok) { status.textContent = msg("edit.couldnTUpdateAllowedSites"); return; }
-  applySavedAllowlist(previousAllowlist, merged);
-  savedArtifact.allowlist = [...merged];
-  Object.assign(savedArtifact, originGroups(merged, savedArtifact.blocked));
-  renderSecurityPanel();
-  finishEdit();
+  const status = document.getElementById('network-approval-status');
+  if (status) status.textContent = '';
+  const unfreeze = lockEditorSave({ freeze: msg('edit.applying') });
+  let problem;
+  try {
+    problem = await sendApproval(selected, document.getElementById('body').dataset.revision);
+  } finally {
+    unfreeze();
+  }
+  if (!problem) {
+    finishEdit(true, starter);
+    return;
+  }
+  if (status) status.textContent = problem;
+  recoverFocus(starter, null, starter, status);
 }
 
-function finishEdit() {
+// Returns what went wrong, or null once the server confirmed the sites.
+async function sendApproval(selected, reviewedRevision) {
+  const current = await readAllowlist();
+  if (!current) return msg('edit.networkApprovalUnconfirmed');
+  rebaseOnServerAllowlist(current);
+  const merged = [...new Set([...current.filter(origin => !withdrawnOrigins.has(origin)), ...selected])];
+  const result = await patchAllowlist(merged, reviewedRevision);
+  if (result.kind === 'unconfirmed') {
+    // An unanswered approval is an unsettled allowlist write like any
+    // other: the next Save reads first, then sends the draft —
+    // removing a landed site again, granting nothing if it never came.
+    artifactWrites.record('allowlist', current, merged);
+  }
+  if (result.kind !== 'ok') return result.message;
+  withdrawnOrigins.clear();
+  allowlist = [...new Set([...allowlist, ...selected])];
+  adoptServerAllowlist(result.allowlist);
+  return null;
+}
+
+// The server's allowlist now, or null when it cannot be read.
+async function readAllowlist() {
+  try {
+    const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
+    const data = response.ok ? await response.json() : null;
+    return Array.isArray(data?.network_allowlist) ? data.network_allowlist : null;
+  } catch {
+    return null;
+  }
+}
+
+async function patchAllowlist(origins, sourceRevision) {
+  const unconfirmed = { kind: 'unconfirmed', message: msg('edit.networkApprovalUnconfirmed') };
+  let response;
+  try {
+    response = await apiFetch('/api/artifacts/' + ID, {
+      method: 'PATCH',
+      body: JSON.stringify({ network_allowlist: origins, expected_source_revision: sourceRevision })
+    });
+  } catch {
+    return unconfirmed;
+  }
+  const { kind, data, reason } = await readMutationResponse(response, data => Array.isArray(data?.artifact?.network_allowlist));
+  if (kind === 'ok') return { kind, allowlist: data.artifact.network_allowlist };
+  if (kind === 'signed-out') return { kind, message: msg('editorSession.signedOut') };
+  if (kind === 'refused') return { kind, message: reason || msg("edit.couldnTUpdateAllowedSites") };
+  if (response.status === 409) return { kind: 'conflict', message: msg('edit.sourceChangedElsewhereYourEditsAre') };
+  return unconfirmed;
+}
+
+// Installs a list the server just confirmed; unsaved additions and
+// removals on screen stay unsaved edits against it.
+function adoptServerAllowlist(confirmed) {
+  applySavedAllowlist(savedArtifact.allowlist, confirmed);
+  confirmAllowlist(confirmed);
+  renderSecurityPanel();
+}
+
+// Allowing a site replaces its block, so the groups follow the list.
+function confirmAllowlist(confirmed) {
+  savedArtifact.allowlist = [...confirmed];
+  Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
+}
+
+// Sites an unconfirmed write may have allowed that the draft does not
+// hold: nobody has decided to keep them, however many attempts it takes.
+let withdrawnOrigins = new Set();
+
+function rebaseOnServerAllowlist(current) {
+  const earlier = artifactWrites.take('allowlist');
+  const submitted = (earlier?.submitted ?? []).filter(origin => !earlier.base.includes(origin));
+  const stillAllowed = [...withdrawnOrigins].filter(origin => savedArtifact.allowlist.includes(origin));
+  withdrawnOrigins = new Set([...submitted, ...stillAllowed].filter(origin => !allowlist.includes(origin)));
+  adoptServerAllowlist(current);
+  allowlist = allowlist.filter(origin => !withdrawnOrigins.has(origin));
+  renderSecurityPanel();
+}
+
+function finishEdit(returnFocus = false, starter) {
+  const start = starter ?? document.activeElement;
   pendingSourceFootprint = [];
   pendingSourceWarnings = [];
   document.getElementById('source-network-warnings').hidden = false;
   document.getElementById('scan-result').style.display = 'none';
-  document.getElementById('status').textContent = msg("edit.saved");
+  // The network decision is made: the header's pending review report
+  // clears even if other sections are still dirty.
+  clearSaveIssue();
   editorChanged();
-}
-
-function esc(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  if (returnFocus) recoverFocus(document.getElementById('source-panel-title'), null, start);
 }
 
 async function deleteArtifact() {
   if (!confirm(msg("edit.deleteConfirm", { title: TITLE }))) return;
-  const status = document.getElementById('status');
-  status.textContent = msg("edit.deleting");
+  // Beside the button only: the server's error wording, never raw JSON.
+  const local = document.getElementById('delete-status');
+  const say = text => { if (local) local.textContent = text; };
+  say(msg("edit.deleting"));
+  let resp;
   try {
-    const resp = await apiFetch('/api/artifacts/' + ID, {
-      method: 'DELETE'
-    });
-    if (!resp.ok) {
-      const txt = await resp.text().catch(() => '');
-      status.textContent = msg("edit.deleteResponseFailed", { reason: txt.trim() || resp.statusText });
-      return;
-    }
-    document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
-    window.location.href = '/';
-  } catch (e) {
-    status.textContent = msg("edit.deleteRequestFailed", { reason: e.message });
+    resp = await apiFetch('/api/artifacts/' + ID, { method: 'DELETE' });
+  } catch {
+    say(msg('editorSession.unreachable'));
+    return;
   }
+  if (!resp.ok) {
+    const data = (await resp.json?.().catch(() => ({}))) || {};
+    say(data.error || msg("edit.deleteResponseFailed", { reason: resp.statusText }));
+    return;
+  }
+  document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
+  window.location.href = '/';
 }
 
-// --- gallery widget panel (av-fafu) ----------------------------------------
-// The widget is a separate document with its own endpoint. The page's Save
-// waits for this panel's save before reporting success. On success the panel
-// fires jigsmith:widget-saved and htmx re-fetches the cardWidget fragment into
-// the preview slot — no page reload (which would drop the editor buffer) and
-// no markup rebuilt here that the template already owns.
+// Gallery widget panel: shared Save waits for its save.
 const widgetPanel = (function() {
   const src = document.getElementById('widget-src');
   const status = document.getElementById('widget-status');
-  const saveBtn = document.getElementById('save-button');
   const removeBtn = document.getElementById('widget-remove');
   const generateBtn = document.getElementById('widget-generate');
   if (!src) return;
   let hasWidget = !!src.value.trim();
   let savedWidget = src.value;
+  let discardedDraft = null; // buffer an unanswered Restore default gave up
 
   function refreshPreview() {
     document.body.dispatchEvent(new CustomEvent('jigsmith:widget-saved'));
   }
 
-  // The summary line is the only thing outside this panel that reports whether
-  // the artifact has a widget, so keep it honest as the panel changes it.
+  // Unsettled glance writes share the recovery module; a missing
+  // widget's 404 is a value, not a failure. Comparisons trim.
+  const widgetWrites = createWriteRecovery({
+    read: async (signal) => {
+      const resp = await apiFetch('/api/artifacts/' + encodeURIComponent(ID) + '/widget', { signal });
+      if (resp.status === 401) { const e = new Error(msg('editorSession.signedOut')); e.status = 401; throw e; }
+      const data = await resp.json().catch(() => null);
+      if (resp.status === 404) return data && typeof data === 'object' ? data : { body: '', widget_revision: src.dataset.revision };
+      if (!resp.ok) { const e = new Error('unreadable'); e.status = resp.status; throw e; }
+      if (!data || typeof data !== 'object') throw new Error('unreadable');
+      return data;
+    },
+    decode: (data) => typeof data?.widget_revision === 'string'
+      ? { values: { widget: data.body || '' } } : null,
+    adopt: (key, serverValue, { outcome, submitted, raw }) => {
+      if (typeof raw.widget_revision === 'string') src.dataset.revision = raw.widget_revision;
+      if (outcome !== 'landed') return;
+      savedWidget = submitted;
+      // A landed removal clears only the buffer it confirmed discarding;
+      // text typed after that confirmation stays as a draft.
+      if (submitted === '' && src.value === discardedDraft) setSource('widget-src', '');
+      setHasWidget(!!serverValue.trim());
+    },
+    equals: (key, a, b) => String(a ?? '').trim() === String(b ?? '').trim(),
+  });
+
   function setHasWidget(has) {
     hasWidget = has;
-    for (const summary of document.querySelectorAll('[data-widget-summary]')) {
-      summary.hidden = summary.dataset.widgetSummary !== (has ? 'custom' : 'default');
-    }
+    updateSettingsRow('widget-panel', { value: has ? msg('settingsNav.custom') : msg('settingsNav.defaultGlance') });
     const label = document.getElementById('widget-generate-label');
     if (label) label.textContent = has ? msg("edit.regenerate") : msg("edit.generateWidget");
   }
 
   async function saveWidget() {
+    const refused = (message, standalone = false) => {
+      status.textContent = '';
+      return { message, standalone, focus: () => src };
+    };
+    // An unsettled earlier write is decided by one bounded read first;
+    // a landed one simply confirms, with no second PUT.
+    if (widgetWrites.hasOutstanding()) {
+      const result = await widgetWrites.read();
+      if (result.reason === 'signed-out') return refused(msg('editorSession.signedOut'), true);
+      if (!result.ok && result.reason === 'conflict') return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
+      if (!result.ok) return refused(msg('editorSession.unreachable'));
+      if (src.value === savedWidget) {
+        status.textContent = msg("edit.saved");
+        setHasWidget(!!savedWidget.trim());
+        refreshPreview();
+        editorChanged();
+        return true;
+      }
+    }
     const submitted = src.value;
     const body = submitted.trim();
     if (!body) {
       if (!hasWidget) { savedWidget = submitted; return true; }
-      status.textContent = msg("edit.widgetHtmlCannotBeEmptyChoose");
-      return false;
+      return refused(msg("edit.widgetHtmlCannotBeEmptyChoose"));
     }
     status.textContent = msg("edit.saving");
+    const recordUnsettled = () => widgetWrites.record('widget', savedWidget, submitted);
+    let r;
     try {
-      const r = await apiFetch('/api/artifacts/' + ID + '/widget', {
+      r = await apiFetch('/api/artifacts/' + ID + '/widget', {
         method: 'PUT',
         body: JSON.stringify({body: body, expected_widget_revision: src.dataset.revision})
       });
-      if (!r.ok) {
-        status.textContent = r.status === 409
-          ? msg("edit.widgetChangedElsewhereYourEditsAre")
-          : '✗ ' + ((await r.text().catch(() => '')).trim() || r.statusText);
-        return false;
-      }
-      const data = await r.json();
-      src.dataset.revision = data.widget_revision;
-      savedWidget = submitted;
-      // A widget shares the artifact's allowlist, so an origin missing from it
-      // is already blocked at render — a fact to report, not a pending
-      // approval. The allowlist panel above is where it would be granted.
-      status.textContent = (data.unapproved_origins || []).length
+    } catch {
+      recordUnsettled();
+      return refused(msg('editorSession.unreachable'));
+    }
+    const classified = await readMutationResponse(r, data => typeof data?.widget_revision === 'string');
+    if (classified.kind === 'signed-out') return refused(msg('editorSession.signedOut'), true);
+    if (classified.kind === 'unreadable') {
+      recordUnsettled();
+      return refused(msg('editorSession.unreachable'));
+    }
+    if (classified.kind === 'unsettled') {
+      recordUnsettled();
+      if (r.status === 409) return refused(msg("edit.widgetChangedElsewhereYourEditsAre"));
+      return refused(classified.reason || msg('editorSession.unreachable'));
+    }
+    if (classified.kind === 'refused') return refused(classified.reason || msg('editorSession.unreachable'));
+    const data = classified.data;
+    src.dataset.revision = data.widget_revision;
+    savedWidget = submitted;
+    status.textContent = src.value !== submitted ? msg("edit.savedWithEdits")
+      : (data.unapproved_origins || []).length
         ? msg("edit.widgetSavedBlocked", { origins: formatList(data.unapproved_origins) })
         : msg("edit.saved");
-      setHasWidget(true);
-      refreshPreview();
-      editorChanged();
-      return true;
-    } catch (e) {
-      status.textContent = '✗ ' + e.message;
-      return false;
-    }
+    setHasWidget(true);
+    refreshPreview();
+    editorChanged();
+    return true;
   }
 
   removeBtn.addEventListener('click', async function() {
     if (!confirm(msg("edit.removeThisArtifactSCustomWidget"))) return;
+    const submitted = src.value;
+    const recordUnsettled = () => {
+      discardedDraft = submitted;
+      widgetWrites.record('widget', savedWidget, '');
+      editorChanged();
+    };
     status.textContent = msg("edit.removing");
+    let r;
     try {
-      const r = await apiFetch('/api/artifacts/' + ID + '/widget', {
+      r = await apiFetch('/api/artifacts/' + ID + '/widget', {
         method: 'DELETE',
         headers: { 'If-Match': src.dataset.revision }
       });
-      if (!r.ok) {
-        status.textContent = r.status === 409
-          ? msg("edit.widgetChangedElsewhereYourEditsAre")
-          : '✗ ' + ((await r.text().catch(() => '')).trim() || r.statusText);
-        return;
-      }
-      src.dataset.revision = r.headers.get('X-Widget-Revision');
-      setSource('widget-src', '');
-      savedWidget = '';
-      status.textContent = msg("edit.removed");
-      setHasWidget(false);
-      refreshPreview();
-      editorChanged();
-    } catch (e) {
-      status.textContent = '✗ ' + e.message;
+    } catch {
+      recordUnsettled();
+      status.textContent = msg('editorSession.unreachable');
+      return;
     }
+    const classified = await readMutationResponse(r);
+    if (classified.kind === 'signed-out') {
+      status.textContent = msg('editorSession.signedOut');
+      return;
+    }
+    if (classified.kind === 'unsettled') {
+      recordUnsettled();
+      status.textContent = r.status === 409
+        ? msg("edit.widgetChangedElsewhereYourEditsAre")
+        : classified.reason || msg('editorSession.unreachable');
+      return;
+    }
+    if (classified.kind === 'refused') {
+      status.textContent = classified.reason || msg('editorSession.unreachable');
+      return;
+    }
+    widgetWrites.reset();
+    src.dataset.revision = r.headers.get('X-Widget-Revision');
+    if (src.value === submitted) setSource('widget-src', '');
+    savedWidget = '';
+    status.textContent = msg("edit.removed");
+    setHasWidget(false);
+    refreshPreview();
+    editorChanged();
   });
 
-  // --- Generate with the agent ---------------------------------------------
-  // The button carries no prompt: POST returns a session id, and the whole
-  // instruction lives server-side. Progress comes from the session's ordinary
-  // SSE stream — the same route and the same jigsmith_widget_saved event the
-  // chat surface uses — so this adds no streaming machinery of its own and the
-  // request never hangs waiting on a model.
+  // Generate with the agent: progress over the session SSE stream.
   if (generateBtn && !generateBtn.disabled) {
-    // An agent turn is slow but not unbounded; give up rather than spin forever.
     const GENERATE_TIMEOUT_MS = 180000;
 
     generateBtn.addEventListener('click', async function() {
+      if (src.value !== savedWidget && !confirm(msg("edit.widgetReplaceConfirm"))) return;
       const generationBuffer = src.value;
+      const unlockSave = lockEditorSave();
       generateBtn.disabled = true;
-      saveBtn.disabled = true;
       status.textContent = msg("edit.generatingWidget");
 
       let events = null, timer = null;
@@ -713,8 +1039,16 @@ const widgetPanel = (function() {
         if (timer) clearTimeout(timer);
         if (events) events.close();
         generateBtn.disabled = false;
-        saveBtn.disabled = false;
+        unlockSave();
         status.textContent = message;
+        editorChanged();
+        // The button was disabled for the whole run, which dropped
+        // focus to <body> when it was disabled; recover it here, in
+        // the one place every terminal path passes through — subject
+        // to the shared rule: a person typing elsewhere through the
+        // end of the generation keeps their focus (and their Space
+        // does not restart a paid generation).
+        recoverFocus(generateBtn, null, generateBtn);
       }
 
       try {
@@ -722,8 +1056,8 @@ const widgetPanel = (function() {
           method: 'POST'
         });
         if (!r.ok) {
-          const data = await r.json().catch(() => ({}));
-          finish('✗ ' + (data.error || r.statusText));
+          const data = (await r.json?.().catch(() => ({}))) || {};
+          finish(data.error || msg("edit.saveFailed", { reason: r.statusText }));
           return;
         }
         const started = await r.json();
@@ -750,12 +1084,15 @@ const widgetPanel = (function() {
               const got = await apiFetch('/api/artifacts/' + ID + '/widget');
               if (got.ok) {
                 const snapshot = await got.json();
-                if (src.value === generationBuffer) {
-                  setSource('widget-src', snapshot.body || '');
-                  src.dataset.revision = snapshot.widget_revision;
-                  savedWidget = snapshot.body || '';
-                  editorChanged();
-                }
+                // The server's revision and saved baseline always move
+                // to what the agent wrote; the visible buffer is only
+                // replaced when nothing newer was typed over it, so
+                // in-flight typing survives as a dirty draft.
+                src.dataset.revision = snapshot.widget_revision;
+                widgetWrites.reset();
+                savedWidget = snapshot.body || '';
+                if (src.value === generationBuffer) setSource('widget-src', snapshot.body || '');
+                editorChanged();
               }
             } catch (err) { /* the tile still rendered; the source can be re-read */ }
             setHasWidget(true);
@@ -768,9 +1105,8 @@ const widgetPanel = (function() {
             apiFetch(job.close, { method: 'DELETE' }).catch(function(){});
             return;
           }
-          // The usage-policy guardrail (av-gust) refused the request.
           if (ev.type === 'jigsmith_guard_blocked') {
-            finish('✗ ' + ev.message);
+            finish(ev.message || msg("edit.theAgentFinishedWithoutSavingA"));
             return;
           }
           // The turn ended without a widget: the model declined, errored, or
@@ -782,34 +1118,63 @@ const widgetPanel = (function() {
         events.onerror = function() {
           finish(msg("edit.lostTheConnectionToTheAgent"));
         };
-      } catch (e) {
-        finish('✗ ' + e.message);
+      } catch {
+        finish(msg('editorSession.unreachable'));
       }
     });
   }
   return {
     save: saveWidget,
-    isDirty: () => src.value !== savedWidget,
-    discard: () => setSource('widget-src', savedWidget)
+    isDirty: () => src.value !== savedWidget || widgetWrites.isDirty('widget', src.value),
+    discard: () => { widgetWrites.reset(); setSource('widget-src', savedWidget); }
   };
 })();
 
-savedArtifact = artifactDraft();
-registerEditorSection('artifact', {isDirty: artifactDirty, save, discard: discardArtifact, saveMessage: () => document.getElementById('status').textContent});
-renderSecurityPanel();
-// Legacy entry links can use the same-origin referrer on their first request.
-// Record the server's validated answer in the URL before a reload or bookmark.
-if (document.body.dataset.editorReturnUrl && window.history?.replaceState) {
-  const address = new URL(location.href);
-  address.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
-  window.history.replaceState(window.history.state, '', address);
+// Dirty areas derive from the field table, unsettled writes,
+// a pending review, staged forgets and the widget panel.
+function artifactDirtyAreas() {
+  const draft = artifactDraft();
+  const areas = new Set(artifactChanges(draft, savedArtifact).map(c => c.field.area));
+  for (const field of ARTIFACT_FIELDS) {
+    if (artifactWrites.isDirty(field.key, draft[field.key])) areas.add(field.area);
+  }
+  if (pendingSourceFootprint.length > 0 || pendingSourceWarnings.length > 0 || pendingSiteCheck) areas.add('source-panel');
+  if (draft.forgotten.length > 0 || derivedListsDiffer(draft)) areas.add('security-panel');
+  if (widgetPanel?.isDirty()) areas.add('widget-panel');
+  return ['title', 'source-panel', 'security-panel', 'presentation-panel', 'widget-panel'].filter(a => areas.has(a));
 }
+
+savedArtifact = artifactDraft();
+registerEditorSection('artifact', {isDirty: artifactDirty, dirtyAreas: artifactDirtyAreas, save, discard: discardArtifact});
+renderSecurityPanel();
 document.querySelector('[data-delete-artifact]')?.addEventListener('click', deleteArtifact);
-document.getElementById('title').addEventListener('input', () => {
-  document.getElementById('edit-title').textContent = document.getElementById('title').value || msg("edit.untitled");
+const titleField = document.getElementById('title');
+function autosizeTitle() {
+  // A long title stays readable: the field grows with its lines instead
+  // of scrolling a single line sideways.
+  titleField.style.height = 'auto';
+  titleField.style.height = titleField.scrollHeight + 'px';
+}
+titleField.addEventListener('input', () => {
+  document.getElementById('edit-title').textContent = titleField.value || msg("edit.untitled");
+  autosizeTitle();
+  editorChanged();
 });
+// Source edits report through the same path: undoing a refused
+// edit back to the saved source makes the section clean again,
+// which withdraws its failure — as a title edit does. (An
+// unsettled record keeps the section dirty regardless.)
+document.getElementById('body').addEventListener('input', () => { editorChanged(); });
+// scrollHeight lies while the index is hidden (a deep link) and after a
+// resize or a font swap changes wrapping: resize on all three.
+window.addEventListener('resize', autosizeTitle);
+document.fonts?.ready.then(autosizeTitle);
+document.body.addEventListener('jigsmith:settings-index-shown', autosizeTitle);
+if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(autosizeTitle);
+autosizeTitle();
+// There is no footer status line any more: the header carries the one
+// Save report, and each section keeps its own line beside its controls.
 // Existing approval controls are rendered by the legacy footprint panel.
 Object.assign(window, {approveOrigins, finishEdit});
 
-// A version preview's window.jigsmith.ai calls (Exh-zue3): owner-only, metered.
 connectInferenceHost({ artifactId: () => ID, title: () => null });

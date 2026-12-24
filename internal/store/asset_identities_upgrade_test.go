@@ -13,7 +13,7 @@ func TestAssetIdentityUpgradeRetainsDeletedURLBindings(t *testing.T) {
 	path := newMigratedTo(t, 33)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := t.Context()
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "artifact", OwnerID: 1, Title: "Legacy", SourceBlobID: "body", Tier: Tier1}))
 	old := asset("historical", "https://example.test/old", "old-blob")

@@ -140,7 +140,7 @@ func TestArtifactThemePickerBrowser(t *testing.T) {
 	b.check(`document.querySelector('#appearance input:checked').value === 'nightshade'`)
 	b.check(previewsShowBothModes)
 	b.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit"))
-	b.run(chromedp.Click(chromedp.CSS("#presentation-summary")))
+	b.run(chromedp.Click(chromedp.CSS(`[data-settings-row="presentation-panel"]`)))
 	b.wait(visible)
 	b.check(`document.querySelector('#artifact-themes input:checked').value === 'iris'`)
 	b.check(previewsShowBothModes)
@@ -195,7 +195,7 @@ func TestArtifactThemePickerFollowsSavedSourceBrowser(t *testing.T) {
 	saveSource(`<main>Reading timer</main>`)
 	// The new controls can be visible before htmx:after:swap updates the summary and page theme.
 	b.wait(`document.querySelector('[data-theme-update-target=button]') && !document.getElementById('artifact-themes') &&
-		!document.getElementById('presentation-summary-text').textContent && document.documentElement.dataset.galleryTheme === 'grove'`)
+		document.getElementById('presentation-summary-text').textContent.includes('Not supported') && document.documentElement.dataset.galleryTheme === 'grove'`)
 	b.check(`document.querySelector('meta[name="theme-color"][media*="light"]').content === document.getElementById('artifact-theme-result').dataset.chromeLight`)
 	saveSource(`<main class="jigsmith-ui-v1">Reading timer</main>`)
 	b.wait(`document.querySelector('#artifact-themes input[value=iris]:checked') && document.documentElement.dataset.galleryTheme === 'iris'`)
@@ -273,7 +273,7 @@ func TestArtifactThemePreservesHostedActionApprovalBrowser(t *testing.T) {
 	b.run(chromedp.Click(chromedp.CSS("#artifact-themes input[value=nightshade]")))
 	b.wait(`!document.querySelector('[data-save-editor]').disabled`)
 	b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
-	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade' && document.querySelector('[data-save-editor]').disabled`)
+	b.wait(`document.documentElement.dataset.galleryTheme === 'nightshade' && document.querySelector('[data-save-editor]').disabled && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 	b.run(chromedp.Reload())
 	b.wait(`document.querySelector('#actions-panel #action-protected') && document.querySelector('#artifact-themes input[value=nightshade]:checked')`)
 	after, err := ro.stateStore.GetActionPolicy(t.Context(), defaultOwnerID, id)

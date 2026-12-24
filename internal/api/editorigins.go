@@ -38,42 +38,42 @@ func (ro *Router) editOriginsPartial(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("artifact")
 	artifact, err := ro.cfg.Store.GetArtifact(r.Context(), ownerID, id)
 	if err != nil {
-		serverError(w, r, "edit origins lookup", err)
+		fragmentServerError(w, r, "edit origins lookup", err)
 		return
 	}
 	if artifact == nil {
-		ro.notFound(w, r)
+		fragmentNotFound(w, r)
 		return
 	}
 	var view editOriginsView
 	if draft := r.URL.Query().Get("draft"); r.URL.Query().Has("draft") {
 		if err := json.Unmarshal([]byte(draft), &view); err != nil {
-			http.Error(w, messages.Text(requestLocale(r), "server.api.editorigins.invalidOriginDraft"), http.StatusBadRequest)
+			writeFragmentMessage(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.editorigins.invalidOriginDraft"))
 			return
 		}
 	} else {
 		decisions, err := ro.cfg.Store.ListOriginDecisions(r.Context(), ownerID, id)
 		if err != nil {
-			serverError(w, r, "edit origins decisions", err)
+			fragmentServerError(w, r, "edit origins decisions", err)
 			return
 		}
 		source, err := ro.cfg.Blob.Get(r.Context(), artifact.SourceBlobID)
 		if err != nil {
-			serverError(w, r, "edit origins source", err)
+			fragmentServerError(w, r, "edit origins source", err)
 			return
 		}
 		defer source.Close()
 		body, err := io.ReadAll(source)
 		if err != nil {
-			serverError(w, r, "edit origins read source", err)
+			fragmentServerError(w, r, "edit origins read source", err)
 			return
 		}
 		view = newEditOriginsView(networkFootprint(string(body), ro.cfg.RenderOrigin), decisions)
 	}
 	view.ID = artifact.ID
-	page, err := renderPage(requestLocale(r), "editOriginLists", view)
+	page, err := renderPage(requestLocale(r), "editOriginAll", view)
 	if err != nil {
-		serverError(w, r, "edit origins render", err)
+		fragmentServerError(w, r, "edit origins render", err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

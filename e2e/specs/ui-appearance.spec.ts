@@ -59,7 +59,7 @@ test('source syntax stays differentiated and readable in both color schemes', as
 <style>.demo { color: #abc; padding: 12px; content: "\n"; }</style>
 <script>const count = 12; const matcher = /value+/; const escaped = "\n";</script>`;
   const artifact = await artifacts.create(draft);
-  for (const [route, label] of [['/new', 'HTML source'], [`/artifacts/${artifact.id}/edit`, 'Artifact source']] as const) {
+  for (const [route, label] of [['/new', 'HTML source'], [`/artifacts/${artifact.id}/edit#source-panel`, 'Artifact source']] as const) {
     await page.goto(route);
     if (route === '/new') await page.locator('[data-mode=paste]').click();
     const source = page.getByRole('textbox', { name: label, exact: true });
@@ -116,7 +116,7 @@ test('source syntax stays differentiated and readable in both color schemes', as
 test('word selection remains visible on the active source line', async ({ page, artifacts }) => {
   const draft = '<!doctype html>\n<!-- Preserve this selection through theme changes -->\n<section>Preserve</section>';
   const artifact = await artifacts.create(draft);
-  for (const [route, label] of [['/new', 'HTML source'], [`/artifacts/${artifact.id}/edit`, 'Artifact source']] as const) {
+  for (const [route, label] of [['/new', 'HTML source'], [`/artifacts/${artifact.id}/edit#source-panel`, 'Artifact source']] as const) {
     await page.goto(route);
     if (route === '/new') await page.locator('[data-mode=paste]').click();
     const source = page.getByRole('textbox', { name: label, exact: true });
@@ -203,7 +203,7 @@ test('word selection remains visible on the active source line', async ({ page, 
 test('source find and line-navigation controls follow the shared UI in both themes', async ({ page, artifacts }) => {
   const draft = '<p>Preserve this text</p>\n<p>Preserve it twice</p>';
   const artifact = await artifacts.create(draft);
-  for (const [route, label] of [['/new', 'HTML source'], [`/artifacts/${artifact.id}/edit`, 'Artifact source']] as const) {
+  for (const [route, label] of [['/new', 'HTML source'], [`/artifacts/${artifact.id}/edit#source-panel`, 'Artifact source']] as const) {
     await page.goto(route);
     if (route === '/new') await page.locator('[data-mode=paste]').click();
     const source = page.getByRole('textbox', { name: label, exact: true });

@@ -1,0 +1,250 @@
+[
+  {
+    "name": "nothing allowed asks first",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [],
+    "ai": false,
+    "private": false,
+    "value": "Asks first",
+    "attention": false
+  },
+  {
+    "name": "only AI",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [],
+    "ai": true,
+    "private": false,
+    "value": "AI",
+    "attention": false
+  },
+  {
+    "name": "only downloads",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved"
+    ],
+    "ai": false,
+    "private": false,
+    "value": "1 feature",
+    "attention": false
+  },
+  {
+    "name": "two other features",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved",
+      "clipboardApproved"
+    ],
+    "ai": false,
+    "private": false,
+    "value": "2 features",
+    "attention": false
+  },
+  {
+    "name": "sites only",
+    "unrestricted": false,
+    "sites": 2,
+    "awaiting": 0,
+    "features": [],
+    "ai": false,
+    "private": false,
+    "value": "2 sites",
+    "attention": false
+  },
+  {
+    "name": "sites and AI",
+    "unrestricted": false,
+    "sites": 1,
+    "awaiting": 0,
+    "features": [],
+    "ai": true,
+    "private": false,
+    "value": "1 site \u00b7 AI",
+    "attention": false
+  },
+  {
+    "name": "sites AI and a feature",
+    "unrestricted": false,
+    "sites": 2,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved"
+    ],
+    "ai": true,
+    "private": false,
+    "value": "2 sites \u00b7 AI \u00b7 1 feature",
+    "attention": false
+  },
+  {
+    "name": "no sites but AI and features",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved",
+      "clipboardApproved",
+      "linksApproved"
+    ],
+    "ai": true,
+    "private": false,
+    "value": "AI \u00b7 3 features",
+    "attention": false
+  },
+  {
+    "name": "awaiting wins over everything",
+    "unrestricted": false,
+    "sites": 1,
+    "awaiting": 2,
+    "features": [
+      "downloadsApproved"
+    ],
+    "ai": true,
+    "private": false,
+    "value": "2 sites to review",
+    "attention": true
+  },
+  {
+    "name": "any site wins over allowed",
+    "unrestricted": true,
+    "sites": 1,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved"
+    ],
+    "ai": true,
+    "private": false,
+    "value": "Any site",
+    "attention": true
+  },
+  {
+    "name": "any site wins over awaiting sites",
+    "unrestricted": true,
+    "sites": 1,
+    "awaiting": 2,
+    "features": [
+      "downloadsApproved"
+    ],
+    "ai": true,
+    "private": false,
+    "value": "Any site",
+    "attention": true
+  },
+  {
+    "name": "private data names itself alone",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [],
+    "ai": false,
+    "private": true,
+    "value": "Private",
+    "attention": false
+  },
+  {
+    "name": "private data joins allowed things",
+    "unrestricted": false,
+    "sites": 1,
+    "awaiting": 0,
+    "features": [],
+    "ai": true,
+    "private": true,
+    "value": "Private \u00b7 1 site \u00b7 AI",
+    "attention": false
+  },
+  {
+    "name": "private data stays truthful under attention",
+    "unrestricted": true,
+    "sites": 1,
+    "awaiting": 2,
+    "features": [
+      "downloadsApproved"
+    ],
+    "ai": true,
+    "private": true,
+    "value": "Private \u00b7 Any site",
+    "attention": true
+  },
+  {
+    "name": "private data leads sites to review",
+    "unrestricted": false,
+    "sites": 1,
+    "awaiting": 1,
+    "features": [],
+    "ai": false,
+    "private": true,
+    "value": "Private \u00b7 1 site to review",
+    "attention": true
+  },
+  {
+    "name": "private data with features only",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved",
+      "clipboardApproved"
+    ],
+    "ai": false,
+    "private": true,
+    "value": "Private \u00b7 2 features",
+    "attention": false
+  },
+  {
+    "name": "private data leads awaiting over features",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 3,
+    "features": [
+      "downloadsApproved",
+      "clipboardApproved"
+    ],
+    "ai": true,
+    "private": true,
+    "value": "Private \u00b7 3 sites to review",
+    "attention": true
+  },
+  {
+    "name": "every other feature",
+    "unrestricted": false,
+    "sites": 0,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved",
+      "clipboardApproved",
+      "linksApproved",
+      "cameraApproved",
+      "microphoneApproved",
+      "geolocationApproved"
+    ],
+    "ai": false,
+    "private": false,
+    "value": "6 features",
+    "attention": false
+  },
+  {
+    "name": "sites AI and every other feature, private",
+    "unrestricted": false,
+    "sites": 1,
+    "awaiting": 0,
+    "features": [
+      "downloadsApproved",
+      "clipboardApproved",
+      "linksApproved",
+      "cameraApproved",
+      "microphoneApproved",
+      "geolocationApproved"
+    ],
+    "ai": true,
+    "private": true,
+    "value": "Private \u00b7 1 site \u00b7 AI \u00b7 6 features",
+    "attention": false
+  }
+]

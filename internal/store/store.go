@@ -561,11 +561,21 @@ type RenderReader interface {
 	GetAnonymousShareUnscoped(ctx context.Context, id string) (*Share, error)
 }
 
+// ErrStateModeChanged reports that an artifact's sharing mode is not the one
+// the caller read earlier, or that the artifact is gone.
+var ErrStateModeChanged = errors.New("artifact sharing mode changed")
+
 // RenderStore is the read-only persistence surface used by rendering. It re-declares scoped methods to avoid embedding broader write interfaces.
 type RenderStore interface {
 	RenderReader
 	GetArtifact(ctx context.Context, ownerID int64, id string) (*Artifact, error)
 	GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error)
+	// GetRenderState reads the rows a render token's viewer is on. The token is
+	// the authorization, so unlike GetStateAsViewer it asks for no grant. a is
+	// the row the caller chose the document's protections from; if its sharing
+	// mode has changed since, those may not fit the state, and the answer is
+	// ErrStateModeChanged.
+	GetRenderState(ctx context.Context, a *Artifact, viewerID ViewerID) (map[string]string, error)
 	GetState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
 	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
 	// GetLibraryLook is the owner's library-default look (mct-4egj). It
@@ -727,7 +737,7 @@ type BlobQueueStore interface {
 	// because the two halves of that race live in different packages: the
 	// drain is here, and writing an asset's bytes before referencing them is
 	// the API's ingest path. A caller holds it across [write bytes … commit
-	// the referencing row] and — since the database runs on one connection —
+	// the referencing row] and — since every write runs on one connection —
 	// never takes it while already inside a transaction.
 	//
 	// Only content-addressed ids can lose this race, since only they can be
@@ -828,6 +838,10 @@ type StateStore interface {
 	// viewer's rows, hold nothing *this* caller can remove, so the deletes
 	// stay silent no-ops there too and those rows survive untouched.
 	GetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (map[string]string, error)
+	// CountStateKeys is GetState's row count without reading the values:
+	// the edit page shows how many keys an artifact holds before the
+	// inspector's cold load, and values can be megabytes apiece.
+	CountStateKeys(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (int, error)
 	SetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key, value string) error
 	DeleteState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key string) error
 	ClearState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) error

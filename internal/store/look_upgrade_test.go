@@ -20,7 +20,7 @@ func TestPortableLookUpgradeWidensChecksAndKeepsOlderRows(t *testing.T) {
 	path := newMigratedTo(t, 69)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := context.Background()
 
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "a-folio", OwnerID: alice, Title: "Folio tool", SourceText: "visible dashboard", SourceBlobID: "b1", Tier: Tier1, Look: LookFolio}))
@@ -137,7 +137,7 @@ func TestPortableLookUpgradeFromMainBaseline(t *testing.T) {
 	path := newMigratedTo(t, 58)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := context.Background()
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "pre-look", OwnerID: alice, Title: "Older tool", SourceBlobID: "b1", Tier: Tier1}))
 	require.NoError(t, db.Close())
@@ -198,7 +198,7 @@ func TestNightshadeUpgradeAndRollback(t *testing.T) {
 	path := newMigratedTo(t, 70)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := context.Background()
 	require.NoError(t, legacy.SetLibraryLook(ctx, OwnerID(alice), LookIris))
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "kept", OwnerID: alice, Title: "Existing", SourceBlobID: "b", Tier: Tier1, Look: LookTide}))
@@ -234,7 +234,7 @@ func TestPortableLookUpgradeFromHostedActions(t *testing.T) {
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	db.SetMaxOpenConns(1)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	require.Equal(t, int64(62), currentVersion(t, legacy))
 	ctx := t.Context()
 	putVersioned(t, legacy, "a")
@@ -355,7 +355,7 @@ func TestPortableLookUpgradeFromPreviews(t *testing.T) {
 				_, err := db.Exec("INSERT INTO goose_db_version(version_id, is_applied) VALUES (59, 1), (60, 1), (61, 1)")
 				require.NoError(t, err)
 			}
-			legacy := &SQLiteStore{db: db}
+			legacy := &SQLiteStore{db: db, reads: db}
 			ctx := t.Context()
 			require.NoError(t, legacy.SetLibraryLook(ctx, 1, tc.look))
 			putVersioned(t, legacy, "a")

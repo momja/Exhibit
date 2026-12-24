@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -86,6 +88,13 @@ func Parse(data []byte) (*Definition, error) {
 	}
 	raw, err := decode(data, false)
 	if err != nil {
+		var dup duplicateKeyError
+		if errors.As(err, &dup) {
+			return nil, dup
+		}
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, errors.New(messages.Text(messages.EnglishUS, "server.homewidget.truncatedJSON"))
+		}
 		return nil, fmt.Errorf("$: fix JSON: %w", err)
 	}
 	if err := compiled().Validate(raw); err != nil {

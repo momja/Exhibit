@@ -103,7 +103,7 @@ try {
       await page.getByRole('button', { name: 'Share', exact: true }).click();
     });
     await capture('history', editorPath, 320, scheme, async page => {
-      await page.locator('#versions-panel > summary').click();
+      await page.goto(origin + editorPath + '#versions-panel');
       await page.locator('#versions-panel').scrollIntoViewIfNeeded();
     });
     await capture('add-error', '/new', 320, scheme, async page => {
@@ -175,7 +175,8 @@ try {
         await page.getByRole('menuitem', { name: 'Duplicate', exact: true }).click();
       });
       await capture('tag-dialog', editorPath, width, scheme, async page => {
-        await page.locator('#tags-panel > summary').click();
+        await page.goto(origin + editorPath + '#tags-panel');
+        await page.locator('#tags-panel').waitFor({ state: 'visible' });
         await page.getByRole('button', { name: 'Edit tag Health', exact: true }).click();
         await page.locator('#tag-edit-modal [aria-checked=true]').waitFor({ state: 'visible' });
       });
@@ -195,7 +196,8 @@ try {
         if (!reached) throw new Error(`Share lower settings remain clipped at ${width}, ${scheme}`);
       });
       await capture('history', editorPath, width, scheme, async page => {
-        await page.locator('#versions-panel > summary').click();
+        await page.goto(origin + editorPath + '#versions-panel');
+        await page.locator('#versions-panel').waitFor({ state: 'visible' });
         await page.locator('#versions-panel').scrollIntoViewIfNeeded();
       });
       await capture('card-posture', '/search', width, scheme, async page => {
@@ -207,7 +209,8 @@ try {
         await page.locator('#pip-info').waitFor({ state: 'visible' });
       });
       await capture('editor-tags', editorPath, width, scheme, async page => {
-        await page.locator('#tags-panel > summary').click();
+        await page.goto(origin + editorPath + '#tags-panel');
+        await page.locator('#tags-panel').waitFor({ state: 'visible' });
         await page.locator('#tags-panel').evaluate(element => {
           element.scrollIntoView({ block: 'start' });
           window.scrollBy(0, -72);
@@ -215,7 +218,8 @@ try {
       });
       for (const section of ['security', 'state', 'assets', 'widget']) {
         await capture(`editor-${section}`, editorPath, width, scheme, async page => {
-          await page.locator(`#${section}-panel > summary`).click();
+          await page.goto(origin + editorPath + `#${section}-panel`);
+          await page.locator(`#${section}-panel`).waitFor({ state: 'visible' });
           await page.locator(`#${section}-panel`).evaluate(element => {
             element.scrollIntoView({ block: 'start' });
             window.scrollBy(0, -72);
@@ -223,15 +227,19 @@ try {
         });
       }
       await capture('editor-state-actions', editorPath, width, scheme, async page => {
-        await page.locator('#state-panel > summary').click();
+        await page.goto(origin + editorPath + '#state-panel');
         await page.locator('.state-row').first().waitFor({ state: 'visible' });
-        await page.locator('.state-actions').evaluate(element => {
+        await page.locator('#state-add-details > summary').click();
+        await page.locator('#state-add-key').fill('Capture key');
+        await page.locator('#state-savebar').waitFor({ state: 'visible' });
+        await page.locator('#state-savebar').evaluate(element => {
           element.scrollIntoView({ block: 'start' });
           window.scrollBy(0, -88);
         });
       });
       await capture('editor-property-adder', editorPath, width, scheme, async page => {
-        await page.locator('#state-panel > summary').click();
+        await page.goto(origin + editorPath + '#state-panel');
+        await page.locator('#state-panel').waitFor({ state: 'visible' });
         await page.locator('.state-adder').first().waitFor({ state: 'visible' });
         await page.locator('.state-adder').first().evaluate(element => {
           element.scrollIntoView({ block: 'start' });

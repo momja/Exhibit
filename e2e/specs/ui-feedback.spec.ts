@@ -181,7 +181,7 @@ test('history shares desktop columns and fits a narrow phone with enlarged text'
     expect(response.ok(), await response.text()).toBeTruthy();
   }
   await page.goto(`/artifacts/${artifact.id}/edit`);
-  await page.locator('#versions-panel > summary').click();
+  await page.locator('[data-settings-row="versions-panel"]').click();
   await expect(page.locator('.version-row')).toHaveCount(3);
   for (const width of [1280, 768]) {
     await page.setViewportSize({ width, height: 844 });
@@ -207,6 +207,8 @@ test('history shares desktop columns and fits a narrow phone with enlarged text'
   await page.setViewportSize({ width: 320, height: 844 });
   await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.app-header-back').click();
+  await page.locator('[data-settings-row="source-panel"]').click();
   await expect(page.getByRole('textbox', { name: 'Artifact source', exact: true })).toBeVisible();
   await page.goto(`/artifacts/${artifact.id}`);
   const more = page.getByRole('button', { name: 'More actions', exact: true });

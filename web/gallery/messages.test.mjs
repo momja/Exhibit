@@ -106,13 +106,13 @@ test('values may be any type and are not re-scanned for placeholders', () => {
 });
 
 test('a plural message picks its form from count, in the page locale', () => {
-  assert.equal(msg('state.summary', { count: 1 }), 'Saved data · 1 key');
-  assert.equal(msg('state.summary', { count: 3 }), 'Saved data · 3 keys');
-  assert.equal(msg('state.summary', { count: 0 }), 'Saved data · 0 keys');
+  assert.equal(msg('state.summary', { count: 1 }), '1 key');
+  assert.equal(msg('state.summary', { count: 3 }), '3 keys');
+  assert.equal(msg('state.summary', { count: 0 }), '0 keys');
   // count is formatted with the locale's grouping, not printed raw.
-  assert.equal(withLanguage('en-US', () => msg('state.summary', { count: 1234 })), 'Saved data · 1,234 keys');
+  assert.equal(withLanguage('en-US', () => msg('state.summary', { count: 1234 })), '1,234 keys');
   // No count: the general form, with the placeholder left visible.
-  assert.equal(msg('state.summary'), 'Saved data · {count} keys');
+  assert.equal(msg('state.summary'), '{count} keys');
 });
 
 test('a list is joined the way the locale writes one', () => {

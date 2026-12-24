@@ -29,7 +29,7 @@ const files = [
   // imported as a JSON module, so the helper and its data ride the same
   // relative-import rules as the page scripts and need no bundler.
   "messages.js", "messages-en.json",
-  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "library-look-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "action-settings-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "help-tip.js", "help-tip-controller.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js",
+  "artifact-opened.js", "artifact-stars-controller.js", "artifact-export-controller.js", "library-look-controller.js", "app-header-controller.js", "controllers.js", "copy-field-controller.js", "floating-header-controller.js", "clerk.js", "clerk-controller.js", "clerk-client.js", "clerk-appearance.js", "clerk-menu.js", "account-deletion-controller.js", "action-menu-controller.js", "action-settings-controller.js", "outside-press.js", "modal-controller.js", "modal.js", "help-tip.js", "help-tip-controller.js", "filter-sheet-controller.js", "unsaved-changes-controller.js", "editor-session.js", "focus-reveal.js", "unknown-outcome.js", "settings-navigation-controller.js",
   "event-scope.js", "request-id.js", "menu-focus.js", "gallery-controller.js", "gallery-space-controller.js", "space-tabs-controller.js",
   "scroll-chrome.js", "scroll-chrome-controller.js",
   "access-review-controller.js", "reviewed-access.js", "relay-host-controller.js", "relay-request.js", "connections-controller.js", "connection-return.js", "connection-requests.js", "connections.css", "connections-picker.css",
@@ -37,7 +37,7 @@ const files = [
   "themes.css", "page-theme.js",
   "theme-picker.css",
   "new.css", "new.js",
-  "home-editor-controller.js", "home-editor.css", "home-templates-controller.js", "home-preview.js", "home-generation.js",
+  "home-editor-controller.js", "home-editor.css", "home-preview.js", "home-generation.js",
   "detail.css", "detail.js", "preview-refresh.js", "state-feed.js", "direct-open.js", "pip.js", "pip-placement.js",
   // Modify mode on the owner's artifact page (Exh-64uv): the shell and the
   // four feature modules modify-services.js wires together.
@@ -57,7 +57,7 @@ const files = [
   // each installs it at load.
   "network-prompt.js",
   "inference-host.js", "complete-payload.js", "image-metadata.js", "ai-settings.js",
-  "edit.css", "edit.js", "theme-update-controller.js", "theme-strip-controller.js", "state.js", "state-operations.js", "state-export.js", "assets.js", "assets-export.js", "storage-import.js", "download.js", "versions.js",
+  "edit.css", "edit.js", "theme-update-controller.js", "theme-strip-controller.js", "state.js", "state-operations.js", "state-export.js", "assets.js", "assets-export.js", "storage-import.js", "download.js", "transfer-status.js", "versions.js",
   "tags.js", "color-picker-controller.js", "capability-popover-controller.js",
   "notfound.css",
   // The account-settings surfaces: av-utap's /admin/users and av-qo05's

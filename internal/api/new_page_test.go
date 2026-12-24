@@ -48,6 +48,15 @@ func TestNewPageOffersThreeRoutes(t *testing.T) {
 	assert.Contains(t, page, `<h1 class="app-header-title sr-only">Add artifact</h1>`)
 }
 
+func TestNewPageHasNoHomeScreenTemplatePanel(t *testing.T) {
+	r := newTestRouter(t)
+	page := getPage(t, r, "/new")
+
+	assert.NotContains(t, page, `class="details-panel home-starters"`)
+	assert.NotContains(t, page, `data-controller="home-templates"`)
+	assert.NotContains(t, page, "Start with a Home Screen template")
+}
+
 // Order is the ticket (nw-d1dd): agent, then paste, then url.
 func TestNewPageOrdersAgentFirst(t *testing.T) {
 	r := newTestRouter(t)

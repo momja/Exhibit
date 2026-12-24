@@ -86,7 +86,7 @@ type ConnectionDataPolicy struct {
 // separately by the caller, as for ListConnectionGrants; public renders may
 // need an owner's shared policy without an authenticated viewer account.
 func (s *SQLiteStore) ListConnectionDataPolicies(ctx context.Context, viewerID int64, artifactID string) ([]ConnectionDataPolicy, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT p.artifact_id,p.connection_id,p.viewer_id,p.origins_json,0
+	rows, err := s.reads.QueryContext(ctx, `SELECT p.artifact_id,p.connection_id,p.viewer_id,p.origins_json,0
  FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
  WHERE p.artifact_id=? AND (p.viewer_id=? OR a.share_state_mode='shared')
  ORDER BY p.viewer_id,p.connection_id`, artifactID, viewerID)
@@ -112,7 +112,15 @@ func (s *SQLiteStore) ListConnectionDataPolicies(ctx context.Context, viewerID i
 // RetainSharedConnectionDataPolicies preserves provenance for the owner of
 // shared state and for the authenticated viewer receiving it. Copies outlive
 // sharing modes and account grants; they confer no credential access.
+//
+// Pages ask for policies on every render and refresh, and most artifacts have nothing to
+// retain, so it asks the read pool first. Only shared state with an existing
+// policy needs the writer.
 func (s *SQLiteStore) RetainSharedConnectionDataPolicies(ctx context.Context, viewerID int64, artifactID string) error {
+	retain, err := hasSharedConnectionDataPolicies(ctx, s.reads, artifactID)
+	if err != nil || !retain {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -122,6 +130,14 @@ func (s *SQLiteStore) RetainSharedConnectionDataPolicies(ctx context.Context, vi
 		return err
 	}
 	return tx.Commit()
+}
+
+func hasSharedConnectionDataPolicies(ctx context.Context, q rowQueryer, artifactID string) (bool, error) {
+	var found bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1
+ FROM artifact_connection_data_policies p JOIN artifacts a ON a.id=p.artifact_id
+ WHERE p.artifact_id=? AND a.share_state_mode='shared')`, artifactID).Scan(&found)
+	return found, err
 }
 
 func retainSharedConnectionDataPoliciesTx(ctx context.Context, tx *sql.Tx, viewerID int64, artifactID string) error {
@@ -367,7 +383,7 @@ func (s *SQLiteStore) GetConnection(ctx context.Context, ownerID int64, id strin
 // Callers must separately authorize artifact viewing; a grant never confers access to the artifact itself. Reconnect rows
 // stay visible so an expired credential cannot become an unauthenticated relay.
 func (s *SQLiteStore) GetGrantedConnection(ctx context.Context, viewerID int64, artifactID, id string) (*ConnectionRecord, error) {
-	return scanConnection(s.db.QueryRowContext(ctx, `SELECT `+prefixedConnectionColumns()+` FROM connections c WHERE c.id=? AND c.owner_id=? AND c.status IN ('active','reconnect') AND EXISTS (
+	return scanConnection(s.reads.QueryRowContext(ctx, `SELECT `+prefixedConnectionColumns()+` FROM connections c WHERE c.id=? AND c.owner_id=? AND c.status IN ('active','reconnect') AND EXISTS (
  SELECT 1 FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id
  WHERE g.connection_id=c.id AND g.artifact_id=? AND g.viewer_id=c.owner_id)`, id, viewerID, artifactID))
 }
@@ -564,7 +580,7 @@ func putConnectionGrantTx(ctx context.Context, tx *sql.Tx, g ConnectionGrantReco
 }
 
 func (s *SQLiteStore) ListConnectionGrants(ctx context.Context, viewerID int64, artifactID string) ([]ConnectionGrantRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT g.artifact_id,g.connection_id,g.viewer_id,g.permitted_egress_json,0,g.created_at
+	rows, err := s.reads.QueryContext(ctx, `SELECT g.artifact_id,g.connection_id,g.viewer_id,g.permitted_egress_json,0,g.created_at
  FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id JOIN connections c ON c.id=g.connection_id
  WHERE g.artifact_id=? AND c.status IN ('active','reconnect') AND g.viewer_id=? AND c.owner_id=g.viewer_id ORDER BY g.connection_id`, artifactID, viewerID)
 	if err != nil {
@@ -593,7 +609,7 @@ func (s *SQLiteStore) DeleteConnectionGrant(ctx context.Context, viewerID int64,
 
 func (s *SQLiteStore) ConnectionRequestsToday(ctx context.Context, id string, now time.Time) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, `SELECT requests FROM connection_usage WHERE connection_id=? AND day=?`, id, now.UTC().Format("2006-01-02")).Scan(&n)
+	err := s.reads.QueryRowContext(ctx, `SELECT requests FROM connection_usage WHERE connection_id=? AND day=?`, id, now.UTC().Format("2006-01-02")).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

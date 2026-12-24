@@ -24,14 +24,14 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())
 	require.NoError(t, err)
-	ctx, timeout := context.WithTimeout(ctx, 30*time.Second)
+	ctx, timeout := context.WithTimeout(ctx, 90*time.Second)
 	defer func() { timeout(); closeTab(); app.CloseClientConnections(); app.Close() }()
 	run := func(actions ...chromedp.Action[chromedp.Void]) {
 		t.Helper()
 		if err := chromedp.Do(ctx, actions...); err != nil {
 			state, _ := chromedp.Run(context.WithoutCancel(ctx), chromedp.Evaluate[string](`JSON.stringify({url: location.href,
 				mode: {...document.querySelector('#modify-mode')?.dataset}, open: (() => { const b = document.querySelector('#modify-conversation-open'); if (!b) return null; const r = b.getBoundingClientRect(); return {hidden: b.hidden, disabled: b.disabled, w: r.width, h: r.height, display: getComputedStyle(b).display, vis: getComputedStyle(b).visibility}; })(),
-				messages: Array.from(document.querySelectorAll('#messages > *')).map(n => n.className + ': ' + n.textContent.slice(0, 60)),
+				messages: Array.from(document.querySelectorAll('#messages > *')).map(n => n.className + ': ' + n.textContent.trim().slice(0, 60)),
 				answers: [...document.querySelectorAll('[data-question-id]')].map(q => ({id: q.dataset.questionId, pressed: [...q.querySelectorAll('[aria-pressed=true]')].map(b => b.value), text: q.querySelector('textarea')?.value}))})`))
 			t.Fatalf("%v\nstate: %s", err, state)
 		}
@@ -78,15 +78,33 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 		send("mock-ask-questions-mixed")
 		run(chromedp.Poll[chromedp.Void](`document.querySelectorAll('[data-question-id]').length === 3 && document.querySelector('#modify-mode').dataset.surface === 'conversation'`))
 		still(`[data-question-id="view"] [data-question-choice]`)
-		// Loading a long set reveals its beginning rather than its footer.
-		run(chromedp.Poll[chromedp.Void](`document.querySelector('.question-heading').getBoundingClientRect().top >= document.querySelector('.modify-transcript').getBoundingClientRect().top - 1`))
-		run(chromedp.Click(chromedp.CSS(`[data-question-id="view"] [data-question-choice]`)),
-			chromedp.Click(chromedp.CSS(`[data-question-id="priorities"] [value="Quick to cook"]`)),
-			chromedp.Click(chromedp.CSS(`[data-question-id="priorities"] [value="Budget friendly"]`)),
-			chromedp.SendKeys(chromedp.CSS(`[data-question-id="goal"] textarea`), "Meals for my family"))
-		// The progress label follows the drafts as they are made.
-		run(chromedp.Poll[chromedp.Void](`document.querySelector('.question-progress').textContent === '3 of 3 answered' && document.querySelector('[data-question-form]') !== null`))
-		check(`document.documentElement.scrollWidth <= innerWidth`)
+		// One question at a time, from the first, with its beginning in view.
+		shows := func(id, progress string) {
+			t.Helper()
+			run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`(() => {
+				const shown = [...document.querySelectorAll('[data-question-id]')].filter(q => q.checkVisibility());
+				const legend = shown[0]?.querySelector('legend');
+				return shown.length === 1 && shown[0].dataset.questionId === %q && document.activeElement === legend &&
+					document.querySelector('.question-progress').textContent === %q &&
+					legend.getBoundingClientRect().top >= document.querySelector('.modify-transcript').getBoundingClientRect().top - 1;
+			})()`, id, progress)))
+			check(`document.documentElement.scrollWidth <= innerWidth`)
+		}
+		next := chromedp.Click(chromedp.CSS(`.question-next`))
+		shows("view", "Question 1 of 3")
+		check(`!document.querySelector('.question-submit').checkVisibility() && !document.querySelector('[data-action="agent-questions#back"]').checkVisibility()`)
+		run(chromedp.Click(chromedp.CSS(`[data-question-id="view"] [data-question-choice]`)), next)
+		shows("priorities", "Question 2 of 3")
+		run(chromedp.Click(chromedp.CSS(`[data-question-id="priorities"] [value="Quick to cook"]`)),
+			chromedp.Click(chromedp.CSS(`[data-question-id="priorities"] [value="Budget friendly"]`)), next)
+		shows("goal", "Question 3 of 3")
+		check(`!document.querySelector('.question-next').checkVisibility()`)
+		run(chromedp.Click(chromedp.CSS(`[data-action="agent-questions#back"]`)))
+		shows("priorities", "Question 2 of 3")
+		check(`document.querySelectorAll('[data-question-id="priorities"] [aria-pressed="true"]').length === 2`)
+		run(next)
+		shows("goal", "Question 3 of 3")
+		run(chromedp.SendKeys(chromedp.CSS(`[data-question-id="goal"] textarea`), "Meals for my family"))
 		run(chromedp.Click(chromedp.CSS(`.question-submit`)),
 			chromedp.Poll[chromedp.Void](`!document.querySelector('[data-question-form]') && document.querySelector('.question-completed')?.textContent.includes('Answers sent')`),
 			chromedp.Poll[chromedp.Void](`document.querySelector('#modify-stop').hidden && document.querySelector('#modify-mode').dataset.run === 'idle'`))
@@ -110,5 +128,35 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 			chromedp.Poll[chromedp.Void](`!document.querySelector('[data-question-form]') && document.querySelector('.question-skipped')?.textContent.includes('Questions skipped')`))
 		run(chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode').dataset.surface === 'artifact'`))
 		check(`document.activeElement && document.activeElement !== document.body && document.querySelector('.question-skipped').getAttribute('role') === 'status'`)
+
+		// Nothing in a long question leaves the card, unbroken text included,
+		// and moving between questions taller than the view starts each at its
+		// beginning.
+		showsLong := func(id string) {
+			t.Helper()
+			run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`(() => {
+				const question = document.querySelector('[data-question-id=%q]');
+				const view = document.querySelector('.modify-transcript').getBoundingClientRect();
+				if (!question?.checkVisibility() || question.getBoundingClientRect().height <= view.height) return false;
+				const top = question.querySelector('legend').getBoundingClientRect().top;
+				return top >= view.top && top < view.bottom;
+			})()`, id)))
+			check(`(() => {
+				const card = document.querySelector('.agent-questions[data-pending="true"]');
+				const box = card.getBoundingClientRect();
+				return box.width > 0 && card.scrollWidth <= card.clientWidth && [...card.querySelectorAll('*')].every(element => {
+					const range = document.createRange();
+					range.selectNodeContents(element);
+					return [...range.getClientRects()].every(r => !r.width || (r.left >= box.left && r.right <= box.right));
+				});
+			})()`)
+		}
+		send("mock-ask-questions-long")
+		run(chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-question-id="long"]')`))
+		showsLong("long")
+		run(chromedp.Click(chromedp.CSS(`[data-question-id="long"] [value="Simple list"]`)), next)
+		showsLong("long-again")
+		run(chromedp.Click(chromedp.CSS(`[data-action="agent-questions#back"]`)))
+		showsLong("long")
 	}
 }

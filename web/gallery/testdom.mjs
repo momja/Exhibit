@@ -249,6 +249,8 @@ export function loadPageScript(scriptPaths, globals = {}, initial = {}, document
     console,
     setTimeout,
     clearTimeout,
+    AbortController,
+    AbortSignal,
     // Collected rather than scheduled: a polling script under a real timer
     // makes every assertion a race, and every test file slow by the interval
     // it happens to have chosen. tickIntervals() above is the clock.

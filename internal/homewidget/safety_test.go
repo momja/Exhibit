@@ -123,3 +123,24 @@ func TestDailyReferencePinsZoneOnSameDate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestParseReportsTruncatedJSONInPlainWords(t *testing.T) {
+	_, err := Parse([]byte(`{"schema":1,"layouts":{`))
+	if err == nil || err.Error() != "The JSON ends unexpectedly. Check for a missing bracket or brace." {
+		t.Fatalf("truncated JSON error = %v", err)
+	}
+}
+
+func TestParseQuotesDuplicateKeyPathComponents(t *testing.T) {
+	_, err := Parse([]byte("{\"schema\":1,\"x\\ny\":{\"a\":1,\"a\":2}}"))
+	if err == nil || strings.Contains(err.Error(), "\n") || !strings.Contains(err.Error(), `."x\ny"`) {
+		t.Fatalf("duplicate key error = %v", err)
+	}
+}
+
+func TestParseReportsNestedDuplicateKeyWithPath(t *testing.T) {
+	_, err := Parse([]byte(`{"schema":1,"layouts":{"small":{},"small":{}}}`))
+	if err == nil || err.Error() != `Remove the duplicate key "small" in $.layouts.` {
+		t.Fatalf("duplicate key error = %v", err)
+	}
+}

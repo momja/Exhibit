@@ -116,6 +116,10 @@ body{font-family:var(--font-sans)}
 .app-header .account-control-feedback{top:calc(50% + var(--header-height)/2 + var(--space-2))}
 @media (max-width:600px){
   .app-header-actions .btn:not(.icon-btn){width:var(--header-control-size);padding:0;justify-content:center;font-size:1.0625rem}
+  /* The Show button names its destination, so it sizes to its text
+     with breathing room instead of the square icon-button box above
+     (same specificity, later rule: the 12px inline padding wins). */
+  .app-header-actions .btn.editor-save-show{width:auto;padding-inline:12px;justify-content:center}
   .app-header .header-link-label,.app-header-back-collapse .app-header-back-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
   .app-header-back-collapse{flex:0 0 var(--header-control-size);height:var(--header-control-size);justify-content:center}
 }
@@ -135,6 +139,7 @@ body{font-family:var(--font-sans)}
 .editor-save-message{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;position:absolute;right:0;top:calc(100% + 6px);width:360px;max-width:calc(100vw - 32px);padding:12px;border:1px solid var(--color-border);border-left:3px solid var(--color-warn-strong);border-radius:8px;background:var(--color-panel);color:var(--color-ink-soft);box-shadow:var(--shadow-panel);font-size:.8125rem;line-height:1.5;overflow-wrap:anywhere}
 .editor-save-message>.ph{font-size:16px;line-height:1.25;color:var(--color-warn-ink-soft)}
 .editor-save-message[hidden]{display:none}
+.editor-save-message .editor-save-show{grid-column:2;justify-self:start}
 
 /* --- the artifact bar (Exh-i8q4, docs/artifact-bar.md) --------------------
  * One bar pinned to the bottom centre: Starred, the title (which opens the
@@ -312,9 +317,6 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
  * by all three panels so they open the same way. */
 .details-panel>.panel-body{margin-top:0;padding:4px 0 16px;border-top:0}
 :where(.details-panel .panel-body) p.form-help{margin:0 0 12px}
-.panel-transfer{display:grid;grid-template-columns:11.25rem minmax(0,1fr);gap:12px;align-items:start;margin-top:16px}
-.panel-transfer p.form-help{margin:0}
-@media(max-width:640px){.panel-transfer{grid-template-columns:minmax(0,1fr);gap:8px}}
 
 /* --- controls --------------------------------------------------------- */
 /* Floor for controls no rule below names: an unstyled input inherits the UA's
@@ -498,13 +500,17 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
 /* What it is, then the promise, on two lines of their own: the long label
  * truncates rather than pushing the buttons onto a row of their own. */
 .version-viewer-text{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
-.version-viewer-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.version-viewer-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;font-weight:600;box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .version-viewer-meta{color:var(--color-warn-ink)}
 .version-viewer-note{font-size:0.75rem;color:var(--color-warn-ink)}
 .version-viewer-actions{flex:0 0 auto;display:flex;gap:var(--space-3)}
 @media (max-width:640px){
 	.version-viewer-bar{flex-wrap:wrap}
 	.version-viewer-actions{flex:1 0 100%}
+	/* At phone width the preview title wraps whole instead of
+	   truncating, while its buttons stay on one line each. */
+	.version-viewer-what{white-space:normal;text-overflow:clip}
+	.version-viewer-actions .btn{white-space:nowrap}
 }
 .version-viewer-body{position:relative;height:420px}
 .version-viewer-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--color-panel)}
@@ -619,11 +625,6 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
 /* A quiet glyph in a thumb-sized target. */
 .help-tip-btn{display:inline-grid;flex:0 0 auto;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:var(--radius-pill);background:none;color:var(--color-muted);font-size:1.125rem;cursor:pointer}
 .help-tip-btn:hover{color:var(--color-ink)}
-/* In an open panel it ends the header row. It follows the summary rather than
- * sitting in it, where a press would also have to not close the panel. */
-.details-panel:has(>.help-tip-btn){position:relative}
-.details-panel:has(>.help-tip-btn)>summary{padding-right:44px}
-.details-panel>.help-tip-btn{position:absolute;top:0;right:-12px}
 
 .relay-consent { position:fixed; inset:0; margin:auto; width:min(32rem,calc(100vw - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; padding:1.75rem; color:var(--color-ink); background:var(--color-panel); border:1px solid var(--color-border); border-radius:18px; box-shadow:0 20px 80px #0004; }
 .relay-consent::backdrop { background:var(--overlay); backdrop-filter:blur(3px); }
@@ -635,7 +636,7 @@ button.banner-action[aria-disabled=true]{opacity:.55;cursor:not-allowed;text-dec
 .network-warnings strong{display:flex;align-items:center;gap:var(--space-2)}
 .network-warnings ul{padding-left:18px;margin:var(--space-2) 0 0}
 .network-warnings li+li{margin-top:var(--space-2)}
-.origin-row{display:block;margin:var(--space-1) 0}
+.origin-row{display:flex;align-items:center;gap:var(--space-2);min-height:44px;margin:var(--space-1) 0;cursor:pointer}
 .scan-actions{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-top:var(--space-4)}
 /* Dialog prose only: do not resize floating-header menus or code fields. */
 @media(max-width:767px){

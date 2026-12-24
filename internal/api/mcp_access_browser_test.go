@@ -123,7 +123,7 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	require.False(t, updated.Status.NeedsReview)
 	b.run(chromedp.Navigate(saved.URL + "/edit"))
 	b.wait(`document.readyState==='complete' && !document.activeViewTransition && !!document.querySelector('#versions-panel')`)
-	b.eval(`document.getElementById('versions-panel').open = true`)
+	b.eval(`document.querySelector('[data-settings-row="versions-panel"]').click()`)
 	b.run(chromedp.Click(chromedp.CSS(`#versions-panel [data-action="view"][data-seq="1"]`)))
 	b.wait(`document.querySelector('.version-viewer [data-ai-review]')?.innerText.includes('Review access')`)
 	b.check(`!document.querySelector('#ai-modal[open]') && document.querySelectorAll('[data-ai-review]').length===1`)

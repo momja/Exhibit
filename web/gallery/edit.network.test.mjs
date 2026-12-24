@@ -16,7 +16,6 @@ import { loadPageScript, nativeDialog, recordingApi } from "./testdom.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const EDIT_JS = path.join(here, "../../internal/api/assets/gallery/edit.js");
-const EDITOR_SESSION_JS = path.join(path.dirname(EDIT_JS), "editor-session.js");
 
 async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false, responses = [] } = {}) {
   const api = recordingApi(responses);
@@ -35,15 +34,15 @@ async function loadEdit({ networkUnrestricted = false, agentStatePrivate = false
   });
   const controls = [page.byId("network-unrestricted-cancel"), page.byId("network-unrestricted-confirm")];
   const dialog = nativeDialog(page, page.byId("network-unrestricted-modal"), controls);
-  const { saveEditorChanges } = await page.loadModule(EDITOR_SESSION_JS);
+  const session = await page.loadModule(new URL('../../internal/api/assets/gallery/editor-session.js', import.meta.url).pathname);
   const module = await page.loadModule(EDIT_JS, ["artifactDirty", "discardArtifact"]);
-  Object.assign(page.context, module, { saveEditorChanges });
+  Object.assign(page.context, module, { saveEditorChanges: session.saveEditorChanges });
   const choose = (value) => {
     const select = page.byId("net-mode-select");
     select.value = value;
     return select.dispatchEvent({ type: "change", target: select });
   };
-  return { ...page, api, dialog, choose };
+  return { ...page, api, dialog, choose, session };
 }
 
 const patches = (api) => api.calls.filter((c) => c.method === "PATCH").map((c) => JSON.parse(c.body));
@@ -71,8 +70,10 @@ test("cancelling leaves the allowlist on and sends nothing", async () => {
   assert.deepEqual(page.api.calls, []);
 });
 
+const savedArtifact = (fields = {}) => ({ ok: true, status: 200, json: async () => ({ artifact: fields }) });
+
 test("confirming marks the draft and Save ships network_unrestricted", async () => {
-  const page = await loadEdit();
+  const page = await loadEdit({ responses: [savedArtifact({ network_unrestricted: true })] });
   await page.choose("true");
   await page.byId("network-unrestricted-confirm").dispatchEvent({ type: "click" });
 
@@ -92,7 +93,7 @@ test("confirming marks the draft and Save ships network_unrestricted", async () 
 });
 
 test("turning approval back on needs no confirmation", async () => {
-  const page = await loadEdit({ networkUnrestricted: true });
+  const page = await loadEdit({ networkUnrestricted: true, responses: [savedArtifact({ network_unrestricted: false })] });
   assert.equal(page.byId("net-mode-select").value, "true");
   assert.equal(page.byId("origin-decisions").hidden, true);
   await page.choose("false");
@@ -104,7 +105,7 @@ test("turning approval back on needs no confirmation", async () => {
 });
 
 test("an untouched switch is not sent", async () => {
-  const page = await loadEdit({ networkUnrestricted: true });
+  const page = await loadEdit({ networkUnrestricted: true, responses: [savedArtifact({})] });
   page.byId("title").value = "Renamed";
   assert.equal(await page.context.saveEditorChanges(), true);
   assert.equal("network_unrestricted" in patches(page.api)[0], false);
@@ -152,7 +153,10 @@ test("the Agents row is sent again after a save whose answer was lost, and shows
   const lost = { ok: false, status: 504, statusText: "Gateway Timeout", json: async () => ({}) };
   const holds = (agentStatePrivate) => ({ ok: true, status: 200,
     json: async () => ({ artifact: { title: "Renamed", agent_state_private: agentStatePrivate } }) });
-  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, holds(true), holds(false)] });
+  // The deciding read is the flat metadata GET, not the PATCH shape.
+  const reads = (agentStatePrivate) => ({ ok: true, status: 200,
+    json: async () => ({ title: "A tool", agent_state_private: agentStatePrivate }) });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [lost, reads(true), holds(false), holds(false)] });
   const select = page.byId("agent-state-select");
 
   select.value = "false";
@@ -194,21 +198,51 @@ test("a choice made while a save is on its way stands, even one that ends where 
   assert.equal(patches(page.api)[1].agent_state_private, true);
 });
 
-test("a save whose answer cannot be read leaves a touched Agents row to be saved", async () => {
-  const unreadable = { ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); } };
+test("a save whose answer does not confirm the Agents row is unreadable and decided by the next read", async () => {
+  const unreadable = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool" } }) };
+  const decided = { ok: true, status: 200, json: async () => ({ agent_state_private: true }) };
   const held = { ok: true, status: 200, json: async () => ({ artifact: { title: "A tool", agent_state_private: false } }) };
-  const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, held] });
+  const page = await loadEdit({ agentStatePrivate: true, responses: [unreadable, decided, held] });
   page.byId("body").dataset.revision = "rev-1";
   const select = page.byId("agent-state-select");
   select.value = "false";
   await select.dispatchEvent({ type: "change", target: select });
   assert.equal(await page.context.saveEditorChanges(), false, "nothing confirmed the change");
-  assert.equal(page.byId("status").textContent,
-    "Saved, but Jigsmith couldn’t confirm the Agents setting. Save again to make sure it applies.");
-  assert.equal(page.context.artifactDirty(), true);
-  assert.equal(page.byId("body").dataset.revision, "rev-1", "an answer naming no revision keeps the last one known");
-  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(page.context.artifactDirty(), true, "the unconfirmed Agents choice stays unsaved");
+  assert.equal(await page.context.saveEditorChanges(), true, "the deciding read shows it never landed, so the same press sends it again");
   assert.equal(patches(page.api)[1].agent_state_private, false, "so the next save sends it again");
-  assert.equal(patches(page.api)[1].expected_source_revision, "rev-1");
+  assert.equal(patches(page.api)[1].expected_source_revision, "rev-1",
+    "a permissions save is fenced by the reviewed source revision, though the source itself is unchanged");
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("a permission answer omitting a submitted field is unreadable, never Saved", async () => {
+  const page = await loadEdit({ responses: [
+    savedArtifact({ title: "A tool" }),
+    { ok: true, status: 200, json: async () => ({ downloads_approved: false, network_allowlist: ["https://cdn.example.com"] }) },
+    savedArtifact({ downloads_approved: true }),
+  ]});
+  const select = page.byId("dl-select");
+  select.checked = true;
+  await select.dispatchEvent({ type: "change", target: select });
+  assert.equal(await page.context.saveEditorChanges(), false, "the answer never confirmed downloads_approved");
+  assert.equal(page.context.artifactDirty(), true, "and the choice stays unsaved until a read decides it");
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.equal(patches(page.api)[1].downloads_approved, true, "the deciding read showed it never landed, so the retry sends it");
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test("a permission answer carrying a submitted field with the wrong type is unreadable", async () => {
+  const page = await loadEdit({ responses: [
+    savedArtifact({ network_allowlist: "https://new.example.com" }),
+    { ok: true, status: 200, json: async () => ({ network_allowlist: ["https://cdn.example.com"] }) },
+    savedArtifact({ network_allowlist: ["https://cdn.example.com", "https://new.example.com"] }),
+  ]});
+  page.byId("al-add-input").value = "https://new.example.com";
+  await page.byId("al-add-btn").click();
+  assert.equal(await page.context.saveEditorChanges(), false, "a string is not a confirmed allowlist");
+  assert.equal(page.context.artifactDirty(), true);
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.deepEqual(patches(page.api)[1].network_allowlist, ["https://cdn.example.com", "https://new.example.com"]);
   assert.equal(page.context.artifactDirty(), false);
 });

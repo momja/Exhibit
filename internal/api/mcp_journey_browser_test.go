@@ -248,12 +248,12 @@ func TestMCPBriefingJourneyBrowser(t *testing.T) {
 	}
 	pick := func(theme string) {
 		t.Helper()
-		b.run(chromedp.Navigate(result.URL+"/edit"), chromedp.Click(chromedp.CSS("#presentation-summary")))
+		b.run(chromedp.Navigate(result.URL+"/edit"), chromedp.Click(chromedp.CSS(`[data-settings-row="presentation-panel"]`)))
 		wait(`!!document.querySelector('#artifact-themes input[value=` + theme + `]')`)
 		b.run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#artifact-themes input[value=` + theme + `]').click()`))
 		wait(`!document.querySelector('[data-save-editor]').disabled`)
 		b.run(chromedp.Click(chromedp.CSS("[data-save-editor]")))
-		wait(`document.documentElement.dataset.galleryTheme==='` + theme + `' && document.querySelector('[data-save-editor]').disabled`)
+		wait(`document.documentElement.dataset.galleryTheme==='` + theme + `' && document.querySelector('[data-save-editor]').disabled && document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
 		b.run(chromedp.Navigate(result.URL))
 		waitMeeting()
 		wait(`document.documentElement.dataset.galleryTheme==='` + theme + `' && !document.querySelector('dialog[open]')`)
