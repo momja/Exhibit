@@ -83,6 +83,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
       composer?.setAttachments?.(attachmentsState);
     },
     hasConnection: () => composer?.hasConnection(),
+    hasDraftAttachments: () => composer?.hasDraftAttachments?.(),
     // Bring a new suggestion into view only while the person is modifying
     // this artifact. Keep History and the person's current reply undisturbed.
     onConnectionReady() {

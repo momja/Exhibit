@@ -210,6 +210,7 @@ async function harness(options = {}) {
     },
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
+    hasDraftAttachments: options.hasDraftAttachments,
     privacy: options.privacy,
     readDiagnostics: options.readDiagnostics,
     onQuestionReady: question => ready.push(question),
@@ -717,6 +718,36 @@ test('a marked request waits while the agent is asking rather than answering for
   const answer = await h.session.submit(draft('Use “To read”'));
   assert.equal(answer.kind, 'accepted');
   assert.equal(asked.length, 1);
+  h.dispose();
+});
+
+
+test('an attached change waits while a question is pending instead of answering it', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'exhibit_interaction', kind: 'questions', blocking: true, requestId: 'q1', pending: true });
+  await h.settle();
+
+  const asked = [];
+  h.page.document.addEventListener('exhibit:question-message', event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const attached = await h.session.submit({
+    ...draft('Show this screenshot'), id: 'attached-question', attachmentRevision: 0,
+    attachments: [{ id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 }]
+  });
+  assert.equal(attached.kind, 'held');
+  assert.match(attached.message, /waiting for your answer/);
+  assert.equal(asked.length, 0, 'an attached change is not sent as the question answer');
+  assert.equal(h.api.prompts().length, 1, 'and nothing else is sent');
+
+  const answer = await h.session.submit(draft('Use the first option'));
+  assert.equal(answer.kind, 'accepted');
+  assert.equal(asked.length, 1);
+  assert.equal(h.api.prompts().length, 1);
   h.dispose();
 });
 
@@ -1745,6 +1776,41 @@ test('leaving for review warns before losing an attached app, even when the ques
   assert.equal(accepted.prevented, false);
   assert.equal(sessionStorage.saved().draft, 'Include the team');
   h.dispose();
+});
+
+
+test('leaving for review warns about explicit draft files, including a file-only draft', async () => {
+  const sessionStorage = reviewStorage();
+  const messages = [];
+  const h = await harness({ sessionStorage, hasDraftAttachments: () => true });
+  h.page.window.location.href = 'https://app.test/artifacts/art-1';
+  await h.session.resume({ conversationId: 'original' });
+  const declined = await reviewConnection(h, '', message => {
+    messages.push(message);
+    return false;
+  });
+  assert.ok(declined.prevented);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /attached files/);
+  assert.doesNotMatch(messages[0], /queued|marks/);
+  assert.equal(sessionStorage.saved(), null);
+  const accepted = await reviewConnection(h, '', () => true);
+  assert.equal(accepted.prevented, false);
+  h.dispose();
+
+  const cleanStorage = reviewStorage();
+  const calls = [];
+  const g = await harness({ sessionStorage: cleanStorage, hasDraftAttachments: () => false });
+  g.page.window.location.href = 'https://app.test/artifacts/art-1';
+  await g.session.resume({ conversationId: 'original' });
+  const clean = await reviewConnection(g, '', message => {
+    calls.push(message);
+    return true;
+  });
+  assert.equal(clean.prevented, false);
+  assert.deepEqual(calls, [], 'automatic active follow-ups do not trigger a draft-file warning');
+  assert.ok(cleanStorage.saved());
+  g.dispose();
 });
 
 test('review cannot put an observed conversation’s draft into the previous one', async () => {
@@ -3295,19 +3361,19 @@ test('a queued attached entry is not lost while its headers wait for a newer dra
   const secondId = h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'];
   assert.ok(secondId);
   assert.equal(h.queueRow.hidden(), false, 'the queued entry stays reserved while its headers wait');
-  assert.equal(h.queueRow.prompt(), 'Queued attached');
+  assert.equal(h.queueRow.prompt(), 'Queued attached — files: notes.txt');
 
   const newer = await h.session.submit(attachedDraft('Newer attached'));
   assert.equal(newer.kind, 'rejected');
   assert.match(newer.message, /already waiting/);
   assert.equal(h.api.prompts().length, 2, 'the newer draft cannot displace or send the queued entry');
-  assert.equal(h.queueRow.prompt(), 'Queued attached');
+  assert.equal(h.queueRow.prompt(), 'Queued attached — files: notes.txt');
 
   secondGate.reject(new Error('network down'));
   await h.settle();
   await h.settle();
   assert.equal(h.queueRow.hidden(), false);
-  assert.equal(h.queueRow.prompt(), 'Queued attached');
+  assert.equal(h.queueRow.prompt(), 'Queued attached — files: notes.txt');
   assert.equal(h.queueRow.status(), 'The request may not have reached the agent. Check the conversation before sending it again.');
   assert.equal(h.queueRow.restoreHidden(), false);
   await h.queueRow.restore();
@@ -3503,6 +3569,83 @@ test('a queued selection keeps its files and marks when held by a stale cross-ta
   const { request } = multipartOf(h.api.prompts()[1]);
   assert.equal(request.attachment_revision, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(request.attachments)), [{ id: 'att-2' }]);
+  h.dispose();
+});
+
+test('a queued change shows compact safe file names while keeping its text and restored names', async () => {
+  const h = await harness();
+  await h.session.submit(draft('First change'));
+  const longBase = 'A'.repeat(40) + '.csv';
+  const originalNames = ['folder/' + longBase, 'bad\nname.txt', 'shot.png'];
+  const attachments = [
+    { id: 'att-1', name: originalNames[0], mime_type: 'text/csv', size: 44 },
+    { id: 'att-2', name: originalNames[1], mime_type: 'text/plain', size: 4 },
+    { id: 'att-3', name: originalNames[2], mime_type: 'image/png', size: 10 }
+  ];
+  const queued = await h.session.submit({
+    ...draft('Second change'), id: 'queued-files', attachmentRevision: 0, attachments
+  });
+  assert.equal(queued.kind, 'queued');
+
+  const prompt = h.queueRow.prompt();
+  assert.match(prompt, /^Second change/);
+  assert.match(prompt, /A{27}…/);
+  assert.match(prompt, /bad name\.txt/);
+  assert.match(prompt, /1 more file/);
+  assert.doesNotMatch(prompt, /folder\//);
+  assert.doesNotMatch(prompt, new RegExp(longBase));
+
+  h.echo('First change');
+  h.emit({ type: 'agent_end', willRetry: false,
+    messages: [{ role: 'assistant', stopReason: 'error', errorMessage: 'provider down' }] });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.equal(h.queueRow.restoreHidden(), false);
+
+  await h.queueRow.restore();
+  assert.equal(h.restored.length, 1);
+  assert.equal(h.restored[0].text, 'Second change', 'normal text is unchanged');
+  assert.deepEqual(h.restored[0].attachments.map(item => item.name), originalNames,
+    'the draft keeps the original names for restore');
+  assert.equal(h.queueRow.hidden(), true);
+  h.dispose();
+});
+
+test('removing a queued file holds the change for review and keeps it visible as unavailable on restore', async () => {
+  const active = { id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 };
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [active], attachment_revision: 1
+    })
+  } });
+  const first = await h.session.submit({
+    ...draft('First change'), attachmentRevision: 1, attachments: [active]
+  });
+  assert.equal(first.kind, 'accepted');
+  const queued = await h.session.submit({
+    ...draft('Second change'), id: 'queued-removed', attachmentRevision: 1, attachments: [active]
+  });
+  assert.equal(queued.kind, 'queued');
+  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  assert.ok(firstId);
+
+  h.session.reportAttachmentRemoval('att-1');
+  assert.equal(h.queueRow.status(), 'Waiting for you to confirm sending this change.');
+  assert.equal(h.queueRow.sendHidden(), true);
+  assert.match(h.queueRow.prompt(), /shot\.png/);
+
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'First change', timestamp: 1 },
+    submission_id: firstId });
+  h.emit({ type: 'agent_settled', submission_id: firstId });
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, 'the stale queued change does not send itself');
+
+  await h.queueRow.restore();
+  assert.equal(h.restored.length, 1);
+  assert.equal(h.restored[0].attachments[0].name, 'shot.png');
+  assert.equal(h.restored[0].attachments[0].unavailable, true,
+    'the restored draft shows the removed file as unavailable');
   h.dispose();
 });
 

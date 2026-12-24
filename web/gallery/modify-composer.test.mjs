@@ -1212,3 +1212,23 @@ test("reusing saved summaries is explicit, drops saved choices on conversation s
   assert.equal(off.composer.reuseAttachments([saved]), false);
   off.composer.dispose();
 });
+
+
+test("hasDraftAttachments reports explicit draft selections, not inherited active files", async () => {
+  const f = await fixture({ attachments: true });
+  const active = { id: "a1", name: "shot.png", mime_type: "image/png", size: 12 };
+  assert.equal(f.composer.hasDraftAttachments(), false);
+  f.composer.setAttachments({ attachments: [active], revision: 1 });
+  assert.equal(f.composer.hasDraftAttachments(), false, "an active follow-up is not a draft selection");
+  await f.cue("Use these");
+  f.input.files = [fakeFile("local.csv", "text/csv", 4)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.composer.hasDraftAttachments(), true);
+  await f.list.children[0].children.at(-1).click();
+  assert.equal(f.composer.hasDraftAttachments(), false, "removing the only new file returns to the active set");
+  assert.equal(f.composer.reuseAttachments([active]), true);
+  assert.equal(f.composer.hasDraftAttachments(), true, "reusing saved files is an explicit draft selection");
+  await f.clear.click();
+  assert.equal(f.composer.hasDraftAttachments(), true, "clearing the inherited set is a draft choice");
+  f.composer.dispose();
+});

@@ -258,6 +258,34 @@ function spokenText(text, marks) {
   return lines.join('\n');
 }
 
+// A queued change names its files compactly in the queue row. Only display
+// names are shortened or cleaned; the draft keeps its original names for
+// restore and the sent request. Control and bidi characters, paths and long
+// names cannot turn the row into an unbounded or misleading label.
+const QUEUE_FILE_NAMES_MAX = 2;
+const QUEUE_FILE_NAME_MAX = 28;
+function compactAttachmentName(value) {
+  const cleaned = String(value ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const leaf = cleaned.split(/[\\/]/).filter(Boolean).pop() || '';
+  const name = leaf || msg('modify.attachments.unnamedFile');
+  const chars = Array.from(name);
+  return chars.length > QUEUE_FILE_NAME_MAX
+    ? chars.slice(0, QUEUE_FILE_NAME_MAX - 1).join('').trimEnd() + '…'
+    : name;
+}
+
+function queuedAttachmentNames(entry) {
+  const draft = entry?.draft || {};
+  const attachments = Array.isArray(draft.attachments) ? draft.attachments
+    : (Array.isArray(entry?.attachments) ? entry.attachments : []);
+  const names = attachments.map(item => compactAttachmentName(item?.name || item?.id));
+  if (names.length <= QUEUE_FILE_NAMES_MAX) return names;
+  return [...names.slice(0, QUEUE_FILE_NAMES_MAX),
+    msg('modify.session.moreFiles', { count: names.length - QUEUE_FILE_NAMES_MAX })];
+}
+
 // Snapshot one draft attachment. A new file keeps the original File object so
 // retries reuse the same bytes without reading or hashing them in the browser.
 function snapshotAttachment(item) {
@@ -431,7 +459,7 @@ function boundedRequest(url, options, { timeoutMs, readBody = response => !respo
 }
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onAttachments,
+  onRestoreDraft, hasConnection, hasDraftAttachments, onQuestionReady, onAdmitted, onAttachments,
   onObserverEnded, onExternalChange, onConnectionReady, privacy, readDiagnostics }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
@@ -573,9 +601,26 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       changed = true;
       return { ...item, unavailable: true };
     });
-    if (!changed) return;
-    activeAttachments = next;
-    publishAttachments();
+    if (changed) {
+      activeAttachments = next;
+      publishAttachments();
+    }
+    reviewQueuedAttachmentRemoval(wanted);
+  }
+
+  function reviewQueuedAttachmentRemoval(ids) {
+    if (!slot || slot.retryOfUncertain) return;
+    const draft = slot.draft || {};
+    const attachments = Array.isArray(draft.attachments) ? draft.attachments : [];
+    let affected = false;
+    const marked = attachments.map(item => {
+      if (!item || !item.id || !ids.has(String(item.id)) || item.unavailable) return item;
+      affected = true;
+      return { ...item, unavailable: true };
+    });
+    if (!affected) return;
+    fillSlot({ ...slot, draft: { ...draft, attachments: marked } },
+      { held: true, reason: slot.held ? slot.reason : HELD_STATUS, review: true });
   }
 
   function applyAttachments(list, revision, { reset = false } = {}) {
@@ -767,6 +812,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
 
+  function queuedPrompt(entry) {
+    const prompt = entry?.display || '';
+    const names = Array.isArray(entry?.attachmentNames) ? entry.attachmentNames : [];
+    if (!names.length) return prompt;
+    return msg('modify.session.queuePromptWithFiles', {
+      prompt, files: formatList(names)
+    });
+  }
+
   // The row is the only place a waiting request can be read or acted on, so it
   // states everything about it: what it says, why it is waiting, and the two
   // actions the person has once it is no longer going to send itself.
@@ -777,7 +831,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       ui.queue.hidden = !slot;
       ui.queue.dataset.held = String(held);
     }
-    if (ui.queuePrompt) ui.queuePrompt.textContent = slot?.display || '';
+    if (ui.queuePrompt) ui.queuePrompt.textContent = queuedPrompt(slot);
     if (ui.queueStatus) {
       ui.queueStatus.textContent = !slot ? '' : admitting ? msg("modify.sending")
         : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
@@ -789,6 +843,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function fillSlot(entry, { held, reason, review = entry?.review === true }) {
     slot = { ...entry, held, reason: reason || '', review: Boolean(review) };
+    if (!Array.isArray(slot.attachmentNames)) slot.attachmentNames = queuedAttachmentNames(slot);
     renderSlot();
     publishRun();
   }
@@ -2187,7 +2242,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // this page's own conversation with no turn running is not watching: it
     // takes the conversation back here, because a trimmed replay may never
     // deliver the settle that would have done it (Exh-f6ok).
-    const attached = entry.draft.connectionId || entry.draft.marks?.length || entry.attachments;
+    const attached = entry.draft.connectionId || entry.draft.marks?.length || entry.hasSelection;
     if (observing && !reclaimReloaded()) {
       if (pendingQuestions.size && !attached) {
         return answerQuestion(entry);
@@ -2541,6 +2596,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (hasConnection?.()) losses.push(msg('modify.session.lossAttachment'));
     if (slot) losses.push(msg('modify.session.lossQueued'));
     if (find('modify-notes')?.hidden === false) losses.push(msg('modify.session.lossMarks'));
+    if (hasDraftAttachments?.()) losses.push(msg('modify.session.lossFiles'));
     if (earlierReply) losses.push(msg('modify.session.lossEarlierReply'));
     if (!losses.length) return true;
     return window.confirm(msg('modify.session.confirmReview', { losses: formatList(losses) }));

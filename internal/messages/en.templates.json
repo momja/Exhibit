@@ -2952,8 +2952,8 @@
     "description": "Accessible label of the ordered list of files that will accompany the next Modify message."
   },
   "templates.modify.attachmentsDisclosure": {
-    "message": "Files stay private references for the agent, not assets added to this artifact. They are sent to the AI provider even in Private mode, and the agent may quote or include them in its output. Each follow-up that uses them can add input charges.",
-    "description": "Explanation shown in Modify's message fields whenever files are attached or active. It says the files are private references rather than public artifact assets, but still reach the AI provider even in Private mode and can add repeat input charges on follow-ups."
+    "message": "Private references — sent to the AI provider even in Private mode. The agent may include them in its output; follow-ups can add input charges.",
+    "description": "Explanation shown in Modify's message field whenever files are attached or active. Files are private references rather than artifact assets, still reach the AI provider even in Private mode, may appear in the agent's output, and can add repeated input charges on follow-ups."
   },
   "templates.modify.clearFiles": {
     "message": "Clear files",

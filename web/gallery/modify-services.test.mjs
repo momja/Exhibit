@@ -384,6 +384,30 @@ test("the attachments interface follows active state, reuses only in-conversatio
   off.services.dispose();
 });
 
+test("discard warning includes explicit draft files, including a file-only draft", async () => {
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true });
+  assert.equal(await page.services.session.prepare(), true);
+  const input = page.byId("modify-file-input");
+  input.files = [{ name: "notes.txt", type: "text/plain", size: 5 }];
+  await input.dispatchEvent({ type: "change" });
+  assert.equal(page.services.composer.hasDraftAttachments(), true);
+  assert.equal(page.byId("modify-request").value, "");
+  const warnings = [];
+  page.window.confirm = message => { warnings.push(message); return false; };
+  const row = { dataset: { provider: "bearer", connectionRequest: "request-events" } };
+  const link = { href: "https://app.test/connections?artifact=art-1#connection-access",
+    closest: selector => selector === "a" ? link : row };
+  let prevented = false;
+  await page.byId("agent-connection-requests").dispatchEvent({
+    type: "click", target: link, preventDefault() { prevented = true; }
+  });
+  assert.equal(prevented, true);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /attached files/);
+  assert.doesNotMatch(warnings[0], /marks|queued/);
+  page.services.dispose();
+});
+
 function textOf(node) {
   let out = String(node?.textContent || "");
   for (const child of node?.children || []) out += " " + textOf(child);

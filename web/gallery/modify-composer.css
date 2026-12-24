@@ -616,6 +616,7 @@
 	align-items: center;
 	gap: 4px;
 	min-width: 0;
+	max-width: 100%;
 }
 
 .modify-attachment-list:empty {
@@ -626,6 +627,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
+	min-width: 0;
 	max-width: 100%;
 	min-height: 32px;
 	padding: 2px 2px 2px 8px;
@@ -664,12 +666,14 @@
 
 .modify-attachment-body {
 	display: inline-flex;
+	flex: 0 1 auto;
 	align-items: baseline;
 	gap: 5px;
 	min-width: 0;
 }
 
 .modify-attachments-bar .modify-attachment-name {
+	min-width: 0;
 	max-width: 14rem;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -680,6 +684,7 @@
 
 .modify-attachments-bar .modify-attachment-size {
 	flex: none;
+	white-space: nowrap;
 	color: var(--color-muted);
 	font-size: var(--text-helper);
 }
@@ -798,6 +803,8 @@
    While a question is waiting, the draft files stay with the next change and
    out of the answer the reply field sends. */
 #modify-conversation .modify-reply-attachments {
+	min-width: 0;
+	max-width: 100%;
 	padding: var(--space-3) var(--space-6) 0;
 }
 
@@ -837,6 +844,51 @@
 
 	#modify-conversation .modify-drop-hint {
 		padding: var(--space-2) var(--space-5) 0;
+	}
+}
+
+/* On the narrowest phones the bar leaves room for the grabber, so five
+   44px controls fill the row. When attachments are offered, the paperclip
+   joins the message field instead of adding a sixth toolbar column. */
+@media (max-width: 381px) {
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+		grid-template-areas:
+			"notes notes notes notes notes"
+			"text  text  text  text  text"
+			"done  pen   private mic   send";
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden]))
+		:is(#modify-done, #modify-pen-toggle, #modify-private-toggle, #modify-mic, #modify-send) {
+		justify-self: center;
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])):has(#modify-attachments:not([hidden])) {
+		grid-template-areas:
+			"attach attach attach attach attach"
+			"notes  notes  notes  notes  notes"
+			"text   text   text   text   text"
+			"done   pen    private mic   send";
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) #modify-attach {
+		grid-area: text;
+		align-self: end;
+		justify-self: end;
+		z-index: 1;
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) #modify-request {
+		padding-right: 48px;
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) .modify-prompt:has(#modify-connection:not([hidden])) {
+		padding-right: 48px;
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attach:not([hidden])) .modify-field-row .help-tip-btn {
+		margin-right: 48px;
 	}
 }
 

@@ -992,6 +992,19 @@
     "message": "your earlier reply",
     "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. A reply saved from before the person last left for the Connections page."
   },
+  "modify.session.lossFiles": {
+    "message": "your attached files",
+    "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. Files selected for the next Modify message that have not been sent."
+  },
+  "modify.session.moreFiles": {
+    "one": "{count} more file",
+    "other": "{count} more files",
+    "description": "Modify mode (the agent conversation on a tool’s page). The end of the compact list of files on a queued change when more are attached. {count} is the number of further attached files."
+  },
+  "modify.session.queuePromptWithFiles": {
+    "message": "{prompt} — files: {files}",
+    "description": "Modify mode (the agent conversation on a tool’s page). The queued change row. {prompt} is the queued message text; {files} is a short list of the attached file display names."
+  },
   "modify.session.lossMarks": {
     "message": "your marks",
     "description": "Modify mode (the agent conversation on a tool’s page). One item in the list of things {losses} names in “Leaving will discard {losses}. Continue to review access?”, written in lowercase to sit mid-sentence. Places the person marked on the preview for the agent."
