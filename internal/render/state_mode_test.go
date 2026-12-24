@@ -203,7 +203,7 @@ func TestTheResyncReceiverIsShippedInTheRenderedDocument(t *testing.T) {
 }
 
 // modeSwitchStore makes the owner switch modes and save just after the
-// renderer has read the artifact.
+// renderer has read the artifact, by token or by public link.
 type modeSwitchStore struct {
 	*store.SQLiteStore
 	t    *testing.T
@@ -212,13 +212,24 @@ type modeSwitchStore struct {
 
 func (s modeSwitchStore) GetArtifact(ctx context.Context, ownerID int64, id string) (*store.Artifact, error) {
 	a, err := s.SQLiteStore.GetArtifact(ctx, ownerID, id)
-	if err := s.UpdateArtifact(ctx, ownerID, id, map[string]any{"share_state_mode": s.mode}); err != nil {
-		s.t.Fatal(err)
-	}
-	if err := s.SetState(ctx, store.OwnerID(ownerID), id, store.ViewerID(ownerID), "note", "OWNER-SAVED"); err != nil {
-		s.t.Fatal(err)
-	}
+	s.switchMode(ctx, id)
 	return a, err
+}
+
+func (s modeSwitchStore) GetArtifactUnscoped(ctx context.Context, id string) (*store.Artifact, error) {
+	a, err := s.SQLiteStore.GetArtifactUnscoped(ctx, id)
+	s.switchMode(ctx, id)
+	return a, err
+}
+
+func (s modeSwitchStore) switchMode(ctx context.Context, id string) {
+	s.t.Helper()
+	if err := s.UpdateArtifact(ctx, 1, id, map[string]any{"share_state_mode": s.mode}); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.SetState(ctx, 1, id, 1, "note", "OWNER-SAVED"); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // Going private must not hand the viewer the owner's rows. Going shared must
@@ -241,5 +252,20 @@ func TestRenderIsRefusedWhenTheModeChangesUnderIt(t *testing.T) {
 				t.Fatalf("expected a refusal without state, got %d: %s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+// A public link shows the owner's rows in either mode, so its visitors, who
+// could not reopen the page through the app, are not refused.
+func TestPublicLinkSurvivesAModeSwitch(t *testing.T) {
+	rd, st := newModedRenderer(t, "abc", "<html><head></head><body>hi</body></html>", store.ShareStateShared)
+	link, err := st.CreateAnonymousLink(context.Background(), 1, "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd.cfg.Store = modeSwitchStore{SQLiteStore: st, t: t, mode: store.ShareStateOwn}
+	w := serveShareRaw(t, rd, link.ID)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "OWNER-SAVED") {
+		t.Fatalf("expected the owner's rows, got %d: %s", w.Code, w.Body.String())
 	}
 }

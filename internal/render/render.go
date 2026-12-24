@@ -703,7 +703,7 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// looking at it and 'own' inlines each viewer's own. It is the same
 	// function the write path resolves through, which is what keeps a shared
 	// artifact from being read off one set of rows and written to another. The
-	// store refuses if the owner has switched modes since this handler resolved
+	// store refuses if the mode is no longer the one this handler resolved
 	// the artifact: the rows could be ones the viewer may not see, or ones the
 	// protections chosen above do not cover.
 	//
@@ -713,21 +713,25 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// owner's by construction (ServeVersion refuses any other principal), so
 	// there is no viewer to select between.
 	var state map[string]string
+	var stateErr error
 	switch {
 	case versionView:
 		state = doc.state
+	case doc.publicShare:
+		// A public link shows the owner's rows in either mode, so a switch
+		// changes nothing for its visitors.
+		state, stateErr = rd.cfg.Store.GetState(r.Context(), store.OwnerID(a.OwnerID), a.ID, store.ViewerID(a.OwnerID))
 	case !viewer.Anonymous:
-		s, err := rd.cfg.Store.GetRenderState(r.Context(), a, store.ViewerID(viewer.ViewerID))
-		if errors.Is(err, store.ErrStateModeChanged) {
-			http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactAccessChangedReopenItThroughExhibit"), http.StatusForbidden)
-			return
-		}
-		if err != nil {
-			slog.WarnContext(r.Context(), "render state read failed",
-				slog.String("artifact_id", a.ID), slog.String("err", err.Error()))
-			s = nil
-		}
-		state = s
+		state, stateErr = rd.cfg.Store.GetRenderState(r.Context(), a, store.ViewerID(viewer.ViewerID))
+	}
+	if errors.Is(stateErr, store.ErrStateModeChanged) {
+		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.artifactAccessChangedReopenItThroughExhibit"), http.StatusForbidden)
+		return
+	}
+	if stateErr != nil {
+		slog.WarnContext(r.Context(), "render state read failed",
+			slog.String("artifact_id", a.ID), slog.String("err", stateErr.Error()))
+		state = nil
 	}
 
 	// What the network permission reporter may and may not prompt about

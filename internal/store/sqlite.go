@@ -29,10 +29,10 @@ var _ RenderStore = (*SQLiteStore)(nil)
 
 type SQLiteStore struct {
 	// db is the only writer. Its one connection serializes every write and
-	// transaction, and every read that decides a write.
+	// every read that decides a write.
 	db *sql.DB
 
-	// reads serves standalone reads on query-only connections. WAL lets them
+	// reads serves every other read on query-only connections. WAL lets them
 	// run beside each other and beside the writer, so a slow query does not
 	// hold up the rest. Each query sees every commit that finished before it
 	// started, which is what makes a revoked session or grant take effect at

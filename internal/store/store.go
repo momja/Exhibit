@@ -561,8 +561,8 @@ type RenderReader interface {
 	GetAnonymousShareUnscoped(ctx context.Context, id string) (*Share, error)
 }
 
-// ErrStateModeChanged reports that an artifact's sharing mode, or the artifact
-// itself, changed after the caller read it.
+// ErrStateModeChanged reports that an artifact's sharing mode is not the one
+// the caller read earlier, or that the artifact is gone.
 var ErrStateModeChanged = errors.New("artifact sharing mode changed")
 
 // RenderStore is the read-only persistence surface used by rendering. It re-declares scoped methods to avoid embedding broader write interfaces.
@@ -576,6 +576,7 @@ type RenderStore interface {
 	// mode has changed since, those may not fit the state, and the answer is
 	// ErrStateModeChanged.
 	GetRenderState(ctx context.Context, a *Artifact, viewerID ViewerID) (map[string]string, error)
+	GetState(ctx context.Context, ownerID OwnerID, artifactID string, viewerID ViewerID) (map[string]string, error)
 	ListOriginDecisions(ctx context.Context, ownerID int64, artifactID string) ([]OriginDecision, error)
 	// GetLibraryLook is the owner's library-default look (mct-4egj). It
 	// lives on the render surface explicitly so a look read is a normal

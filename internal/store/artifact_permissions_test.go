@@ -227,7 +227,7 @@ func TestPermissionSitesFollowCurrentSetupAcrossUpgrade(t *testing.T) {
 	path := newMigratedTo(t, 76)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	old := &SQLiteStore{db: db}
+	old := &SQLiteStore{db: db, reads: db}
 	const id = "app"
 	const site = "https://example.test"
 	require.NoError(t, old.PutArtifact(ctx, &Artifact{

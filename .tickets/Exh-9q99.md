@@ -67,3 +67,12 @@ The HTTP refresh test moved to internal/api, because importing that package from
 CodeRabbit found that GetRenderState opened the opposite gap: an owner switching from private to shared mid-render could put connected rows into a page whose protections were chosen without them. GetRenderState now refuses when the sharing mode differs from the artifact row the renderer started from, and the page answers 403 with the existing "access changed" message. Both directions are tested. This replaces the renderer behaviour described in the round 2 note.
 
 Review round 3 has not happened: OpenAI's safety filter blocked the GPT-6.3-Astra request twice.
+
+**2026-12-24T19:07:46Z**
+
+Max approved a one-time exception to the GPT-6.3-Astra review: a fresh Claude security-reviewer agent reviewed 0a80ce73 instead and approved it with no blocking findings. Its smaller findings:
+
+- The common path of the privacy fix, with no data policy, had no test. TestRecipientReadUsesTheSnapshotThatAuthorizedIt now covers it and fails without the read transaction.
+- Public links were refused after a mode switch, although they show the owner's rows in either mode. They now render.
+- The architecture docs and comments now say when a transaction belongs on the read pool.
+- A page can still miss its protections if a first grant or two mode switches land mid-render. main has the same gap; tracked in Exh-u325.
