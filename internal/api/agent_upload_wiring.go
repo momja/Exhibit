@@ -153,11 +153,15 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 			revision := uint64(upload.AttachmentRevision)
 			expected = &revision
 		}
+		// Only a pure inherited follow-up is compact in History. When omitted
+		// attachment_ids also append new files, the turn is explicit so every
+		// attachment keeps its owner controls on that message.
+		inherited := !selection.Specified && len(inheritedIDs) > 0 && !hasFiles
 		admission = agent.AttachmentAdmission{
 			TurnID:           turnID,
 			SubmissionID:     upload.SubmissionID,
 			Attachments:      resolved,
-			Inherited:        !selection.Specified && len(inheritedIDs) > 0,
+			Inherited:        inherited,
 			ExpectedRevision: expected,
 		}
 	}
