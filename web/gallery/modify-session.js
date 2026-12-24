@@ -315,6 +315,14 @@ function carriesSubmittedPrompt(echo, submitted) {
   return left.startsWith(right);
 }
 
+function submissionReplayed(response) {
+  try {
+    return String(response?.headers?.get?.('X-Exhibit-Submission-Replayed') || '').trim().toLowerCase() === 'true';
+  } catch {
+    return false;
+  }
+}
+
 // --- The session -----------------------------------------------------------
 
 // onAdmitted(draft) runs when a queued request stops owning its marks: the send
@@ -566,7 +574,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function attachmentConflict(body) {
     if (!body || typeof body !== 'object') return false;
-    if (body.code === 'privacy_changed') return false;
+    if (body.code === 'privacy_changed' || body.code === 'attachment_guard_refused') return false;
     const code = String(body.code || '').toLowerCase();
     if (code.includes('attach') || code === 'upload_too_large') return true;
     if (Number.isFinite(Number(body.limit_bytes))) return true;
@@ -887,7 +895,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     } catch {
       uncertain = true;
     }
-    if (submissionMemo?.id === entry.submissionId) submissionMemo.uncertain = uncertain;
+    if (submissionMemo?.id === entry.submissionId) {
+      if (uncertain) {
+        submissionMemo.uncertain = true;
+      } else if (response && response.status >= 400 && response.status < 500) {
+        // A definitive client-fault refusal has no side effect to replay; the
+        // id must not pin a later intentional retry to that cached answer.
+        submissionMemo = null;
+      } else if (response?.ok) {
+        submissionMemo.uncertain = false;
+      } else if (response && response.status >= 500) {
+        // A server failure may leave the send's outcome uncertain; keep the
+        // exact id so a retry replays or reconciles rather than duplicates.
+        submissionMemo.uncertain = true;
+      }
+    }
     if (disposed || leaving || sessionId !== run.sessionId) {
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }
@@ -895,6 +917,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       rememberSession(run.sessionId);
       // SSE can settle or open a question before the prompt response arrives.
       if (admitted === run && phase === 'sending') setPhase('working');
+      if (submissionReplayed(response) && admitted === run && !disposed && !leaving) {
+        run.replayed = true;
+        run.acceptedReplay = true;
+        await reconcileReplayedRun(run);
+        return { kind: 'accepted', replayed: true };
+      }
       return { kind: 'accepted' };
     }
     if (admitted !== run) return { kind: 'held', message: UNCERTAIN_STATUS };
@@ -910,6 +938,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
     const failure = await response.json().catch(() => ({}));
+    if (failure.code === 'attachment_guard_refused' && admitted === run && !disposed && !leaving) {
+      // The screen refused this attachment-aware prompt before any turn
+      // started, so there is no Pi settle to wait for. End the run and leave
+      // the draft and its files with the person, tied to this submission.
+      admitted = null;
+      run.finished = true;
+      setPhase('idle');
+      holdQueuedSlot(failure.error || msg('modify.session.attachmentRefusedByPolicy'));
+      publishRun();
+      return {
+        kind: 'refused',
+        code: 'attachment_guard_refused',
+        submissionId: entry.submissionId ?? null,
+        message: failure.error || msg('modify.session.attachmentRefusedByPolicy')
+      };
+    }
     if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
       // The conversation is held to something the toggle did not show when the
       // person sent this: show what it is, and keep the request.
@@ -1103,7 +1147,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.finished = true;
     if (admitted === run) admitted = null;
     const outcome = run.outcome || (run.stopRequested ? 'stopped' : run.failure ? 'failed' : 'done');
-    const complete = run.complete && run.echoMatched && !run.external;
+    const complete = run.complete && (run.echoMatched || run.replayed) && !run.external;
     const result = {
       draftId: run.draftId,
       sessionId: run.sessionId,
@@ -1167,12 +1211,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let streamId = null;
   let lastSequence = 0;
   let attachmentRows = null;
+  let replaySnapshot = null;     // an accepted replay awaiting its authoritative cursor
+  let pendingReplayRun = null;   // a replay whose ticket request is being retried
   let suspended = false;         // in the back-forward cache: the session is kept
 
   function beginStream(started) {
     streamId = started?.stream_id ?? null;
     lastSequence = Number(started?.transcript_since) || 0;
     attachmentRows = null;
+    replaySnapshot = null;
+    pendingReplayRun = null;
   }
 
   function streamQuery() {
@@ -1240,11 +1288,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // a fresh state before making this conversation writable.
         if (observing && sequence > observedThrough) reconnectEvents({ quiet: true });
         else completeObservedReplay();
+        completeReplaySnapshot();
         return;
       }
       if (sequence > 0) attachmentRows = null;
       handleEvent(payload, sequence);
       completeObservedReplay();
+      completeReplaySnapshot();
     };
     source.onmessage = receive;
     if (attachmentRows !== null) source.addEventListener?.('exhibit_attachment', receive);
@@ -1263,6 +1313,56 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!gapReported) transcript.addNotice(msg("modify.session.lostTheConnectionToTheAgent"));
     gapReported = true;
     publishRun();
+  }
+
+  // An accepted exact retry replays the recorded 202 without starting a new
+  // turn. Reconcile against the session's authoritative ticket state and
+  // cursor: replay anything this page missed, stay working while a turn is
+  // still running, and finish an already-settled turn instead of waiting for
+  // an echo or settle that will never arrive.
+  async function reconcileReplayedRun(run) {
+    if (!sessionId || run.finished) return;
+    const watching = sessionId;
+    let response = null;
+    try {
+      response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery(), { method: 'POST' });
+    } catch {
+      // Fall through: the replay was accepted, so keep reconciling through
+      // the ordinary stream backoff rather than stranding the run.
+    }
+    const data = response?.ok ? await response.json().catch(() => ({})) : null;
+    if (disposed || leaving || sessionId !== watching || admitted !== run || run.finished) return;
+    if (!data?.sse_ticket) {
+      pendingReplayRun = run;
+      reconnectEvents({ quiet: true });
+      return;
+    }
+    reportPrivacy(data);
+    reportAttachments(data);
+    replaySnapshot = {
+      run,
+      through: Math.max(lastSequence, Number(data.stream_sequence) || 0),
+      running: data.running === true
+    };
+    closeEvents();
+    connectEvents(data.sse_ticket);
+    completeReplaySnapshot();
+  }
+
+  function completeReplaySnapshot() {
+    const snapshot = replaySnapshot;
+    if (!snapshot || lastSequence < snapshot.through) return;
+    replaySnapshot = null;
+    const { run, running } = snapshot;
+    if (run.finished || admitted !== run || disposed || leaving) return;
+    if (running) {
+      setPhase(pendingQuestions.size ? 'asking' : 'working');
+      return;
+    }
+    run.replayed = true;
+    run.acceptedReplay = true;
+    if (!run.gapped) run.complete = true;
+    finishRun(run);
   }
 
   function reconnectEvents({ quiet = false } = {}) {
@@ -1313,9 +1413,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!data.sse_ticket) { reconnectEvents(); return; }
       reportPrivacy(data);
       reportAttachments(data);
+      if (pendingReplayRun && admitted === pendingReplayRun && !pendingReplayRun.finished) {
+        const run = pendingReplayRun;
+        pendingReplayRun = null;
+        replaySnapshot = {
+          run,
+          through: Math.max(lastSequence, Number(data.stream_sequence) || 0),
+          running: data.running === true
+        };
+      }
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
+      completeReplaySnapshot();
     }, wait);
   }
 
@@ -1532,6 +1642,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     conversationId = null;
     submissionMemo = null;
+    replaySnapshot = null;
+    pendingReplayRun = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
     clearQuestions();
@@ -1567,6 +1679,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     conversationId = null;
     submissionMemo = null;
+    replaySnapshot = null;
+    pendingReplayRun = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
     clearQuestions();
@@ -1690,7 +1804,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // the foreign turn this page saw. The cursor means nothing earlier is
         // replayed, but a turn whose echo was lost to retention still settles
         // here (design §0.1 item 1).
-        if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped)) finishRun(admitted);
+        if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped || admitted.replayed)) finishRun(admitted);
         else if (observing && !historical) noteObservedSettle();
         break;
       case 'exhibit_interaction':
@@ -1899,7 +2013,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
   }
 
-  async function submit(draft) {
+  async function submit(draft, options = {}) {
     const refusal = admissionRefusal();
     if (refusal) return rejectedSwitch(refusal);
     const entry = buildModifyRequest(draft);
@@ -1919,21 +2033,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return { ...summary };
       });
     }
-    rememberSubmission(entry);
+    // The reply field's answer to a pending question is deliberate: a plain
+    // answer there goes through the question endpoint even while the draft
+    // still holds inherited or newly picked files for the next change. A
+    // change request carrying its own marks, connection, files or selection
+    // is held, and a plain follow-up that would inherit active files waits.
+    const explicitChange = Boolean(entry.draft.connectionId || entry.draft.marks?.length
+      || entry.request.files?.length || entry.request.attachmentIds !== undefined);
+    const changesAttachments = explicitChange || entry.hadActiveAttachments;
+    const answerDelivery = options.answer === true && !explicitChange;
+    const answeringNow = pendingQuestions.size > 0 && (answerDelivery || !changesAttachments);
+    if (!answeringNow) rememberSubmission(entry);
     // Watching somebody else's run, the one thing this page may still send is
     // an answer to the agent's own question (Exh-xj41 lead decision 2): the
     // question route is its own and cannot collide with the run. A reload of
     // this page's own conversation with no turn running is not watching: it
     // takes the conversation back here, because a trimmed replay may never
     // deliver the settle that would have done it (Exh-f6ok).
-    // A follow-up that would carry the active files is a change request, not
-    // an answer to a pending question. Holding it keeps the question intact
-    // and stops the files from being silently dropped or inherited unseen.
-    const attached = entry.draft.connectionId || entry.draft.marks?.length
-      || entry.request.files?.length || entry.request.attachmentIds !== undefined
-      || entry.hadActiveAttachments;
     if (observing && !reclaimReloaded()) {
-      if (pendingQuestions.size && !attached) {
+      if (pendingQuestions.size && (answerDelivery || !changesAttachments)) {
         return answerQuestion(entry);
       }
       return { kind: 'rejected', message: OBSERVING_READ_ONLY };
@@ -1942,7 +2060,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // agent waits for an answer would answer the question with the request and
     // lose any marks or linked app attached to the draft.
     if (pendingQuestions.size) {
-      if (attached) {
+      if (!answerDelivery && changesAttachments) {
         return { kind: 'held', message: ASKING_HELD };
       }
       return answerQuestion(entry);
@@ -2312,7 +2430,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       replyBusy = true;
       try {
         const result = await submit({ id: 'modify-reply-' + (++replySerial), text, marks: [],
-          frameGeneration: null, frameVersionSeq: null });
+          frameGeneration: null, frameVersionSeq: null }, { answer: true });
         if (disposed || leaving) return;
         if (result.kind === 'accepted' || result.kind === 'queued') {
           if (String(input.value || '').trim() === text) input.value = '';

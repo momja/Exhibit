@@ -910,6 +910,10 @@
     "message": "This server has no agent. This conversation is read-only.",
     "description": "Modify mode (the agent conversation on a tool's page). Shown when the agent is not installed."
   },
+  "modify.session.attachmentRefusedByPolicy": {
+    "message": "The safety screen refused this attachment or message. Nothing was sent; your draft and files are still here.",
+    "description": "Error in Modify when an attachment-aware send is refused by the usage-policy guardrail before reaching the agent. The draft and files remain in the composer."
+  },
   "modify.session.attachmentsChanged": {
     "message": "The attached files changed. Check them and send again.",
     "description": "Status in Modify when the conversation's attached files changed elsewhere while a draft or queued change was waiting to be sent."

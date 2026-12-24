@@ -283,6 +283,15 @@
  * new change, and says so. */
 #modify-conversation[data-run="asking"] #modify-reply textarea{border-color:var(--color-accent-tint-border);background:var(--color-accent-tint)}
 
+/* The reply box answers with text only; the attachment draft belongs to the
+ * next change and stays out of the answer the question card or fallback field
+ * sends. */
+#modify-mode[data-run="asking"] #modify-reply-attachments,
+#modify-mode[data-run="asking"] #modify-reply-attach,
+#modify-mode[data-run="asking"] #modify-reply-drop-hint {
+	display: none !important;
+}
+
 /* One queued/held request. The row is a status line with its three actions, so
  * it reads the same in the composer and in the conversation. */
 #modify-queue{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-3);padding:var(--space-3) var(--space-6);border-top:1px solid var(--color-hairline);background:var(--color-subtle);font-size:var(--text-helper);color:var(--color-ink-soft)}

@@ -211,6 +211,66 @@ function fakeAttachmentElement(summary) {
   return item;
 }
 
+function fakeIntersectionObserver() {
+  const observers = [];
+  class FakeObserver {
+    constructor(callback, options) {
+      this.callback = callback;
+      this.options = options;
+      this.targets = new Set();
+      this.disconnected = false;
+      observers.push(this);
+    }
+    observe(target) { this.targets.add(target); }
+    unobserve(target) { this.targets.delete(target); }
+    disconnect() { this.targets.clear(); this.disconnected = true; }
+    intersect(target) {
+      if (!this.targets.has(target)) return;
+      this.targets.delete(target);
+      this.callback([{ target, isIntersecting: true }]);
+    }
+  }
+  return { FakeObserver, observers, latest: () => observers[observers.length - 1] };
+}
+
+test("image previews wait for the viewport before fetching, and removal cancels the wait", async () => {
+  const urls = makeURLStub();
+  const observer = fakeIntersectionObserver();
+  const { page, mod } = await loadAttachments({ URL: urls.URL, IntersectionObserver: observer.FakeObserver });
+  const calls = [];
+  const item = fakeAttachmentElement({ id: "att-1", name: "shot.png", mime_type: "image/png", size: 1024 });
+  const removed = fakeAttachmentElement({ id: "att-2", name: "gone.png", mime_type: "image/png", size: 2048 });
+  const root = { querySelectorAll: () => [item, removed], matches: () => false };
+  const views = mod.createAttachmentViews({
+    artifactId: "art-1",
+    fetch: async path => {
+      calls.push(path);
+      return { ok: true, status: 200, blob: async () => new Blob(["png"], { type: "image/png" }) };
+    },
+    confirm: async () => true
+  });
+
+  views.hydrate(root, "sess-1");
+  await settle();
+  assert.deepEqual(calls, [], "hydration starts no authenticated fetch for off-screen previews");
+  const watcher = observer.latest();
+  assert.equal(watcher.targets.has(item), true);
+  assert.equal(watcher.targets.has(removed), true);
+
+  watcher.intersect(item);
+  await settle();
+  assert.deepEqual(calls, ["/api/artifacts/art-1/transcripts/sess-1/attachments/att-1"]);
+  assert.equal(item.controls.preview.children[0].src, "blob:test-1");
+
+  views.markUnavailable(root, "att-2");
+  await settle();
+  assert.equal(watcher.targets.has(removed), false, "removal cancels the pending preview");
+  assert.equal(calls.length, 1, "a removed file never fetches its preview");
+
+  views.dispose();
+  assert.equal(watcher.disconnected, true);
+});
+
 test("image previews fetch lazily from the owner route, and removal confirms then marks unavailable", async () => {
   const urls = makeURLStub();
   const { page, mod } = await loadAttachments({ URL: urls.URL });
@@ -603,6 +663,27 @@ test("a queued send that could not be accepted by the session keeps its files on
   await f.type("A newer draft");
   assert.equal(f.composer.restoreDraft(sent), false);
   f.composer.dispose();
+});
+
+test("a guard-refused attachment send keeps the draft and its files on screen", async () => {
+  const f = await composerFixture();
+  await f.type("Use this private file");
+  f.input.files = [fakeFile("private.png", "image/png", 12)];
+  await f.input.dispatchEvent({ type: "change" });
+  f.setSubmit(async () => ({
+    kind: "refused",
+    code: "attachment_guard_refused",
+    message: "The safety screen refused this file. Nothing was sent."
+  }));
+  const result = await f.composer.sendDraft();
+  assert.equal(result.kind, "refused");
+  assert.equal(f.request.value, "Use this private file");
+  assert.equal(f.draft.children.length, 1, "the draft file chip stays");
+  assert.equal(f.submissions[0].files[0].name, "private.png");
+  assert.equal(f.urls.revoked.length, 0, "the refused draft keeps its preview URL");
+  assert.match(f.status.textContent, /safety screen refused/);
+  f.composer.dispose();
+  assert.equal(f.urls.revoked.length, 1, "dispose still releases the retained preview");
 });
 
 // ---------------------------------------------------------- History reuse

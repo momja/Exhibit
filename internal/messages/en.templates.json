@@ -3008,6 +3008,10 @@
     "message": "Files for your next message",
     "description": "Accessible label of the area in Modify showing the files that will accompany the next message."
   },
+  "templates.modify.attachmentsDisclosure": {
+    "message": "Files you add here are sent to the AI provider even in Private mode, and the agent may quote or include them in its output. Each follow-up that uses them can add input charges.",
+    "description": "Explanation shown in Modify's message field whenever files are attached or active. Private mode keeps the artifact's saved data from the agent, but deliberately sent files still reach the AI provider; follow-ups repeat their input charges."
+  },
   "templates.modify.clearFiles": {
     "message": "Clear files",
     "description": "Button in Modify that stops using every attached file for the next message without deleting them from History."

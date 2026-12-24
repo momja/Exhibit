@@ -327,6 +327,11 @@ export function createAttachmentViews({
   const urls = new Map();
   const pending = new Map();
   const epochs = new Map();
+  // Preview elements wait in this map until they approach the viewport. The
+  // browser's lazy image loading only defers decoding, not these authenticated
+  // fetches, so an observer owns the fetch instead.
+  const previewWatchers = new Map();
+  let previewObserver = null;
   let disposed = false;
 
   const cacheKey = (sessionId, attachmentId) => String(sessionId || '') + '\u0000' + String(attachmentId || '');
@@ -348,15 +353,58 @@ export function createAttachmentViews({
     epochs.set(key, {});
   }
 
+  function cancelPreviewWaits(attachmentId = null) {
+    const suffix = attachmentId === null ? null : String(attachmentId);
+    for (const [item, waiting] of previewWatchers) {
+      if (suffix !== null && waiting.attachmentId !== suffix) continue;
+      previewWatchers.delete(item);
+      previewObserver?.unobserve?.(item);
+    }
+  }
+
   function forgetAttachment(attachmentId) {
     const suffix = '\u0000' + String(attachmentId || '');
     const keys = new Set([...urls.keys(), ...pending.keys()]);
     for (const key of keys) if (key.endsWith(suffix)) revokeKey(key);
+    cancelPreviewWaits(attachmentId);
   }
 
   function clear() {
     const keys = new Set([...urls.keys(), ...pending.keys()]);
     for (const key of keys) revokeKey(key);
+    cancelPreviewWaits();
+  }
+
+  function observerConstructor() {
+    if (typeof IntersectionObserver === 'function') return IntersectionObserver;
+    if (typeof window !== 'undefined' && typeof window.IntersectionObserver === 'function') {
+      return window.IntersectionObserver;
+    }
+    return null;
+  }
+
+  function ensurePreviewObserver() {
+    if (previewObserver) return previewObserver;
+    const Observer = observerConstructor();
+    if (!Observer) return null;
+    previewObserver = new Observer(entries => {
+      for (const entry of entries || []) {
+        const item = entry.target;
+        if (!entry?.isIntersecting) {
+          if (item?.isConnected === false) {
+            previewWatchers.delete(item);
+            previewObserver?.unobserve?.(item);
+          }
+          continue;
+        }
+        const waiting = previewWatchers.get(item);
+        if (!waiting) continue;
+        previewWatchers.delete(item);
+        previewObserver?.unobserve?.(item);
+        waiting.start();
+      }
+    }, { rootMargin: '240px 0px' });
+    return previewObserver;
   }
 
   function missingSummary(item) {
@@ -419,35 +467,52 @@ export function createAttachmentViews({
     if (item.classList?.contains('is-inherited')) return;
     if (!image) return;
     if (!preview || preview.dataset?.loaded === 'true' || preview.dataset?.loading === 'true') return;
-    if (preview.dataset) preview.dataset.loading = 'true';
-    blobURL(sessionId, summary).then(url => {
-      if (disposed || !url) return;
+    if (previewWatchers.has(item)) return;
+    const start = () => {
+      if (disposed || item?.isConnected === false) return;
       const current = summaryFromElement(item);
       if (!current || current.id !== summary.id || current.unavailable) {
         if (current?.unavailable) forgetAttachment(summary.id);
         return;
       }
-      if (preview.dataset) preview.dataset.loading = 'false';
-      if (preview.dataset) preview.dataset.loaded = 'true';
-      const doc = documentOf(item) || documentOf(preview);
-      if (!doc) return;
-      const image = doc.createElement('img');
-      image.className = 'modify-attachment-thumb';
-      image.alt = '';
-      image.setAttribute?.('loading', 'lazy');
-      image.setAttribute?.('draggable', 'false');
-      image.src = url;
-      if (preview.replaceChildren) preview.replaceChildren(image);
-      else {
-        preview.textContent = '';
-        preview.appendChild?.(image);
-      }
-      classes(preview, 'is-loaded');
-    }).catch(() => {
-      if (preview.dataset) preview.dataset.loading = 'false';
-      if (summaryFromElement(item)?.unavailable) return;
-      classes(preview, 'is-failed');
-    });
+      if (preview.dataset?.loaded === 'true' || preview.dataset?.loading === 'true') return;
+      if (preview.dataset) preview.dataset.loading = 'true';
+      blobURL(sessionId, summary).then(url => {
+        if (disposed || !url) return;
+        const latest = summaryFromElement(item);
+        if (!latest || latest.id !== summary.id || latest.unavailable) {
+          if (latest?.unavailable) forgetAttachment(summary.id);
+          return;
+        }
+        if (preview.dataset) preview.dataset.loading = 'false';
+        if (preview.dataset) preview.dataset.loaded = 'true';
+        const doc = documentOf(item) || documentOf(preview);
+        if (!doc) return;
+        const image = doc.createElement('img');
+        image.className = 'modify-attachment-thumb';
+        image.alt = '';
+        image.setAttribute?.('loading', 'lazy');
+        image.setAttribute?.('draggable', 'false');
+        image.src = url;
+        if (preview.replaceChildren) preview.replaceChildren(image);
+        else {
+          preview.textContent = '';
+          preview.appendChild?.(image);
+        }
+        classes(preview, 'is-loaded');
+      }).catch(() => {
+        if (preview.dataset) preview.dataset.loading = 'false';
+        if (summaryFromElement(item)?.unavailable) return;
+        classes(preview, 'is-failed');
+      });
+    };
+    const observer = ensurePreviewObserver();
+    if (!observer) {
+      start();
+      return;
+    }
+    previewWatchers.set(item, { attachmentId: summary.id, start });
+    observer.observe?.(item);
   }
 
   function hydrate(root, sessionId) {
@@ -550,6 +615,8 @@ export function createAttachmentViews({
   function dispose() {
     disposed = true;
     clear();
+    previewObserver?.disconnect?.();
+    previewObserver = null;
   }
 
   return { hydrate, markUnavailable, handleClick, blobURL, download, removeAttachment, forgetAttachment, clear, dispose };

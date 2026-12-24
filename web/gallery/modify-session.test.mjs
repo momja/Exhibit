@@ -16,7 +16,17 @@ import { diagnosticsTime } from './modify-diagnostics.js';
 
 const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
 
-const json = (status, body = {}) => ({ ok: status < 400, status, json: async () => body });
+const json = (status, body = {}, headers = {}) => ({
+  ok: status < 400,
+  status,
+  headers: {
+    get: name => {
+      const key = Object.keys(headers).find(item => item.toLowerCase() === String(name).toLowerCase());
+      return key === undefined ? null : headers[key];
+    }
+  },
+  json: async () => body
+});
 
 function clock() {
   const timers = new Map();
@@ -3509,5 +3519,245 @@ test("removing a file marks it unavailable in the active set without a new serve
   await h.settle();
   assert.equal(seen.at(-1).attachments[0].unavailable, true);
   assert.equal(seen.at(-1).attachment_revision, 1);
+  h.dispose();
+});
+
+test("a reply-form answer goes through the question endpoint even while files are active", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("First change"))).kind, "accepted");
+  h.echo("First change");
+  h.questionCards.set("agent-interaction-q1", { querySelector: () => ({}) });
+  h.emit({ type: "exhibit_interaction", kind: "questions", blocking: true, requestId: "q1", pending: true });
+  await h.settle();
+
+  const asked = [];
+  h.page.document.addEventListener("exhibit:question-message", event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  h.reply.input.value = "Use option two";
+  await h.reply.form.dispatchEvent({ type: "submit" });
+  await h.settle();
+  assert.equal(asked.length, 1, "the fallback reply field answers the question");
+  assert.equal(asked[0].message, "Use option two");
+  assert.equal(h.reply.input.value, "", "only the answered text leaves the reply field");
+  assert.equal(h.api.prompts().length, 1, "no second prompt was sent");
+  assert.deepEqual([...h.session.attachmentsState().attachments.map(item => item.id)], ["att-1"],
+    "the attachment draft stays for the next change");
+  h.dispose();
+});
+
+test("a guard refusal is a distinct outcome, keeps the draft and retires its submission id", async () => {
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) {
+          return json(422, {
+            code: "attachment_guard_refused",
+            error: "The safety screen refused this file.",
+            submission_id: request.submission_id
+          });
+        }
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "refused.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Use the refused file", [{
+    name: "refused.csv", mimeType: "text/csv", file
+  }]);
+  const refused = await h.session.submit(snapshot);
+  assert.equal(refused.kind, "refused");
+  assert.equal(refused.code, "attachment_guard_refused");
+  assert.equal(refused.message, "The safety screen refused this file.");
+  assert.equal(refused.submissionId, requests[0].submission_id);
+  assert.equal(h.lastRun().phase, "idle", "no Pi settlement is awaited for a refused prompt");
+  assert.equal(h.stopHidden(), true, "Stop has no phantom turn to stop");
+  assert.equal(h.finished.length, 0, "the refused send does not report a finished turn");
+
+  const retried = await h.session.submit(snapshot);
+  assert.equal(retried.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[1].submission_id, requests[0].submission_id,
+    "a definitive refusal does not poison a later intentional retry");
+  h.dispose();
+});
+
+test("a busy refusal retires the submission id so a later retry can send", async () => {
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) return json(409, { error: "Wait for the current change to finish." });
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "busy.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Try this change", [{ name: "busy.csv", mimeType: "text/csv", file }]);
+  const busy = await h.session.submit(snapshot);
+  assert.equal(busy.kind, "rejected");
+  assert.equal(busy.message, "Wait for the current change to finish.");
+  const retried = await h.session.submit(snapshot);
+  assert.equal(retried.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[1].submission_id, requests[0].submission_id);
+  h.dispose();
+});
+
+test("a server failure preserves the submission id for an exact retry", async () => {
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) return json(502, { error: "The agent could not accept this." });
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "retry.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Try this", [{ name: "retry.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "rejected");
+  assert.equal((await h.session.submit(snapshot)).kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id,
+    "a 5xx may have left the outcome uncertain, so the exact id is preserved");
+  h.dispose();
+});
+
+test("an accepted replay reconciles with the session ticket instead of waiting for a settle", async () => {
+  const requests = [];
+  const tickets = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        if (prompts === 2) {
+          return json(202, { accepted: true }, { "X-Exhibit-Submission-Replayed": "true" });
+        }
+        return json(202, { accepted: true });
+      },
+      ticket: call => {
+        tickets.push(call);
+        return json(201, {
+          sse_ticket: "ticket-replay", stream_id: "stream-1",
+          running: false, stream_sequence: 2,
+          attachments: [], attachment_revision: 0
+        });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "replayed.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Retry me", [{ name: "replayed.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+
+  // The original accepted turn already echoed and settled while the response
+  // was lost, so no new event will come for the retry.
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Retry me" }], timestamp: 1 }
+  }, { id: 1 });
+  h.stream().deliver({ type: "agent_settled" }, { id: 2 });
+  await h.settle();
+
+  const replay = await h.session.submit(snapshot);
+  assert.equal(replay.kind, "accepted");
+  assert.equal(replay.replayed, true);
+  assert.equal(requests[1].submission_id, requests[0].submission_id);
+  assert.equal(tickets.length, 1, "reconciliation asks for a fresh ticket at the current cursor");
+  assert.equal(h.lastRun().phase, "idle", "an already-settled replay finishes instead of working forever");
+  assert.equal(h.messages().filter(node => node.classList?.contains("modify-message-user")).length, 1,
+    "reconciliation draws no duplicate user bubble");
+  assert.equal(h.streams.latest().ticket, "ticket-replay");
+
+  const nextFile = new File(["y"], "next.csv", { type: "text/csv" });
+  const nextDraft = fileDraft("Next change", [{ name: "next.csv", mimeType: "text/csv", file: nextFile }], { id: "draft-next" });
+  const next = await h.session.submit(nextDraft);
+  assert.equal(next.kind, "accepted", "a new change sends after the replay");
+  assert.equal(requests.length, 3);
+  assert.notEqual(requests[2].submission_id, requests[0].submission_id);
+  assert.equal(h.lastRun().phase, "working");
+  h.dispose();
+});
+
+test("a replay whose turn is still running waits for its settle without a new echo", async () => {
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, { accepted: true }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-running", stream_id: "stream-1",
+        running: true, stream_sequence: 1,
+        attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "still-running.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Still running", [{ name: "still-running.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Still running" }], timestamp: 1 }
+  }, { id: 1 });
+  await h.settle();
+
+  const replay = await h.session.submit(snapshot);
+  assert.equal(replay.kind, "accepted");
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(h.streams.latest().ticket, "ticket-running");
+  h.stream().deliver({ type: "agent_settled" }, { id: 2 });
+  await h.settle();
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.finished.at(-1)?.complete, true, "the replayed accepted turn finishes on its settle");
+  assert.equal(h.messages().filter(node => node.classList?.contains("modify-message-user")).length, 1);
   h.dispose();
 });
