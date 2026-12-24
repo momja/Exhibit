@@ -767,6 +767,7 @@ async function sendApproval(selected, reviewedRevision) {
     artifactWrites.record('allowlist', current, merged);
   }
   if (result.kind !== 'ok') return result.message;
+  withdrawnOrigins.clear();
   allowlist = [...new Set([...allowlist, ...selected])];
   adoptServerAllowlist(result.allowlist);
   return null;

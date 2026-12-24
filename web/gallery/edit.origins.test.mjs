@@ -706,3 +706,22 @@ test('the page is frozen while an approval is away, so no newer decision can be 
   assert.equal(page.session.editorSaveStatus().frozen, false);
   assert.equal(main.inert, false);
 });
+
+test('once a retry confirms a site, removing it later is an ordinary unsaved edit', async () => {
+  const holds = (...sites) => ({ ok: true, json: async () => ({ network_allowlist: sites }) });
+  const confirms = (...sites) => ({ ok: true, json: async () => ({ artifact: { network_allowlist: sites } }) });
+  const page = await loadReview([
+    holds(SITE_A), { ok: false, status: 503, json: async () => ({}) },
+    holds(SITE_A, SITE_B), confirms(SITE_A, SITE_B),
+    holds(SITE_A, SITE_B), confirms(SITE_A, SITE_B, SITE_C),
+  ]);
+  await page.context.approveOrigins();
+  await page.context.approveOrigins();
+  await page.clickRow('remove', SITE_B);
+  page.document.querySelectorAll = selector => selector === '.al-origin:checked' ? [{ value: SITE_C }] : [];
+  await page.context.approveOrigins();
+  assert.deepEqual(JSON.parse(page.api.calls.filter(c => c.method === 'PATCH')[3].body).network_allowlist, [SITE_A, SITE_B, SITE_C],
+    'the unsaved removal is not applied by an approval');
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [SITE_A, SITE_C]);
+  assert.equal(page.context.artifactDirty(), true);
+});
