@@ -40,6 +40,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { guardPromptAttachments, parsePromptMarker } from "./attachments.ts";
 
 /**
  * Reads prompts/<name>.tmpl beside this file. The host materializes the
@@ -186,7 +187,7 @@ export async function screenUserInput(ctx: ExtensionContext, text: string, cfg: 
 			signal ? AbortSignal.any([signal, timeout]) : timeout,
 			(usage) => ctx.ui.notify(`${GUARD_SIGNAL}usage ${JSON.stringify({ provider: cfg.provider, model: cfg.model, usage })}`, "info"));
 	} catch (err) {
-		if (!signal?.aborted) ctx.ui.notify(`${GUARD_SIGNAL}error ${err instanceof Error ? err.message : String(err)}`, "error");
+		if (!signal?.aborted) ctx.ui.notify(`${GUARD_SIGNAL}error screen failed`, "error");
 		return false;
 	}
 	if (signal?.aborted) return false;
@@ -200,7 +201,23 @@ export default function (pi: ExtensionAPI) {
 	if (!cfg) return;
 	pi.on("input", async (event, ctx) => {
 		if (event.source === "extension") return { action: "continue" };
-		const allowed = await screenUserInput(ctx, userWords(event.text, cfg.dataFence), cfg);
-		return { action: allowed ? "continue" : "handled" };
+		let marker: { ref: string; rest: string } | null = null;
+		let attachedText = "";
+		try {
+			const text = String(event.text ?? "");
+			if (text.startsWith("<!--exhibit-attachment-binding:")) {
+				marker = parsePromptMarker(text);
+				const inspected = guardPromptAttachments(text);
+				attachedText = inspected?.attachedText ?? "";
+			}
+		} catch (err) {
+			const category = err && typeof err === "object" && "code" in err ? String((err as any).code) : "screen failed";
+			ctx.ui.notify(`${GUARD_SIGNAL}error ${category}`, "error");
+			return { action: "handled" };
+		}
+		const words = userWords(marker ? marker.rest : String(event.text ?? ""), cfg.dataFence);
+		const allowed = await screenUserInput(ctx, attachedText ? `${words}\n\n${attachedText}` : words, cfg);
+		if (allowed) return marker ? { action: "transform", text: marker.rest } : { action: "continue" };
+		return { action: "handled" };
 	});
 }

@@ -361,6 +361,18 @@ func (s *Session) RefuseSubmission(id string, fingerprint [32]byte, refusal Subm
 // Stop fences an id before dispatch. The ordinary prompt path remains the one
 // that writes Pi and tracks its settlement.
 func (s *Session) PromptSubmission(ctx context.Context, id string, fingerprint [32]byte, idleOnly bool, heldTo func() error, message string, images []ImageContent, selection []string, timeZone string, refuse func(error) SubmissionRefusal) (SubmissionResult, error) {
+	return s.promptSubmissionWithReferences(ctx, id, fingerprint, idleOnly, heldTo, message, images, selection, timeZone, refuse, nil)
+}
+
+// PromptWithReferences is PromptSubmission with the complete attachment
+// selection for this prompt. A nil refs is a legacy prompt (refusing while a
+// live set exists); an explicit empty selection clears the active set. The
+// active set and its revision advance only on Pi's accepted user echo.
+func (s *Session) PromptWithReferences(ctx context.Context, id string, fingerprint [32]byte, idleOnly bool, heldTo func() error, message string, images []ImageContent, selection []string, timeZone string, refuse func(error) SubmissionRefusal, refs *ReferenceSet) (SubmissionResult, error) {
+	return s.promptSubmissionWithReferences(ctx, id, fingerprint, idleOnly, heldTo, message, images, selection, timeZone, refuse, refs)
+}
+
+func (s *Session) promptSubmissionWithReferences(ctx context.Context, id string, fingerprint [32]byte, idleOnly bool, heldTo func() error, message string, images []ImageContent, selection []string, timeZone string, refuse func(error) SubmissionRefusal, refs *ReferenceSet) (SubmissionResult, error) {
 	if !ValidSubmissionID(id) {
 		return SubmissionResult{}, ErrInvalidSubmissionID
 	}
@@ -378,8 +390,27 @@ func (s *Session) PromptSubmission(ctx context.Context, id string, fingerprint [
 		s.submissions[id] = r
 		s.mu.Unlock()
 		run := &submissionRun{id: id, receipt: r}
-		err := s.prompt(ctx, message, images, selection, timeZone, idleOnly, heldTo, run)
-		return s.finishPromptSubmission(r, run, err, refuse)
+		var staged *stagedReferences
+		var err error
+		if refs != nil {
+			staged, err = s.stageReferences(id, refs)
+		}
+		if err == nil {
+			err = s.prompt(ctx, message, images, selection, timeZone, idleOnly, heldTo, run,
+				&referenceAdmission{staged: staged, legacy: refs == nil})
+		}
+		if err == nil && staged != nil {
+			if failure := s.stagedFailure(staged); failure != "" {
+				if failure == "stopped" {
+					err = ErrSubmissionStopped
+				} else {
+					err = ErrReferenceFailed
+				}
+			}
+		}
+		result, promptErr := s.finishPromptSubmission(r, run, err, refuse)
+		s.afterReferencePrompt(staged, run, err, result)
+		return result, promptErr
 	}
 	if r.hasFingerprint && r.fingerprint != fingerprint {
 		s.mu.Unlock()
@@ -511,6 +542,7 @@ func (s *Session) AbortSubmission(ctx context.Context, id string) error {
 	}
 	s.mu.Unlock()
 	s.writeMu.Unlock()
+	s.cancelReferencesForSubmission(id)
 	if needAbort {
 		return s.Abort(ctx)
 	}
