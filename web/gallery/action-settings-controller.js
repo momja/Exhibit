@@ -15,17 +15,14 @@ export default class extends Controller {
     this.listenAbort = new AbortController();
     const listen = (type, fn) => this.element.addEventListener(type, fn, { signal: this.listenAbort.signal });
     listen('change', () => this.syncPending());
-    // The dropped-choices notice belongs to its refresh: only a
-    // genuinely different effective section withdraws it, and
-    // navigation alone says whether this showing is one.
     this.onSectionShown = event => {
       const id = event.detail?.id || null;
-      // A drop announced in the header while this section was hidden
-      // moves beside the heading when the section opens: opening
-      // Actions must not clear it before it was ever visible.
+      // A drop announced while this section was hidden is kept until
+      // the section opens, then moves beside the heading; leaving for
+      // a genuinely different section spends it.
       if (event.detail?.changed !== false) {
-        if (id === 'actions-panel' && this.droppedMessage && !this.droppedBeside) this.showDroppedBeside();
-        else this.clearDroppedNotice();
+        if (this.droppedBeside) this.clearDroppedNotice();
+        else if (id === 'actions-panel' && this.droppedMessage) this.showDroppedBeside();
       }
       this.clearUnsavedEditsNotice();
       // The failed-refresh reason shows once (header or local): when
@@ -204,10 +201,10 @@ export default class extends Controller {
       : context === 'paused' ? msg('actionSettings.refreshFailedPaused')
       : context === 'saved' ? msg('actionSettings.refreshFailedSaved')
       : msg('actionSettings.refreshFailed');
-    // A confirmation showing when the refresh fails is remembered with
-    // the refresh it belonged to: only that refresh's landing (see
-    // summaryTargetConnected) may show it again.
-    if (this.status?.kind === 'confirmation')
+    // A confirmation showing when its own submission's refresh fails is
+    // remembered: only that refresh's landing (see summaryTargetConnected)
+    // may show it again. Any other refresh failing spends it.
+    if (this.status?.kind === 'confirmation' && context && context === this.confirmationContext)
       this.refreshConfirmation = { message: this.status.message, status: this.confirmationStatus, context };
     this.refreshIssue = message;
     this.refreshInHeader = false;
@@ -408,7 +405,7 @@ export default class extends Controller {
         summary.dataset.actionStatus !== confirmationStatus) confirmation = null;
     this.refreshConfirmation = null;
     if (this.hasRetryTarget) this.retryTarget.hidden = true;
-    this.clearDroppedNotice();
+    if (this.droppedBeside) this.clearDroppedNotice();
     this.pendingMap();
     // The rendered controls are the base; each pending entry is
     // reapplied to its own control, settled or dropped with notice.
@@ -519,6 +516,7 @@ export default class extends Controller {
     // Never submit against a generation a refresh still in flight
     // is about to replace: wait for it (bounded), then read the
     // settled controls. A failed refresh holds the submission.
+    const reviewed = this.hasSummaryTarget ? { ...this.summaryTarget.dataset } : {};
     await this.whenRefreshSettled();
     if (this.refreshIssue) {
       this.setStatus(this.refreshIssue, 'refresh-failed');
@@ -527,6 +525,13 @@ export default class extends Controller {
     if (!this.hasSummaryTarget) return;
     const panel = this.element;
     const summary = this.summaryTarget;
+    const { artifact, source, approval } = summary.dataset;
+    // An approval covers only what was on screen at the press. Pausing
+    // narrows access, so it goes ahead against whatever is current.
+    if (!suspend && (source !== reviewed.source || approval !== reviewed.approval)) {
+      this.setStatus(msg('actionSettings.accessChangedElsewhere'), 'stale');
+      return;
+    }
     // Freeze until the following refresh lands: saved data must not
     // stay editable under an approval about to protect it.
     this.releasePendingLock();
@@ -535,7 +540,6 @@ export default class extends Controller {
     this.pendingMap();
     const submittedPending = new Set(this.pending.keys());
     const clicked = panel.querySelector(suspend ? '[data-action="action-settings#pause"]' : '[data-action="action-settings#save"]');
-    const { artifact, source, approval } = summary.dataset;
     const buttons = panel.querySelectorAll('button');
     buttons.forEach(button => { button.disabled = true; });
     // The whole access fieldset locks with the buttons: a tick made while

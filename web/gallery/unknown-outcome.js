@@ -94,6 +94,13 @@ export function createWriteRecovery({ read, decode, adopt = () => {}, equals = (
     },
     reset() { records.clear(); },
     has(key) { return records.has(key); },
+    // For a caller whose own read just settled this key: the record is
+    // spent, and handed over so its submission can still be undone.
+    take(key) {
+      const rec = records.get(key);
+      records.delete(key);
+      return rec;
+    },
     hasOutstanding() { return records.size > 0; },
     // Unsaved while the value differs from base OR submitted: putting
     // the old text back is not Saved while the server may hold the

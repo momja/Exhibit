@@ -44,7 +44,8 @@ async function loadEdit({ blocked = [BLOCKED], allowlist = [], footprint = [], r
     "scan-result": { style: {} }
   });
 
-  const { saveEditorChanges } = await page.loadModule(EDITOR_SESSION_JS);
+  const session = await page.loadModule(EDITOR_SESSION_JS);
+  const { saveEditorChanges } = session;
   const module = await page.loadModule(EDIT_JS, ['save', 'artifactDirty', 'artifactDraft', 'approveOrigins', 'finishEdit', 'discardArtifact']);
   Object.assign(page.context, module, { saveEditorChanges });
 
@@ -61,7 +62,7 @@ async function loadEdit({ blocked = [BLOCKED], allowlist = [], footprint = [], r
     } });
   };
 
-  return { ...page, api, clickRow };
+  return { ...page, api, clickRow, session };
 }
 
 const originCalls = (api) => api.calls.filter((c) => c.path.includes("/origins"));
@@ -456,8 +457,8 @@ const SITE_A = 'https://a.example.com', SITE_B = 'https://b.example.com', SITE_C
 
 // Saves a source referencing B so the network review is open, with the
 // reviewed source at rev-2. Further responses belong to the approval.
-async function loadReview(approvalResponses) {
-  const page = await loadEdit({ blocked: [], allowlist: [SITE_A], footprint: [SITE_A, SITE_B], responses: [
+async function loadReview(approvalResponses, { blocked = [] } = {}) {
+  const page = await loadEdit({ blocked, allowlist: [SITE_A], footprint: [SITE_A, SITE_B], responses: [
     { ok: true, json: async () => ({ artifact: { source_revision: 'rev-2', network_allowlist: [SITE_A] }, footprint_changed: true, network_footprint: [SITE_A, SITE_B] }) },
     ...approvalResponses,
   ]});
@@ -583,23 +584,107 @@ test('both decision buttons are disabled while an approval is in flight', async 
   assert.equal(cont.disabled, false);
 });
 
-test('a late approval answer does not close a newer source review', async () => {
-  let finishPatch;
-  const patchAnswer = new Promise(resolve => { finishPatch = resolve; });
+test('header Save waits out an approval, which stays bound to the source it reviewed', async () => {
+  let finishRead;
+  const page = await loadReview([
+    new Promise(resolve => { finishRead = resolve; }),
+    { ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A, SITE_B] } }) },
+  ]);
+  const approving = page.context.approveOrigins();
+  page.byId('body').value += '<p>newer</p>';
+  assert.equal(await page.context.saveEditorChanges(), false, 'Save is locked while the approval is away');
+  assert.equal(page.api.calls.filter(c => c.method === 'PATCH').length, 1, 'no source save slips in between');
+  page.byId('body').dataset.revision = 'rev-3';
+  finishRead({ ok: true, json: async () => ({ network_allowlist: [SITE_A] }) });
+  await approving;
+  assert.equal(approvalPatch(page).expected_source_revision, 'rev-2', 'the revision is the one on screen at the press');
+  assert.equal(page.session.editorSaveStatus().locked, false, 'the lock is released');
+});
+
+test('an approval does nothing while a header Save is running', async () => {
+  let finishSave;
+  const page = await loadReview([new Promise(resolve => { finishSave = resolve; })]);
+  page.byId('title').value = 'Renamed';
+  const saving = page.context.saveEditorChanges();
+  await page.context.approveOrigins();
+  finishSave({ ok: true, json: async () => ({ artifact: { title: 'Renamed', network_allowlist: [SITE_A] } }) });
+  await saving;
+  assert.deepEqual(page.api.calls.slice(1).map(c => c.method), ['PATCH'], 'only the title save was sent');
+});
+
+test('a new source review removes the previous one before its own arrives', async () => {
+  const page = await loadReview([
+    { ok: true, json: async () => ({ artifact: { source_revision: 'rev-3', network_allowlist: [SITE_A] }, footprint_changed: true, network_footprint: [SITE_A, SITE_C] }) },
+  ]);
+  let cleared = 0;
+  page.byId('scan-result').replaceChildren = () => { cleared++; };
+  page.byId('body').value += '<script src="' + SITE_C + '/lib.js"></script>';
+  assert.equal(await page.context.saveEditorChanges(), false);
+  assert.equal(cleared, 1, 'the old sites can no longer be approved against the new source');
+});
+
+test('taking back a landed approval of a blocked site leaves it undecided, not blocked', async () => {
   const page = await loadReview([
     { ok: true, json: async () => ({ network_allowlist: [SITE_A] }) },
-    patchAnswer,
+    { ok: false, status: 503, json: async () => ({}) },
+    { ok: true, json: async () => ({ network_allowlist: [SITE_A, SITE_B] }) },
+    { ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A] } }) },
+  ], { blocked: [SITE_B] });
+  assert.deepEqual(Array.from(page.context.artifactDraft().blocked), [SITE_B]);
+  await page.context.approveOrigins();
+  page.context.finishEdit();
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.deepEqual(Array.from(page.context.artifactDraft().blocked), [], 'approving it replaced the block on the server');
+  assert.deepEqual(Array.from(page.context.artifactDraft().unapproved), [SITE_B]);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+for (const landed of [true, false]) {
+  test(`retrying an unconfirmed approval with fewer sites grants only those (first ${landed ? 'landed' : 'lost'})`, async () => {
+    const page = await loadReview([
+      { ok: true, json: async () => ({ network_allowlist: [SITE_A] }) },
+      { ok: false, status: 503, json: async () => ({}) },
+      { ok: true, json: async () => ({ network_allowlist: landed ? [SITE_A, SITE_B, SITE_C] : [SITE_A] }) },
+      { ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A, SITE_C] } }) },
+      { ok: true, json: async () => ({ artifact: { title: 'Renamed', network_allowlist: [SITE_A, SITE_C] } }) },
+    ]);
+    const select = (...sites) => { page.document.querySelectorAll = selector =>
+      selector === '.al-origin:checked' ? sites.map(value => ({ value })) : []; };
+    select(SITE_B, SITE_C);
+    await page.context.approveOrigins();
+    select(SITE_C);
+    await page.context.approveOrigins();
+    assert.deepEqual(JSON.parse(page.api.calls.filter(c => c.method === 'PATCH')[2].body).network_allowlist, [SITE_A, SITE_C]);
+    assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [SITE_A, SITE_C]);
+    assert.equal(page.context.artifactDirty(), false);
+    page.byId('title').value = 'Renamed';
+    assert.equal(await page.context.saveEditorChanges(), true, 'the spent first attempt is no conflict');
+  });
+}
+
+test('retrying a landed approval with the same sites keeps them allowed', async () => {
+  const both = { network_allowlist: [SITE_A, SITE_B] };
+  const page = await loadReview([
+    { ok: true, json: async () => ({ network_allowlist: [SITE_A] }) },
+    { ok: false, status: 503, json: async () => ({}) },
+    { ok: true, json: async () => both },
+    { ok: true, json: async () => ({ artifact: both }) },
   ]);
-  const firstHeading = { id: 'first-review' };
-  let heading = firstHeading;
-  page.document.querySelector = selector => selector === '[data-network-review-heading]' ? heading : null;
-  page.byId('scan-result').style.display = 'block';
-  const approving = page.context.approveOrigins();
-  while (page.api.calls.filter(c => c.method === 'PATCH').length < 2)
-    await new Promise(resolve => setImmediate(resolve));
-  heading = { id: 'newer-review' };
-  finishPatch({ ok: true, json: async () => ({ artifact: { network_allowlist: [SITE_A, SITE_B] } }) });
-  await approving;
-  assert.equal(page.byId('scan-result').style.display, 'block', 'the newer review is not closed by the late answer');
-  assert.equal(page.context.artifactDirty(), true, 'the newer review is still pending');
+  await page.context.approveOrigins();
+  await page.context.approveOrigins();
+  assert.deepEqual(Array.from(page.context.artifactDraft().allowlist), [SITE_A, SITE_B]);
+  assert.equal(page.context.artifactDirty(), false);
+});
+
+test('an unconfirmed approval never restores a site revoked in another tab', async () => {
+  const page = await loadReview([
+    { ok: true, json: async () => ({ network_allowlist: [] }) },
+    { ok: false, status: 503, json: async () => ({}) },
+    { ok: true, json: async () => ({ network_allowlist: [SITE_B] }) },
+    { ok: true, json: async () => ({ artifact: { network_allowlist: [] } }) },
+  ]);
+  await page.context.approveOrigins();
+  page.context.finishEdit();
+  assert.equal(await page.context.saveEditorChanges(), true);
+  assert.deepEqual(JSON.parse(page.api.calls.filter(c => c.method === 'PATCH')[2].body).network_allowlist, []);
 });

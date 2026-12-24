@@ -125,6 +125,63 @@ test('changing the text after a validation refusal clears its header failure; an
   assert.equal(session.editorSaveStatus().issue, 'down', 'the write failure still awaits its deciding read');
 });
 
+test('a validation refusal of text already corrected shows no parser detail against the new text', async () => {
+  const { controller, targets } = await setup();
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":';
+  controller.request = async () => {
+    targets.sourceTarget.value = '{"title":"Fixed"}';
+    throw Object.assign(new Error('bad json'), { status: 422 });
+  };
+  targets.definitionIssueTarget.hidden = true;
+  await controller.save({ shared: true });
+  assert.equal(targets.definitionIssueTarget.hidden, true);
+  assert.equal(controller.failedValidationBody, '{"title":');
+});
+
+test('a write failure after a validation refusal of the same text is not cleared by typing', async () => {
+  const { controller, targets, session } = await setup();
+  controller.clearPreview = () => {};
+  targets.sourceTarget.value = '{"title":"Water"}';
+  controller.saveFailureFor(Object.assign(new Error('refused'), { status: 422 }));
+  controller.saveFailureFor(Object.assign(new Error('down'), { status: 503 }));
+  session.announceEditorIssue({ name: 'home-screen', message: 'down', area: 'home-screen' });
+  targets.sourceTarget.value = '{"title":"More"}';
+  controller.edit();
+  assert.equal(session.editorSaveStatus().issue, 'down');
+});
+
+test('clearing an inserted layout to rewrite it keeps the JSON editor', async () => {
+  const { controller, targets } = await setup();
+  controller.validate = () => {};
+  controller.clearPreview = () => {};
+  controller.chooseLayout();
+  targets.starterTarget.value = 'water';
+  controller.insert();
+  targets.sourceTarget.value = '';
+  controller.edit();
+  assert.equal(targets.definitionDetailsTarget.hidden, false);
+  assert.equal(targets.starterRowTarget.hidden, true, 'the picker does not come back by itself');
+  controller.chooseLayout();
+  assert.equal(targets.starterRowTarget.hidden, false);
+});
+
+test('a conflict found before the local save sends anything lands focus on the choice', async () => {
+  const { controller, targets } = await setup();
+  controller.lifetime = new AbortController();
+  controller.clearPreview = () => {};
+  controller.base = { ...controller.base, body: '{"title":"Water"}' };
+  targets.sourceTarget.value = '{"title":"Juice"}';
+  const newer = { ...controller.base, body: '{"title":"Coffee"}', home_widget_revision: 'w9' };
+  controller.settleOutstanding = async () => ({ status: 'conflict', data: newer });
+  controller.compareNewer = () => {};
+  const keep = fakeTarget();
+  controller.element.querySelector = selector => selector.includes('#keep') ? keep : null;
+  await controller.save({});
+  assert.equal(keep.focused, true);
+});
+
 test('Write JSON leads with the open editor', async () => {
   const { controller, targets } = await setup();
   controller.writeJson();

@@ -170,11 +170,11 @@ export default class extends Controller {
     // The layout step is only the picker and Use layout until a layout
     // fills the draft (or the owner comes back to pick a different one):
     // no preview, Check, Save or agent copy yet.
-    const layoutStep = mode === 'layout' && (!content || this.layoutRepick);
+    const layoutStep = mode === 'layout' && this.pickingLayout;
     if (this.hasPreviewBlockTarget) this.previewBlockTarget.hidden = layoutStep;
     if (this.hasSaveRowTarget) this.saveRowTarget.hidden = layoutStep;
     this.reuseTarget.disabled = !ready || this.dirty() || !this.previous?.body;
-    this.starterRowTarget.hidden = mode !== 'layout' || !ready || (content && !this.layoutRepick) || !this.starters?.length;
+    this.starterRowTarget.hidden = !layoutStep || !ready || !this.starters?.length;
     // The layout step hides the definition; once a layout fills the
     // draft it returns as a collapsed disclosure beside Save.
     this.definitionDetailsTarget.hidden = layoutStep;
@@ -211,7 +211,7 @@ export default class extends Controller {
     this.clearDiscardStatus();
     this.setGenerationStatus('');
     this.mode = 'layout';
-    this.layoutRepick = !!this.sourceTarget.value.trim();
+    this.pickingLayout = true;
     this.update();
     focusAndReveal(this.starterTarget);
   }
@@ -232,7 +232,7 @@ export default class extends Controller {
     this.clearDiscardStatus();
     this.setGenerationStatus('');
     this.mode = 'choices';
-    this.layoutRepick = false;
+    this.pickingLayout = false;
     this.clearPreview();
     this.statusTarget.textContent = '';
     this.setSaveStatus('');
@@ -276,7 +276,7 @@ export default class extends Controller {
     if (!item) return;
     // Replacing a draft with a layout is destructive: say so and ask.
     if (this.sourceTarget.value.trim() && !window.confirm(msg('home.editor.replaceDraftConfirm'))) return;
-    this.layoutRepick = false;
+    this.pickingLayout = false;
     this.sourceTarget.value = item.body;
     this.definitionDetailsTarget.open = false;
     this.edit();
@@ -391,7 +391,8 @@ export default class extends Controller {
   // own reason, and a network failure the shared unreachable sentence
   // (request() already rewrites fetch rejections to it).
 
-  saveFailureFor(error) {
+  saveFailureFor(error, submittedBody = this.sourceTarget.value) {
+    this.failedValidationBody = undefined;
     const saveFocus = () => ({ el: this.saveTarget, also: this.saveLocal ? this.saveStatusTarget : null });
     if (error.status === 401) {
       return {
@@ -402,8 +403,9 @@ export default class extends Controller {
       };
     }
     if (error.status === 400 || error.status === 422) {
-      this.failedValidationBody = this.sourceTarget.value;
-      if (this.hasDefinitionIssueTarget) {
+      this.failedValidationBody = submittedBody;
+      // The parser's detail describes the submitted text only.
+      if (this.hasDefinitionIssueTarget && this.sourceTarget.value === submittedBody) {
         this.definitionIssueTarget.textContent = error.message;
         this.definitionIssueTarget.hidden = false;
       }
@@ -763,8 +765,9 @@ export default class extends Controller {
         // Discard decides nothing: the server wins, records gone.
         this.recoveryWrites.reset();
         this.confirmTarget.checked = false;
-        this.layoutRepick = false;
+        this.pickingLayout = false;
         this.adopt(settled.data);
+        if (!this.base.body) this.mode = 'choices';
         this.setSaveStatus('');
         clearSaveIssue('home-screen');
         this.update();
@@ -785,7 +788,7 @@ export default class extends Controller {
     this.setSaveStatus('');
     clearSaveIssue('home-screen');
     this.confirmTarget.checked = false;
-    this.layoutRepick = false;
+    this.pickingLayout = false;
     this.adopt(this.newer ?? this.base);
     if (!this.base.body) this.mode = 'choices';
     this.update();
@@ -851,12 +854,17 @@ export default class extends Controller {
     // the gates and the PUT alike. `outcome` ends it without a PUT
     // (a refusal, a landed clean draft) or carries a PUT failure.
     let outcome = null;
+    const showConflict = newer => {
+      this.compareNewer(newer);
+      outcome = this.changedOutcome();
+      this.setSaveStatus(local ? outcome.message : '');
+      deferOutcome(outcome);
+    };
     const saved = await this.run(async () => {
       const settled = await this.settleOutstanding();
       if (settled.status === 'signed-out') { outcome = refused(msg('editorSession.signedOut'), this.saveTarget, true); return; }
       if (settled.status === 'conflict') {
-        this.compareNewer(settled.data);
-        outcome = this.changedOutcome();
+        showConflict(settled.data);
         return;
       }
       // Sending with the old revisions would only manufacture a
@@ -915,17 +923,14 @@ export default class extends Controller {
             return;
           }
           if (decided.status === 'conflict' || (decided.data && this.base && revisionsDiffer(this.base, decided.data))) {
-            this.compareNewer(decided.data);
-            outcome = this.changedOutcome();
-            this.setSaveStatus(local ? outcome.message : '');
-            deferOutcome(outcome);
+            showConflict(decided.data);
             return;
           }
         }
         // A failed PUT's outcome, captured here; the local line and
         // focus recovery are for this section's own button only.
         this.suppressNextOpen = true;
-        const failure = this.saveFailureFor(error);
+        const failure = this.saveFailureFor(error, body);
         this.statusTarget.textContent = '';
         this.setSaveStatus(local ? failure.local : '');
         outcome = { message: failure.message || msg('home.editor.saveFailed'), standalone: !!failure.standalone, focus: failure.focus };

@@ -48,11 +48,13 @@ export function editorSaveStatus() {
 }
 
 // A notice belongs to its operation: the next edit, or navigation
-// to a different effective section (detail.changed), withdraws it.
+// to a different effective section (detail.changed), withdraws it —
+// once it has been seen. During a save, or behind an issue, it waits.
 export function bindNoticeWithdrawal() {
   const withdrawNotice = () => {
     const notice = noticeReport();
-    if (freezeLocks === 0 && notice && withdrawReport(notice)) {
+    const seen = !saving && notice === reports[reports.length - 1];
+    if (freezeLocks === 0 && notice && seen && withdrawReport(notice)) {
       document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
     }
   };

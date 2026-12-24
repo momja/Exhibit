@@ -438,6 +438,79 @@ test('an approval waits for an outstanding refresh instead of racing it', async 
   assert.equal(calls, 1, 'the PUT follows the settled refresh');
 });
 
+for (const [changed, value] of [['source', 'rev2'], ['approval', 'gen2']]) {
+  test(`an approval is not sent when the awaited refresh brings another ${changed}; a pause still is`, async () => {
+    const bodies = [];
+    const apiFetch = async (url, options) => { bodies.push(JSON.parse(options.body)); return { ok: true, json: async () => ({}) }; };
+    const { controller, summary, status } = await setup(apiFetch);
+    const pressDuringRefresh = async suspend => {
+      controller.startRefresh();
+      const submitting = controller.update(suspend);
+      summary.dataset[changed] = value + suspend;
+      controller.summaryTargetConnected(summary);
+      await submitting;
+    };
+    await pressDuringRefresh(false);
+    assert.equal(bodies.length, 0, 'nobody reviewed what the refresh brought');
+    assert.match(status.textContent, /changed/);
+    await pressDuringRefresh(true);
+    assert.equal(bodies.length, 1, 'pausing only narrows access');
+    assert.equal(bodies[0].suspend, true);
+  });
+}
+
+test('a drop during a Save that opens the network review is still explained afterwards', async () => {
+  const { controller, modify, dropped, summary, session, page } = await setup();
+  const body = page.document.body;
+  const release = session.bindNoticeWithdrawal();
+  body.dataset.currentSettingsSection = '';
+  modify.checked = true;
+  controller.syncPending();
+  const show = id => {
+    body.dataset.currentSettingsSection = id;
+    body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id, changed: true } });
+  };
+  body.addEventListener('exhibit:show-section', event => show(event.detail.id));
+  page.byId('source-panel');
+  let reviewing = true;
+  session.registerEditorSection('artifact', {
+    isDirty: () => reviewing, dirtyAreas: () => ['source-panel'],
+    save: async () => {
+      summary.dataset.source = 'rev2';
+      modify.checked = false;
+      controller.summaryTargetConnected(summary);
+      // A second refresh of the same save must not spend it either.
+      controller.summaryTargetConnected(summary);
+      return { pending: true, kind: 'review', message: 'Review', area: 'source-panel' };
+    },
+  });
+  await session.saveEditorChanges();
+  assert.match(session.editorSaveStatus().shown, /Review network access/, 'the review leads');
+  assert.match(session.editorSaveStatus().notice, /code changed/, 'the explanation waits behind it');
+  reviewing = false;
+  session.clearSaveIssue();
+  assert.match(session.editorSaveStatus().shown, /code changed/, 'and shows once the review is decided');
+  show('actions-panel');
+  assert.equal(dropped.hidden, false);
+  assert.match(dropped.textContent, /code changed/);
+  release();
+});
+
+test('an unrelated failed refresh does not bring back an old confirmation', async () => {
+  const { controller, modify, summary, status } = await setup(async () => ({ ok: true, json: async () => ({}) }));
+  modify.checked = true;
+  controller.syncPending();
+  summary.dataset.actionStatus = 'approved';
+  await controller.update(false);
+  controller.summaryTargetConnected(summary);
+  assert.equal(status.textContent, 'Access saved.');
+  controller.failRefresh(controller.startRefresh(null));
+  controller.retryRefresh();
+  controller.summaryTargetConnected(summary);
+  assert.notEqual(status.textContent, 'Access saved.');
+  assert.equal(controller.status, null);
+});
+
 test('one submission at a time: a second press during the refresh wait does not PUT again', async () => {
   let calls = 0;
   const apiFetch = async () => { calls++; return { ok: true, json: async () => ({}) }; };

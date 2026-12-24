@@ -8,7 +8,7 @@ import { applyPageTheme } from './page-theme.js';
 import { formatList, msg } from './messages.js';
 import { connectInferenceHost } from './inference-host.js';
 import { apiFetch, apiEventSource, artifactJobURLs, readMutationResponse } from './api-module.js';
-import { registerEditorSection, editorChanged, clearSaveIssue, lockEditorSave } from './editor-session.js';
+import { registerEditorSection, editorChanged, clearSaveIssue, editorSaveStatus, lockEditorSave } from './editor-session.js';
 import { updateSettingsRow } from './settings-navigation-controller.js';
 import { recoverFocus } from './focus-reveal.js';
 import { createWriteRecovery } from './unknown-outcome.js';
@@ -452,8 +452,11 @@ const artifactWrites = createWriteRecovery({
     if (field.touched && artifactDraft()[field.key] === submitted) touchedFields.delete(field.key);
     savedArtifact[field.key] = field.key === 'body' ? normalizeBody(serverValue)
       : Array.isArray(serverValue) ? [...serverValue] : serverValue;
-    if (field.key === 'allowlist' && JSON.stringify(allowlist) === JSON.stringify(submitted))
-      allowlist = [...serverValue];
+    if (field.key === 'allowlist') {
+      if (JSON.stringify(allowlist) === JSON.stringify(submitted)) allowlist = [...serverValue];
+      confirmAllowlist(serverValue);
+      renderSecurityPanel();
+    }
     if (field.key === 'body') {
       if (typeof raw.source_revision === 'string')
         document.getElementById('body').dataset.revision = raw.source_revision;
@@ -712,6 +715,8 @@ async function forgetBlockedOrigins(submitted) {
 function showApproval() {
   const scanDiv = document.getElementById('scan-result');
   document.getElementById('source-network-warnings').hidden = true;
+  // The previous review was of older source: gone before this one arrives.
+  scanDiv.replaceChildren();
   scanDiv.style.display = 'block';
   document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
   // The shared session opens this section and focuses the review; this
@@ -724,91 +729,105 @@ document.getElementById('scan-result')?.addEventListener('htmx:after:swap', func
   recoverFocus(this.querySelector('[data-network-review-heading]'), null, saveStarter);
 });
 
+// Approves the ticked sites for the source revision on screen at the press.
+// Save stays locked throughout, so no newer source or review can appear
+// under the decision being sent.
 async function approveOrigins(event) {
+  if (editorSaveStatus().saving) return;
   const starter = event?.currentTarget ?? document.activeElement;
   const selected = Array.from(document.querySelectorAll('.al-origin:checked')).map(c => c.value);
+  const reviewedRevision = document.getElementById('body').dataset.revision;
   // Both decision buttons hold while the approval is in flight: a
   // delayed answer must never race a Continue that reports Saved.
   const buttons = [...document.querySelectorAll('#scan-result .scan-actions button')];
   buttons.forEach(button => { button.disabled = true; });
-  // The review this approval belongs to: a newer one opening meanwhile
-  // is not this answer's to close.
-  const reviewHeading = document.querySelector?.('[data-network-review-heading]') || null;
-  const sameReview = () => !reviewHeading || document.querySelector?.('[data-network-review-heading]') === reviewHeading;
-  // Union with the server's current allowlist (read just before
-  // writing); a failed read writes nothing.
+  const releaseSave = lockEditorSave();
   const status = document.getElementById('network-approval-status');
   const say = text => { if (status) status.textContent = text; };
-  const unconfirmed = () => {
-    say(msg('edit.networkApprovalUnconfirmed'));
-    editorChanged();
-  };
   try {
     say(msg("edit.applying"));
-    // Rebase against the last confirmed allowlist, so pending
-    // Permissions removals and additions survive the approval.
-    const previousAllowlist = [...savedArtifact.allowlist];
-    let current;
-    try {
-      const read = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
-      const data = read.ok ? await read.json().catch(() => null) : null;
-      if (!data || !Array.isArray(data.network_allowlist)) throw new Error('unreadable');
-      current = data.network_allowlist;
-    } catch {
-      unconfirmed();
+    const current = await readAllowlist();
+    if (!current) {
+      say(msg('edit.networkApprovalUnconfirmed'));
       return;
     }
-    const merged = Array.from(new Set([...current, ...selected]));
-    // An unanswered approval is an unsettled allowlist write like any
-    // other: the next Save reads first, then sends the draft —
-    // removing a landed site again, granting nothing if it never came.
-    const recordUnsettled = () => artifactWrites.record('allowlist', [...current], [...merged]);
-    let r;
-    try {
-      r = await apiFetch('/api/artifacts/' + ID, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          network_allowlist: merged,
-          expected_source_revision: document.getElementById('body').dataset.revision,
-        })
-      });
-    } catch {
-      recordUnsettled();
-      unconfirmed();
+    const withdrawn = rebaseOnServerAllowlist(current);
+    const merged = [...new Set([...current.filter(origin => !withdrawn.includes(origin)), ...selected])];
+    const result = await patchAllowlist(merged, reviewedRevision);
+    if (result.kind === 'unconfirmed') {
+      // An unanswered approval is an unsettled allowlist write like any
+      // other: the next Save reads first, then sends the draft —
+      // removing a landed site again, granting nothing if it never came.
+      artifactWrites.record('allowlist', current, merged);
+    }
+    if (result.kind !== 'ok') {
+      say(result.message);
       return;
     }
-    const classified = await readMutationResponse(r, data => Array.isArray(data?.artifact?.network_allowlist));
-    if (classified.kind === 'signed-out') {
-      say(msg('editorSession.signedOut'));
-      return;
-    }
-    if (classified.kind === 'unreadable') {
-      recordUnsettled();
-      unconfirmed();
-      return;
-    }
-    if (classified.kind === 'unsettled') {
-      if (r.status === 409) {
-        say(msg('edit.sourceChangedElsewhereYourEditsAre'));
-        return;
-      }
-      recordUnsettled();
-      unconfirmed();
-      return;
-    }
-    if (classified.kind === 'refused') {
-      say(classified.reason || msg("edit.couldnTUpdateAllowedSites"));
-      return;
-    }
-    const confirmed = classified.data.artifact.network_allowlist;
-    applySavedAllowlist(previousAllowlist, confirmed);
-    savedArtifact.allowlist = [...confirmed];
-    Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
-    renderSecurityPanel();
-    if (sameReview()) finishEdit(true, starter);
+    // The approval is the latest decision on these sites.
+    allowlist = [...new Set([...allowlist, ...selected])];
+    adoptServerAllowlist(result.allowlist);
+    finishEdit(true, starter);
   } finally {
+    releaseSave();
     buttons.forEach(button => { button.disabled = false; });
   }
+}
+
+// The server's allowlist now, or null when it cannot be read.
+async function readAllowlist() {
+  try {
+    const response = await apiFetch('/api/artifacts/' + encodeURIComponent(ID));
+    const data = response.ok ? await response.json() : null;
+    return Array.isArray(data?.network_allowlist) ? data.network_allowlist : null;
+  } catch {
+    return null;
+  }
+}
+
+async function patchAllowlist(origins, sourceRevision) {
+  const unconfirmed = { kind: 'unconfirmed', message: msg('edit.networkApprovalUnconfirmed') };
+  let response;
+  try {
+    response = await apiFetch('/api/artifacts/' + ID, {
+      method: 'PATCH',
+      body: JSON.stringify({ network_allowlist: origins, expected_source_revision: sourceRevision })
+    });
+  } catch {
+    return unconfirmed;
+  }
+  const { kind, data, reason } = await readMutationResponse(response, data => Array.isArray(data?.artifact?.network_allowlist));
+  if (kind === 'ok') return { kind, allowlist: data.artifact.network_allowlist };
+  if (kind === 'signed-out') return { kind, message: msg('editorSession.signedOut') };
+  if (kind === 'refused') return { kind, message: reason || msg("edit.couldnTUpdateAllowedSites") };
+  if (response.status === 409) return { kind: 'conflict', message: msg('edit.sourceChangedElsewhereYourEditsAre') };
+  return unconfirmed;
+}
+
+// Installs a list the server just confirmed; unsaved additions and
+// removals on screen stay unsaved edits against it.
+function adoptServerAllowlist(confirmed) {
+  applySavedAllowlist(savedArtifact.allowlist, confirmed);
+  confirmAllowlist(confirmed);
+  renderSecurityPanel();
+}
+
+// Allowing a site replaces its block, so the groups follow the list.
+function confirmAllowlist(confirmed) {
+  savedArtifact.allowlist = [...confirmed];
+  Object.assign(savedArtifact, originGroups(confirmed, savedArtifact.blocked));
+}
+
+// Adopts a fresh read and returns the sites an earlier unconfirmed write
+// may have added that are not in the draft: nobody has decided to keep them.
+function rebaseOnServerAllowlist(current) {
+  const earlier = artifactWrites.take('allowlist');
+  const withdrawn = (earlier?.submitted ?? [])
+    .filter(origin => !earlier.base.includes(origin) && !allowlist.includes(origin));
+  adoptServerAllowlist(current);
+  allowlist = allowlist.filter(origin => !withdrawn.includes(origin));
+  renderSecurityPanel();
+  return withdrawn;
 }
 
 function finishEdit(returnFocus = false, starter) {
