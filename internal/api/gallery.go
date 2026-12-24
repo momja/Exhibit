@@ -426,7 +426,7 @@ func (ro *Router) serveDetailPage(w http.ResponseWriter, r *http.Request, a *sto
 		LiveSession:   liveSession,
 		ReloadSession: reloadSession && liveSession != "",
 		HistoryOnly:   historyOnly,
-	}, detailNetworkPolicy{Token: policy, Protected: protected, Modify: modify})
+	}, detailNetworkPolicy{Token: policy, Protected: protected, Modify: modify, AttachmentsEnabled: ro.cfg.ModifyAttachmentsEnabled})
 	if err != nil {
 		serverError(w, r, "gallery detail render", err)
 		return
@@ -1358,7 +1358,11 @@ type detailPageData struct {
 	// ModifyPrivate is the artifact's default for agents and its saved data
 	// (Exh-uf6a), where the Modify pill's Private toggle starts.
 	ModifyPrivate bool
-	PreviewPeriod string
+	// ModifyAttachmentsEnabled is the operator's opt-in for new Modify file
+	// uploads and sends (Exh-b81t). Existing files stay readable and removable
+	// when it is false.
+	ModifyAttachmentsEnabled bool
+	PreviewPeriod            string
 	// ViewerPreference scopes browser preferences to the visitor, including on
 	// shared artifacts. It grants no artifact authority and contains no token.
 	ViewerPreference string
@@ -1400,6 +1404,10 @@ type detailNetworkPolicy struct {
 	Protected bool
 	// Modify enables the agent for owners. Read-only viewers never get it.
 	Modify bool
+	// AttachmentsEnabled is the operator opt-in for new Modify file uploads
+	// (Exh-b81t). The template binds it on the conversation and reply form;
+	// reading and removal work regardless.
+	AttachmentsEnabled bool
 }
 
 // detailEntry carries the artifact theme and any owner-only conversation to open.
@@ -1446,31 +1454,32 @@ func renderDetailPageEntry(a *store.Artifact, urls renderURLs, creds pageCredent
 	header.Floating.ReviewAccess = entry.Review.HasItems()
 	header.Floating.CanReview = entry.Review != nil
 	return renderPage(creds.locale(), "detail", detailPageData{
-		Review:              entry.Review,
-		HoldForReview:       header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),
-		ResumeReview:        entry.ResumeReview,
-		Header:              header,
-		Favicon:             template.URL(artifacticon.DataURI(a.Tags)),
-		Share:               share,
-		RelayPolicy:         policy.Token,
-		ConnectionProtected: policy.Protected,
-		PublicNavigation:    (urls.anonymous || urls.navigationWithoutCredential) && !policy.Protected,
-		ID:                  a.ID,
-		Title:               a.Title,
-		Theme:               entry.Theme,
-		VersionSeq:          a.VersionSeq,
-		Modify:              modify,
-		ModifyLiveSession:   entry.LiveSession,
-		ModifyConnection:    entry.Connection,
-		ModifyReloadSession: entry.ReloadSession && entry.LiveSession != "",
-		ModifyHistory:       history,
-		ModifyPrivate:       modify && a.AgentStatePrivate,
-		PreviewPeriod:       entry.PreviewPeriod,
-		FrameURL:            urls.artifact(a.ID),
-		ArtifactChannel:     urls.artifactChannel(a.ID),
-		OpenURL:             openURL(a.ID),
-		SourceURL:           a.SourceURL,
-		SourceRevision:      store.ContentRevision(a.SourceBlobID),
+		Review:                   entry.Review,
+		HoldForReview:            header.Floating.ReviewAccess && (entry.ResumeReview || entry.Review.NeedsReview()),
+		ResumeReview:             entry.ResumeReview,
+		Header:                   header,
+		Favicon:                  template.URL(artifacticon.DataURI(a.Tags)),
+		Share:                    share,
+		RelayPolicy:              policy.Token,
+		ConnectionProtected:      policy.Protected,
+		PublicNavigation:         (urls.anonymous || urls.navigationWithoutCredential) && !policy.Protected,
+		ID:                       a.ID,
+		Title:                    a.Title,
+		Theme:                    entry.Theme,
+		VersionSeq:               a.VersionSeq,
+		Modify:                   modify,
+		ModifyLiveSession:        entry.LiveSession,
+		ModifyConnection:         entry.Connection,
+		ModifyReloadSession:      entry.ReloadSession && entry.LiveSession != "",
+		ModifyHistory:            history,
+		ModifyPrivate:            modify && a.AgentStatePrivate,
+		ModifyAttachmentsEnabled: modify && policy.AttachmentsEnabled,
+		PreviewPeriod:            entry.PreviewPeriod,
+		FrameURL:                 urls.artifact(a.ID),
+		ArtifactChannel:          urls.artifactChannel(a.ID),
+		OpenURL:                  openURL(a.ID),
+		SourceURL:                a.SourceURL,
+		SourceRevision:           store.ContentRevision(a.SourceBlobID),
 
 		ViewerPreference: viewerPreference,
 		// Read through the same constant the store resolves the mode with, so

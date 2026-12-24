@@ -2899,6 +2899,26 @@
     "message": "Username",
     "description": "Sign-in form label."
   },
+  "templates.modify.attachFiles": {
+    "message": "Attach files",
+    "description": "Accessible label and tooltip of the button in Modify that opens the file picker for images or text files."
+  },
+  "templates.modify.attachmentsAria": {
+    "message": "Files for your next message",
+    "description": "Accessible label of the ordered list of files that will accompany the next Modify message."
+  },
+  "templates.modify.attachmentsDisclosure": {
+    "message": "Files stay private references for the agent, not assets added to this artifact. They are sent to the AI provider even in Private mode, and the agent may quote or include them in its output. Each follow-up that uses them can add input charges.",
+    "description": "Explanation shown in Modify's message fields whenever files are attached or active. It says the files are private references rather than public artifact assets, but still reach the AI provider even in Private mode and can add repeat input charges on follow-ups."
+  },
+  "templates.modify.clearFiles": {
+    "message": "Clear files",
+    "description": "Button in Modify that stops using every attached file for the next message without deleting them from History."
+  },
+  "templates.modify.dropFiles": {
+    "message": "Drop files to attach",
+    "description": "Hint shown over the Modify message field while files are dragged over it."
+  },
   "templates.modify.backCurrent": {
     "message": "Back to current chat",
     "description": "Modify mode, where the person asks the agent to change the tool they are looking at. Accessible label of the button that returns from History to the current conversation."

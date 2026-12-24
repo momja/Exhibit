@@ -104,6 +104,9 @@ ph-caret-up
 ph-sun
 ph-moon
 
+# Modify attachments (Exh-b81t)
+ph-paperclip
+
 # Modify permission diagrams
 ph-app-window
 ph-browser

@@ -5,6 +5,7 @@ import { connectModifySession } from './modify-session.js';
 import { connectModifyOutcome } from './modify-outcome.js';
 import { connectModifyPrivacy } from './modify-privacy.js';
 import { readPreviewDiagnostics } from './modify-diagnostics.js';
+import { releaseAttachmentFiles } from './modify-attachments.js';
 
 /* Where Modify's four feature modules are wired to each other (Exh-64uv,
  * design §5). The shell connects first, so each module can be handed a
@@ -58,6 +59,12 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   // callbacks below reach it through this slot; attachHistory fills it.
   let history = null;
   let session = null;
+  let currentConversation = null;
+  let attachmentsState = { attachments: [], revision: 0 };
+  const onSessionChanged = event => {
+    currentConversation = event?.detail?.sessionId || null;
+  };
+  document.addEventListener('exhibit:agent-session-changed', onSessionChanged);
   const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled) });
   // A microphone left open behind a help tip could still send what it hears.
   const stopListening = () => composer?.cancelDictation();
@@ -71,6 +78,10 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
+    onAttachments: state => {
+      attachmentsState = state || { attachments: [], revision: 0 };
+      composer?.setAttachments?.(attachmentsState);
+    },
     hasConnection: () => composer?.hasConnection(),
     // Bring a new suggestion into view only while the person is modifying
     // this artifact. Keep History and the person's current reply undisturbed.
@@ -95,6 +106,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     // has already dropped their notes.
     onAdmitted: draft => {
       for (const mark of Array.isArray(draft?.marks) ? draft.marks : []) marks.remove?.(mark.id);
+      releaseAttachmentFiles(draft?.attachments);
     }
   });
   composer = connectModifyComposer({
@@ -114,10 +126,34 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     // at it, never a keyboard on a phone.
     openComposer: () => shell.openComposer()
   });
+  composer.setAttachments?.(attachmentsState);
+
+  /* Stable surface for the later History panel (and any other explicit file
+   * action), with no separate History UI here:
+   *
+   *   currentConversationId() -> the live session id this page is in, or null.
+   *   reuseAttachments(conversationId, summaryOrSummaries) -> boolean.
+   *     Only in the same live conversation and only while uploads are enabled;
+   *     it makes those saved summaries the next draft's explicit selection
+   *     (local browser files already picked stay in the draft).
+   *   reportAttachmentRemoval(ids) -> void. Authoritatively marks the ids
+   *     unavailable in both the session's active set and the composer's draft,
+   *     without revoking the active revision.
+   */
   return {
     marks, composer, session, outcome, privacy,
+    currentConversationId: () => currentConversation,
+    reuseAttachments(conversationId, summaries) {
+      if (!conversationId || currentConversation !== conversationId) return false;
+      return composer?.reuseAttachments?.(summaries) ?? false;
+    },
+    reportAttachmentRemoval(ids) {
+      session?.reportAttachmentRemoval?.(ids);
+      composer?.markAttachmentsUnavailable?.(ids);
+    },
     attachHistory(connected) { history = connected; },
     dispose() {
+      document.removeEventListener('exhibit:agent-session-changed', onSessionChanged);
       root.removeEventListener('help-tip:opened', stopListening);
       composer.dispose();
       privacy.dispose();

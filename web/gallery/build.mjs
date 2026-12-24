@@ -43,7 +43,7 @@ const files = [
   // four feature modules modify-services.js wires together.
   "modify-shell.css", "modify-shell.js", "modify-shell-controller.js", "modify-services.js",
   "modify-marks.js", "modify-geometry.js",
-  "modify-composer.css", "modify-composer.js", "modify-voice.js",
+  "modify-attachments.js", "modify-composer.css", "modify-composer.js", "modify-voice.js",
   "modify-conversation.css", "modify-conversation.js", "modify-session.js", "modify-privacy.js", "modify-diagnostics.js",
   "modify-outcome.css", "modify-outcome.js",
   // The build handoff from /new and the History panel (Exh-xj41).
