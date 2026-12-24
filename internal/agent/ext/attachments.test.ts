@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installAttachments, ATTACHMENTS_ENTRY } from "./attachments.ts";
@@ -63,6 +64,80 @@ function fixture(entries: any[] = []) {
 		cleanup: () => rmSync(dir, { recursive: true, force: true }),
 	};
 }
+
+
+test("leading host markers bind each prompt to its immutable manifest and strip before recording", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "exhibit-attachments-marker-"));
+	const previousEnv = { ...process.env };
+	const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+	const writePrompt = (ref: string, rest: string, markerText: string) => {
+		const bytes = Buffer.from(markerText);
+		writeFileSync(join(dir, "files", ref + ".bin"), bytes);
+		writeFileSync(join(dir, "prompt-" + ref + ".json"), JSON.stringify({
+			version: 1, prompt_ref: ref, prompt_digest: digest(rest),
+			pending: {
+				ref, turn_id: "turn-" + ref, inherited: false,
+				attachments: [{ id: "att-" + ref, name: ref + ".csv", mime_type: "text/csv", size: bytes.length, kind: "text", file: "files/" + ref + ".bin" }],
+			},
+		}));
+	};
+	try {
+		mkdirSync(join(dir, "files"));
+		writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1 }));
+		writePrompt("same-a", "identical words", "FIRST_FILE_MARKER");
+		writePrompt("same-b", "identical words", "SECOND_FILE_MARKER");
+		for (const key of ["EXHIBIT_GUARD_PROVIDER", "EXHIBIT_GUARD_MODEL", "EXHIBIT_GUARD_API_KEY"]) delete process.env[key];
+		const hooks = new Map<string, any>();
+		const entries: any[] = [];
+		const pi = { on: (type: string, fn: any) => hooks.set(type, fn), appendEntry: (customType: string, data: any) => entries.push({ type: "custom", customType, data }) };
+		installAttachments(pi as any, { manifestPath: () => join(dir, "manifest.json") });
+		const branch: any[] = [];
+		const ctx = {
+			model, sessionManager: { getBranch: () => branch },
+			ui: { notify: () => {} }, abort: () => { throw new Error("unexpected abort"); },
+		};
+		const input = async (ref: string, words: string) => hooks.get("input")({
+			type: "input", source: "rpc", text: `<!--exhibit-attachment-binding:${ref}-->${words}`,
+		}, ctx);
+		assert.deepEqual(await input("same-a", "identical words"), { action: "transform", text: "identical words" });
+		assert.deepEqual(await input("same-b", "identical words"), { action: "transform", text: "identical words" });
+
+		const project = async (id: string, text: string) => {
+			branch.push({ type: "message", id, message: { role: "user", content: [{ type: "text", text }], timestamp: branch.length + 10 } });
+			await hooks.get("context")({ type: "context" }, ctx);
+			const projected = await hooks.get("context_with_system")({ type: "context_with_system", messages: [branch.at(-1).message] }, ctx);
+			return JSON.stringify(projected?.messages ?? []);
+		};
+		const first = await project("u1", "identical words");
+		assert.ok(first.includes("FIRST_FILE_MARKER"));
+		assert.ok(!first.includes("SECOND_FILE_MARKER"));
+		const second = await project("u2", "identical words");
+		assert.ok(second.includes("SECOND_FILE_MARKER"));
+		assert.ok(!second.includes("FIRST_FILE_MARKER"));
+
+		// A retired marker with no manifest is refused before recording, and a
+		// later valid marker still binds its own files.
+		assert.deepEqual(await input("retired", "old words"), { action: "handled" });
+		writePrompt("after-retired", "fresh words", "THIRD_FILE_MARKER");
+		assert.deepEqual(await input("after-retired", "fresh words"), { action: "transform", text: "fresh words" });
+		const third = await project("u3", "fresh words");
+		assert.ok(third.includes("THIRD_FILE_MARKER"));
+
+		// Repeated identical text: a queued binding whose manifest retired
+		// before acceptance is skipped in favor of the next live prompt.
+		writePrompt("vanished", "same retired words", "VANISHED_MARKER");
+		assert.deepEqual(await input("vanished", "same retired words"), { action: "transform", text: "same retired words" });
+		rmSync(join(dir, "prompt-vanished.json"));
+		writePrompt("fresh-identical", "same retired words", "FRESH_IDENTICAL_MARKER");
+		assert.deepEqual(await input("fresh-identical", "same retired words"), { action: "transform", text: "same retired words" });
+		const fourth = await project("u4", "same retired words");
+		assert.ok(fourth.includes("FRESH_IDENTICAL_MARKER"));
+		assert.ok(!fourth.includes("VANISHED_MARKER"));
+	} finally {
+		process.env = previousEnv;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 test("binds once, keeps metadata only in the custom entry, and projects image plus labelled text", async () => {
 	const f = fixture();

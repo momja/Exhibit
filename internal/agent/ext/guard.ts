@@ -38,6 +38,7 @@
  *   EXHIBIT_GUARD_DATA_FENCE optional: a line prefix after which the message
  *                            is host-attached data, not the user's words
  */
+import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -166,40 +167,86 @@ export function attachedText(manifestPath: string): string {
 	}
 }
 
-// guardAttachedInput is the fail-closed form the input hook uses. Unlike the
-// older helper above (kept for callers that only want best-effort context),
-// a missing/malformed manifest, an invalid entry or an unreadable/changed
-// text file throws instead of silently screening only the user's words. Go
-// writes an empty version-1 manifest before every prompt, so absence here is
-// a failure, never an ordinary prompt. The pending ref is also returned so a
-// completed screen can check whether Stop/another prompt already superseded
-// the admission it began screening.
-function guardAttachedInput(manifestPath: string): { text: string; admission: string } {
-	if (!manifestPath) return { text: "", admission: "" };
-	let info: ReturnType<typeof statSync>;
-	try {
-		info = statSync(manifestPath);
-	} catch {
-		throw new GuardScreenError("attachment manifest unavailable");
-	}
-	if (!info.isFile() || info.size > (512 << 10)) throw new GuardScreenError("attachment manifest invalid");
-	let manifest: any;
-	try {
-		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-	} catch {
-		throw new GuardScreenError("attachment manifest unreadable");
-	}
-	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1) {
+// Host-bound prompts carry one immutable manifest reference as a leading
+// technical marker. The input transform removes the marker before recording,
+// screening or provider dispatch, so user text can never spoof a binding; the
+// manifest also pins the digest of the exact user-visible prompt.
+const PROMPT_MANIFEST_PREFIX = "prompt-";
+const PROMPT_MARKER_PREFIX = "<!--exhibit-attachment-binding:";
+const PROMPT_MARKER_SUFFIX = "-->";
+
+export function parsePromptMarker(text: string): { ref: string; rest: string } | null {
+	if (!text.startsWith(PROMPT_MARKER_PREFIX)) return null;
+	const end = text.indexOf(PROMPT_MARKER_SUFFIX, PROMPT_MARKER_PREFIX.length);
+	const ref = end < 0 ? "" : text.slice(PROMPT_MARKER_PREFIX.length, end);
+	if (!ref || ref.length > 200 || !/^[A-Za-z0-9_-]+$/.test(ref)) {
 		throw new GuardScreenError("attachment manifest invalid");
 	}
+	return { ref, rest: text.slice(end + PROMPT_MARKER_SUFFIX.length) };
+}
+
+function promptManifestPath(manifestPath: string, ref: string): string {
+	return resolve(dirname(manifestPath), PROMPT_MANIFEST_PREFIX + ref + ".json");
+}
+
+function promptDigest(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
+}
+
+// guardPromptInput reads only the immutable manifest named by the leading
+// marker and verifies it belongs to this exact prompt. A cancelled admission's
+// file is removed, so a late hook fails closed instead of reading a successor.
+function guardPromptInput(manifestPath: string, ref: string, rest: string): { text: string; admission: string } {
+	if (!manifestPath) throw new GuardScreenError("attachment manifest unavailable", ref);
+	const path = promptManifestPath(manifestPath, ref);
+	let info: ReturnType<typeof statSync>;
+	try {
+		info = statSync(path);
+	} catch {
+		throw new GuardScreenError("attachment manifest unavailable", ref);
+	}
+	if (!info.isFile() || info.size > (512 << 10)) throw new GuardScreenError("attachment manifest invalid", ref);
+	let manifest: any;
+	try {
+		manifest = JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		throw new GuardScreenError("attachment manifest unreadable", ref);
+	}
+	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1 ||
+		manifest.prompt_ref !== ref || manifest.prompt_digest !== promptDigest(rest)) {
+		throw new GuardScreenError("attachment manifest invalid", ref);
+	}
+	const text = validateManifestPending(manifestPath, manifest, ref);
+	return { text, admission: ref };
+}
+
+function promptManifestCurrent(manifestPath: string, ref: string): boolean {
+	if (!manifestPath) return false;
+	const path = promptManifestPath(manifestPath, ref);
+	try {
+		const info = statSync(path);
+		if (!info.isFile() || info.size > (512 << 10)) return false;
+		try {
+			const manifest = JSON.parse(readFileSync(path, "utf8"));
+			return manifest?.version === 1 && manifest?.prompt_ref === ref;
+		} catch {
+			// A present but malformed live manifest still belongs to this exact
+			// admission, so its failure must be reported rather than suppressed.
+			return true;
+		}
+	} catch {
+		return false;
+	}
+}
+
+function validateManifestPending(manifestPath: string, manifest: any, admission: string): string {
 	const pending = manifest.pending;
-	if (pending === undefined || pending === null) return { text: "", admission: "" };
+	if (pending === undefined || pending === null) return "";
 	if (typeof pending !== "object" || Array.isArray(pending) || typeof pending.ref !== "string" || !pending.ref ||
 		typeof pending.turn_id !== "string" || !pending.turn_id || typeof pending.inherited !== "boolean" ||
 		!Array.isArray(pending.attachments) || pending.attachments.length > 8) {
-		throw new GuardScreenError("attachment manifest invalid");
+		throw new GuardScreenError("attachment manifest invalid", admission);
 	}
-	const admission = pending.ref;
 	const base = dirname(manifestPath);
 	const pieces: string[] = [];
 	let total = 0;
@@ -239,7 +286,43 @@ function guardAttachedInput(manifestPath: string): { text: string; admission: st
 		}
 		pieces.push(`Attached file ${name}:\n${text}`);
 	}
-	return { text: pieces.join("\n\n"), admission };
+	return pieces.join("\n\n");
+}
+
+// guardAttachedInput is the fail-closed form the input hook uses. Unlike the
+// older helper above (kept for callers that only want best-effort context),
+// a missing/malformed manifest, an invalid entry or an unreadable/changed
+// text file throws instead of silently screening only the user's words. Go
+// writes an empty version-1 manifest before every prompt, so absence here is
+// a failure, never an ordinary prompt. The pending ref is also returned so a
+// completed screen can check whether Stop/another prompt already superseded
+// the admission it began screening.
+function guardAttachedInput(manifestPath: string): { text: string; admission: string } {
+	if (!manifestPath) return { text: "", admission: "" };
+	let info: ReturnType<typeof statSync>;
+	try {
+		info = statSync(manifestPath);
+	} catch {
+		throw new GuardScreenError("attachment manifest unavailable");
+	}
+	if (!info.isFile() || info.size > (512 << 10)) throw new GuardScreenError("attachment manifest invalid");
+	let manifest: any;
+	try {
+		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+	} catch {
+		throw new GuardScreenError("attachment manifest unreadable");
+	}
+	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1) {
+		throw new GuardScreenError("attachment manifest invalid");
+	}
+	const pending = manifest.pending;
+	if (pending === undefined || pending === null) return { text: "", admission: "" };
+	if (typeof pending !== "object" || Array.isArray(pending) || typeof pending.ref !== "string" || !pending.ref) {
+		throw new GuardScreenError("attachment manifest invalid");
+	}
+	const admission = pending.ref;
+	const text = validateManifestPending(manifestPath, manifest, admission);
+	return { text, admission };
 }
 
 // guardAdmissionCurrent reports whether the manifest still names the exact
@@ -383,23 +466,39 @@ export default function (pi: ExtensionAPI) {
 	if (!cfg) return;
 	pi.on("input", async (event, ctx) => {
 		if (event.source === "extension") return { action: "continue" };
-		const words = userWords(event.text, cfg.dataFence);
 		const manifestPath = process.env.EXHIBIT_ATTACHMENTS_FILE || "";
-		let attached = "";
-		let admission = "";
+		let marker: { ref: string; rest: string } | null = null;
+		let markerRef = "";
 		try {
-			const inspected = guardAttachedInput(manifestPath);
-			attached = inspected.text;
-			admission = inspected.admission;
+			marker = parsePromptMarker(event.text);
+			if (marker) markerRef = marker.ref;
+			const inputText = marker ? marker.rest : event.text;
+			const words = userWords(inputText, cfg.dataFence);
+			let attached = "";
+			let admission = markerRef;
+			if (marker) {
+				const inspected = guardPromptInput(manifestPath, marker.ref, marker.rest);
+				attached = inspected.text;
+				admission = inspected.admission;
+			} else {
+				const inspected = guardAttachedInput(manifestPath);
+				attached = inspected.text;
+				admission = inspected.admission;
+			}
+			const current = marker
+				? () => promptManifestCurrent(manifestPath, marker!.ref)
+				: admission ? () => guardAdmissionCurrent(manifestPath, admission) : undefined;
+			const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg, undefined,
+				admission && current ? { admission, current } : undefined);
+			if (allowed) return marker ? { action: "transform", text: marker.rest } : { action: "continue" };
+			return { action: "handled" };
 		} catch (err) {
-			const ref = err instanceof GuardScreenError ? err.admission : "";
-			if (!ref || guardAdmissionCurrent(manifestPath, ref)) {
+			const ref = markerRef || (err instanceof GuardScreenError ? err.admission : "");
+			const current = marker ? promptManifestCurrent(manifestPath, marker.ref) : (!ref || guardAdmissionCurrent(manifestPath, ref));
+			if (current) {
 				ctx.ui.notify(`${GUARD_SIGNAL}error ${guardAdmissionDetail(guardErrorCategory(err), ref)}`, "error");
 			}
 			return { action: "handled" };
 		}
-		const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg, undefined,
-			admission ? { admission, current: () => guardAdmissionCurrent(manifestPath, admission) } : undefined);
-		return { action: allowed ? "continue" : "handled" };
 	});
 }

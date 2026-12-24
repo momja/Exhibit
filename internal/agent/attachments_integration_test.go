@@ -1418,6 +1418,128 @@ func TestRealPiAttachmentCancelledScreenRefusalCannotCancelNextAdmission(t *test
 	}
 }
 
+// A cold-started Pi may read the cancelled prompt and the fresh prompt from
+// stdin after both manifests exist. The cancelled admission's exact manifest
+// is retired, so its late input hook fails closed and can never consume the
+// next prompt's private files or refusal signal.
+func TestRealPiColdStartCancelledScreeningCannotConsumeNextPrompt(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	m.cfg.Guardrail = &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"}
+	const blockedWords = "A_BLOCKED_POLICY_WORD"
+	provider.blockMarker = blockedWords
+	ctx := context.Background()
+	// Do not wait for source warm or any prompt response: this is a cold
+	// process, so the queued prompt lines can reach Pi after B is armed.
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+
+	dataA := []byte("name,value\nold,1\nA_PRIVATE_FILE_MARKER\n")
+	dataB := []byte("name,value\nnew,2\nB_PRIVATE_FILE_MARKER\n")
+	attachmentA := ResolvedAttachment{ID: "att-cold-a", Name: "old.csv", MimeType: "text/csv", Size: int64(len(dataA)), Data: dataA}
+	attachmentB := ResolvedAttachment{ID: "att-cold-b", Name: "new.csv", MimeType: "text/csv", Size: int64(len(dataB)), Data: dataB}
+	stageRealAttachmentUploads(t, m, s.ID, attachmentA, attachmentB)
+
+	const (
+		turnA = "cold-cancelled-turn"
+		subA  = "cold-cancelled-submission"
+		turnB = "cold-next-turn"
+		subB  = "cold-next-submission"
+	)
+	writer := &promptWriteSignal{WriteCloser: s.stdin, promptWritten: make(chan struct{})}
+	s.stdin = writer
+	promptA := make(chan error, 1)
+	go func() {
+		promptA <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+			true, blockedWords, nil, nil, "", AttachmentAdmission{TurnID: turnA, SubmissionID: subA, Attachments: []ResolvedAttachment{attachmentA}})
+	}()
+	select {
+	case <-writer.promptWritten:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cold prompt was never written")
+	}
+	// Stop deletes A's exact immutable manifest and queues the abort line; B is
+	// written immediately after, before the cold Pi process need have read any
+	// of them.
+	require.NoError(t, s.AbortAttachmentSubmission(ctx, subA))
+	select {
+	case err := <-promptA:
+		require.ErrorIs(t, err, ErrAttachmentStoppedBeforeAcceptance)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled cold prompt did not return stopped-before-acceptance")
+	}
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnA))
+
+	s.mu.Lock()
+	replayCount := len(s.backlog)
+	s.mu.Unlock()
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	for i := 0; i < replayCount; i++ {
+		<-events
+	}
+	promptB := make(chan error, 1)
+	go func() {
+		promptB <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+			true, "B_ALLOWED_POLICY_WORD", nil, nil, "", AttachmentAdmission{TurnID: turnB, SubmissionID: subB, Attachments: []ResolvedAttachment{attachmentB}})
+	}()
+	select {
+	case err := <-promptB:
+		require.NoError(t, err, "the old cancelled screen must not refuse the fresh admission")
+	case <-time.After(20 * time.Second):
+		t.Fatal("the fresh cold prompt did not finish")
+	}
+	var settled map[string]any
+	deadline := time.After(20 * time.Second)
+	for settled == nil {
+		select {
+		case event := <-events:
+			var ev map[string]any
+			require.NoError(t, json.Unmarshal(event.Data, &ev))
+			if ev["type"] == "agent_settled" {
+				settled = ev
+			}
+		case <-deadline:
+			t.Fatal("the fresh cold prompt did not settle")
+		}
+	}
+	assert.Equal(t, turnB, settled["turn_id"])
+	assert.Equal(t, "done", settled["turn_outcome"])
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnA))
+	assert.Equal(t, "done", s.AttachmentTurnOutcome(turnB))
+	assert.Equal(t, 1, provider.agentCount(), "only the fresh prompt reaches the main model")
+	mainRaw := provider.agentRequest(t, 0)
+	assert.Contains(t, mainRaw, "B_ALLOWED_POLICY_WORD")
+	assert.Contains(t, mainRaw, "B_PRIVATE_FILE_MARKER")
+	for _, forbidden := range []string{blockedWords, "A_PRIVATE_FILE_MARKER", "att-cold-a", "old.csv", "exhibit-attachment-binding"} {
+		assert.NotContains(t, mainRaw, forbidden)
+	}
+	provider.mu.Lock()
+	guardRequests := append([]string(nil), provider.guardRequests...)
+	provider.mu.Unlock()
+	require.NotEmpty(t, guardRequests, "the guard screened the fresh prompt")
+	sawFreshScreen := false
+	for _, raw := range guardRequests {
+		assert.NotContains(t, raw, "A_PRIVATE_FILE_MARKER", "an old hook never reads another prompt's private file")
+		if strings.Contains(raw, "B_PRIVATE_FILE_MARKER") {
+			sawFreshScreen = true
+			assert.Contains(t, raw, "B_ALLOWED_POLICY_WORD")
+		}
+	}
+	assert.True(t, sawFreshScreen, "the guard screened B's exact private file")
+	s.mu.Lock()
+	for _, event := range s.backlog {
+		raw := string(event.Data)
+		assert.NotContains(t, raw, "exhibit-attachment-binding", "the technical host marker never enters events")
+		assert.NotContains(t, raw, "A_PRIVATE_FILE_MARKER")
+		assert.NotContains(t, raw, "B_PRIVATE_FILE_MARKER")
+	}
+	s.mu.Unlock()
+	sessionRaw, err := os.ReadFile(s.sessionFile)
+	if err == nil {
+		assert.NotContains(t, string(sessionRaw), "exhibit-attachment-binding")
+	}
+}
+
 // Stop after Pi echoed the accepted user row while source preparation is
 // delayed must preserve the manifest and files so the row keeps its binding
 // and settles as stopped instead of losing the files as unaccepted staging.
@@ -1492,6 +1614,18 @@ func TestRealPiAttachmentStopAfterEchoDuringDelayedSourcePreservesBinding(t *tes
 	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnID))
 	assert.Zero(t, provider.agentCount(), "Stop before provider dispatch keeps the model request from starting")
 	assert.Len(t, s.ActiveAttachments().Attachments, 1)
+	var stoppedSettle map[string]any
+	s.mu.Lock()
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		if json.Unmarshal(event.Data, &decoded) == nil && decoded["type"] == "agent_settled" {
+			stoppedSettle = decoded
+		}
+	}
+	s.mu.Unlock()
+	require.NotNil(t, stoppedSettle)
+	assert.Equal(t, turnID, stoppedSettle["turn_id"])
+	assert.Equal(t, "stopped", stoppedSettle["turn_outcome"])
 
 	s.persistTranscript("artifact", 0, 0)
 	kept, err := m.st.GetTranscript(ctx, 7, "artifact", s.ID)
@@ -1591,6 +1725,16 @@ func TestRealPiAttachmentProviderErrorSanitizedInLogsStreamAndPersistence(t *tes
 	}
 settled:
 	unsubscribe()
+	var failedSettle map[string]any
+	for _, raw := range streamed {
+		var decoded map[string]any
+		if json.Unmarshal([]byte(raw), &decoded) == nil && decoded["type"] == "agent_settled" {
+			failedSettle = decoded
+		}
+	}
+	require.NotNil(t, failedSettle)
+	assert.Equal(t, turnID, failedSettle["turn_id"])
+	assert.Equal(t, "failed", failedSettle["turn_outcome"])
 	assert.Equal(t, 1, provider.agentCount())
 	assert.NotContains(t, strings.Join(streamed, "\n"), marker, "the live event stream never carries attachment content")
 	assert.NotContains(t, logged.String(), marker, "operator logs never carry attachment content")

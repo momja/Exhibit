@@ -780,9 +780,58 @@ func TestAttachmentTurnSnapshotAndSettleEventsCarryExactTurnID(t *testing.T) {
 	s.mu.Unlock()
 	require.NotNil(t, settled)
 	assert.Equal(t, "snap-turn", settled["turn_id"])
+	assert.Equal(t, "done", settled["turn_outcome"])
 	outcome, running = s.AttachmentTurnSnapshot("snap-turn")
 	assert.Equal(t, "done", outcome)
 	assert.Empty(t, running, "a settled turn is no longer the running turn")
+}
+
+func TestAttachmentSettledEventCarriesExactTerminalOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		settle  func(s *Session, staged *stagedAttachments)
+		outcome string
+	}{
+		{name: "failed", settle: func(s *Session, staged *stagedAttachments) {
+			s.handleAttachmentSignal("bound " + staged.ref)
+			s.handleAttachmentSignal("failed " + staged.ref + " projection")
+		}, outcome: "failed"},
+		{name: "stopped", settle: func(s *Session, staged *stagedAttachments) {
+			s.handleAttachmentSignal("bound " + staged.ref)
+			s.stopCurrentAttachmentTurn()
+		}, outcome: "stopped"},
+		{name: "unsettled", settle: func(s *Session, staged *stagedAttachments) {
+			// Accepted without binding has no proof of a completed turn.
+		}, outcome: "failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newAttachmentSession(t)
+			s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+			s.mgr = &Manager{st: noopAgentStore{}}
+			s.stdin = deadPipe{}
+			turnID := "settled-" + tc.name
+			staged, err := s.stageAttachments(AttachmentAdmission{
+				TurnID: turnID, SubmissionID: "sub-" + tc.name,
+				Attachments: []ResolvedAttachment{{ID: "file-" + tc.name, Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+			})
+			require.NoError(t, err)
+			require.NoError(t, s.armPendingAttachments(staged, nil))
+			s.noteAttachmentPromptAccepted(staged)
+			tc.settle(s, staged)
+			s.handleLine([]byte(`{"type":"agent_settled"}`))
+			var settled map[string]any
+			for _, event := range s.backlog {
+				var decoded map[string]any
+				require.NoError(t, json.Unmarshal(event.Data, &decoded))
+				if decoded["type"] == "agent_settled" {
+					settled = decoded
+				}
+			}
+			require.NotNil(t, settled)
+			assert.Equal(t, turnID, settled["turn_id"])
+			assert.Equal(t, tc.outcome, settled["turn_outcome"])
+		})
+	}
 }
 
 func TestAttachmentStopAfterEchoKeepsAcceptedBindingAndFiles(t *testing.T) {

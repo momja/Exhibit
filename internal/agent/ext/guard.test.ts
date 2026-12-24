@@ -6,7 +6,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import guard, { configFromEnv, userWords, attachedText, screen, GUARD_SIGNAL, CLASSIFIER_BLOCK_THRESHOLD } from "./guard.ts";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -344,6 +345,79 @@ describe("input hook", () => {
 			if (previous === undefined) delete process.env.EXHIBIT_ATTACHMENTS_FILE;
 			else process.env.EXHIBIT_ATTACHMENTS_FILE = previous;
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+
+describe("prompt-bound manifests", () => {
+	const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+	function fixture(ref: string, rest: string, markerText: string) {
+		const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-prompt-"));
+		mkdirSync(join(dir, "files"));
+		writeFileSync(join(dir, "files", ref + ".bin"), markerText);
+		const manifest = {
+			version: 1, prompt_ref: ref, prompt_digest: digest(rest),
+			pending: {
+				ref, turn_id: "turn-" + ref, inherited: false,
+				attachments: [{ id: "att-" + ref, name: ref + ".csv", mime_type: "text/csv", size: Buffer.byteLength(markerText), kind: "text", file: "files/" + ref + ".bin" }],
+			},
+		};
+		writeFileSync(join(dir, "prompt-" + ref + ".json"), JSON.stringify(manifest));
+		writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1 }));
+		return { dir, manifestPath: join(dir, "manifest.json") };
+	}
+	it("screens only the exact immutable manifest named by the leading marker and strips the marker", async () => {
+		const env = { ...process.env };
+		const a = fixture("ref-a", "A words", "A_FILE_MARKER");
+		const b = fixture("ref-b", "B words", "B_FILE_MARKER");
+		try {
+			Object.assign(process.env, {
+				EXHIBIT_ATTACHMENTS_FILE: a.manifestPath,
+				EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "guard-key",
+			});
+			let handler: any = null;
+			guard({ on: (event: string, h: any) => { if (event === "input") handler = h; } } as any);
+			const registry = chatRegistry("ALLOW");
+			const notes: string[] = [];
+			const ctx = { notes, modelRegistry: registry, ui: { notify: (msg: string) => notes.push(msg) } };
+			const result = await handler({ type: "input", text: "<!--exhibit-attachment-binding:ref-a-->" + "A words", source: "rpc" }, ctx);
+			assert.deepEqual(result, { action: "transform", text: "A words" });
+			assert.match(registry.calls[0].context.messages[0].content, /A_FILE_MARKER/);
+			assert.ok(!registry.calls[0].context.messages[0].content.includes("B_FILE_MARKER"));
+			// A marker pointing at A's manifest cannot screen a different prompt.
+			const bad = await handler({ type: "input", text: "<!--exhibit-attachment-binding:ref-a-->" + "B words", source: "rpc" }, ctx);
+			assert.deepEqual(bad, { action: "handled" });
+			assert.equal(registry.calls.length, 1, "a mismatched prompt digest never spends a screen call");
+			assert.ok(notes.some((note) => note.startsWith(GUARD_SIGNAL + "error") && note.includes("admission=ref-a")));
+			// Rebind the same path to B's own manifest for B's prompt.
+			unlinkSync(join(a.dir, "prompt-ref-a.json"));
+			writeFileSync(join(b.dir, "prompt-ref-b.json"), JSON.stringify({
+				version: 1, prompt_ref: "ref-b", prompt_digest: digest("B words"),
+				pending: { ref: "ref-b", turn_id: "turn-ref-b", inherited: false, attachments: [
+					{ id: "att-ref-b", name: "ref-b.csv", mime_type: "text/csv", size: Buffer.byteLength("B_FILE_MARKER"), kind: "text", file: "files/ref-b.bin" },
+				] },
+			}));
+			process.env.EXHIBIT_ATTACHMENTS_FILE = b.manifestPath;
+			const resultB = await handler({ type: "input", text: "<!--exhibit-attachment-binding:ref-b-->" + "B words", source: "rpc" }, ctx);
+			assert.deepEqual(resultB, { action: "transform", text: "B words" });
+			assert.match(registry.calls[1].context.messages[0].content, /B_FILE_MARKER/);
+			assert.ok(!registry.calls[1].context.messages[0].content.includes("A_FILE_MARKER"));
+			// A retired admission file is gone: the old hook fails closed and is
+			// never allowed to fall through to the legacy manifest.
+			writeFileSync(join(b.dir, "manifest.json"), JSON.stringify({
+				version: 1, pending: { ref: "ref-b", turn_id: "turn-ref-b", inherited: false, attachments: [
+					{ id: "att-ref-b", name: "ref-b.csv", mime_type: "text/csv", size: Buffer.byteLength("B_FILE_MARKER"), kind: "text", file: "files/ref-b.bin" },
+				] },
+			}));
+			const callsBefore = registry.calls.length;
+			const retired = await handler({ type: "input", text: "<!--exhibit-attachment-binding:ref-a-->" + "A words", source: "rpc" }, ctx);
+			assert.deepEqual(retired, { action: "handled" });
+			assert.equal(registry.calls.length, callsBefore, "a retired prompt never reads the next manifest");
+		} finally {
+			process.env = env;
+			rmSync(a.dir, { recursive: true, force: true });
+			rmSync(b.dir, { recursive: true, force: true });
 		}
 	});
 });

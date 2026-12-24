@@ -23,7 +23,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -970,6 +972,10 @@ type Session struct {
 	currentTurnBound          bool
 	currentTurnHasAttachments bool
 	currentTurnProviderFailed bool
+	// plainPromptRef names the ordinary prompt currently being screened and
+	// written, so a guard refusal or error from a stale ordinary hook is
+	// ignored instead of blocking the next prompt.
+	plainPromptRef string
 	// cancelledSubmissions tombstones scoped Stop identities for the whole
 	// session lifetime, including Stops that arrive before multipart parsing.
 	cancelledSubmissions map[string]bool
@@ -1503,7 +1509,28 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		text += "\n\n" + notice
 	}
 
-	cmd := map[string]any{"type": "prompt", "message": text}
+	promptRef := uuid.NewString()
+	if staged != nil {
+		promptRef = staged.ref
+	}
+	digest := attachmentPromptDigest(text)
+	if staged != nil {
+		staged.promptDigest = digest
+	}
+	keepPlainManifest := false
+	if admission == nil {
+		defer func() {
+			s.attachmentMu.Lock()
+			if s.plainPromptRef == promptRef {
+				s.plainPromptRef = ""
+			}
+			if !keepPlainManifest {
+				s.removePromptManifestLocked(promptRef)
+			}
+			s.attachmentMu.Unlock()
+		}()
+	}
+	cmd := map[string]any{"type": "prompt", "message": attachmentPromptMarker(promptRef) + text}
 	if len(images) > 0 {
 		cmd["images"] = images
 	}
@@ -1558,8 +1585,18 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 			s.attachmentMu.Lock()
 			staged.screening = true
 			s.attachmentMu.Unlock()
-		} else if err := s.ensureAttachmentManifest(); err != nil {
-			return err
+		} else {
+			s.attachmentMu.Lock()
+			s.plainPromptRef = promptRef
+			s.attachmentMu.Unlock()
+			if err := s.ensurePromptAttachmentManifest(promptRef, digest); err != nil {
+				s.attachmentMu.Lock()
+				if s.plainPromptRef == promptRef {
+					s.plainPromptRef = ""
+				}
+				s.attachmentMu.Unlock()
+				return err
+			}
 		}
 		return nil
 	}, admission != nil, stop)
@@ -1605,9 +1642,16 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	cleanupStaged = false
 	if staged != nil {
 		s.noteAttachmentPromptAccepted(staged)
+	} else {
+		keepPlainManifest = true
 	}
 	s.promptLanded(message)
 	return nil
+}
+
+func attachmentPromptDigest(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }
 
 // promptLanded records what a prompt reaching the agent settles: the
@@ -1842,6 +1886,7 @@ func (s *Session) handleLine(line []byte) {
 	}
 	sanitizeAttachmentDiagnostics := s.attachmentTurnCarriesPrivateFiles()
 	attachmentSettledTurnID := ""
+	attachmentSettledOutcome := ""
 	if err := json.Unmarshal(line, &probe); err != nil {
 		if sanitizeAttachmentDiagnostics {
 			slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.Bool("suppressed", true))
@@ -1955,7 +2000,7 @@ func (s *Session) handleLine(line []byte) {
 		s.lastActive = time.Now()
 		s.mu.Unlock()
 		s.cleanupPendingAttachmentsOnSettle()
-		attachmentSettledTurnID = s.finishAttachmentTurnOnSettle()
+		attachmentSettledTurnID, attachmentSettledOutcome = s.finishAttachmentTurnOnSettleWithOutcome()
 		s.clearTurnClock()
 		// The settle is where the ledger is squared with Pi's own totals —
 		// usage sources that emit no event (tool-reported usage, cache
@@ -1996,7 +2041,7 @@ func (s *Session) handleLine(line []byte) {
 	}
 
 	line = s.attachmentEchoMetadata(line, probe.Type, probe.Message)
-	line = s.attachmentEventMetadata(line, probe.Type, attachmentSettledTurnID)
+	line = s.attachmentEventMetadata(line, probe.Type, attachmentSettledTurnID, attachmentSettledOutcome)
 	if sanitizeAttachmentDiagnostics {
 		line = redactAttachmentProviderDiagnostics(line)
 	}

@@ -254,7 +254,13 @@ func (s *Session) noteGuardBlocked(detail string) {
 // prompt blocked nor clear its staged files.
 func (s *Session) noteGuardBlockedAdmission(admissionRef, detail string) {
 	if admissionRef != "" {
-		if !s.discardUnboundPendingAttachmentsMatching(admissionRef) {
+		matched := s.discardUnboundPendingAttachmentsMatching(admissionRef)
+		if !matched {
+			s.attachmentMu.Lock()
+			matched = s.plainPromptRef == admissionRef
+			s.attachmentMu.Unlock()
+		}
+		if !matched {
 			slog.Warn("ignored superseded guardrail refusal",
 				slog.String("session_id", s.ID),
 				slog.Int64("owner_id", s.OwnerID),

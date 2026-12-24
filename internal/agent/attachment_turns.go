@@ -153,18 +153,31 @@ func (s *Session) attachmentTurnCarriesPrivateFiles() bool {
 }
 
 func (s *Session) finishAttachmentTurnOnSettle() string {
+	id, _ := s.finishAttachmentTurnOnSettleWithOutcome()
+	return id
+}
+
+// finishAttachmentTurnOnSettleWithOutcome returns the exact settled turn ID
+// and its terminal outcome together under the same lock, so the SSE
+// agent_settled event can carry both without pairing an ID with another turn's
+// result. A stopped or failed turn keeps that terminal outcome.
+func (s *Session) finishAttachmentTurnOnSettleWithOutcome() (string, string) {
 	s.attachmentMu.Lock()
 	defer s.attachmentMu.Unlock()
 	id := s.currentTurnID
 	if id == "" {
-		return ""
+		return "", ""
 	}
-	if outcome := s.turnOutcomes[id]; outcome == "" || outcome == attachmentOutcomeRunning {
+	outcome := s.turnOutcomes[id]
+	if outcome == "" || outcome == attachmentOutcomeRunning {
 		outcome = attachmentOutcomeFailed
 		if s.currentTurnBound && !s.currentTurnProviderFailed {
 			outcome = attachmentOutcomeDone
 		}
 		s.recordAttachmentTurnOutcomeLocked(id, outcome)
+	}
+	if outcome == "" {
+		outcome = attachmentOutcomeUnknown
 	}
 	s.currentTurnID = ""
 	s.currentTurnRef = ""
@@ -172,7 +185,7 @@ func (s *Session) finishAttachmentTurnOnSettle() string {
 	s.currentTurnBound = false
 	s.currentTurnHasAttachments = false
 	s.currentTurnProviderFailed = false
-	return id
+	return id, outcome
 }
 
 func (s *Session) stopCurrentAttachmentTurn() {
@@ -203,8 +216,8 @@ func (s *Session) stopUnboundPendingAttachments() {
 		return
 	}
 	s.pendingAttachment = nil
-	_ = s.writeAttachmentManifestLocked()
 	if staged != nil {
+		s.removePromptManifestLocked(staged.ref)
 		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
 		staged.stopped = true
 		if staged.stop != nil {
@@ -212,6 +225,7 @@ func (s *Session) stopUnboundPendingAttachments() {
 			staged.stop = nil
 		}
 	}
+	_ = s.writeAttachmentManifestLocked()
 	s.attachmentMu.Unlock()
 	if staged != nil {
 		s.removeStagedFiles(staged.entries)
@@ -231,8 +245,8 @@ func (s *Session) cancelUnacceptedPendingAttachmentsLocked() *stagedAttachments 
 		return nil
 	}
 	s.pendingAttachment = nil
-	_ = s.writeAttachmentManifestLocked()
 	if staged != nil {
+		s.removePromptManifestLocked(staged.ref)
 		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
 		staged.stopped = true
 		if staged.cancelAck == nil {
@@ -243,6 +257,7 @@ func (s *Session) cancelUnacceptedPendingAttachmentsLocked() *stagedAttachments 
 			staged.stop = nil
 		}
 	}
+	_ = s.writeAttachmentManifestLocked()
 	return staged
 }
 

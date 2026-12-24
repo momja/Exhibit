@@ -15,12 +15,71 @@
  * Nothing here puts attachment bytes into Pi's session file or RPC events.
  */
 import { createHash } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 import { readFile, stat, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export const ATTACHMENTS_ENTRY = "exhibit_attachments";
 export const ATTACHMENTS_SIGNAL = "exhibit_attachments:";
+
+const PROMPT_MANIFEST_PREFIX = "prompt-";
+const PROMPT_MARKER_PREFIX = "<!--exhibit-attachment-binding:";
+const PROMPT_MARKER_SUFFIX = "-->";
+
+interface PromptBinding {
+	ref: string;
+	rest: string;
+	manifestPath: string;
+}
+
+function parsePromptMarker(text: string): { ref: string; rest: string } | null {
+	if (!text.startsWith(PROMPT_MARKER_PREFIX)) return null;
+	const end = text.indexOf(PROMPT_MARKER_SUFFIX, PROMPT_MARKER_PREFIX.length);
+	const ref = end < 0 ? "" : text.slice(PROMPT_MARKER_PREFIX.length, end);
+	if (!ref || ref.length > 200 || !/^[A-Za-z0-9_-]+$/.test(ref)) throw new Error("invalid attachment marker");
+	return { ref, rest: text.slice(end + PROMPT_MARKER_SUFFIX.length) };
+}
+
+function promptManifestPath(manifestPath: string, ref: string): string {
+	return resolve(dirname(manifestPath), PROMPT_MANIFEST_PREFIX + ref + ".json");
+}
+
+function promptDigest(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
+}
+
+function guardExtensionConfigured(): boolean {
+	return Boolean(
+		(process.env.EXHIBIT_GUARD_PROVIDER ?? "").trim() ||
+		(process.env.EXHIBIT_GUARD_MODEL ?? "").trim() ||
+		(process.env.EXHIBIT_GUARD_API_KEY ?? "").trim(),
+	);
+}
+
+function messageText(message: any): string {
+	const content = message?.content;
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content.filter((part: any) => part?.type === "text").map((part: any) => String(part.text ?? "")).join("");
+}
+
+function bindingMatchesText(binding: PromptBinding, text: string): boolean {
+	if (text === binding.rest) return true;
+	if (!binding.rest) return false;
+	return text.startsWith(binding.rest + "\n\n");
+}
+
+function validPromptManifest(path: string, ref: string, rest: string): boolean {
+	try {
+		const info = statSync(path);
+		if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) return false;
+		const manifest = JSON.parse(readFileSync(path, "utf8"));
+		return manifest?.version === 1 && manifest?.prompt_ref === ref && manifest?.prompt_digest === promptDigest(rest);
+	} catch {
+		return false;
+	}
+}
 
 const MAX_MANIFEST_BYTES = 512 << 10;
 const MAX_ATTACHMENTS = 8;
@@ -332,16 +391,49 @@ export function installAttachments(pi: ExtensionAPI, options: {
 	const failureMessage = options.failureMessage ?? (() =>
 		process.env.EXHIBIT_AGENT_FAILURE_MESSAGE || "The agent could not complete your request. Try again.");
 	const consumed = new Set<string>();
+	const promptBindings: PromptBinding[] = [];
+	let markerMode = false;
+	let markerAnchor: string | null = null;
 	let current: BoundSet | null = null;
 
 	const reset = () => {
 		consumed.clear();
+		promptBindings.length = 0;
+		markerMode = false;
+		markerAnchor = null;
 		current = null;
 	};
 
 	pi.on("session_start", reset);
 	pi.on("session_switch", reset);
 	pi.on("session_tree", reset);
+
+	// Parse the leading host marker before Pi records the prompt. The marker is
+	// stripped by this transform when no guard extension is loaded, or by
+	// guard.ts after screening when one is; either way neither persistence nor
+	// a provider ever sees it.
+	pi.on("input", (event: any) => {
+		if (!event || event.source === "extension") return { action: "continue" };
+		const path = manifestPath();
+		if (!path) return { action: "continue" };
+		let marker: { ref: string; rest: string } | null;
+		try {
+			marker = parsePromptMarker(String(event.text ?? ""));
+		} catch {
+			markerMode = true;
+			return { action: "handled" };
+		}
+		if (!marker) return { action: "continue" };
+		markerMode = true;
+		const file = promptManifestPath(path, marker.ref);
+		if (!validPromptManifest(file, marker.ref, marker.rest)) {
+			// A retired/cancelled admission has no manifest. With a guard loaded,
+			// let guard.ts emit its exact-admission refusal; otherwise stop here.
+			return guardExtensionConfigured() ? { action: "continue" } : { action: "handled" };
+		}
+		promptBindings.push({ ref: marker.ref, rest: marker.rest, manifestPath: file });
+		return guardExtensionConfigured() ? { action: "continue" } : { action: "transform", text: marker.rest };
+	});
 
 	const fail = (
 		ctx: any, ref: string, code: string,
@@ -374,35 +466,84 @@ export function installAttachments(pi: ExtensionAPI, options: {
 	// context_with_system, so source matching still sees the original user
 	// content hash and every other context transform finishes first.
 	pi.on("context", async (_event: any, ctx: any) => {
-		const path = manifestPath();
 		const branch = ctx.sessionManager.getBranch();
 		const latestUser = [...branch].reverse().find((entry: any) => entry?.type === "message" && entry.message?.role === "user");
-		const loaded = await readManifest(path);
-		if (loaded.state === "missing") {
+		if (latestUser && ((current && latestUser.id === current.anchor) || markerAnchor === latestUser.id)) return;
+		const legacyPath = manifestPath();
+		let binding: PromptBinding | null = null;
+		if (latestUser) {
+			const text = messageText(latestUser.message);
+			let staleMatch: PromptBinding | null = null;
+			for (let i = 0; i < promptBindings.length; ) {
+				const candidate = promptBindings[i];
+				if (!bindingMatchesText(candidate, text)) {
+					if (!validPromptManifest(candidate.manifestPath, candidate.ref, candidate.rest)) promptBindings.splice(i, 1);
+					else i++;
+					continue;
+				}
+				if (validPromptManifest(candidate.manifestPath, candidate.ref, candidate.rest)) {
+					binding = promptBindings.splice(i, 1)[0];
+					break;
+				}
+				// A matching binding whose manifest was retired belongs to an
+				// earlier refused or stopped prompt; discard it and remember it
+				// so a prompt with no valid successor still fails closed.
+				staleMatch = candidate;
+				promptBindings.splice(i, 1);
+			}
+			if (!binding) binding = staleMatch;
+		}
+		if (!binding && markerMode && latestUser) {
 			current = null;
 			fail(ctx, "-", "manifest");
 			return;
 		}
+		const path = binding ? binding.manifestPath : legacyPath;
+		const loaded = await readManifest(path);
+		if (loaded.state === "missing") {
+			current = null;
+			fail(ctx, binding ? binding.ref : "-", "manifest");
+			return;
+		}
 		if (loaded.state === "error") {
 			current = null;
-			fail(ctx, "-", "manifest");
+			fail(ctx, binding ? binding.ref : "-", "manifest");
 			return;
 		}
 		const manifest = loaded.manifest;
 		if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1) {
 			current = null;
-			fail(ctx, "-", "manifest");
+			fail(ctx, binding ? binding.ref : "-", "manifest");
 			return;
+		}
+		if (binding) {
+			if (manifest.prompt_ref !== binding.ref || manifest.prompt_digest !== promptDigest(binding.rest)) {
+				current = null;
+				fail(ctx, binding.ref, "manifest");
+				return;
+			}
+			markerAnchor = latestUser?.id ?? null;
+			try {
+				await unlink(binding.manifestPath);
+			} catch {
+				// The manifest is consumed in memory either way; removing the
+				// retired file is best-effort cleanup.
+			}
 		}
 		const pending = manifest.pending;
 		if (pending !== undefined && pending !== null) {
 			if (typeof pending !== "object" || Array.isArray(pending) ||
 				typeof (pending as any).ref !== "string" || !(pending as any).ref) {
 				current = null;
-				fail(ctx, "-", "manifest");
+				fail(ctx, binding ? binding.ref : "-", "manifest");
 				return;
 			}
 			const ref = (pending as any).ref as string;
+			if (binding && ref !== binding.ref) {
+				current = null;
+				fail(ctx, ref, "manifest");
+				return;
+			}
 			if (!consumed.has(ref)) {
 				if (!latestUser) {
 					current = null;
@@ -433,7 +574,7 @@ export function installAttachments(pi: ExtensionAPI, options: {
 				try {
 					ctx.ui.notify(`${ATTACHMENTS_SIGNAL}bound ${valid.ref}`, "info");
 				} catch { /* host still observes the custom entry and active state */ }
-				const binding: BoundSet = {
+				const bindingSet: BoundSet = {
 					ref: valid.ref,
 					anchor: latestUser.id,
 					userTimestamp: latestUser.message?.timestamp,
@@ -443,12 +584,12 @@ export function installAttachments(pi: ExtensionAPI, options: {
 					summaries: valid.summaries,
 					attachments: [],
 				};
-				current = binding;
+				current = bindingSet;
 				try {
-					binding.attachments = await loadAttachments(valid.entries, path);
+					bindingSet.attachments = await loadAttachments(valid.entries, path);
 				} catch {
 					current = null;
-					fail(ctx, valid.ref, "projection", binding);
+					fail(ctx, valid.ref, "projection", bindingSet);
 					return;
 				}
 			} else if (!current || current.ref !== ref) {
@@ -456,6 +597,10 @@ export function installAttachments(pi: ExtensionAPI, options: {
 				fail(ctx, ref, "manifest");
 				return;
 			}
+		} else if (binding) {
+			// A marker-bound ordinary prompt has no attachment metadata to bind;
+			// it must not project any earlier turn's set.
+			current = null;
 		}
 		if (!latestUser) return;
 		if (current && latestUser.id !== current.anchor) {

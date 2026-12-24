@@ -24,7 +24,14 @@ const (
 	attachmentsDirName   = "attachments"
 	attachmentsFilesDir  = "files"
 	attachmentManifest   = "manifest.json"
-	maxAttachments       = 8
+	// Each prompt gets an immutable manifest bound by a leading host marker in
+	// Pi's input event. The marker is removed by the input transform before
+	// screening, persistence or provider dispatch; the exact reference keeps a
+	// late hook from an older admission from reading a newer manifest.
+	attachmentPromptManifestPrefix = "prompt-"
+	attachmentPromptMarkerPrefix   = "<!--exhibit-attachment-binding:"
+	attachmentPromptMarkerSuffix   = "-->"
+	maxAttachments                 = 8
 )
 
 // AttachmentSummary is the only attachment shape that leaves this package:
@@ -140,14 +147,17 @@ type attachmentManifestEntry struct {
 }
 
 type attachmentManifestFile struct {
-	Version int          `json:"version"`
-	Pending *manifestSet `json:"pending,omitempty"`
+	Version      int          `json:"version"`
+	PromptRef    string       `json:"prompt_ref,omitempty"`
+	PromptDigest string       `json:"prompt_digest,omitempty"`
+	Pending      *manifestSet `json:"pending,omitempty"`
 }
 
 type stagedAttachments struct {
 	ref          string
 	turnID       string
 	submissionID string
+	promptDigest string
 	inherited    bool
 	entries      []attachmentManifestEntry
 	summaries    []AttachmentSummary
@@ -210,6 +220,14 @@ func (s *Session) attachmentsDir() string {
 
 func (s *Session) attachmentManifestPath() string {
 	return filepath.Join(s.attachmentsDir(), attachmentManifest)
+}
+
+func (s *Session) promptManifestPath(ref string) string {
+	return filepath.Join(s.attachmentsDir(), attachmentPromptManifestPrefix+ref+".json")
+}
+
+func attachmentPromptMarker(ref string) string {
+	return attachmentPromptMarkerPrefix + ref + attachmentPromptMarkerSuffix
 }
 
 func (s *Session) stageAttachments(admission ResolvedAttachmentSet) (*stagedAttachments, error) {
@@ -280,9 +298,10 @@ func (s *Session) removeStagedFiles(entries []attachmentManifestEntry) {
 	}
 }
 
-// writeAttachmentManifestLocked writes only the one-use pending set. The
-// extension consumes that reference once and keeps its projection in memory;
-// old custom entries are never read back into a provider request.
+// writeAttachmentManifestLocked updates the legacy single manifest beside
+// the scratch files. Production prompts bind their own immutable manifest;
+// this alias keeps older callers and tests able to inspect the current pending
+// state without ever being consulted by a marked prompt.
 func (s *Session) writeAttachmentManifestLocked() error {
 	if s.workDir == "" {
 		return nil
@@ -301,11 +320,31 @@ func (s *Session) writeAttachmentManifestLocked() error {
 			Attachments: pending.staged.entries,
 		}
 	}
+	return s.writeManifestFileLocked(s.attachmentManifestPath(), manifest)
+}
+
+// writePromptManifestLocked writes one immutable manifest dedicated to the
+// exact prompt reference carried in its host marker. The file is removed when
+// the admission retires, so a late hook can neither read a later prompt's
+// manifest nor treat a cancelled admission as current.
+func (s *Session) writePromptManifestLocked(ref, digest string, manifest attachmentManifestFile) error {
+	if s.workDir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(s.attachmentsDir(), 0o700); err != nil {
+		return fmt.Errorf("create attachment scratch: %w", err)
+	}
+	manifest.Version = 1
+	manifest.PromptRef = ref
+	manifest.PromptDigest = digest
+	return s.writeManifestFileLocked(s.promptManifestPath(ref), manifest)
+}
+
+func (s *Session) writeManifestFileLocked(path string, manifest attachmentManifestFile) error {
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		return err
 	}
-	path := s.attachmentManifestPath()
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return fmt.Errorf("write attachment manifest: %w", err)
@@ -315,6 +354,15 @@ func (s *Session) writeAttachmentManifestLocked() error {
 		return fmt.Errorf("publish attachment manifest: %w", err)
 	}
 	return nil
+}
+
+func (s *Session) removePromptManifestLocked(ref string) {
+	if s.workDir == "" || ref == "" {
+		return
+	}
+	if err := os.Remove(s.promptManifestPath(ref)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("remove prompt manifest", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
 }
 
 func (s *Session) armPendingAttachments(staged *stagedAttachments, expected *uint64) error {
@@ -335,8 +383,21 @@ func (s *Session) armPendingAttachments(staged *stagedAttachments, expected *uin
 	}
 	s.pendingAttachment = &pendingAttachment{staged: staged}
 	s.rememberAttachmentRefLocked(staged.ref, staged.turnID)
+	promptManifest := attachmentManifestFile{
+		Pending: &manifestSet{
+			Ref:         staged.ref,
+			TurnID:      staged.turnID,
+			Inherited:   staged.inherited,
+			Attachments: staged.entries,
+		},
+	}
+	if err := s.writePromptManifestLocked(staged.ref, staged.promptDigest, promptManifest); err != nil {
+		s.pendingAttachment = nil
+		return err
+	}
 	if err := s.writeAttachmentManifestLocked(); err != nil {
 		s.pendingAttachment = nil
+		s.removePromptManifestLocked(staged.ref)
 		return err
 	}
 	return nil
@@ -350,6 +411,22 @@ func (s *Session) ensureAttachmentManifest() error {
 	s.attachmentMu.Lock()
 	defer s.attachmentMu.Unlock()
 	return s.writeAttachmentManifestLocked()
+}
+
+// ensurePromptAttachmentManifest binds an ordinary prompt without an
+// attachment admission to its own empty manifest as well, so its guard hook
+// can never read the next prompt's pending files.
+func (s *Session) ensurePromptAttachmentManifest(ref, digest string) error {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if err := s.writePromptManifestLocked(ref, digest, attachmentManifestFile{}); err != nil {
+		return err
+	}
+	if err := s.writeAttachmentManifestLocked(); err != nil {
+		s.removePromptManifestLocked(ref)
+		return err
+	}
+	return nil
 }
 
 // discardUnboundPendingAttachments releases a staged set whose prompt was
@@ -376,6 +453,9 @@ func (s *Session) discardUnboundPendingAttachmentsMatching(expectedRef string) b
 	}
 	staged := pending.staged
 	s.pendingAttachment = nil
+	if staged != nil {
+		s.removePromptManifestLocked(staged.ref)
+	}
 	_ = s.writeAttachmentManifestLocked()
 	s.attachmentMu.Unlock()
 	if staged != nil {
@@ -413,6 +493,7 @@ func (s *Session) discardStagedAttachments(staged *stagedAttachments) {
 			return
 		}
 		s.pendingAttachment = nil
+		s.removePromptManifestLocked(staged.ref)
 		_ = s.writeAttachmentManifestLocked()
 		s.removeStagedFiles(staged.entries)
 		return
@@ -534,6 +615,7 @@ func (s *Session) bindPendingAttachments(ref string) {
 	s.currentTurnBound = true
 	s.currentTurnHasAttachments = len(newEntries) > 0
 	s.currentTurnProviderFailed = false
+	s.removePromptManifestLocked(pending.staged.ref)
 	_ = s.writeAttachmentManifestLocked() // pending is consumed once bound
 	s.attachmentMu.Unlock()
 
@@ -557,6 +639,7 @@ func (s *Session) failPendingAttachments(ref, code string) {
 		if !pending.bound {
 			staged := pending.staged
 			s.pendingAttachment = nil
+			s.removePromptManifestLocked(staged.ref)
 			_ = s.writeAttachmentManifestLocked()
 			s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeFailed)
 			s.attachmentMu.Unlock()
@@ -751,9 +834,10 @@ func (s *Session) attachmentEchoMetadata(line []byte, probeType string, message 
 
 // attachmentEventMetadata adds the live attachment turn identity to terminal
 // events where the runtime knows it exactly: agent_settled carries the settled
-// turn ID, and message_end carries the active attachment turn ID. Events with
-// no attachment turn are returned byte-for-byte unchanged.
-func (s *Session) attachmentEventMetadata(line []byte, probeType, settledTurnID string) []byte {
+// turn ID and its exact terminal outcome (done, failed, stopped or unknown),
+// and message_end carries the active attachment turn ID. Events with no
+// attachment turn are returned byte-for-byte unchanged.
+func (s *Session) attachmentEventMetadata(line []byte, probeType, settledTurnID, settledOutcome string) []byte {
 	switch probeType {
 	case "agent_settled":
 		if settledTurnID == "" {
@@ -767,7 +851,15 @@ func (s *Session) attachmentEventMetadata(line []byte, probeType, settledTurnID 
 		if err != nil {
 			return line
 		}
+		if settledOutcome == "" {
+			settledOutcome = attachmentOutcomeUnknown
+		}
+		encodedOutcome, err := json.Marshal(settledOutcome)
+		if err != nil {
+			return line
+		}
 		event["turn_id"] = encoded
+		event["turn_outcome"] = encodedOutcome
 		out, err := json.Marshal(event)
 		if err != nil {
 			return line
@@ -833,6 +925,9 @@ func (s *Session) cleanupPendingAttachmentsOnSettle() {
 	staged := pending.staged
 	recorded := pending.echoed
 	s.pendingAttachment = nil
+	if staged != nil {
+		s.removePromptManifestLocked(staged.ref)
+	}
 	_ = s.writeAttachmentManifestLocked()
 	turnID := ""
 	if staged != nil {
