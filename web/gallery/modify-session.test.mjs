@@ -99,7 +99,8 @@ function agentApi() {
     deletes: () => calls.filter(call => call.method === 'DELETE'),
     prompts: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt')),
     promptBodies: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt'))
-      .map(call => JSON.parse(call.body)),
+      .map(call => typeof call.body === 'string'
+        ? JSON.parse(call.body) : JSON.parse(call.body.get('request'))),
     promptHeaders: () => calls.filter(call => call.method === 'POST' && call.path.endsWith('/prompt'))
       .map(call => call.headers || {}),
     bodies: suffix => calls.filter(call => call.method === 'POST' && call.path.endsWith(suffix))
@@ -163,6 +164,7 @@ async function harness(options = {}) {
   const swaps = [];
   const observerEnds = [];
   const externalChanges = [];
+  const attachmentStates = [];
   let finishedGate = null;
 
   const page = loadPageScript([], {
@@ -171,6 +173,9 @@ async function harness(options = {}) {
     apiFetch: api.apiFetch,
     apiEventSource: streams.apiEventSource,
     AbortController,
+    FormData,
+    File,
+    ...(options.intl ? { Intl: options.intl } : {}),
     setTimeout: ticks.setTimeout,
     clearTimeout: ticks.clearTimeout,
     htmx: { swap(args) { swaps.push(args); } }
@@ -209,6 +214,10 @@ async function harness(options = {}) {
     readDiagnostics: options.readDiagnostics,
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
+    onAttachments: state => {
+      attachmentStates.push(state);
+      options.onAttachments?.(state);
+    },
     onObserverEnded: id => observerEnds.push(id),
     onExternalChange: () => externalChanges.push(true)
   });
@@ -240,7 +249,7 @@ async function harness(options = {}) {
   const messages = () => page.byId('messages').children;
   return {
     page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps,
-    observerEnds, externalChanges, savedButton, messages,
+    observerEnds, externalChanges, attachmentStates, savedButton, messages,
     session, settle,
     reply, questionCards, queueRow, stopHidden, emit, echo, stream,
     setFinishedGate(gate) { finishedGate = gate; },
@@ -253,8 +262,18 @@ function draft(text, marks = []) {
   return { id: 'draft-1', text, marks, frameGeneration: 1, frameVersionSeq: 7 };
 }
 
-function attachedDraft(text, attachments = [{ id: 'file-1', name: 'notes.txt', mimeType: 'text/plain', size: 12 }]) {
-  return { ...draft(text), id: 'attached-draft-1', attachments };
+function attachedDraft(text, attachments = [{ id: 'file-1', name: 'notes.txt', mime_type: 'text/plain', size: 12 }]) {
+  return { ...draft(text), id: 'attached-draft-1', attachments, attachmentRevision: 0 };
+}
+
+function multipartOf(call) {
+  if (!call.body || typeof call.body === 'string') return null;
+  return {
+    request: JSON.parse(call.body.get('request')),
+    files: call.body.getAll('files').map(file => ({
+      name: file.name, type: file.type, size: file.size, text: () => file.text()
+    }))
+  };
 }
 
 function acceptedSubmission(status = 'accepted') {
@@ -2742,9 +2761,11 @@ test('an attached draft names its send before HTTP and matches early SSE events'
   assert.equal(query.get('idle_only'), '1');
   assert.equal(query.get('stream_id'), 'stream-1');
   assert.equal(query.get('submission_id'), null);
-  const body = h.api.promptBodies()[0];
-  assert.equal(body.message, 'Make it blue');
-  assert.equal('attachments' in body, false, 'this slice sends the existing JSON body');
+  const multipart = multipartOf(h.api.prompts()[0]);
+  assert.equal(multipart.request.message, 'Make it blue');
+  assert.equal(multipart.request.attachment_revision, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(multipart.request.attachments)), [{ id: 'file-1' }]);
+  assert.equal(multipart.files.length, 0);
 
   h.emit({ type: 'message_end', message: { role: 'user', content: 'Make it blue', timestamp: 11 }, submission_id: id });
   h.emit({ type: 'agent_settled', submission_id: id });
@@ -2837,7 +2858,8 @@ test('an uncertain attached draft reuses its exact id and frozen wire on retry',
   assert.equal(h.api.prompts().length, 2);
   const secondCall = h.api.prompts()[1];
   assert.equal(secondCall.headers['X-Exhibit-Submission-ID'], firstId, 'unchanged retry keeps the id');
-  assert.equal(secondCall.body, firstCall.body, 'unchanged retry keeps the exact wire body');
+  assert.equal(secondCall.body.get('request'), firstCall.body.get('request'),
+    'unchanged retry keeps the exact frozen request JSON');
   h.dispose();
 });
 
@@ -3291,5 +3313,284 @@ test('a queued attached entry is not lost while its headers wait for a newer dra
   await h.queueRow.restore();
   assert.equal(h.restored.at(-1).text, 'Queued attached');
   assert.equal(h.api.prompts().length, 2);
+  h.dispose();
+});
+
+// --- smaller browser attachment transport (Exh-b81t) -----------------------
+
+test('a mixed selection sends saved ids and new files in draft order as multipart', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [{ id: 'saved-1', name: 'shot.png', mime_type: 'image/png', size: 10 }],
+      attachment_revision: 4
+    })
+  } });
+  const csv = new File(['a,b\n1,2\n'], 'rows.csv', { type: 'text/csv' });
+  const notes = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+  const mark = { id: 'm1', number: 1, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 0, y: 0, width: 1, height: 1 }, elements: [], detached: false, note: 'Rename this' };
+  const result = await h.session.submit({
+    ...draft('Compare these', [mark]),
+    id: 'mixed-draft', attachmentRevision: 4,
+    attachments: [
+      { id: 'saved-1', name: 'shot.png', mime_type: 'image/png', size: 10 },
+      { file: csv, name: 'rows.csv', mime_type: 'text/csv', size: 8 },
+      { file: notes, name: 'notes.txt', mime_type: 'text/plain', size: 5 }
+    ]
+  });
+  assert.equal(result.kind, 'accepted');
+  const call = h.api.prompts()[0];
+  assert.ok(call.headers['X-Exhibit-Submission-ID']);
+  const { request, files } = multipartOf(call);
+  assert.equal(request.message, 'Compare these\nMark 1: Rename this');
+  assert.equal(request.attachment_revision, 4);
+  assert.deepEqual(JSON.parse(JSON.stringify(request.attachments)),
+    [{ id: 'saved-1' }, { file: 0 }, { file: 1 }]);
+  assert.deepEqual(files.map(file => [file.name, file.type, file.size]), [
+    ['rows.csv', 'text/csv', 8],
+    ['notes.txt', 'text/plain', 5]
+  ]);
+  assert.equal(await files[0].text(), 'a,b\n1,2\n');
+  assert.equal(await files[1].text(), 'hello');
+  h.dispose();
+});
+
+test('an explicit empty selection clears active files through multipart, then stays JSON when none are active', async () => {
+  const seen = [];
+  const h = await harness({ onAttachments: state => seen.push(state), responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [{ id: 'att-1', name: 'one.txt', mime_type: 'text/plain', size: 3 }],
+      attachment_revision: 2
+    })
+  } });
+  const clear = await h.session.submit({
+    ...draft('Use none'), attachmentRevision: 2, attachments: []
+  });
+  assert.equal(clear.kind, 'accepted');
+  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  assert.ok(id);
+  const { request, files } = multipartOf(h.api.prompts()[0]);
+  assert.deepEqual(JSON.parse(JSON.stringify(request.attachments)), []);
+  assert.equal(request.attachment_revision, 2);
+  assert.equal(files.length, 0);
+
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Use none', timestamp: 1 },
+    attachments: [], attachment_revision: 3, attachments_inherited: false, submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.at(-1))), { attachments: [], revision: 3 });
+
+  const next = await h.session.submit({
+    ...draft('After clearing'), attachmentRevision: 3, attachments: []
+  });
+  assert.equal(next.kind, 'accepted');
+  assert.equal(typeof h.api.prompts()[1].body, 'string');
+  const body = JSON.parse(h.api.prompts()[1].body);
+  assert.equal(body.message, 'After clearing');
+  assert.equal('attachments' in body, false);
+  assert.equal('attachment_revision' in body, false);
+  assert.deepEqual(h.api.promptHeaders()[1], {});
+  h.dispose();
+});
+
+test('a changed File with the same name rotates the id, while an unchanged retry freezes its request including timezone', async () => {
+  let zone = 'UTC';
+  const intl = { DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }) };
+  let promptCalls = 0;
+  const h = await harness({ intl, responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) return Promise.reject(new Error('network down'));
+      return acceptedSubmission();
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) return json(503, { error: 'unavailable' });
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  const firstFile = new File(['same bytes'], 'rows.csv', { type: 'text/csv' });
+  const hiddenMark = draft('Retry me');
+  const snapshot = {
+    ...hiddenMark, id: 'frozen-draft', attachmentRevision: 0,
+    attachments: [{ file: firstFile, name: 'rows.csv', mime_type: 'text/csv', size: 10 }]
+  };
+  const first = await h.session.submit(snapshot);
+  assert.equal(first.kind, 'held');
+  const firstCall = h.api.prompts()[0];
+  const firstId = firstCall.headers['X-Exhibit-Submission-ID'];
+  assert.equal(JSON.parse(firstCall.body.get('request')).time_zone, 'UTC');
+
+  zone = 'Europe/Oslo';
+  const retry = await h.session.submit(snapshot);
+  assert.equal(retry.kind, 'accepted');
+  const secondCall = h.api.prompts()[1];
+  assert.equal(secondCall.headers['X-Exhibit-Submission-ID'], firstId);
+  assert.equal(secondCall.body.get('request'), firstCall.body.get('request'),
+    'the retry keeps the original request JSON, including its timezone');
+  assert.equal(await multipartOf(secondCall).files[0].text(), 'same bytes');
+
+  const otherFile = new File(['same bytes'], 'rows.csv', { type: 'text/csv' });
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Retry me', timestamp: 1 },
+    submission_id: secondCall.headers['X-Exhibit-Submission-ID'] });
+  h.emit({ type: 'agent_settled', submission_id: secondCall.headers['X-Exhibit-Submission-ID'] });
+  await h.settle();
+
+  const changed = await h.session.submit({
+    ...snapshot, attachments: [{ file: otherFile, name: 'rows.csv', mime_type: 'text/csv', size: 10 }]
+  });
+  assert.equal(changed.kind, 'accepted');
+  assert.notEqual(h.api.promptHeaders()[2]['X-Exhibit-Submission-ID'], firstId,
+    'another File with the same filename is a different intent');
+  h.dispose();
+});
+
+test('a queued selection keeps its files and marks when held by a stale cross-tab revision', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [{ id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 }],
+      attachment_revision: 1
+    })
+  } });
+  const first = await h.session.submit({
+    ...draft('First change'), attachmentRevision: 1,
+    attachments: [{ id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 }]
+  });
+  assert.equal(first.kind, 'accepted');
+  const firstId = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  const mark = { id: 'm2', number: 2, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 0, y: 0, width: 1, height: 1 }, elements: [], detached: false, note: 'Keep this' };
+  const queued = await h.session.submit({
+    ...draft('Second queued', [mark]), id: 'queued-stale', attachmentRevision: 1,
+    attachments: [{ id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 }]
+  });
+  assert.equal(queued.kind, 'queued');
+
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Another change', timestamp: 5 },
+    attachments: [{ id: 'att-2', name: 'other.csv', mime_type: 'text/csv', size: 12 }],
+    attachment_revision: 2 });
+  assert.equal(h.queueRow.status(), 'Waiting for you to confirm sending this change.');
+  assert.equal(h.queueRow.sendHidden(), true);
+
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'First change', timestamp: 1 },
+    submission_id: firstId });
+  h.emit({ type: 'agent_settled', submission_id: firstId });
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, 'the stale queued change does not send itself');
+
+  await h.queueRow.restore();
+  assert.equal(h.restored.length, 1);
+  assert.equal(h.restored[0].attachmentRevision, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.restored[0].attachments)),
+    [{ id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 10 }]);
+  assert.equal(h.restored[0].marks.length, 1);
+  assert.equal(h.restored[0].marks[0].note, 'Keep this');
+  const held = await h.session.submit(h.restored[0]);
+  assert.equal(held.kind, 'held');
+  assert.equal(h.api.prompts().length, 1, 'a stale fresh selection is held before HTTP');
+
+  const updated = await h.session.submit({
+    ...h.restored[0], attachmentRevision: 2,
+    attachments: [{ id: 'att-2', name: 'other.csv', mime_type: 'text/csv', size: 12 }]
+  });
+  assert.equal(updated.kind, 'accepted');
+  const { request } = multipartOf(h.api.prompts()[1]);
+  assert.equal(request.attachment_revision, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(request.attachments)), [{ id: 'att-2' }]);
+  h.dispose();
+});
+
+test('the active set follows open, ticket and accepted echoes, ignoring stale revisions and reflecting removal', async () => {
+  const seen = [];
+  let reconnect = false;
+  const h = await harness({ onAttachments: state => seen.push(state), responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+      attachments: [{ id: 'att-1', name: 'one.txt', mime_type: 'text/plain', size: 3 }],
+      attachment_revision: 2
+    }),
+    ticket: () => {
+      reconnect = true;
+      return json(201, {
+        sse_ticket: 'ticket-2', stream_id: 'stream-1', running: false, stream_sequence: 5,
+        attachments: [{ id: 'att-5', name: 'five.txt', mime_type: 'text/plain', size: 5 }],
+        attachment_revision: 5
+      });
+    }
+  } });
+  await h.session.prepare();
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.at(-1))), {
+    attachments: [{ id: 'att-1', name: 'one.txt', mime_type: 'text/plain', size: 3 }],
+    revision: 2
+  });
+  await h.session.submit(draft('Start'));
+  const one = { id: 'att-1', name: 'one.txt', mime_type: 'text/plain', size: 3 };
+  const three = { id: 'att-3', name: 'three.txt', mime_type: 'text/plain', size: 5 };
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Start', timestamp: 1 },
+    attachments: [one, three], attachment_revision: 3 });
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.at(-1))), {
+    attachments: [one, three], revision: 3
+  });
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Older', timestamp: 2 },
+    attachments: [one], attachment_revision: 2 });
+  assert.equal(seen.at(-1).revision, 3, 'an older report cannot rewind the active set');
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Conflict', timestamp: 3 },
+    attachments: [one], attachment_revision: 3 });
+  assert.equal(seen.at(-1).attachments.length, 2, 'one revision cannot name two sets');
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Cleared', timestamp: 4 },
+    attachments: [], attachment_revision: 4 });
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.at(-1))), { attachments: [], revision: 4 });
+
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(reconnect, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(seen.at(-1))), {
+    attachments: [{ id: 'att-5', name: 'five.txt', mime_type: 'text/plain', size: 5 }],
+    revision: 5
+  });
+  await h.session.reportAttachmentRemoval('att-5');
+  assert.equal(seen.at(-1).attachments[0].unavailable, true);
+  assert.equal(seen.at(-1).revision, 5);
+  h.dispose();
+});
+
+test('a cold resume starts without the previous process files', async () => {
+  let creates = 0;
+  const h = await harness({ responses: {
+    create: call => {
+      creates++;
+      if (JSON.parse(call.body).resume_session_id) {
+        return json(201, { id: 'session-2', artifact_id: 'art-1', sse_ticket: 'ticket-2',
+          attachments: [], attachment_revision: 0 });
+      }
+      return json(201, { id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1',
+        attachments: [{ id: 'att-old', name: 'old.txt', mime_type: 'text/plain', size: 3 }],
+        attachment_revision: 3 });
+    }
+  } });
+  await h.session.prepare();
+  assert.equal(h.attachmentStates.at(-1).revision, 3);
+  const resumed = await h.session.resume({
+    conversationId: 'session-1', historyMessages: historyBox(['Earlier words'])
+  });
+  assert.equal(resumed.kind, 'continued');
+  assert.equal(creates, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.attachmentStates.at(-1))),
+    { attachments: [], revision: 0 });
+
+  const result = await h.session.submit(draft('After resume'));
+  assert.equal(result.kind, 'accepted');
+  assert.equal(typeof h.api.prompts()[0].body, 'string');
+  const body = JSON.parse(h.api.prompts()[0].body);
+  assert.equal('attachments' in body, false);
+  assert.equal('attachment_revision' in body, false);
+  assert.deepEqual(h.api.promptHeaders()[0], {});
   h.dispose();
 });

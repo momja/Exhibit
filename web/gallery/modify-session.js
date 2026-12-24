@@ -258,6 +258,23 @@ function spokenText(text, marks) {
   return lines.join('\n');
 }
 
+// Snapshot one draft attachment. A new file keeps the original File object so
+// retries reuse the same bytes without reading or hashing them in the browser.
+function snapshotAttachment(item) {
+  if (!item || typeof item !== 'object') return null;
+  if (item.file && typeof item.file === 'object') {
+    return {
+      ...item,
+      file: item.file,
+      name: String(item.name ?? item.file.name ?? ''),
+      mime_type: String(item.mime_type ?? item.file.type ?? ''),
+      size: Number.isFinite(item.size) ? item.size : (Number(item.file.size) || 0)
+    };
+  }
+  if (item.id === undefined || item.id === null || item.id === '') return null;
+  return { ...item, id: String(item.id) };
+}
+
 // Build the request one draft becomes, or refuse it with a reason the person
 // can act on. Refusal keeps the draft; nothing is sent on a guess.
 //
@@ -292,10 +309,18 @@ function buildModifyRequest(draft) {
   const images = buildImages(carried);
   const body = { message, images, snippets };
   if (draft.connectionId) body.connection_id = draft.connectionId;
+  const hasSelection = Array.isArray(draft?.attachments);
+  const attachments = hasSelection ? draft.attachments.map(snapshotAttachment).filter(Boolean) : undefined;
+  const attachmentRevision = Number.isFinite(draft?.attachmentRevision) ? draft.attachmentRevision : 0;
+  const snapshotDraft = hasSelection
+    ? { ...draft, attachments: attachments.map(item => ({ ...item })), attachmentRevision }
+    : draft;
   return {
     ok: true,
-    draft,
-    attachments: Array.isArray(draft?.attachments) && draft.attachments.length > 0,
+    draft: snapshotDraft,
+    hasSelection,
+    attachments,
+    attachmentRevision,
     request: { draftId: draft?.id ?? null, message, body },
     display: spokenText(text, carried)
   };
@@ -339,17 +364,6 @@ function newSubmissionId() {
   const source = globalThis.crypto;
   if (typeof source?.randomUUID === 'function') return source.randomUUID();
   return requestID();
-}
-
-function stableSubmissionValue(value, seen = new Set()) {
-  if (value === null || typeof value !== 'object') return value ?? null;
-  if (seen.has(value)) return '[cyclic]';
-  seen.add(value);
-  if (Array.isArray(value)) return value.map(item => stableSubmissionValue(item, seen));
-  const out = {};
-  for (const key of Object.keys(value).sort()) out[key] = stableSubmissionValue(value[key], seen);
-  seen.delete(value);
-  return out;
 }
 
 function submissionStatusOf(response) {
@@ -417,8 +431,8 @@ function boundedRequest(url, options, { timeoutMs, readBody = response => !respo
 }
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
-  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
-  privacy, readDiagnostics }) {
+  onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onAttachments,
+  onObserverEnded, onExternalChange, onConnectionReady, privacy, readDiagnostics }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
   const transcript = createTranscript({ messages: find('messages') });
@@ -461,6 +475,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let slot = null;               // { draft, request, display, held, reason }
   let admittingEntry = null;     // queued entry whose prompt is awaiting headers
   let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId }
+  let activeAttachments = [];    // server-confirmed ordered saved attachment summaries
+  let attachmentRevision = 0;    // monotone revision from this live stream
+  const fileIdentities = new WeakMap(); // immutable browser File -> stable id
+  let nextFileIdentity = 0;
   let stageLabel = '';
   let leaving = false;
   let disposed = false;
@@ -509,40 +527,172 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       observing, ...(label ? { stageLabel: label } : {}) });
   }
 
-  // --- Submission identity for file-aware drafts (Exh-b81t) -----------------
-  // Ordinary JSON sends never enter this path. A draft with a nonempty
-  // attachments array gets one opaque id before its first byte leaves, so SSE
-  // echo/effects/interactions/settlement can be attributed before the HTTP
-  // answer arrives. An unchanged retry reuses the exact id and frozen wire
-  // body; a material edit starts a new intent.
-  function submissionSignature(entry) {
-    return JSON.stringify(stableSubmissionValue({
-      body: entry.request.body,
-      attachments: entry.draft?.attachments ?? [],
+  // --- Attachments and submission identity (Exh-b81t) ------------------------
+  // Ordinary JSON sends never enter the submission-id path. A multipart send
+  // names its immutable draft before the first byte leaves, so matching SSE
+  // echo, effects, interactions and settlement can be attributed to it. The
+  // active set is whatever the live process last reported; stale reports never
+  // rewind it, and a removed attachment arrives as a new revision too.
+  function fileIdentity(file) {
+    if (!file || typeof file !== 'object') return 'missing';
+    let id = fileIdentities.get(file);
+    if (!id) {
+      id = ++nextFileIdentity;
+      fileIdentities.set(file, id);
+    }
+    return id;
+  }
+
+  function attachmentKey(list) {
+    return JSON.stringify((list || []).map(item => [
+      item.id, item.name || '', item.mime_type || '', Number(item.size) || 0,
+      Boolean(item.unavailable)
+    ]));
+  }
+
+  function normalizeAttachments(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(item => item && typeof item === 'object' && item.id)
+      .map(item => ({ ...item }));
+  }
+
+  function publishAttachments() {
+    if (typeof onAttachments !== 'function') return;
+    onAttachments({
+      attachments: activeAttachments.map(item => ({ ...item })),
+      revision: attachmentRevision
+    });
+  }
+
+  function reportAttachmentRemoval(ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean).map(String));
+    if (!wanted.size) return;
+    let changed = false;
+    const next = activeAttachments.map(item => {
+      if (!wanted.has(item.id) || item.unavailable) return item;
+      changed = true;
+      return { ...item, unavailable: true };
+    });
+    if (!changed) return;
+    activeAttachments = next;
+    publishAttachments();
+  }
+
+  function applyAttachments(list, revision, { reset = false } = {}) {
+    const next = normalizeAttachments(list);
+    const hasRevision = revision !== undefined && revision !== null && Number.isFinite(Number(revision));
+    const rev = hasRevision ? Number(revision) : undefined;
+    if (!reset && rev !== undefined && rev < attachmentRevision) return false;
+    // One revision names one set. A stale or conflicting report cannot replace
+    // the set this page already saw; a newer revision, including a removal,
+    // advances it.
+    if (!reset && rev !== undefined && rev === attachmentRevision
+        && attachmentKey(next) !== attachmentKey(activeAttachments)) return false;
+    const nextRevision = rev !== undefined ? rev : (reset ? 0 : attachmentRevision);
+    const changed = reset || nextRevision !== attachmentRevision
+      || attachmentKey(next) !== attachmentKey(activeAttachments);
+    activeAttachments = next;
+    attachmentRevision = nextRevision;
+    if (changed) {
+      if (!reset) noteQueuedSelectionChange();
+      publishAttachments();
+    } else if (reset) {
+      publishAttachments();
+    }
+    return changed;
+  }
+
+  function reportAttachments(source, { reset = false } = {}) {
+    if (!source || typeof source !== 'object') {
+      if (reset) applyAttachments([], 0, { reset: true });
+      return;
+    }
+    const hasList = Array.isArray(source.attachments);
+    const rawRevision = source.attachment_revision;
+    const hasRevision = rawRevision !== undefined && rawRevision !== null
+      && Number.isFinite(Number(rawRevision));
+    const list = hasList ? source.attachments : (reset ? [] : activeAttachments);
+    const revision = hasRevision ? rawRevision : (reset ? 0 : undefined);
+    if (!reset && !hasList && !hasRevision) return;
+    applyAttachments(list, revision, { reset });
+  }
+
+  function noteQueuedSelectionChange() {
+    if (!slot || slot.held || !slot.hasSelection || slot.retryOfUncertain) return;
+    if (slot.attachmentRevision === attachmentRevision) return;
+    fillSlot(slot, { held: true, reason: HELD_STATUS, review: true });
+    publishRun();
+  }
+
+  function usesMultipart(entry) {
+    if (!Array.isArray(entry?.attachments)) return false;
+    return entry.attachments.length > 0 || activeAttachments.length > 0;
+  }
+
+  // Identity is the serialized prompt, the revision the draft was written
+  // against and the ordered selection. A saved file is its id; a new file is
+  // its immutable browser File identity, so the same filename with another File
+  // rotates the id and no file bytes are read or hashed here.
+  function selectionIdentity(entry) {
+    return JSON.stringify({
+      prompt: entry.request.body,
+      revision: entry.attachmentRevision,
+      attachments: (entry.attachments || []).map(item => item.file
+        ? ['file', fileIdentity(item.file), item.name || '', item.mime_type || '', Number(item.size) || 0]
+        : ['saved', item.id]),
       privacy: typeof entry.privacyIntent === 'boolean' ? entry.privacyIntent : null
-    }));
+    });
   }
 
   function prepareSubmissionIntent(entry) {
-    if (!entry.attachments) return;
-    const signature = submissionSignature(entry);
+    const signature = entry.hasSelection ? selectionIdentity(entry) : null;
     const memo = uncertainSubmission;
-    if (memo && memo.signature === signature && memo.sessionId === sessionId && memo.streamId === streamId) {
+    const matchesUncertain = signature !== null && memo && memo.signature === signature
+      && memo.sessionId === sessionId && memo.streamId === streamId;
+    if (!entry.multipart && !matchesUncertain) {
+      entry.submissionId = undefined;
+      entry.submissionWire = null;
+      entry.submissionSignature = undefined;
+      entry.retryOfUncertain = false;
+      return;
+    }
+    if (matchesUncertain) {
+      entry.multipart = true;
       entry.submissionId = memo.id;
       entry.submissionWire = memo.wire;
       entry.submissionSignature = signature;
+      entry.retryOfUncertain = true;
       return;
     }
+    uncertainSubmission = null;
     entry.submissionId = newSubmissionId();
     entry.submissionWire = null;
     entry.submissionSignature = signature;
+    entry.retryOfUncertain = false;
   }
 
+  // Freeze the request JSON (including the timezone), the original File objects
+  // and their names. An unchanged retry sends this exact wire again.
   function freezeSubmissionWire(entry) {
     if (entry.submissionWire) return entry.submissionWire;
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
+    let fileIndex = 0;
+    const files = [];
+    const attachments = (entry.attachments || []).map(item => {
+      if (!item.file) return { id: String(item.id) };
+      const index = fileIndex++;
+      files.push({ file: item.file, name: item.name });
+      return { file: index };
+    });
     entry.submissionWire = {
-      body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected })
+      request: JSON.stringify({
+        ...entry.request.body,
+        time_zone: browserTimeZone(),
+        ...expected,
+        attachment_revision: entry.attachmentRevision,
+        attachments
+      }),
+      files
     };
     return entry.submissionWire;
   }
@@ -567,6 +717,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     entry.submissionId = undefined;
     entry.submissionWire = null;
     entry.submissionSignature = undefined;
+    entry.retryOfUncertain = false;
+  }
+
+  function staleSelection(entry) {
+    if (!entry?.hasSelection || entry.retryOfUncertain) return false;
+    return entry.attachmentRevision !== attachmentRevision;
   }
 
   // Save and connection-request notices are body-level facts about this
@@ -606,7 +762,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (ui.stop) ui.stop.hidden = observing || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
     // Send on a held row waits for the request in flight; a button that would
     // do nothing is not offered.
-    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted || observing || !!switching || !!admittingEntry;
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || slot.review || !!admitted || observing || !!switching || !!admittingEntry;
   }
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
@@ -631,11 +787,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     renderControls();
   }
 
-  function fillSlot(entry, { held, reason }) {
-    slot = { draft: entry.draft, request: entry.request, display: entry.display,
-      privacyIntent: entry.privacyIntent, held, reason: reason || '',
-      attachments: entry.attachments, submissionId: entry.submissionId,
-      submissionWire: entry.submissionWire, submissionSignature: entry.submissionSignature };
+  function fillSlot(entry, { held, reason, review = entry?.review === true }) {
+    slot = { ...entry, held, reason: reason || '', review: Boolean(review) };
     renderSlot();
     publishRun();
   }
@@ -670,7 +823,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (slot) releaseSlot();
       releaseSlotMarks(entry.draft);
     } else {
-      fillSlot(entry, { held: true, reason: result.message });
+      fillSlot(entry, { held: true, reason: result.message, review: result.review === true || entry?.review === true });
     }
     renderSlot();
     publishRun();
@@ -766,6 +919,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: response => !!response?.ok });
     const { response, data } = await request.promise;
     if (!response?.ok || disposed || leaving || sessionId !== run.sessionId) return null;
+    reportAttachments(data);
     if (!data?.submission || data.submission.id !== run.submissionId) return null;
     return data;
   }
@@ -801,7 +955,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const refusal = admissionRefusal();
     if (refusal) return rejectedSwitch(refusal);
     if (observing && !reclaimReloaded()) return { kind: 'rejected', message: OBSERVING_READ_ONLY };
-    if (entry.attachments && !entry.submissionId) prepareSubmissionIntent(entry);
+    if (sessionId && staleSelection(entry)) return { kind: 'held', message: HELD_STATUS, review: true };
+    if (entry.multipart && !entry.submissionId) prepareSubmissionIntent(entry);
     const run = beginRun(entry, null);
     setPhase('sending');
     publishRun();
@@ -832,6 +987,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // The first send is what starts the session, so the run learns its id now.
     run.sessionId = sessionId;
     run.streamId = streamId;
+    if (!entry.retryOfUncertain) entry.multipart = usesMultipart(entry);
+    if (entry.multipart && !entry.submissionId) prepareSubmissionIntent(entry);
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
@@ -844,14 +1001,41 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
-    const attachmentDraft = !!entry.submissionId;
+    if (staleSelection(entry)) {
+      admitted = null;
+      setPhase('idle');
+      holdQueuedSlot(HELD_STATUS);
+      publishRun();
+      return { kind: 'held', message: HELD_STATUS, review: true };
+    }
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
-    const headers = attachmentDraft ? { [SUBMISSION_ID_HEADER]: entry.submissionId } : undefined;
-    const body = attachmentDraft
-      ? freezeSubmissionWire(entry).body
-      : JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected });
+    let requestOptions;
+    if (entry.multipart) {
+      const FormDataCtor = typeof window !== 'undefined' && typeof window.FormData === 'function'
+        ? window.FormData : (typeof FormData === 'function' ? FormData : null);
+      if (!FormDataCtor) {
+        admitted = null;
+        setPhase('idle');
+        publishRun();
+        return { kind: 'held', message: HELD_STATUS };
+      }
+      const wire = freezeSubmissionWire(entry);
+      const form = new FormDataCtor();
+      form.append('request', wire.request);
+      for (const item of wire.files) form.append('files', item.file, item.name);
+      requestOptions = {
+        method: 'POST',
+        headers: { [SUBMISSION_ID_HEADER]: entry.submissionId },
+        body: form
+      };
+    } else {
+      requestOptions = {
+        method: 'POST',
+        body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected })
+      };
+    }
     const request = boundedRequest(sessionPath() + '/prompt?' + query,
-      { method: 'POST', ...(headers ? { headers } : {}), body }, { timeoutMs: PROMPT_TIMEOUT_MS });
+      requestOptions, { timeoutMs: PROMPT_TIMEOUT_MS });
     run.submission = request.promise.then(result => result.response);
     const promptResult = await request.promise;
     const response = promptResult.response;
@@ -860,6 +1044,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed || leaving || sessionId !== run.sessionId) {
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }
+    if (failure.attachments !== undefined || failure.attachment_revision !== undefined) {
+      reportAttachments(failure);
+    }
+    const attachmentDraft = !!entry.submissionId;
     if (attachmentDraft) {
       const markAccepted = () => {
         clearUncertainSubmission(entry);
@@ -1352,6 +1540,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (admitted?.submissionId && data.submission?.id === admitted.submissionId) {
         applySubmissionTicket(admitted, data.submission);
       }
+      reportAttachments(data);
       reportPrivacy(data);
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
@@ -1426,6 +1615,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
     else reportPreparation(started);
     beginStream(started);
+    reportAttachments(started, { reset: true });
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
     if (previous) {
@@ -1478,6 +1668,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     watchedEnded = null;
     clearQuestions();
     beginStream(attached);
+    reportAttachments(attached, { reset: true });
     installObservedTranscript(attached, reloaded ? RELOADED_NOTICE : OBSERVING_NOTICE);
     if (reloaded) rememberSession(id);
     else if (remembered) rememberSession(null);
@@ -1513,6 +1704,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = started.id;
     startPrivacyOver(started.private_state, started.privacy_revision);
     beginStream(started);
+    reportAttachments(started, { reset: true });
     clearQuestions();
     transcript.clear();
     // The process's own starting transcript is the boundary its replay begins
@@ -1559,6 +1751,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaveObservation();
     sessionId = null;
     startPrivacyOver();
+    reportAttachments({}, { reset: true });
     clearQuestions();
     document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
@@ -1591,6 +1784,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     closeEvents();
     sessionId = null;
     startPrivacyOver();
+    reportAttachments({}, { reset: true });
     clearQuestions();
     const run = admitted;
     if (run) {
@@ -1607,8 +1801,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     publishRun();
   }
 
+  function userEchoAttachmentState(ev) {
+    if (ev?.type !== 'message_end' || ev?.message?.role !== 'user') return null;
+    for (const source of [ev, ev.message]) {
+      if (!source || typeof source !== 'object') continue;
+      if (Array.isArray(source.attachments) || source.attachment_revision !== undefined) return source;
+    }
+    return null;
+  }
+
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
+    const echoAttachments = userEchoAttachmentState(ev);
+    if (echoAttachments) reportAttachments(echoAttachments);
     if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId) {
       admitted.submissionPositive = true;
       admitted.submissionSeen = true;
@@ -1957,6 +2162,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // it is still the one a send would claim: the default may have changed
       // since the page was drawn.
       if (started && !sessionId && !observing && !disposed) {
+        reportAttachments(started, { reset: true });
         reportPreparation(started);
       }
       return !!started && !admissionRefusal();
@@ -1974,6 +2180,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // What the person meant this to run under, as the toggle stood when they sent
     // it; a request that waits in the queue keeps it.
     entry.privacyIntent = privacy?.intended;
+    entry.multipart = usesMultipart(entry);
     // Watching somebody else's run, the one thing this page may still send is
     // an answer to the agent's own question (Exh-xj41 lead decision 2): the
     // question route is its own and cannot collide with the run. A reload of
@@ -1999,6 +2206,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (admitted) {
       if (slot) return { kind: 'rejected', message: msg("modify.session.oneChangeIsAlreadyWaitingRemove") };
       prepareSubmissionIntent(entry);
+      if (staleSelection(entry)) return { kind: 'held', message: HELD_STATUS, review: true };
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
     }
@@ -2501,5 +2709,5 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   publishRun();
-  return { prepare, submit, attachExisting, resume, setPrivate, dispose };
+  return { prepare, submit, attachExisting, resume, setPrivate, reportAttachmentRemoval, dispose };
 }

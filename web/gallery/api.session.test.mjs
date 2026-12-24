@@ -319,3 +319,26 @@ test("a request is not resent once another user has signed in during its renewal
   assert.equal((await response.json()).error, msg("gallery.session.changed"));
   assert.equal(net.sent.length, 1);
 });
+test("a multipart body keeps the browser's boundary through a renewal and resend", async () => {
+  const net = network([401]);
+  const session = hostedSession();
+  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk, FormData });
+  const form = new FormData();
+  form.append("request", JSON.stringify({ message: "Use these files" }));
+  form.append("files", new Blob(["a,b\n1,2\n"], { type: "text/csv" }), "rows.csv");
+
+  const response = await window.apiFetch(STATE_URL + "/prompt?idle_only=1", {
+    method: "POST",
+    headers: { "X-Exhibit-Submission-ID": "sub-1" },
+    body: form
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(net.sent.length, 2);
+  for (const { opts } of net.sent) {
+    assert.equal(opts.headers["Content-Type"], undefined,
+      "the browser sets the multipart Content-Type and boundary itself");
+    assert.equal(opts.headers["X-Exhibit-Submission-ID"], "sub-1");
+    assert.equal(opts.body, form, "a renewal resends the same multipart body");
+  }
+});
