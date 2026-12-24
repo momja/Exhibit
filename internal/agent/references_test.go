@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
@@ -336,4 +337,143 @@ func TestLegacyTranscriptPersistenceFailureDoesNotReportUnsaved(t *testing.T) {
 	s.persistTranscript("artifact", 1, int64(len(file)))
 	s.persistTranscript("artifact", 2, maxSessionFileBytes+1)
 	assert.Empty(t, eventsSince(t, s, start), "legacy conversations keep their existing behavior")
+}
+
+func TestReferenceFailureAttachesToSubmissionWithoutAccepting(t *testing.T) {
+	t.Run("before echo", func(t *testing.T) {
+		s := newDetachedSession(t, "artifact")
+		s.workDir = t.TempDir()
+		s.mgr = &Manager{}
+		st, err := s.stageReferences("sub-before", referenceTestFiles())
+		require.NoError(t, err)
+		require.NoError(t, s.writeReferenceManifest(st, "before echo"))
+		require.NoError(t, s.admitReferences(st))
+		pendingSubmission(t, s, "sub-before", SubmissionPending)
+
+		start := backlogLen(s)
+		s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_attachments:failed ` + st.ref + ` manifest"}`))
+		events := eventsSince(t, s, start)
+		failure := find(events, "extension_error")
+		require.NotNil(t, failure)
+		assert.Equal(t, "sub-before", failure["submission_id"])
+		assert.Equal(t, "manifest", failure["attachment_failure"])
+		_, ticket := s.TicketState("sub-before")
+		assert.Equal(t, SubmissionPending, ticket.Status, "attribution alone must not accept the submission")
+		assert.Empty(t, referenceScratchManifests(t, s))
+		assert.Empty(t, mustReadDir(t, filepath.Join(s.attachmentsDir(), referenceFilesDir)))
+
+		s.mu.Lock()
+		r := s.submissions["sub-before"]
+		s.mu.Unlock()
+		result, finishErr := s.finishPromptSubmission(r, &submissionRun{id: "sub-before", receipt: r, dispatched: true, rejected: true},
+			ErrReferenceFailed, referenceSubmissionRefusal)
+		require.ErrorIs(t, finishErr, ErrReferenceFailed)
+		assert.Equal(t, SubmissionRefused, result.Status)
+	})
+
+	t.Run("after echo", func(t *testing.T) {
+		s := newDetachedSession(t, "artifact")
+		s.workDir = t.TempDir()
+		s.mgr = &Manager{}
+		st, err := s.stageReferences("sub-after", referenceTestFiles())
+		require.NoError(t, err)
+		require.NoError(t, s.writeReferenceManifest(st, "after echo"))
+		require.NoError(t, s.admitReferences(st))
+		pendingSubmission(t, s, "sub-after", SubmissionPending)
+
+		start := backlogLen(s)
+		s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"after echo"}}`))
+		echo := find(eventsSince(t, s, start), "message_end")
+		require.NotNil(t, echo)
+		assert.Equal(t, "sub-after", echo["submission_id"])
+		_, ticket := s.TicketState("sub-after")
+		assert.Equal(t, SubmissionAccepted, ticket.Status)
+
+		start = backlogLen(s)
+		s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_attachments:failed ` + st.ref + ` projection"}`))
+		failure := find(eventsSince(t, s, start), "extension_error")
+		require.NotNil(t, failure)
+		assert.Equal(t, "sub-after", failure["submission_id"])
+		assert.Equal(t, "projection", failure["attachment_failure"])
+		_, ticket = s.TicketState("sub-after")
+		assert.Equal(t, SubmissionAccepted, ticket.Status, "a recorded user turn keeps its History acceptance")
+
+		s.mu.Lock()
+		r := s.submissions["sub-after"]
+		s.mu.Unlock()
+		result, finishErr := s.finishPromptSubmission(r, &submissionRun{id: "sub-after", receipt: r, dispatched: true, rejected: true},
+			ErrReferenceFailed, referenceSubmissionRefusal)
+		require.ErrorIs(t, finishErr, ErrReferenceFailed)
+		assert.Equal(t, SubmissionAccepted, result.Status)
+		assert.Nil(t, result.Refusal)
+	})
+}
+
+func TestPromptLegacySelectionCheckedAtFinalAdmission(t *testing.T) {
+	s := newDetachedSession(t, "artifact")
+	s.mgr = &Manager{}
+	s.workDir = t.TempDir()
+	input := &interactionCommandStdin{commands: make(chan []byte, 8)}
+	s.stdin = input
+
+	s.writeMu.Lock()
+	done := make(chan error, 1)
+	go func() { done <- s.PromptIdle(context.Background(), "legacy missing selection", nil, nil, "") }()
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.promptInFlight
+	}, time.Second, 5*time.Millisecond)
+
+	active := referenceTestFiles()
+	st, err := s.stageReferences("sub-active", active)
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(st, "active"))
+	require.NoError(t, s.admitReferences(st))
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"active"}}`))
+	s.writeMu.Unlock()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, ErrAttachmentsChanged)
+	case <-time.After(2 * time.Second):
+		t.Fatal("legacy prompt did not reach final admission")
+	}
+	select {
+	case line := <-input.commands:
+		t.Fatalf("legacy prompt was written to Pi despite the live selection: %s", line)
+	default:
+	}
+	assert.Equal(t, uint64(1), s.AttachmentState().AttachmentRevision)
+}
+
+func TestReferencePersistenceRequiresVerifiedBoundary(t *testing.T) {
+	st := &transcriptPersistenceStore{}
+	s, first := acceptedReferenceSession(t, st)
+	second := &ReferenceSet{Revision: 1, Files: []ReferenceFile{{
+		Summary: store.AttachmentSummary{ID: "att-new", Name: "new.csv", MIMEType: "text/csv", Size: 4},
+		Data:    []byte("a,b\n"),
+	}}}
+	staged, err := s.stageReferences("sub-2", second)
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(staged, "second"))
+	require.NoError(t, s.admitReferences(staged))
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"second"}}`))
+	require.True(t, s.AttachmentInUse("att-new"))
+
+	file := first +
+		`{"type":"message","id":"u2","message":{"role":"user","content":"second"}}` + "\n" +
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-new"],"inherited":false}}` + "\n" +
+		`{"type":"message","id":"u3","message":{"role":"user","content":"later in-flight turn"}}` + "\n"
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(file), 0o600))
+
+	lastGood := s.settledTranscript
+	savesBefore := st.saves
+	start := backlogLen(s)
+	s.persistTranscript("artifact", 9, 0)
+	assert.Equal(t, []map[string]any{{"type": "exhibit_transcript_unsaved"}}, eventsSince(t, s, start))
+	assert.Equal(t, savesBefore, st.saves, "unverified EOF must not be saved or promote attachments")
+	assert.Equal(t, uint64(5), s.persistedSequence)
+	assert.Equal(t, lastGood, s.settledTranscript)
+	assert.True(t, s.AttachmentInUse("att-new"), "unsaved reference IDs stay protected")
 }

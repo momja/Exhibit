@@ -167,3 +167,33 @@ func TestRealPiReferencesStopDuringDelayedGuardDoesNotDispatch(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardRefusalAfterCallerLossReleasesStagedReference(t *testing.T) {
+	s := newDetachedSession(t, "artifact")
+	s.workDir = t.TempDir()
+	s.mgr = &Manager{}
+	st, err := s.stageReferences("sub-lost", referenceTestFiles())
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(st, "lost caller"))
+	require.NoError(t, s.admitReferences(st))
+	pendingSubmission(t, s, "sub-lost", SubmissionUnknown)
+	require.NotEmpty(t, referenceScratchManifests(t, s))
+	require.True(t, s.AttachmentInUse("att-png"))
+
+	s.handleLine([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_guard:blocked policy"}`))
+	_, ticket := s.TicketState("sub-lost")
+	assert.Equal(t, SubmissionRefused, ticket.Status)
+	assert.Empty(t, referenceScratchManifests(t, s))
+	assert.Empty(t, mustReadDir(t, filepath.Join(s.attachmentsDir(), referenceFilesDir)))
+	assert.False(t, s.AttachmentInUse("att-png"))
+
+	next := &ReferenceSet{Revision: 0, Files: []ReferenceFile{{
+		Summary: store.AttachmentSummary{ID: "att-next", Name: "next.csv", MIMEType: "text/csv", Size: 4},
+		Data:    []byte("a,b\n"),
+	}}}
+	nextStaged, err := s.stageReferences("sub-next", next)
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(nextStaged, "next"))
+	require.NoError(t, s.admitReferences(nextStaged), "terminal refusal must release the pending binding")
+	s.discardStagedReferences(nextStaged)
+}

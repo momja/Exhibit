@@ -598,12 +598,14 @@ func (s *Session) handleReferenceSignal(message string) bool {
 		code = safeReferenceFailureCode(fields[1])
 	}
 	var remove *stagedReferences
+	targetID := ""
 	s.attachmentMu.Lock()
 	if ref != "" && ref != "-" && s.stagedReferences != nil {
 		if st := s.stagedReferences[ref]; st != nil && !st.echoed && !st.cleaned {
 			st.failedCode = code
 			st.cleaned = true
 			remove = st
+			targetID = st.submissionID
 			if s.pendingReferences == st {
 				s.pendingReferences = nil
 			}
@@ -619,7 +621,7 @@ func (s *Session) handleReferenceSignal(message string) bool {
 		"error":              "attachment processing failed",
 		"attachment_failure": code,
 	})
-	s.publishEvent(ev, eventMeta{attribute: true})
+	s.publishEvent(ev, eventMeta{attribute: true, submission: targetID})
 	return true
 }
 

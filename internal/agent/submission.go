@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"time"
 )
 
 // Compact per-process submission receipts (Exh-b81t). A receipt correlates one
@@ -62,9 +63,10 @@ type SubmissionResult struct {
 
 // SubmissionTicket is the receipt shape exposed on a reconnect ticket.
 type SubmissionTicket struct {
-	ID       string `json:"id"`
-	Status   string `json:"status"`
-	Sequence uint64 `json:"sequence"`
+	ID                  string           `json:"id"`
+	Status              string           `json:"status"`
+	Sequence            uint64           `json:"sequence"`
+	PendingInteractions []map[string]any `json:"pending_interactions"`
 }
 
 type submissionReceipt struct {
@@ -94,6 +96,9 @@ type eventMeta struct {
 	attribute    bool
 	accept       bool
 	guardBlocked bool
+	// submission names the receipt this record belongs to when it must not
+	// follow whichever turn happens to be active at publish time.
+	submission   string
 	settle       *submissionReceipt
 	settleStatus string
 }
@@ -249,10 +254,11 @@ func (s *Session) TicketState(submissionID string) (AttachmentState, SubmissionT
 	if submissionID == "" {
 		return state, SubmissionTicket{}
 	}
+	pending := s.pendingInteractionEventsLocked()
 	if r := s.submissions[submissionID]; r != nil {
-		return state, SubmissionTicket{ID: submissionID, Status: r.status, Sequence: r.sequence}
+		return state, SubmissionTicket{ID: submissionID, Status: r.status, Sequence: r.sequence, PendingInteractions: pending}
 	}
-	return state, SubmissionTicket{ID: submissionID, Status: SubmissionUnknown}
+	return state, SubmissionTicket{ID: submissionID, Status: SubmissionUnknown, PendingInteractions: pending}
 }
 
 func stampSubmissionID(line []byte, id string) []byte {
@@ -278,8 +284,8 @@ func (s *Session) publishEvent(line []byte, meta eventMeta) uint64 {
 	if len(line) > maxEventLineBytes {
 		return 0
 	}
-	id := ""
-	if meta.settle != nil {
+	id := meta.submission
+	if id == "" && meta.settle != nil {
 		id = meta.settle.id
 	}
 	if id == "" && (meta.attribute || meta.accept || meta.guardBlocked) {
@@ -293,7 +299,7 @@ func (s *Session) publishEvent(line []byte, meta eventMeta) uint64 {
 	}
 	s.eventSequence++
 	sequence := s.eventSequence
-	if (meta.accept || meta.attribute) && id != "" {
+	if meta.accept && id != "" {
 		s.acceptSubmissionLocked(id, sequence)
 	}
 	if meta.guardBlocked {
@@ -490,19 +496,37 @@ func (s *Session) finishPromptSubmission(r *submissionReceipt, run *submissionRu
 }
 
 // AbortSubmission stops exactly one submission id. Before dispatch it fences
-// the id as refused; after dispatch it asks Pi to stop and lets the published
-// settlement advance the receipt.
+// the id as refused; after dispatch it asks Pi to stop only when that id is
+// still the active turn at the abort/admission gate. A turn that settled or
+// was replaced while Stop waited is left untouched.
 func (s *Session) AbortSubmission(ctx context.Context, id string) error {
 	if !ValidSubmissionID(id) {
 		return ErrInvalidSubmissionID
 	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	stopKill := context.AfterFunc(ctx, s.kill)
+	defer stopKill()
+	s.abortMu.Lock()
+	defer s.abortMu.Unlock()
+	release, err := s.acquireDecision(ctx)
+	if err != nil {
+		return err
+	}
+	if release != nil {
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+	}
+	needAbort := false
 	s.writeMu.Lock()
 	s.mu.Lock()
 	if s.submissions == nil {
 		s.submissions = map[string]*submissionReceipt{}
 	}
 	r := s.submissions[id]
-	needAbort := false
 	if r == nil {
 		if len(s.submissions) >= maxSubmissionsPerSession {
 			s.mu.Unlock()
@@ -531,20 +555,40 @@ func (s *Session) AbortSubmission(ctx context.Context, id string) error {
 				if s.activeSubmission == id {
 					s.activeSubmission = ""
 				}
-			} else {
+			} else if s.activeSubmission == id {
 				r.stopRequested = true
-				needAbort = s.activeSubmission == id
+				needAbort = true
 			}
 		case SubmissionAccepted, SubmissionUnknown:
-			r.stopRequested = true
-			needAbort = s.activeSubmission == id
+			if s.activeSubmission == id {
+				r.stopRequested = true
+				needAbort = true
+			}
 		}
+	}
+	if needAbort {
+		s.aborting = true
+		s.markActiveSubmissionStoppedLocked()
+		s.finishDiagnosticsLocked(nil)
+		s.interactionsStopped = true
+		s.interactionEpoch++
 	}
 	s.mu.Unlock()
 	s.writeMu.Unlock()
 	s.cancelReferencesForSubmission(id)
-	if needAbort {
-		return s.Abort(ctx)
+	if !needAbort {
+		return nil
 	}
-	return nil
+	s.expireInteractions("")
+	if release != nil {
+		release()
+		release = nil
+	}
+	defer func() {
+		s.mu.Lock()
+		s.aborting = false
+		s.mu.Unlock()
+	}()
+	_, err = s.roundTrip(ctx, map[string]any{"type": "abort"})
+	return err
 }

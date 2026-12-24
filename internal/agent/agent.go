@@ -1528,16 +1528,12 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 				return ErrSubmissionStopped
 			}
 		}
-		if refs != nil {
-			if refs.staged != nil {
-				if err := s.admitReferences(refs.staged); err != nil {
-					return err
-				}
-			} else if refs.legacy {
-				if err := s.rejectLegacyReferences(); err != nil {
-					return err
-				}
+		if refs != nil && refs.staged != nil {
+			if err := s.admitReferences(refs.staged); err != nil {
+				return err
 			}
+		} else if err := s.rejectLegacyReferences(); err != nil {
+			return err
 		}
 		if sub != nil {
 			s.activeSubmission = sub.id
@@ -2074,6 +2070,13 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// A reference-bearing History can only promote the exact settled prefix.
+	// Without Pi's size boundary the file may already contain a later turn,
+	// so keep the previous snapshot and report the newer work as unsaved.
+	if size <= 0 && s.referencePrefix(nil, nil) {
+		s.broadcastTranscriptUnsaved()
+		return
+	}
 	file, err := readSessionFile(s.sessionFile, size)
 	if err != nil {
 		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))

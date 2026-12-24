@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -207,4 +208,92 @@ func TestSubmissionNotificationDoesNotLeakPromptText(t *testing.T) {
 	assert.NotContains(t, string(encoded), secret)
 	assert.LessOrEqual(t, ticket.Sequence, view.Sequence)
 	assert.False(t, strings.Contains(string(encoded), "fingerprint"))
+}
+
+func TestSubmissionTicketIncludesPendingInteractionSnapshot(t *testing.T) {
+	s := newDetachedSession(t, "art-1")
+	s.mgr = &Manager{}
+
+	_, ticket := s.TicketState("missing")
+	require.NotNil(t, ticket.PendingInteractions)
+	assert.Empty(t, ticket.PendingInteractions)
+	encoded, err := json.Marshal(ticket)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"pending_interactions":[]`)
+
+	require.True(t, s.addInteraction(Interaction{ID: "q-1", Kind: InteractionPermission, Blocking: true}))
+	_, ticket = s.TicketState("missing")
+	require.Len(t, ticket.PendingInteractions, 1)
+	item := ticket.PendingInteractions[0]
+	assert.Equal(t, "exhibit_interaction", item["type"])
+	assert.Equal(t, "q-1", item["requestId"])
+	assert.Equal(t, InteractionPermission, item["kind"])
+	assert.Equal(t, InteractionPending, item["state"])
+	assert.Equal(t, true, item["blocking"])
+	assert.Equal(t, true, item["pending"])
+	_, hasSubmission := item["submission_id"]
+	assert.False(t, hasSubmission)
+
+	s.expireInteractions("")
+	_, ticket = s.TicketState("missing")
+	require.NotNil(t, ticket.PendingInteractions)
+	assert.Empty(t, ticket.PendingInteractions)
+}
+
+func TestAbortSubmissionRevalidatesTargetUnderDecisionGate(t *testing.T) {
+	s := newDetachedSession(t, "art-1")
+	s.mgr = &Manager{}
+	input := &interactionCommandStdin{commands: make(chan []byte, 8)}
+	s.stdin = input
+	pendingSubmission(t, s, "sub-a", SubmissionAccepted)
+
+	release, err := s.acquireDecision(context.Background())
+	require.NoError(t, err)
+	aborted := make(chan error, 1)
+	go func() { aborted <- s.AbortSubmission(context.Background(), "sub-a") }()
+	select {
+	case err := <-aborted:
+		t.Fatalf("scoped Stop returned before the decision gate opened: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	// A settles and B takes its place while Stop is still waiting to admit.
+	s.handleLine([]byte(`{"type":"agent_settled"}`))
+	pendingSubmission(t, s, "sub-b", SubmissionAccepted)
+	require.True(t, s.addInteraction(Interaction{ID: "q-b", Kind: InteractionPermission, Blocking: true}))
+	release()
+
+	select {
+	case err := <-aborted:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("scoped Stop did not return")
+	}
+
+	s.mu.Lock()
+	active := s.activeSubmission
+	stopA := s.submissions["sub-a"].stopRequested
+	stopB := s.submissions["sub-b"].stopRequested
+	aborting := s.aborting
+	s.mu.Unlock()
+	assert.Equal(t, "sub-b", active, "the replacement turn remains active")
+	assert.False(t, stopA, "the settled target is not marked stopped")
+	assert.False(t, stopB, "the replacement turn must not be marked stopped")
+	assert.False(t, aborting)
+	question, ok := s.Interaction("q-b")
+	require.True(t, ok)
+	assert.True(t, question.Pending(), "the replacement turn's question must remain open")
+	for {
+		select {
+		case line := <-input.commands:
+			var command struct {
+				Type string `json:"type"`
+			}
+			require.NoError(t, json.Unmarshal(line, &command))
+			assert.NotEqual(t, "abort", command.Type, "scoped Stop wrote an abort command for another turn")
+			continue
+		default:
+		}
+		break
+	}
 }

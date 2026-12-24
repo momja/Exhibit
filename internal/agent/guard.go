@@ -165,9 +165,10 @@ func (s *Session) noteGuardUsage(detail string) {
 // renders. The signal's detail goes to the operator's log only.
 func (s *Session) noteGuardBlocked(detail string) {
 	s.mu.Lock()
+	id := s.activeSubmission
 	// A delayed screen answer for a submission Stop already cancelled must
 	// not replace its stopped outcome or surface a refusal for it.
-	if r := s.submissions[s.activeSubmission]; r != nil && r.stopRequested {
+	if r := s.submissions[id]; r != nil && r.stopRequested {
 		s.mu.Unlock()
 		return
 	}
@@ -181,5 +182,8 @@ func (s *Session) noteGuardBlocked(detail string) {
 		"type":    "jigsmith_guard_blocked",
 		"message": GuardrailBlockedReply,
 	})
-	s.publishEvent(ev, eventMeta{guardBlocked: true})
+	s.publishEvent(ev, eventMeta{guardBlocked: true, submission: id})
+	// A terminal refusal releases its staged binding even when the HTTP
+	// caller disconnected before the screen answered.
+	s.cancelReferencesForSubmission(id)
 }
