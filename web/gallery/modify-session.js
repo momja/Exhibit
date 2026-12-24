@@ -55,6 +55,7 @@ import { formatList, msg } from './messages.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
+import { requestID } from './request-id.js';
 
 // --- The prompt contract (design §3) ---------------------------------------
 // The person's words travel as `message`; each mark travels as its own
@@ -92,6 +93,11 @@ const TICKET_REFRESH_TIMEOUT_MS = 10000;
 const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
+const SUBMISSION_ID_HEADER = 'X-Exhibit-Submission-ID';
+const SUBMISSION_STATUS_HEADER = 'X-Exhibit-Submission-Status';
+const SUBMISSION_REPLAYED_HEADER = 'X-Exhibit-Submission-Replayed';
+const TERMINAL_SUBMISSION_STATUSES = new Set(['done', 'stopped', 'failed']);
+const ADMITTED_SUBMISSION_STATUSES = new Set(['accepted', 'done', 'stopped', 'failed']);
 
 const QUEUED_STATUS = msg("modify.session.sendsWhenThisChangeSettles");
 const ASKING_HELD = msg("modify.session.jigsmithIsWaitingForYourAnswer");
@@ -288,6 +294,7 @@ function buildModifyRequest(draft) {
   return {
     ok: true,
     draft,
+    attachments: Array.isArray(draft?.attachments) && draft.attachments.length > 0,
     request: { draftId: draft?.id ?? null, message, body },
     display: spokenText(text, carried)
   };
@@ -324,6 +331,39 @@ function browserTimeZone() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   } catch {
     return '';
+  }
+}
+
+function newSubmissionId() {
+  const source = globalThis.crypto;
+  if (typeof source?.randomUUID === 'function') return source.randomUUID();
+  return requestID();
+}
+
+function stableSubmissionValue(value, seen = new Set()) {
+  if (value === null || typeof value !== 'object') return value ?? null;
+  if (seen.has(value)) return '[cyclic]';
+  seen.add(value);
+  if (Array.isArray(value)) return value.map(item => stableSubmissionValue(item, seen));
+  const out = {};
+  for (const key of Object.keys(value).sort()) out[key] = stableSubmissionValue(value[key], seen);
+  seen.delete(value);
+  return out;
+}
+
+function submissionStatusOf(response) {
+  try {
+    return String(response?.headers?.get?.(SUBMISSION_STATUS_HEADER) || '').trim().toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function submissionReplayed(response) {
+  try {
+    return String(response?.headers?.get?.(SUBMISSION_REPLAYED_HEADER) || '').trim().toLowerCase() === 'true';
+  } catch {
+    return false;
   }
 }
 
@@ -370,6 +410,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
+  let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId }
   let stageLabel = '';
   let leaving = false;
   let disposed = false;
@@ -410,12 +451,72 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function publishRun() {
     if (disposed) return;
     if (ui.returnDraft) ui.returnDraft.hidden = !earlierReply || earlierReply.sessionId !== sessionId;
-    const reviewing = phase === 'asking' && pendingQuestions.values().next().value === 'permission';
+    const reviewing = phase === 'asking' && pendingQuestions.values().next().value?.kind === 'permission';
     const label = stageLabel || (reviewing ? msg('modify.session.permissionReview') : '');
     stageLabel = '';
     if (typeof onRun !== 'function') return;
     onRun({ phase, sessionId, queued: !!slot, pending: [...pendingQuestions.keys()],
       observing, ...(label ? { stageLabel: label } : {}) });
+  }
+
+  // --- Submission identity for file-aware drafts (Exh-b81t) -----------------
+  // Ordinary JSON sends never enter this path. A draft with a nonempty
+  // attachments array gets one opaque id before its first byte leaves, so SSE
+  // echo/effects/interactions/settlement can be attributed before the HTTP
+  // answer arrives. An unchanged retry reuses the exact id and frozen wire
+  // body; a material edit starts a new intent.
+  function submissionSignature(entry) {
+    return JSON.stringify(stableSubmissionValue({
+      body: entry.request.body,
+      attachments: entry.draft?.attachments ?? [],
+      privacy: typeof entry.privacyIntent === 'boolean' ? entry.privacyIntent : null
+    }));
+  }
+
+  function prepareSubmissionIntent(entry) {
+    if (!entry.attachments) return;
+    const signature = submissionSignature(entry);
+    const memo = uncertainSubmission;
+    if (memo && memo.signature === signature && memo.sessionId === sessionId && memo.streamId === streamId) {
+      entry.submissionId = memo.id;
+      entry.submissionWire = memo.wire;
+      entry.submissionSignature = signature;
+      return;
+    }
+    entry.submissionId = newSubmissionId();
+    entry.submissionWire = null;
+    entry.submissionSignature = signature;
+  }
+
+  function freezeSubmissionWire(entry) {
+    if (entry.submissionWire) return entry.submissionWire;
+    const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
+    entry.submissionWire = {
+      body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected })
+    };
+    return entry.submissionWire;
+  }
+
+  function rememberUncertainSubmission(entry, run) {
+    if (!entry.submissionId) return;
+    uncertainSubmission = {
+      id: entry.submissionId,
+      signature: entry.submissionSignature,
+      wire: entry.submissionWire,
+      sessionId: run.sessionId || sessionId,
+      streamId
+    };
+  }
+
+  function clearUncertainSubmission(entry) {
+    if (uncertainSubmission?.id === entry.submissionId) uncertainSubmission = null;
+  }
+
+  function resetSubmissionIntent(entry) {
+    clearUncertainSubmission(entry);
+    entry.submissionId = undefined;
+    entry.submissionWire = null;
+    entry.submissionSignature = undefined;
   }
 
   // Save and connection-request notices are body-level facts about this
@@ -479,7 +580,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function fillSlot(entry, { held, reason }) {
     slot = { draft: entry.draft, request: entry.request, display: entry.display,
-      privacyIntent: entry.privacyIntent, held, reason: reason || '' };
+      privacyIntent: entry.privacyIntent, held, reason: reason || '',
+      attachments: entry.attachments, submissionId: entry.submissionId,
+      submissionWire: entry.submissionWire, submissionSignature: entry.submissionSignature };
     renderSlot();
     publishRun();
   }
@@ -560,6 +663,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       request: entry.request,
       display: entry.display,
       sessionId,
+      submissionId: entry.submissionId || null,
+      attachment: !!entry.submissionId,
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
@@ -569,11 +674,76 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return admitted;
   }
 
+  function isAdmittedSubmissionStatus(status) {
+    return ADMITTED_SUBMISSION_STATUSES.has(status);
+  }
+
+  function isTerminalSubmissionStatus(status) {
+    return TERMINAL_SUBMISSION_STATUSES.has(status);
+  }
+
+  function ticketQuery() {
+    const query = new URLSearchParams({ since: String(lastSequence) });
+    if (streamId) query.set('stream_id', streamId);
+    if (attachmentRows !== null) query.set('attach', '1');
+    if (admitted?.submissionId) query.set('submission_id', admitted.submissionId);
+    return '?' + query;
+  }
+
+  async function fetchSubmissionTicket(run) {
+    if (!run?.submissionId || !run.sessionId) return null;
+    const query = new URLSearchParams({
+      stream_id: run.streamId || streamId || '',
+      since: String(lastSequence),
+      submission_id: run.submissionId
+    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
+    let response = null;
+    try {
+      response = await apiFetch(sessionPath(run.sessionId) + '/ticket?' + query,
+        { method: 'POST', signal: controller.signal });
+    } catch {
+      // No answer leaves this send uncertain; never treat it as a refusal.
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (!response?.ok || disposed || leaving || sessionId !== run.sessionId) return null;
+    const data = await response.json().catch(() => null);
+    if (!data?.submission || data.submission.id !== run.submissionId) return null;
+    return data;
+  }
+
+  function applySubmissionTicket(run, submission) {
+    if (!run || run.finished || !run.submissionId || submission?.id !== run.submissionId) return null;
+    const status = String(submission.status || '').toLowerCase();
+    if (isTerminalSubmissionStatus(status)) {
+      if (admitted === run) {
+        run.complete = false;
+        run.outcome = status;
+        if (status === 'failed') run.failure = true;
+        if (status === 'stopped') run.stopRequested = true;
+        finishRun(run);
+        refreshExternalChange();
+      }
+      return status;
+    }
+    if (status === 'accepted' && admitted === run && phase === 'sending') setPhase('working');
+    return status;
+  }
+
+  async function refreshSubmissionStatus(run) {
+    const data = await fetchSubmissionTicket(run);
+    if (!data) return null;
+    return applySubmissionTicket(run, data.submission);
+  }
+
   // Fresh and queued requests share the same admission and version checks.
   async function admit(entry) {
     const refusal = admissionRefusal();
     if (refusal) return rejectedSwitch(refusal);
     if (observing && !reclaimReloaded()) return { kind: 'rejected', message: OBSERVING_READ_ONLY };
+    if (entry.attachments && !entry.submissionId) prepareSubmissionIntent(entry);
     const run = beginRun(entry, null);
     setPhase('sending');
     publishRun();
@@ -603,6 +773,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
     run.sessionId = sessionId;
+    run.streamId = streamId;
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
@@ -615,18 +786,93 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
+    const attachmentDraft = !!entry.submissionId;
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
+    const headers = attachmentDraft ? { [SUBMISSION_ID_HEADER]: entry.submissionId } : undefined;
+    const body = attachmentDraft
+      ? freezeSubmissionWire(entry).body
+      : JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected });
     let response = null;
     let uncertain = false;
     try {
       run.submission = apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected }) });
+        { method: 'POST', ...(headers ? { headers } : {}), body });
       response = await run.submission;
     } catch {
       uncertain = true;
     }
     if (disposed || leaving || sessionId !== run.sessionId) {
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
+    }
+    if (attachmentDraft) {
+      if (response?.ok) {
+        rememberSession(run.sessionId);
+        clearUncertainSubmission(entry);
+        if (admitted === run && phase === 'sending') setPhase('working');
+        const status = submissionStatusOf(response);
+        if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
+          const resolved = await refreshSubmissionStatus(run);
+          if (!resolved && isTerminalSubmissionStatus(status) && admitted === run && !run.finished) {
+            applySubmissionTicket(run, { id: entry.submissionId, status });
+          }
+        }
+        return { kind: 'accepted' };
+      }
+      const status = response ? submissionStatusOf(response) : '';
+      if (response && status === 'refused') {
+        resetSubmissionIntent(entry);
+        const failure = await response.json().catch(() => ({}));
+        if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
+          reportPrivacy(failure);
+          return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
+        }
+        if (admitted === run && !disposed && !leaving) {
+          admitted = null;
+          setPhase('idle');
+          holdQueuedSlot(msg("modify.session.thePreviousChangeWasNotAccepted"));
+          publishRun();
+        }
+        return rejectedSwitch(failure.error || msg("modify.session.theAgentCouldNotAcceptThis"));
+      }
+      // A lost answer, unmarked 5xx/4xx or unknown disposition is uncertain.
+      // Keep the draft and queue held, ask the existing ticket what the live
+      // stream knows, and never dispatch a second prompt automatically.
+      run.complete = false;
+      run.outcome = 'unknown';
+      if (entry.submissionWire) rememberUncertainSubmission(entry, run);
+      if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
+      const resolved = await refreshSubmissionStatus(run);
+      if (disposed || leaving || sessionId !== run.sessionId) {
+        return rejectedSwitch(PAGE_CLOSING);
+      }
+      if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
+      if (resolved === 'refused') {
+        resetSubmissionIntent(entry);
+        if (admitted === run) {
+          admitted = null;
+          setPhase('idle');
+          holdQueuedSlot(msg("modify.session.thePreviousChangeWasNotAccepted"));
+          publishRun();
+        }
+        return rejectedSwitch(msg("modify.session.thePreviousChangeWasNotAccepted"));
+      }
+      if (isAdmittedSubmissionStatus(resolved)) {
+        clearUncertainSubmission(entry);
+        rememberSession(run.sessionId);
+        if (isTerminalSubmissionStatus(resolved) && admitted === run && !run.finished) {
+          applySubmissionTicket(run, { id: entry.submissionId, status: resolved });
+        }
+        return { kind: 'accepted' };
+      }
+      transcript.addNotice(UNCERTAIN_STATUS);
+      if (admitted === run) {
+        run.complete = false;
+        run.outcome = 'unknown';
+        finishRun(run);
+      } else if (slot && !slot.held) {
+        holdQueuedSlot(UNCERTAIN_STATUS);
+      }
+      return { kind: 'held', message: UNCERTAIN_STATUS };
     }
     if (response?.ok) {
       rememberSession(run.sessionId);
@@ -839,17 +1085,28 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       complete,
       anchor: run.anchor || transcript.anchor()
     };
-    // The server cancels a settled turn's questions.
-    pendingQuestions.clear();
-    for (const timer of questionPolls.values()) clearTimeout(timer);
-    questionPolls.clear();
+    // The server cancels a settled turn's questions. An attached run only
+    // clears the questions attributed to its own submission; a foreign
+    // question keeps its place and its card (Exh-b81t).
+    if (run.submissionId) {
+      for (const [id, info] of [...pendingQuestions]) {
+        if (info.submissionId && info.submissionId !== run.submissionId) continue;
+        pendingQuestions.delete(id);
+        stopQuestionPoll(id);
+      }
+    } else {
+      pendingQuestions.clear();
+      for (const timer of questionPolls.values()) clearTimeout(timer);
+      questionPolls.clear();
+    }
     // Only a settle this page can prove was its own, clean turn may advance the
     // queued change. A failure, a Stop, an incomplete stream or somebody else's
     // prompt holds it until the person says to send it (design §2).
     if (slot && !slot.held && (outcome !== 'done' || !complete)) {
       fillSlot(slot, { held: true, reason: heldReason(outcome, complete) });
     }
-    setPhase('idle');
+    if (run.submissionId && pendingQuestions.size) setPhase('asking');
+    else setPhase('idle');
     publishRun();
     Promise.resolve()
       .then(() => (!disposed && !leaving ? onFinished?.(result) : undefined))
@@ -1013,7 +1270,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
       let response = null;
       try {
-        response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery(),
+        response = await apiFetch(sessionPath(watching) + '/ticket' + ticketQuery(),
           { method: 'POST', signal: controller.signal });
       } catch { /* offline, aborted or timed out: try again with more backoff */ }
       const data = response?.ok ? await response.json().catch(() => ({})) : null;
@@ -1032,6 +1289,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return;
       }
       if (!data.sse_ticket) { reconnectEvents(); return; }
+      if (admitted?.submissionId && data.submission?.id === admitted.submissionId) {
+        applySubmissionTicket(admitted, data.submission);
+      }
       reportPrivacy(data);
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
@@ -1290,7 +1550,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
-    const userText = echo === null ? undefined : matchEcho(echo);
+    const userText = echo === null ? undefined : matchEcho(echo, ev);
     document.dispatchEvent(new CustomEvent('jigsmith:agent-event', { detail: { sessionId, event: ev } }));
     transcript.renderEvent(ev, { userText });
     if (observing) keepQuestionsLast();
@@ -1298,14 +1558,35 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (admitted && !admitted.finished) admitted.anchor = transcript.anchor() || admitted.anchor;
   }
 
+  // Only events the server stamped with this run's submission id belong to an
+  // attached send. Ordinary runs have no id and keep their existing rules.
+  function eventMatchesRun(ev, run = admitted) {
+    if (!run) return false;
+    if (!run.submissionId) return true;
+    return ev?.submission_id === run.submissionId;
+  }
+
   // The server echoes the prompt this page sent. Anything else that reaches the
   // conversation while a turn is in flight is somebody's external work, and
   // makes this run unfit for automatic sending or Undo (design §4, §5). After a
   // gap the replay re-delivers earlier turns' prompts too, so an unmatched
   // prompt there is not evidence of anything and is left unattributed.
-  function matchEcho(text) {
+  function matchEcho(text, ev) {
     const run = admitted;
     if (!run || run.finished) return undefined;
+    if (run.submissionId) {
+      if (ev?.submission_id !== run.submissionId) {
+        if (run.complete) noteExternalWork();
+        return undefined;
+      }
+      if (run.echoMatched) return undefined;
+      if (!carriesSubmittedPrompt(text, run.request.message)) {
+        if (run.complete) noteExternalWork();
+        return undefined;
+      }
+      run.echoMatched = true;
+      return run.display;
+    }
     if (run.echoMatched) { noteExternalWork(); return undefined; }
     if (!carriesSubmittedPrompt(text, run.request.message)) {
       if (run.complete) noteExternalWork();
@@ -1333,7 +1614,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const since = privacy?.diagnosticsSince?.(event.privacy_revision);
     const current = () => !disposed && !leaving && !suspended && !observing && stream && stream === streamId &&
       run?.echoMatched && admitted === run && run.sessionId === sessionId && !run.finished && !run.external &&
-      !run.stopRequested && !run.gapped && since === privacy.diagnosticsSince(event.privacy_revision);
+      !run.stopRequested && !run.gapped && eventMatchesRun(event, run) &&
+      since === privacy.diagnosticsSince(event.privacy_revision);
     if (since == null || !readDiagnostics || !current()) return;
     try {
       // Two tabs can submit identical text. An echo may arrive before the
@@ -1388,39 +1670,51 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // A settle closes this run only when it belongs to it: our own turn, or
         // the foreign turn this page saw. The cursor means nothing earlier is
         // replayed, but a turn whose echo was lost to retention still settles
-        // here (design §0.1 item 1).
-        if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped)) finishRun(admitted);
-        else if (observing && !historical) noteObservedSettle();
+        // here (design §0.1 item 1). An attached run requires the server's
+        // submission stamp, so a foreign settlement cannot close it.
+        if (admitted) {
+          if (admitted.submissionId) {
+            if (ev.submission_id === admitted.submissionId) finishRun(admitted);
+          } else if (admitted.echoMatched || admitted.external || admitted.gapped) {
+            finishRun(admitted);
+          }
+        } else if (observing && !historical) {
+          noteObservedSettle();
+        }
         break;
-      case 'jigsmith_interaction':
-        if (admitted?.echoMatched && ev.kind === 'permission' && ev.decisionCommitted &&
+      case 'jigsmith_interaction': {
+        const mine = eventMatchesRun(ev);
+        if (admitted?.echoMatched && mine && ev.kind === 'permission' && ev.decisionCommitted &&
             !ev.pending && ev.state !== 'cancelled') admitted.permissionSaved = true;
         handleInteraction(ev);
         // Let the interaction settle and the shell restore its prior surface
         // before the refresh policy decides whether automatic loading is
         // allowed (Use mode must wait for a deliberate Load update).
         if (ev.kind === 'theme' && (ev.state === 'completed' || ev.deliveryPending === true || ev.committed === true)) {
-          if (admitted?.echoMatched) admitted.themeSaved = true;
+          if (admitted?.echoMatched && mine) admitted.themeSaved = true;
           announceSavedTheme(ev.requestId);
         }
         break;
-      case 'jigsmith_artifact_saved':
+      }
+      case 'jigsmith_artifact_saved': {
+        const mine = eventMatchesRun(ev);
         if (ev.artifactId === artifact) {
           notifyPage('jigsmith:artifact-saved');
         }
-        if (admitted?.echoMatched && ev.artifactId === artifact) admitted.artifactSaved = true;
+        if (admitted?.echoMatched && mine && ev.artifactId === artifact) admitted.artifactSaved = true;
         break;
+      }
       case 'jigsmith_widget_saved':
-        if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.widgetSaved = true;
+        if (admitted?.echoMatched && eventMatchesRun(ev) && (!ev.artifactId || ev.artifactId === artifact)) admitted.widgetSaved = true;
         break;
       case 'jigsmith_home_widget_saved':
         if (ev.artifactId === artifact) {
           notifyPage('jigsmith:home-widget-saved');
-          if (admitted?.echoMatched) admitted.homeWidgetSaved = true;
+          if (admitted?.echoMatched && eventMatchesRun(ev)) admitted.homeWidgetSaved = true;
         }
         break;
       case 'jigsmith_state_changed':
-        if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;
+        if (admitted?.echoMatched && eventMatchesRun(ev) && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;
         break;
       case 'jigsmith_connection_requested':
         if (ev.artifactId === artifact) {
@@ -1492,16 +1786,27 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       settleQuestionPhase();
       return;
     }
-    pendingQuestions.set(requestId, ev.kind || 'questions');
-    if (admitted || observing) setPhase('asking');
+    const submissionId = typeof ev.submission_id === 'string' && ev.submission_id ? ev.submission_id : null;
+    pendingQuestions.set(requestId, { kind: ev.kind || 'questions', submissionId });
+    const foreign = admitted?.submissionId && submissionId && submissionId !== admitted.submissionId;
+    if ((admitted || observing) && !foreign) setPhase('asking');
     publishRun();
     watchQuestionMount(requestId);
   }
 
+  function pendingQuestionForRun() {
+    if (!admitted?.submissionId) return pendingQuestions.size > 0;
+    for (const info of pendingQuestions.values()) {
+      if (!info.submissionId || info.submissionId === admitted.submissionId) return true;
+    }
+    return false;
+  }
+
   // After a question settles the run is whatever it was: a turn in flight, an
-  // observed turn still going, or nothing.
+  // observed turn still going, or nothing. An attached run ignores a foreign
+  // question when deciding its own phase.
   function settleQuestionPhase() {
-    if (pendingQuestions.size) setPhase('asking');
+    if (pendingQuestionForRun()) setPhase('asking');
     else if (admitted || (observing && observedRunning)) setPhase('working');
     else setPhase('idle');
     publishRun();
@@ -1553,7 +1858,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // through admission: a second prompt cannot answer a pending question, and a
   // question reply is not a change request.
   async function answerQuestion(entry) {
-    const requestId = [...pendingQuestions].find(([, kind]) => kind === 'questions')?.[0];
+    const requestId = [...pendingQuestions].find(([, info]) => info.kind === 'questions')?.[0];
     if (!requestId) return { kind: 'rejected', message: msg("modify.session.respondToJigsmithSRequestIn") };
     const text = String(entry.draft?.text || '').trim();
     if (!text) return { kind: 'rejected', message: msg("modify.session.typeYourAnswerToTheAgent") };
@@ -1611,7 +1916,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // this page's own conversation with no turn running is not watching: it
     // takes the conversation back here, because a trimmed replay may never
     // deliver the settle that would have done it (Exh-f6ok).
-    const attached = entry.draft.connectionId || entry.draft.marks?.length;
+    const attached = entry.draft.connectionId || entry.draft.marks?.length || entry.attachments;
     if (observing && !reclaimReloaded()) {
       if (pendingQuestions.size && !attached) {
         return answerQuestion(entry);
@@ -1629,10 +1934,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     if (admitted) {
       if (slot) return { kind: 'rejected', message: msg("modify.session.oneChangeIsAlreadyWaitingRemove") };
+      prepareSubmissionIntent(entry);
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
     }
     if (slot) return { kind: 'rejected', message: msg("modify.session.changeAlreadyQueued") };
+    prepareSubmissionIntent(entry);
     // A fresh send that could not be admitted leaves its draft in the composer:
     // putting a second copy in the queue row would fork the same request in two
     // places, and the composer's copy is the one the person can edit.
@@ -1653,7 +1960,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // before its request leaves.
     if (!sessionId) return;
     try {
-      await apiFetch(sessionPath() + '/abort', { method: 'POST' });
+      const query = new URLSearchParams();
+      if (run.submissionId) {
+        query.set('stream_id', run.streamId || streamId || '');
+        query.set('submission_id', run.submissionId);
+      }
+      const suffix = run.submissionId ? '?' + query : '';
+      await apiFetch(sessionPath() + '/abort' + suffix, { method: 'POST' });
     } catch {
       if (!disposed && !leaving && admitted === run) {
         transcript.addError(msg("modify.session.couldNotReachTheAgentTo"));
