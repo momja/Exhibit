@@ -563,17 +563,19 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   async function findUndoOffer(result, baselineSeq) {
     if (!result.sessionId || typeof baselineSeq !== 'number') return null;
     if (!nothingQueued()) return null;
+    // The interval must contain exactly the versions this turn reported
+    // saving. Another tab in the same conversation shares session_id, so its
+    // later save can only be told apart by the count this turn observed. A
+    // state-only or permission-only change saves no version and never offers
+    // a version restore; zero stays zero.
+    const expectedSaves = Number.isInteger(result.artifactSaveCount) ? result.artifactSaveCount : 0;
+    if (expectedSaves <= 0) return null;
     const versions = await listVersions();
     if (!versions) return null;
     const saved = versions.filter(version => typeof version.seq === 'number' && version.seq > baselineSeq)
       .sort((a, b) => a.seq - b.seq);
     if (!saved.length) return null;
     if (!versions.some(version => version.seq === baselineSeq)) return null;
-    // The interval must contain exactly the versions this turn reported
-    // saving. Another tab in the same conversation shares session_id, so its
-    // later save can only be told apart by the count this turn observed.
-    const expectedSaves = Number.isInteger(result.artifactSaveCount) && result.artifactSaveCount > 0
-      ? result.artifactSaveCount : 1;
     if (saved.length !== expectedSaves) return null;
     const ours = saved.every((version, index) =>
       version.origin === 'agent' &&

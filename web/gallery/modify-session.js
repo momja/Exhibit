@@ -813,17 +813,52 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     };
   }
 
-  // Only a refusal that is explicitly about this request reaching the
-  // production handler proves the original submission left no side effect.
-  // Authentication, rate-limit, timeout and fingerprint-conflict answers can
-  // be produced before the original delivery's disposition is known, so the
-  // identity and frozen wire request must survive them.
-  function isDefinitiveSubmissionRefusal(status, failure) {
+  // Admission refusals that the server only produces after it has looked up
+  // this submission's idempotency record. Anything else — including a 400 or
+  // 413 from reading/parsing a multipart body before the submission ID is
+  // checked — cannot prove the original submission was not accepted, so the
+  // identity and frozen wire request must survive until the server names a
+  // definitive disposition.
+  const DEFINITIVE_ADMISSION_REFUSAL_CODES = new Set([
+    'attachment_guard_refused',
+    'attachment_input_unavailable',
+    'attachment_stopped',
+    'attachment_changed',
+    'attachments_changed',
+    'privacy_changed',
+    'attachment_missing',
+    'attachment_unavailable',
+    'attachment_corrupt',
+    'attachment_in_use',
+    'attachment_not_found',
+    'attachments_disabled',
+    'storage_quota_exceeded'
+  ]);
+
+  function explicitSubmissionDisposition(response, failure) {
+    let header = '';
+    try {
+      header = String(response?.headers?.get?.('X-Exhibit-Submission-Disposition') || '')
+        .trim().toLowerCase();
+    } catch { /* a response without readable headers has no explicit disposition */ }
+    const body = typeof failure?.submission_disposition === 'string'
+      ? failure.submission_disposition.trim().toLowerCase() : '';
+    return header || body;
+  }
+
+  function isDefinitiveSubmissionRefusal(response, failure) {
+    const status = Number(response?.status);
     if (!(status >= 400 && status < 500)) return false;
-    if (status === 401 || status === 402 || status === 403 || status === 407
-        || status === 408 || status === 429) return false;
-    if (failure?.code === 'submission_conflict') return false;
-    return true;
+    const disposition = explicitSubmissionDisposition(response, failure);
+    if (disposition === 'refused' || disposition === 'definitive') return true;
+    if (disposition === 'uncertain' || disposition === 'unknown') return false;
+    const code = typeof failure?.code === 'string' ? failure.code.toLowerCase() : '';
+    if (code === 'submission_conflict') return false;
+    if (DEFINITIVE_ADMISSION_REFUSAL_CODES.has(code)) return true;
+    // The prompt admission handler answers busy/precondition conflicts (409)
+    // and handled-input refusals (422) only after the submission lookup. A
+    // parser failure before reconciliation is a 400/413, never these.
+    return status === 409 || status === 422;
   }
 
   function attachmentConflict(body) {
@@ -1075,7 +1110,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       reconcileResponseOutcome: '', reconcileResponseRunningTurnId: '',
       foldTerminalSeen: false, settleThisPass: null,
       coverageTargetSeq: 0, pendingTerminalOutcome: '', pendingTerminalTicketPending: false,
-      coverageTimer: null, authoritativeRefresh: false,
+      coverageTimer: null, authoritativeRefresh: false, proofSerial: 0,
       submissionId: entry.submissionId || '', attachmentAware: usesMultipart(entry),
       logical, processedEventSeq: logical.watchStartSeq, externalNoticed: false,
       streamId: ''
@@ -1187,7 +1222,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (uncertain) {
       rememberUncertain(entry);
     } else if (response && !response.ok) {
-      if (isDefinitiveSubmissionRefusal(response.status, failure)) clearUncertain(entry);
+      if (isDefinitiveSubmissionRefusal(response, failure)) clearUncertain(entry);
       else rememberUncertain(entry);
     }
     if (disposed || leaving || sessionId !== run.sessionId) {
@@ -1281,7 +1316,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
     const usedSubmissionId = entry.logical?.submissionId ?? entry.submissionId ?? null;
-    if (isDefinitiveSubmissionRefusal(response.status, failure)) {
+    if (isDefinitiveSubmissionRefusal(response, failure)) {
       resetSubmissionAttempt(entry);
       run.logical = entry.logical;
     }
@@ -1524,6 +1559,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function finishRun(run) {
     if (!run || run.finished) return;
     run.finished = true;
+    run.proofSerial = (run.proofSerial || 0) + 1;
+    run.proofPending = false;
+    if (pendingProofRun === run) pendingProofRun = null;
     clearRunCoverageTimer(run);
     run.coverageTargetSeq = 0;
     run.pendingTerminalOutcome = '';
@@ -1668,6 +1706,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
             covered.authoritativeRefresh = true;
             if (covered.coverageTargetSeq > 0) failPendingCoverage('ambiguous');
           }
+          ensureAttachmentGapProof();
         }
       }
       if (attachment) {
@@ -1715,6 +1754,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     publishRun();
   }
 
+  function unresolvedAttachmentRun() {
+    const run = admitted;
+    return run && !run.finished && isAttachmentRun(run) && run.turnId ? run : null;
+  }
+
+  // A reconnect or retention gap can hide this turn's own settlement while the
+  // stream is idle. Ask the exact turn for its outcome whenever coverage is
+  // lost, so a proven terminal result can finish (incomplete) and refresh.
+  function ensureAttachmentGapProof() {
+    const run = unresolvedAttachmentRun();
+    if (!run) return;
+    pendingProofRun = run;
+    if (run.proofPending || retryTimer || !eventSource || suspended || disposed || leaving) return;
+    void requestAttachmentProof(run, { requireOutcome: true });
+  }
+
   // An accepted exact retry replays the recorded 202 without starting a new
   // turn. Its response and the turn-scoped ticket snapshot both name the exact
   // accepted turn and the runtime's fresh outcome for it; a session-wide
@@ -1759,6 +1814,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function isEffectKind(kind) {
     return kind === 'artifact_saved' || kind === 'widget_saved'
       || kind === 'home_widget_saved' || kind === 'state_changed' || kind === 'permission';
+  }
+
+  // Body, widget and Home Screen widget saves each commit one artifact
+  // version. State edits and permissions do not create versions, so they must
+  // never count toward version Undo.
+  function recordVersionSave(run, kind) {
+    if (!run) return;
+    if (kind === 'artifact_saved') run.artifactSaved = true;
+    else if (kind === 'widget_saved') run.widgetSaved = true;
+    else if (kind === 'home_widget_saved') run.homeWidgetSaved = true;
+    else return;
+    run.artifactSaveCount = (Number.isInteger(run.artifactSaveCount) ? run.artifactSaveCount : 0) + 1;
   }
 
   function isForeignWorkKind(kind) {
@@ -1875,16 +1942,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (!run.reconciling || run.reconcileProvenRunning) run.failure = true;
         break;
       case 'artifact_saved':
-        if (record.matches) {
-          run.artifactSaved = true;
-          run.artifactSaveCount += 1;
-        }
+        if (record.matches) recordVersionSave(run, 'artifact_saved');
         break;
       case 'widget_saved':
-        if (record.matches) run.widgetSaved = true;
+        if (record.matches) recordVersionSave(run, 'widget_saved');
         break;
       case 'home_widget_saved':
-        if (record.matches) run.homeWidgetSaved = true;
+        if (record.matches) recordVersionSave(run, 'home_widget_saved');
         break;
       case 'state_changed':
         if (record.matches) run.stateChanged = true;
@@ -2145,8 +2209,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     finishRun(run);
   }
 
-  function applyAttachmentTicketSnapshot(run, data) {
+  function applyAttachmentTicketSnapshot(run, data, proofSerial = null) {
     if (!run || run.finished) return;
+    if (proofSerial !== null && (run.proofSerial || 0) !== proofSerial) return;
     const ticketTurnId = replayTurnID(data?.turn_id);
     if (ticketTurnId && ticketTurnId !== run.turnId) {
       finishAttachmentUnverified(run);
@@ -2165,6 +2230,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     noteForeignRunning(run, runningTurnId);
     processRunEvents(run);
     if (run.finished) return;
+    if (proofSerial !== null && (run.proofSerial || 0) !== proofSerial) return;
     if (outcome === 'done' || outcome === 'failed' || outcome === 'stopped') {
       requestAttachmentTerminal(run, outcome, { ticketPending: false, requiredSeq: ticketSeq });
       return;
@@ -2189,9 +2255,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     finishAttachmentUnverified(run);
   }
 
-  async function requestAttachmentProof(run) {
+  async function requestAttachmentProof(run, { requireOutcome = false } = {}) {
     if (!run || run.finished || !isAttachmentRun(run) || !run.turnId || run.proofPending) return;
     run.proofPending = true;
+    const serial = (run.proofSerial || 0) + 1;
+    run.proofSerial = serial;
     const watching = sessionId;
     const process = streamId;
     const originalSource = eventSource;
@@ -2203,18 +2271,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // Fall through: retry proof through the ordinary stream backoff.
     }
     const data = response?.ok ? await response.json().catch(() => null) : null;
+    const current = () => !disposed && !leaving && !run.finished && admitted === run
+      && sessionId === watching && streamId === process && (run.proofSerial || 0) === serial;
+    if (!current()) return;
     run.proofPending = false;
-    if (disposed || leaving || sessionId !== watching || streamId !== process) return;
     if (!data?.sse_ticket) {
-      if (!run.finished) {
-        pendingProofRun = run;
-        reconnectEvents({ quiet: true });
-      }
+      pendingProofRun = run;
+      reconnectEvents({ quiet: true });
       return;
     }
     reportPrivacy(data);
     reportAttachments(data);
-    if (!run.finished) applyAttachmentTicketSnapshot(run, data);
+    if (requireOutcome && typeof data.turn_outcome !== 'string') {
+      pendingProofRun = run;
+      return;
+    }
+    applyAttachmentTicketSnapshot(run, data, serial);
+    if ((run.proofSerial || 0) !== serial || run.finished) return;
     if ((!eventSource || eventSource === originalSource) && !disposed && !leaving) {
       closeEvents();
       connectEvents(data.sse_ticket);
@@ -2304,6 +2377,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     if (!quiet) noteStreamGap();
     closeEvents();
+    const gapProofRun = unresolvedAttachmentRun();
+    if (gapProofRun && !pendingProofRun) pendingProofRun = gapProofRun;
     // A watched run is over here once its stream stops coming back: this page
     // may not start it again, and must not delete it either.
     if (observing && ++observerRetries > OBSERVER_RECONNECT_LIMIT) {
@@ -2349,7 +2424,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       reportAttachments(data);
       const proofRun = pendingProofRun && admitted === pendingProofRun && !pendingProofRun.finished
         ? pendingProofRun : null;
-      if (proofRun) {
+      if (proofRun && !proofRun.proofPending && typeof data.turn_outcome === 'string') {
         proofRun.reconcileTicketPending = false;
         applyAttachmentTicketSnapshot(proofRun, data);
       }
@@ -2761,6 +2836,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           if (isAttachmentRun(admitted)) admitted.authoritativeRefresh = true;
         }
         failPendingCoverage('gapped');
+        ensureAttachmentGapProof();
         // What was lost may include a turn's start. A watching page assumes one
         // is running until a settle says otherwise, so a reload never sends
         // into it.
@@ -2796,19 +2872,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           notifyPage('exhibit:artifact-saved');
         }
         if (!isAttachmentRun(admitted) && admitted?.echoMatched && ev.artifactId === artifact) {
-          admitted.artifactSaved = true;
+          recordVersionSave(admitted, 'artifact_saved');
         }
         break;
       case 'exhibit_widget_saved':
         if (!isAttachmentRun(admitted) && admitted?.echoMatched
             && (!ev.artifactId || ev.artifactId === artifact)) {
-          admitted.widgetSaved = true;
+          recordVersionSave(admitted, 'widget_saved');
         }
         break;
       case 'exhibit_home_widget_saved':
         if (ev.artifactId === artifact) {
           notifyPage('exhibit:home-widget-saved');
-          if (!isAttachmentRun(admitted) && admitted?.echoMatched) admitted.homeWidgetSaved = true;
+          if (!isAttachmentRun(admitted) && admitted?.echoMatched) {
+            recordVersionSave(admitted, 'home_widget_saved');
+          }
         }
         break;
       case 'exhibit_state_changed':
