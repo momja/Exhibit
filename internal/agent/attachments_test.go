@@ -272,7 +272,7 @@ func TestAttachmentEchoMetadataAndStoredTranscriptProjection(t *testing.T) {
 
 	// Live echo fields also project through the shared projection.
 	live := project([]piMessage{{Role: "user", Content: json.RawMessage(`"hi"`),
-		Attachments: []AttachmentSummary{{ID: "live", Name: "live.txt", MimeType: "text/plain", Size: 3}}, TurnID: "t-live", Inherited: true}})
+		Attachments: []AttachmentSummary{{ID: "live", Name: "live.txt", MimeType: "text/plain", Size: 3}}, TurnID: "t-live", Inherited: true}}, nil)
 	require.Len(t, live, 1)
 	assert.Equal(t, "t-live", live[0].TurnID)
 	assert.True(t, live[0].Inherited)
