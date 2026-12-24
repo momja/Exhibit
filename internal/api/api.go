@@ -482,6 +482,7 @@ func (ro *Router) setupRoutes() {
 	// says so: registered on the root, ahead of every group, a route added
 	// anywhere below inherits it without having to remember it.
 	ro.Use(limitRequestBody(ro.cfg.maxRequestBodyBytes()))
+	ro.Use(ro.endFirstJigsmithSession)
 	ro.Use(exhibitcompat.Requests)
 	ro.Use(mobileBoundary)
 	// Login gate for the server-rendered pages (av-30rj). A pass-through

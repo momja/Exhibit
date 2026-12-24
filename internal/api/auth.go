@@ -520,6 +520,37 @@ func (ro *Router) sessionUser(r *http.Request) (int64, bool) {
 	return sess.UserID, true
 }
 
+// firstJigsmithSession is the session cookie of the first Jigsmith release
+// alone (#404). Every release before and after it uses sessionCookieName.
+const firstJigsmithSession = "jigsmith_session"
+
+// endFirstJigsmithSession signs out a browser that still holds that cookie. The
+// browser may hold sessionCookieName too, perhaps for another account, and
+// nothing says which sign-in is newer, so both end and the person signs in
+// again. It must run before exhibitcompat.Requests, which gives every old cookie
+// a jigsmith_ name.
+func (ro *Router) endFirstJigsmithSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ro.cfg.Clerk != nil || !ro.loginEnabled() || len(r.CookiesNamed(firstJigsmithSession)) == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		cookies := r.Cookies()
+		r.Header.Del("Cookie")
+		for _, c := range cookies {
+			if c.Name != firstJigsmithSession && c.Name != sessionCookieName {
+				r.AddCookie(c)
+				continue
+			}
+			if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
+				slog.Warn("revoke session", slog.String("err", err.Error()))
+			}
+		}
+		ro.clearCookie(w, firstJigsmithSession) // and sessionCookieName, its old name
+		next.ServeHTTP(w, r)
+	})
+}
+
 // setCookie writes an app-origin cookie.
 //
 // No Domain attribute, so the cookie is host-only: it is sent to the app
