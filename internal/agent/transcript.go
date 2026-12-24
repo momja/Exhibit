@@ -209,16 +209,18 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 		}
 	}
 	applied := map[int]bool{}
-	// Unmatched outcomes keep their recorded display position instead of
-	// rewriting an earlier call or moving an older choice behind later turns.
-	inserts := make([][]TranscriptMessage, len(out)+1)
-	inserted := false
 	for _, outcome := range committed {
-		if row, ok := themeRowsByToken[outcome.Token]; ok {
-			if !applied[row] {
-				out[row].Theme = &ThemeRequest{Look: outcome.Look}
-				applied[row] = true
-			}
+		if row, ok := themeRowsByToken[outcome.Token]; ok && !applied[row] {
+			out[row].Theme = committedThemeRequest(outcome)
+			applied[row] = true
+		}
+	}
+	// Insert unmatched outcomes in commit order against the growing slice:
+	// their positions were recorded from the displayed rows (including earlier
+	// unmatched choices), so sequential insertion keeps the same coordinates
+	// even when a resumed file later adds turns between them.
+	for _, outcome := range committed {
+		if _, ok := themeRowsByToken[outcome.Token]; ok {
 			continue
 		}
 		at := len(out)
@@ -231,20 +233,18 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 				at = len(out)
 			}
 		}
-		inserts[at] = append(inserts[at], TranscriptMessage{Role: "theme", Theme: &ThemeRequest{Look: outcome.Look}})
-		inserted = true
-	}
-	if inserted {
-		merged := make([]TranscriptMessage, 0, len(out)+len(committed))
-		for i := 0; i <= len(out); i++ {
-			merged = append(merged, inserts[i]...)
-			if i < len(out) {
-				merged = append(merged, out[i])
-			}
-		}
-		out = merged
+		out = append(out, TranscriptMessage{})
+		copy(out[at+1:], out[at:])
+		out[at] = TranscriptMessage{Role: "theme", Theme: committedThemeRequest(outcome)}
 	}
 	return out
+}
+
+func committedThemeRequest(outcome committedTheme) *ThemeRequest {
+	if outcome.Cancelled {
+		return &ThemeRequest{Cancelled: true}
+	}
+	return &ThemeRequest{Look: outcome.Look}
 }
 
 // Only statuses and validated answers can change the row. The result text

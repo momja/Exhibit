@@ -134,9 +134,9 @@ document.getElementById('interaction-retry')?.addEventListener('click', () => {
 
 // Every type uses the same owner-authenticated action path. Only a type's
 // controller decides which typed action to submit; free text is not approval.
-function announceThemeSaved(kind, body) {
+function announceThemeSaved(kind, body, requestId) {
   if (kind !== 'theme' || body?.action !== 'choose') return;
-  document.body?.dispatchEvent(new CustomEvent('exhibit:library-look-changed', { detail: {} }));
+  document.body?.dispatchEvent(new CustomEvent('exhibit:library-look-changed', { detail: { requestId } }));
 }
 
 export async function respondToInteraction(sessionId, requestId, responseBody) {
@@ -176,7 +176,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
         // The decision is saved. Never re-enable a credential form as though
         // approval failed; canonical markup offers explicit redelivery.
         status.textContent = msg('agentInteractions.decisionSaved');
-        announceThemeSaved(kind, responseBody);
+        announceThemeSaved(kind, responseBody, requestId);
         await refreshInteraction(sessionId, requestId);
         return false;
       }
@@ -199,7 +199,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
     }
     card.dataset.pending = 'false';
     status.textContent = msg('agentInteractions.responseSent');
-    announceThemeSaved(kind, responseBody);
+    announceThemeSaved(kind, responseBody, requestId);
     resolved(sessionId, requestId);
     await refreshInteraction(sessionId, requestId);
     return true;

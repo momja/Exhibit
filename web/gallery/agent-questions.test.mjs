@@ -316,6 +316,7 @@ test('a saved theme choice announces the library look change without SSE', async
   p.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail));
   await p.controller.respond({ action: 'choose', look: 'studio' });
   assert.equal(events.length, 1);
+  assert.equal(events[0].requestId, p.card.dataset.interactionId);
 });
 
 test('a failed send cannot re-enable a form after the session ends', async () => {

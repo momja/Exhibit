@@ -163,6 +163,39 @@ func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {
 	assert.Contains(t, history, `data-theme-outcome="saved"`)
 }
 
+func TestAgentThemeCancelIsHistoryBeforeSettlement(t *testing.T) {
+	h := newPiHarness(t)
+	require.NoError(t, h.router.cfg.Store.SetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID), store.LookIris))
+	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
+	defer unsubscribe()
+	release := h.llm.holdResponses()
+	defer release()
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+	w := doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "cancel"})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	h.router.cfg.Agent.Close(defaultOwnerID, session)
+
+	kept, err := h.router.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, artifact, session)
+	require.NoError(t, err)
+	require.NotNil(t, kept, "a delivered cancellation keeps a history entry without settlement")
+	assert.False(t, kept.Resumable)
+	var projected *agent.ThemeRequest
+	for _, message := range agent.Messages(kept) {
+		if message.Role == "theme" && message.Theme != nil {
+			projected = message.Theme
+		}
+	}
+	require.NotNil(t, projected)
+	assert.True(t, projected.Cancelled)
+	assert.Empty(t, projected.Look)
+	look, err := h.router.cfg.Store.GetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID))
+	require.NoError(t, err)
+	assert.Equal(t, store.LookIris, look)
+	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
+	assert.Contains(t, history, "Theme not changed.")
+	assert.Contains(t, history, `data-theme-outcome="unchanged"`)
+}
+
 func TestAgentThemeCancelLeavesLibraryThemeUnchanged(t *testing.T) {
 	h := newPiHarness(t)
 	require.NoError(t, h.router.cfg.Store.SetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID), store.LookIris))

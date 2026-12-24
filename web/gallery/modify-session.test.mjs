@@ -2605,6 +2605,22 @@ test("a theme choice is saved without pretending the artifact version changed", 
   h.dispose();
 });
 
+test('a direct theme save notice suppresses its later SSE notice', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the theme'));
+  h.echo('Change the theme');
+  h.emit({ type: 'agent_start' });
+  const events = [];
+  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail));
+  await h.page.document.body.dispatchEvent({
+    type: 'exhibit:library-look-changed', detail: { requestId: 't1' }
+  });
+  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].requestId, 't1');
+  h.dispose();
+});
+
 test('only a saved theme summary in an attachment announces the library look change', async () => {
   for (const [outcome, expected] of [['saved', ['art-1']], ['unchanged', []], ['closed', []]]) {
     const h = await harness();

@@ -263,6 +263,79 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	assert.False(t, rows[0].Theme.Cancelled)
 }
 
+func TestMultipleInterruptedThemeChoicesKeepTheirOrder(t *testing.T) {
+	file := `{"type":"message","message":{"role":"user","content":"old"}}
+{"type":"message","message":{"role":"user","content":"new"}}
+`
+	rows := projectSessionFile(file, []committedTheme{
+		{Token: "grove-token", Look: store.LookGrove, Position: 2},
+		{Token: "iris-token", Look: store.LookIris, Position: 3},
+	})
+	require.Len(t, rows, 4)
+	assert.Equal(t, "old", rows[0].Text)
+	require.NotNil(t, rows[1].Theme)
+	assert.Equal(t, store.LookGrove, rows[1].Theme.Look)
+	require.NotNil(t, rows[2].Theme)
+	assert.Equal(t, store.LookIris, rows[2].Theme.Look)
+	assert.Equal(t, "new", rows[3].Text, "both interrupted choices stay before the later turn")
+}
+
+func TestDeliveredThemeCancellationIsHistoryBeforeSettlement(t *testing.T) {
+	s, _ := newThemeSession(t)
+	capture := &capturedTranscriptStore{}
+	s.mgr = &Manager{st: capture}
+	s.OwnerID, s.ID = 1, "session-theme"
+	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	s.grant = grant
+	require.NoError(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCancelledCompletion(), nil
+		}))
+	assert.Empty(t, capture.look, "cancelling leaves the library preference untouched")
+	assert.Contains(t, capture.choices, `"token":"token-theme-1"`)
+	assert.Contains(t, capture.choices, `"cancelled":true`)
+	early, err := capture.GetTranscript(context.Background(), 1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	require.NotNil(t, early)
+	rows := Messages(early)
+	require.Len(t, rows, 1)
+	require.NotNil(t, rows[0].Theme)
+	assert.True(t, rows[0].Theme.Cancelled)
+	assert.Empty(t, rows[0].Theme.Look)
+}
+
+func TestCancelledThemeRequestDoesNotCommitAfterWaitingForPersistence(t *testing.T) {
+	s, _ := newThemeSession(t)
+	capture := &capturedTranscriptStore{}
+	s.mgr = &Manager{st: capture}
+	s.OwnerID, s.ID = 1, "session-theme"
+	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	s.grant = grant
+
+	ctx, cancel := context.WithCancel(context.Background())
+	s.persistMu.Lock()
+	decided := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		result <- s.ResolveInteraction(ctx, "theme-1", 1, InteractionTheme,
+			func(context.Context, Interaction) (InteractionCompletion, error) {
+				close(decided)
+				return ThemeCompletion(store.LookGrove)
+			})
+	}()
+	<-decided
+	cancel()
+	s.persistMu.Unlock()
+	require.ErrorIs(t, <-result, context.Canceled)
+	assert.Empty(t, capture.look, "a cancelled request saves no preference")
+	assert.Empty(t, capture.choices, "a cancelled request writes no history")
+	pending, _ := s.Interaction("theme-1")
+	assert.True(t, pending.Pending())
+	assert.EqualValues(t, 1, pending.Revision)
+}
+
 func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {
 	rows := Messages(&store.Transcript{ThemeChoices: `[{"token":"token-1","look":"studio"}]`})
 	require.Len(t, rows, 1)

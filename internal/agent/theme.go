@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 
@@ -18,15 +19,27 @@ const themeRequestEntry = "exhibit_theme_request"
 // A committed outcome is keyed by the dialog's unique token, not a provider
 // tool-call id that can be reused across calls.
 type committedTheme struct {
-	Token    string
-	Look     string
-	Position int // 1-based display insertion index; 0 is an older record appended at end
+	Token     string
+	Look      string
+	Cancelled bool
+	Position  int // 1-based display insertion index; 0 is an older record appended at end
 }
 
 type storedThemeChoice struct {
-	Token    string `json:"token"`
-	Look     string `json:"look"`
-	Position int    `json:"position,omitempty"`
+	Token     string `json:"token"`
+	Look      string `json:"look"`
+	Cancelled bool   `json:"cancelled,omitempty"`
+	Position  int    `json:"position,omitempty"`
+}
+
+func validCommittedTheme(outcome committedTheme) bool {
+	if !validThemeToken(outcome.Token) {
+		return false
+	}
+	if outcome.Cancelled {
+		return outcome.Look == ""
+	}
+	return validThemeLook(outcome.Look)
 }
 
 // encodeCommittedThemes is the metadata stored beside Pi's session file. The
@@ -34,10 +47,10 @@ type storedThemeChoice struct {
 func encodeCommittedThemes(outcomes []committedTheme) string {
 	stored := make([]storedThemeChoice, 0, len(outcomes))
 	for _, outcome := range outcomes {
-		if !validThemeToken(outcome.Token) || !validThemeLook(outcome.Look) {
+		if !validCommittedTheme(outcome) {
 			continue
 		}
-		stored = append(stored, storedThemeChoice{Token: outcome.Token, Look: outcome.Look, Position: outcome.Position})
+		stored = append(stored, storedThemeChoice{Token: outcome.Token, Look: outcome.Look, Cancelled: outcome.Cancelled, Position: outcome.Position})
 	}
 	b, err := json.Marshal(stored)
 	if err != nil {
@@ -63,8 +76,9 @@ func decodeCommittedThemes(raw string) []committedTheme {
 	}
 	out := make([]committedTheme, 0, len(stored))
 	for _, item := range stored {
-		if validThemeToken(item.Token) && validThemeLook(item.Look) {
-			out = append(out, committedTheme{Token: item.Token, Look: item.Look, Position: item.Position})
+		outcome := committedTheme{Token: item.Token, Look: item.Look, Cancelled: item.Cancelled, Position: item.Position}
+		if validCommittedTheme(outcome) {
+			out = append(out, outcome)
 		}
 	}
 	return out
@@ -118,6 +132,47 @@ func validThemeToken(token string) bool {
 		}
 	}
 	return true
+}
+
+// persistThemeCancellation records a delivered skip independently of Pi's
+// settlement, so closing before the tool result is saved keeps the History
+// outcome. It changes no library preference.
+func (s *Session) persistThemeCancellation(ctx context.Context, interaction Interaction) error {
+	if s.mgr == nil || s.mgr.st == nil || s.grant == nil || interaction.Theme == nil || !validThemeToken(interaction.Theme.Token) {
+		return nil
+	}
+	artifactID := s.ArtifactID()
+	if artifactID == "" {
+		return nil
+	}
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	title := s.title
+	choices := append([]committedTheme(nil), s.committedThemes...)
+	s.mu.Unlock()
+	position := 1
+	transcript, err := s.mgr.st.GetTranscript(ctx, s.OwnerID, artifactID, s.ID)
+	if err != nil {
+		return err
+	}
+	if transcript != nil {
+		position = len(Messages(transcript)) + 1
+	}
+	choices = append(choices, committedTheme{Token: interaction.Theme.Token, Cancelled: true, Position: position})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, encodeCommittedThemes(choices)); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.committedThemes = choices
+	s.mu.Unlock()
+	return nil
 }
 
 func validThemeLook(look string) bool {

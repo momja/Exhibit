@@ -422,10 +422,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // artifact, so the panel's htmx fragments refresh whether this page sent the
   // turn or is watching one. Filtered here, because a session's events name the
   // artifact it is bound to and this page owns exactly one.
-  function notifyPage(type) {
+  function notifyPage(type, detail = {}) {
     const body = document.body;
     if (!body?.dispatchEvent) return;
-    body.dispatchEvent(new CustomEvent(type, { detail: { artifactId: artifact } }));
+    body.dispatchEvent(new CustomEvent(type, { detail: { artifactId: artifact, ...detail } }));
+  }
+
+  function announceSavedTheme(requestId) {
+    if (requestId) {
+      if (savedThemes.has(requestId)) return;
+      savedThemes.add(requestId);
+    }
+    notifyPage('exhibit:library-look-changed', requestId ? { requestId } : {});
+  }
+
+  function rememberThemeSaved(event) {
+    const requestId = event.detail?.requestId;
+    if (requestId) savedThemes.add(requestId);
   }
 
   function setPhase(next) {
@@ -1388,10 +1401,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // allowed (Use mode must wait for a deliberate Load update).
         if (ev.kind === 'theme' && (ev.state === 'completed' || ev.deliveryPending === true || ev.committed === true)) {
           if (admitted?.echoMatched) admitted.themeSaved = true;
-          if (!savedThemes.has(ev.requestId)) {
-            savedThemes.add(ev.requestId);
-            notifyPage('exhibit:library-look-changed');
-          }
+          announceSavedTheme(ev.requestId);
         }
         break;
       case 'exhibit_artifact_saved':
@@ -2088,6 +2098,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);
   listen(document, 'exhibit:interaction-resolved', onQuestionResolved);
+  listen(document.body, 'exhibit:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
   wireReply();

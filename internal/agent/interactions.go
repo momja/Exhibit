@@ -232,6 +232,10 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 			// Keep the library preference and its History record in one store
 			// transaction, serialized with transcript saves and teardown.
 			s.persistMu.Lock()
+			if err := ctx.Err(); err != nil {
+				s.persistMu.Unlock()
+				return err
+			}
 			s.mu.Lock()
 			nextTheme = cloneThemeRequest(completion.theme)
 			if current := s.interactions[id]; current.Theme != nil {
@@ -249,9 +253,7 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 			if validThemeToken(nextTheme.Token) {
 				position := 1
 				if stored && artifactID != "" {
-					persistCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					transcript, getErr := s.mgr.st.GetTranscript(persistCtx, s.OwnerID, artifactID, s.ID)
-					cancel()
+					transcript, getErr := s.mgr.st.GetTranscript(ctx, s.OwnerID, artifactID, s.ID)
 					if getErr != nil {
 						persistErr = getErr
 					} else if transcript != nil {
@@ -263,9 +265,11 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 				}
 			}
 			if persistErr == nil && stored {
-				persistCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				persistErr = s.mgr.st.SetLibraryLookAndThemeChoices(persistCtx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices))
-				cancel()
+				if ctxErr := ctx.Err(); ctxErr != nil {
+					persistErr = ctxErr
+				} else {
+					persistErr = s.mgr.st.SetLibraryLookAndThemeChoices(ctx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices))
+				}
 			}
 			if persistErr != nil {
 				s.persistMu.Unlock()
@@ -351,6 +355,13 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 			s.lastActive = time.Now()
 		}
 		s.mu.Unlock()
+	}
+	if err == nil && completion.kind == InteractionTheme && completion.state == InteractionCancelled {
+		if persistErr := s.persistThemeCancellation(ctx, interaction); persistErr != nil {
+			s.armTurnClock()
+			s.interactionChanged(id)
+			return persistErr
+		}
 	}
 	if err != nil {
 		s.mu.Lock()

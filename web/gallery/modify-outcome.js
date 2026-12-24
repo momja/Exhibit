@@ -103,6 +103,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // for its own check rather than being dropped. One pump at a time ends.
   let themeCheckQueued = false;
   let themePump = null;
+  const seenThemeRequests = new Set();
   // The frame is behind a body the server has saved. Set whenever a save could
   // not be loaded into it, and only a real source reload clears it: until then
   // every outcome keeps offering the one action that can catch the frame up.
@@ -365,6 +366,11 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function libraryLookChanged(event) {
     if (event.detail?.artifactId && event.detail.artifactId !== artifactId) return;
+    const requestId = event.detail?.requestId;
+    if (requestId) {
+      if (seenThemeRequests.has(requestId)) return;
+      seenThemeRequests.add(requestId);
+    }
     return refreshLibraryTheme().catch(() => {});
   }
   document.body?.addEventListener('exhibit:library-look-changed', libraryLookChanged);
@@ -765,6 +771,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     undoOffer = null;
     lastBaseline = null;
     lastResult = null;
+    seenThemeRequests.clear();
     if (undoDialog?.open) undoModal?.close();
   }
 

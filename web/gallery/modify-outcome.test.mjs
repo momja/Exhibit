@@ -659,6 +659,20 @@ test("a disposed controller cannot replace the frame on a manual load", async ()
   await loading;
 });
 
+test("a delayed SSE notice for an already handled theme choice is ignored", async () => {
+  const { document, byId, requests } = await mount({
+    intent: "use",
+    adapter: () => "requested"
+  });
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID, requestId: "t1" } });
+  assert.equal(byId("modify-load-update").hidden, false);
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["theme"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID, requestId: "t1" } });
+  assert.equal(byId("modify-load-update").hidden, true, "the same interaction does not offer a second update");
+});
+
 test("a theme-only save says the theme was saved without reloading the artifact", async () => {
   const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
 
