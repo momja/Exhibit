@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -47,7 +48,7 @@ func TestNangoFlowAndConnectionKeepPinnedEngineWhenProviderConfigurationChanges(
 			flowID = body.Tags["jigsmith_flow"]
 			fmt.Fprint(w, `{"data":{"token":"session-token","connect_link":"https://connect.nango.dev/?session_token=session-token"}}`)
 		case "/connections":
-			assert.Equal(t, flowID, r.URL.Query().Get("tags[jigsmith_flow]"))
+			assert.Equal(t, flowID, cmp.Or(r.URL.Query().Get("tags[jigsmith_flow]"), r.URL.Query().Get("tags[exhibit_flow]")))
 			fmt.Fprintf(w, `{"connections":[{"connection_id":"pinned-nango","provider_config_key":"notes","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"}}]}`, flowID)
 		case "/connections/pinned-nango":
 			assert.Equal(t, "notes", r.URL.Query().Get("provider_config_key"))
@@ -120,7 +121,7 @@ func TestNangoFlowAndConnectionKeepPinnedEngineWhenProviderConfigurationChanges(
 		byEngine[counter.Engine] = counter
 	}
 	assert.Equal(t, int64(1), byEngine["nango"].InjectCalls)
-	assert.Equal(t, int64(6), byEngine["nango"].ManagementCalls)
+	assert.Equal(t, int64(7), byEngine["nango"].ManagementCalls)
 	assert.Zero(t, byEngine["nango"].StoredConnections)
 	assert.Equal(t, int64(1), byEngine["composio"].ManagementCalls)
 	assert.Zero(t, byEngine["composio"].ForwardCalls)

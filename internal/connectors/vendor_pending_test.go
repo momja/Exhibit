@@ -278,6 +278,75 @@ func TestAbandonedNangoFlowRetainsOwnershipUntilRemoteSessionExpires(t *testing.
 	assert.Empty(t, pending)
 }
 
+// A sign-in started before the rename tags its account exhibit_*, and Nango
+// lists only what matches every tag it is asked for (Exh-i55c).
+func TestNangoFlowStartedBeforeTheRenameIsStillFound(t *testing.T) {
+	for _, outcome := range []string{"completion", "cleanup"} {
+		t.Run(outcome, func(t *testing.T) {
+			s, _ := testService(t)
+			ctx := context.Background()
+			var tags map[string]string
+			var deletes atomic.Int32
+			nango := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				account := map[string]any{"connection_id": "old-account", "provider_config_key": "notes", "tags": tags,
+					"end_user": map[string]string{"id": tags["end_user_id"]}}
+				switch {
+				case r.URL.Path == "/connect/sessions":
+					var body struct {
+						Tags map[string]string `json:"tags"`
+					}
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+					tags = map[string]string{}
+					for name, value := range body.Tags {
+						tags[strings.Replace(name, "jigsmith_", "exhibit_", 1)] = value
+					}
+					fmt.Fprintf(w, `{"data":{"token":"link-token","expires_at":%q}}`, time.Now().Add(10*time.Minute).UTC().Format(time.RFC3339))
+				case r.URL.Path == "/connections":
+					matches := []any{account}
+					for key, values := range r.URL.Query() {
+						if name, ok := strings.CutPrefix(key, "tags["); ok && tags[strings.TrimSuffix(name, "]")] != values[0] {
+							matches = []any{}
+						}
+					}
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"connections": matches}))
+				case r.URL.Path == "/connections/old-account" && r.Method == http.MethodDelete:
+					deletes.Add(1)
+					fmt.Fprint(w, `{}`)
+				case r.URL.Path == "/connections/old-account":
+					assert.NoError(t, json.NewEncoder(w).Encode(account))
+				default:
+					t.Errorf("unexpected endpoint %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer nango.Close()
+			s.cfg.VendorEnabled = true
+			s.cfg.Vendor = VendorConfig{BaseURL: nango.URL, SecretKey: "operator-key", UserNamespace: "tenant", Providers: map[string]VendorProvider{
+				"notes": {Engine: "nango", Origins: []string{"https://api.example.test"}},
+			}}
+			session, err := s.BeginVendorBound(ctx, 1, "notes", UnlimitedLimits(), "browser")
+			require.NoError(t, err)
+
+			if outcome == "completion" {
+				connection, done, err := s.CompleteVendor(ctx, 1, "browser", session.ID, "Notes", UnlimitedLimits())
+				require.NoError(t, err)
+				require.True(t, done)
+				record, err := s.cfg.Store.GetConnection(ctx, 1, connection.ID)
+				require.NoError(t, err)
+				assert.Equal(t, "old-account", record.ExternalRef)
+				assert.Zero(t, deletes.Load())
+				return
+			}
+			config := s.cfg
+			config.Now = func() time.Time { return time.Now().Add(time.Hour) }
+			count, err := New(config).PruneIdle(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, 1, count)
+			assert.Equal(t, int32(1), deletes.Load())
+		})
+	}
+}
+
 // A failed confirmation must retire only the unused sign-in. Once confirmed,
 // the old account can be retired only after the replacement and its cleanup
 // record have committed together.

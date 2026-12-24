@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -220,7 +221,7 @@ func TestManagedCompletionPollsBoundFlowTagsAndIsIdempotent(t *testing.T) {
 			fmt.Fprint(w, `{"data":{"token":"session-token","connect_link":"https://connect.nango.dev/?session_token=session-token"}}`)
 		case "/connections":
 			polls.Add(1)
-			assert.Equal(t, flowID, r.URL.Query().Get("tags[jigsmith_flow]"))
+			assert.Equal(t, flowID, cmp.Or(r.URL.Query().Get("tags[jigsmith_flow]"), r.URL.Query().Get("tags[exhibit_flow]")))
 			assert.Equal(t, "tenant:exhibit:1", r.URL.Query().Get("tags[end_user_id]"))
 			if !ready.Load() {
 				fmt.Fprint(w, `{"connections":[]}`)
@@ -259,7 +260,7 @@ func TestManagedCompletionPollsBoundFlowTagsAndIsIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, done)
 	assert.Equal(t, savedID, c.ID)
-	assert.Equal(t, int32(2), polls.Load())
+	assert.Equal(t, int32(4), polls.Load(), "each of the two polls asks under both tag names")
 	list, err := s.List(ctx, 1)
 	require.NoError(t, err)
 	assert.Len(t, list, 1)
