@@ -768,6 +768,14 @@
     "message": "The attached files could not be added to the agent’s request. This change did not run. Check the files and try again.",
     "description": "Error in a Modify conversation when the agent runtime could not project the conversation’s accepted attached files into a provider request. The turn failed visibly."
   },
+  "modify.conversation.attachmentImageUnsupported": {
+    "message": "The model or provider does not support attached images, so this change did not run. Remove the image and try again.",
+    "description": "Error in a Modify conversation when the selected model cannot accept the attached image input, so the request was stopped before reaching the provider. The turn failed visibly."
+  },
+  "modify.conversation.attachmentContextTooLarge": {
+    "message": "The attachments and request are too large for the model’s context, so this change did not run. Remove a file or shorten your message and try again.",
+    "description": "Error in a Modify conversation when the accepted attachments, artifact context and request exceed the selected model’s context window. The turn failed visibly."
+  },
   "modify.conversation.transcriptUnsaved": {
     "message": "This conversation could not be saved to History. Newer work is unsaved.",
     "description": "Error in a Modify conversation when the server could not save the latest conversation transcript. Earlier History remains."

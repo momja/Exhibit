@@ -223,6 +223,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   listen(stopDictation, 'click', () => voice.stop());
   listen(cancelDictationSend, 'click', () => cancelSendWindow(msg("modify.composer.keptNothingWasSent")));
+  listen(document, 'exhibit:attachment-removed', event => {
+    const detail = event?.detail || {};
+    const artifact = root?.dataset?.artifactId || root?.closest?.('#modify-mode')?.dataset?.artifactId || '';
+    if (detail.artifactId && artifact && detail.artifactId !== artifact) return;
+    markRemovedAttachment(detail.attachmentId);
+  });
 
   // The words wrap anew when the field's width changes: the Private label
   // opening beside it, or the window. Its height is this module's own doing.
@@ -305,6 +311,35 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
 
   function hasDraftAttachments() {
     return draftFiles.length > 0 || attachmentIds !== undefined;
+  }
+
+  function markRemovedAttachment(attachmentId) {
+    const id = String(attachmentId || '');
+    if (!id) return false;
+    let changed = false;
+    const mark = summary => {
+      if (!summary || summary.id !== id || summary.unavailable) return summary;
+      changed = true;
+      return { ...summary, unavailable: true };
+    };
+    activeAttachments = activeAttachments.map(mark);
+    attachmentSummaries = attachmentSummaries.map(mark);
+    const known = knownAttachments.get(id);
+    if (known && !known.unavailable) {
+      knownAttachments.set(id, { ...known, unavailable: true });
+      changed = true;
+    }
+    if (Array.isArray(attachmentIds) && attachmentIds.includes(id)) {
+      if (!attachmentSummaries.some(summary => summary.id === id) && !knownAttachments.has(id)) {
+        knownAttachments.set(id, { id, name: id, mime_type: '', size: 0, unavailable: true });
+      }
+      changed = true;
+    }
+    if (!changed) return false;
+    if (notice === msg('modify.attachments.unavailable')) notice = '';
+    renderAttachments();
+    paint();
+    return true;
   }
 
   function addFiles(list) {

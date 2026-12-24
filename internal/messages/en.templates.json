@@ -703,6 +703,18 @@
     "message": "Unavailable",
     "description": "Shown in place of an attached file in a saved Modify conversation whose content is no longer available."
   },
+  "templates.agentConversation.attachmentFailureImage": {
+    "message": "The model or provider does not support attached images, so this change did not run. Remove the image and try again.",
+    "description": "Shown on a saved Modify user message whose attached images the selected model could not accept. The request never reached the provider."
+  },
+  "templates.agentConversation.attachmentFailureContext": {
+    "message": "The attachments and request are too large for the model’s context, so this change did not run. Remove a file or shorten your message and try again.",
+    "description": "Shown on a saved Modify user message whose attachments, artifact context and request exceeded the selected model’s context window. The request never reached the provider."
+  },
+  "templates.agentConversation.attachmentFailureProjection": {
+    "message": "The attached files could not be added to the agent’s request. This change did not run. Check the files and try again.",
+    "description": "Shown on a saved Modify user message when the agent runtime could not project its attached files into a request. The request never reached the provider."
+  },
   "templates.agentConversation.attachments": {
     "message": "Attached files",
     "description": "Accessible label of the ordered list of files attached to a message in a saved Modify conversation."

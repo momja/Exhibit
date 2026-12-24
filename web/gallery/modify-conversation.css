@@ -660,6 +660,16 @@
 #modify-conversation .modify-attachments [hidden] {
 	display: none !important;
 }
+#modify-conversation .modify-attachment-failure {
+	margin: 8px 0 0;
+	padding: 6px 9px;
+	border-radius: var(--radius-sm);
+	background: var(--color-danger-tint, var(--color-panel));
+	color: var(--color-danger-ink);
+	font-size: var(--text-helper);
+	line-height: var(--line-helper);
+	white-space: normal;
+}
 #modify-conversation .modify-attachments-inherited {
 	color: var(--color-muted);
 	font-size: var(--text-helper);

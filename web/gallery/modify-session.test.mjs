@@ -3669,7 +3669,7 @@ test("an accepted replay reconciles with the session ticket instead of waiting f
         requests.push(request);
         if (prompts === 1) throw new TypeError("network down after server accepted");
         if (prompts === 2) {
-          return json(202, { accepted: true }, { "X-Exhibit-Submission-Replayed": "true" });
+          return json(202, { accepted: true, turn_id: "turn-1", turn_outcome: "done" }, { "X-Exhibit-Submission-Replayed": "true" });
         }
         return json(202, { accepted: true });
       },
@@ -3731,7 +3731,7 @@ test("a replay whose turn is still running waits for its settle without a new ec
         const { request } = multipartBody(call);
         requests.push(request);
         if (prompts === 1) throw new TypeError("network down after server accepted");
-        return json(202, { accepted: true }, { "X-Exhibit-Submission-Replayed": "true" });
+        return json(202, { accepted: true, turn_id: "turn-1", turn_outcome: "running" }, { "X-Exhibit-Submission-Replayed": "true" });
       },
       ticket: () => json(201, {
         sse_ticket: "ticket-running", stream_id: "stream-1",
@@ -3759,5 +3759,172 @@ test("a replay whose turn is still running waits for its settle without a new ec
   assert.equal(h.lastRun().phase, "idle");
   assert.equal(h.finished.at(-1)?.complete, true, "the replayed accepted turn finishes on its settle");
   assert.equal(h.messages().filter(node => node.classList?.contains("modify-message-user")).length, 1);
+  h.dispose();
+});
+
+test("Stop while attachment screening ends the run and keeps the draft for retry", async () => {
+  const answer = deferred();
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+      prompt: () => answer.promise,
+      abort: () => json(202, { stopped: true })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["screened"], "guard.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Screened request", [{ name: "guard.csv", mimeType: "text/csv", file }]);
+  const sending = h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(h.lastRun().phase, "sending");
+  assert.equal(h.stopHidden(), false, "Stop is available while the screen is running");
+  await h.page.byId("modify-stop").click();
+  await h.settle();
+  answer.resolve(json(409, {
+    code: "attachment_stopped",
+    error: "Sending was stopped before the agent accepted the files. Your draft is still here."
+  }));
+  const result = await sending;
+  await h.settle();
+  assert.equal(result.kind, "refused");
+  assert.equal(result.code, "attachment_stopped");
+  assert.equal(h.lastRun().phase, "idle", "the browser does not wait for a settle that cannot arrive");
+  assert.equal(h.stopHidden(), true, "no phantom turn remains to stop");
+  assert.equal(h.finished.at(-1)?.outcome, "stopped");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.equal(h.api.posts("/abort").length, 1);
+  h.dispose();
+});
+
+test("a replay with an unrelated running turn exposes no Stop and cannot abort it", async () => {
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, {
+          accepted: true, turn_id: "turn-ours", turn_outcome: "done"
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1",
+        running: true, stream_sequence: 0,
+        attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "replayed.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Retry me", [{ name: "replayed.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  const replay = await h.session.submit(snapshot);
+  assert.equal(replay.kind, "accepted");
+  assert.equal(replay.replayed, true);
+  assert.equal(h.lastRun().phase, "idle", "our exact turn is done even while another turn runs");
+  assert.equal(h.stopHidden(), true, "another tab's running turn has no Stop on this page");
+  await h.page.byId("modify-stop").click();
+  await h.settle();
+  assert.equal(h.api.posts("/abort").length, 0, "the unrelated running turn is never aborted");
+  assert.equal(h.finished.at(-1)?.outcome, "done");
+  assert.equal(h.finished.at(-1)?.complete, true);
+  h.dispose();
+});
+
+test("an unverifiable replay outcome stays incomplete and holds queued work", async () => {
+  const requests = [];
+  let prompts = 0;
+  const answer = deferred();
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        if (prompts === 2) return answer.promise;
+        return json(202, { accepted: true });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-fresh", stream_id: "stream-1",
+        running: false, stream_sequence: 2,
+        attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "unknown.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Retry me", [{ name: "unknown.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  const replaying = h.session.submit(snapshot);
+  await h.settle();
+  const queued = await h.session.submit(draft("After the replay"));
+  assert.equal(queued.kind, "queued");
+  answer.resolve(json(202, {
+    accepted: true, turn_id: "turn-1", turn_outcome: "unknown"
+  }, { "X-Exhibit-Submission-Replayed": "true" }));
+  const replay = await replaying;
+  await h.settle();
+  assert.equal(replay.kind, "accepted");
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.stopHidden(), true);
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false, "fresh ticket state alone never proves completion");
+  assert.equal(h.queueRow.hidden(), false);
+  assert.match(h.queueRow.status(), /may be incomplete|Could not be confirmed/);
+  assert.equal(h.api.prompts().length, 2, "queued work is not sent automatically on an unknown outcome");
+  h.dispose();
+});
+
+test("a live attachment removal tombstones active and queued files", async () => {
+  const seen = [];
+  const h = await harness({
+    onAttachments: state => seen.push(state),
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("First"))).kind, "accepted");
+  assert.equal((await h.session.submit(draft("Queued second"))).kind, "queued");
+  h.emit({ type: "exhibit_attachment_removed", attachment_id: "att-1" });
+  await h.settle();
+  assert.equal(seen.at(-1).attachments[0].unavailable, true);
+  assert.equal(h.queueRow.status(), "The attached files changed. Check them and send again.");
+  assert.equal(h.queueRow.sendHidden(), true, "queued work using the removed file needs review");
+  assert.equal(h.queueRow.restoreHidden(), false);
+  h.dispose();
+});
+
+test("attachment failure categories render their own live notices", async () => {
+  const h = await harness();
+  await h.session.submit(draft("Show this image"));
+  h.echo("Show this image");
+  h.emit({ type: "extension_error", error: "attachment projection failed", attachment_failure: "image", turn_id: "turn-1" });
+  h.emit({ type: "extension_error", error: "attachment projection failed", attachment_failure: "context", turn_id: "turn-1" });
+  h.emit({ type: "extension_error", error: "attachment projection failed", attachment_failure: "projection", turn_id: "turn-1" });
+  await h.settle();
+  const errors = h.messages()
+    .filter(node => node.classList?.contains("modify-message-error"))
+    .map(node => node.textContent);
+  assert.equal(errors.length, 3);
+  assert.match(errors[0], /does not support attached images/);
+  assert.match(errors[1], /too large for the model’s context/);
+  assert.match(errors[2], /could not be added to the agent’s request/);
   h.dispose();
 });

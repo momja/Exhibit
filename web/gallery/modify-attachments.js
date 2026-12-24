@@ -327,6 +327,9 @@ export function createAttachmentViews({
   const urls = new Map();
   const pending = new Map();
   const epochs = new Map();
+  // Removal tombstones outlive the DOM node: a retained replay or lazy
+  // hydration must not resurrect a file whose bytes are gone.
+  const tombstones = new Set();
   // Preview elements wait in this map until they approach the viewport. The
   // browser's lazy image loading only defers decoding, not these authenticated
   // fetches, so an observer owns the fetch instead.
@@ -362,11 +365,23 @@ export function createAttachmentViews({
     }
   }
 
+  function tombstone(attachmentId) {
+    const id = String(attachmentId || '');
+    if (id) tombstones.add(id);
+    return id;
+  }
+
+  function isTombstoned(attachmentId) {
+    return tombstones.has(String(attachmentId || ''));
+  }
+
   function forgetAttachment(attachmentId) {
-    const suffix = '\u0000' + String(attachmentId || '');
+    const id = tombstone(attachmentId);
+    if (!id) return;
+    const suffix = '\u0000' + id;
     const keys = new Set([...urls.keys(), ...pending.keys()]);
     for (const key of keys) if (key.endsWith(suffix)) revokeKey(key);
-    cancelPreviewWaits(attachmentId);
+    cancelPreviewWaits(id);
   }
 
   function clear() {
@@ -408,12 +423,14 @@ export function createAttachmentViews({
   }
 
   function missingSummary(item) {
-    return summaryFromElement(item);
+    const summary = summaryFromElement(item);
+    if (summary && isTombstoned(summary.id)) summary.unavailable = true;
+    return summary;
   }
 
   async function blobURL(sessionId, summary) {
     if (disposed) throw new Error(msg('modify.attachments.unavailable'));
-    if (summary.unavailable) throw new Error(msg('modify.attachments.unavailable'));
+    if (summary.unavailable || isTombstoned(summary.id)) throw new Error(msg('modify.attachments.unavailable'));
     const key = cacheKey(sessionId, summary.id);
     if (urls.has(key)) return urls.get(key);
     if (pending.has(key)) return pending.get(key);

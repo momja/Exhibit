@@ -662,7 +662,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // is hidden rather than merely disabled: a control with nothing to stop must
   // not look as though it has. An observer has nothing to stop by definition.
   function renderControls() {
-    if (ui.stop) ui.stop.hidden = observing || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
+    const run = admitted;
+    const replayLocked = Boolean(run && (run.replayPending || run.stopBlocked));
+    if (ui.stop) ui.stop.hidden = observing || replayLocked || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
     // Send on a held row waits for the request in flight; a button that would
     // do nothing is not offered. A change held because its files moved must be
     // restored and reviewed before it can be sent, so Send is not offered on it.
@@ -807,7 +809,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
       complete: true, echoMatched: false, external: false,
-      stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
+      stopRequested: false, failure: false, outcome: null, anchor: null, finished: false,
+      turnId: '', replayPending: false, stopBlocked: false
     };
     return admitted;
   }
@@ -914,14 +917,29 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }
     if (response?.ok) {
+      const replayed = submissionReplayed(response);
+      if (replayed) {
+        // Until the replay names the exact accepted turn and its fresh
+        // runtime outcome, this page must not expose Stop or attribute a
+        // settlement to the retried submission.
+        run.acceptedReplay = true;
+        run.replayPending = true;
+        run.stopBlocked = true;
+      }
       rememberSession(run.sessionId);
       // SSE can settle or open a question before the prompt response arrives.
       if (admitted === run && phase === 'sending') setPhase('working');
-      if (submissionReplayed(response) && admitted === run && !disposed && !leaving) {
-        run.replayed = true;
-        run.acceptedReplay = true;
-        await reconcileReplayedRun(run);
+      const accepted = await response.json().catch(() => ({}));
+      if (typeof accepted?.turn_id === 'string' && accepted.turn_id && !run.turnId) {
+        run.turnId = accepted.turn_id;
+      }
+      if (replayed && admitted === run && !disposed && !leaving) {
+        await reconcileReplayedRun(run, accepted);
         return { kind: 'accepted', replayed: true };
+      }
+      if (replayed) {
+        run.replayPending = false;
+        run.stopBlocked = false;
       }
       return { kind: 'accepted' };
     }
@@ -952,6 +970,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         code: 'attachment_guard_refused',
         submissionId: entry.submissionId ?? null,
         message: failure.error || msg('modify.session.attachmentRefusedByPolicy')
+      };
+    }
+    if (failure.code === 'attachment_stopped' && admitted === run && !disposed && !leaving) {
+      // Stop reached this send while its attached files were still being
+      // screened, before Pi accepted the turn. There is no settlement to wait
+      // for: finish the run as stopped and leave the draft and files here.
+      run.complete = false;
+      run.stopRequested = true;
+      run.outcome = 'stopped';
+      finishRun(run);
+      return {
+        kind: 'refused',
+        code: 'attachment_stopped',
+        submissionId: entry.submissionId ?? null,
+        message: failure.error || msg('modify.session.youStoppedThisChange')
       };
     }
     if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
@@ -1316,12 +1349,34 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   // An accepted exact retry replays the recorded 202 without starting a new
-  // turn. Reconcile against the session's authoritative ticket state and
-  // cursor: replay anything this page missed, stay working while a turn is
-  // still running, and finish an already-settled turn instead of waiting for
-  // an echo or settle that will never arrive.
-  async function reconcileReplayedRun(run) {
+  // turn. Its body names the exact accepted turn and the runtime's fresh
+  // outcome for that turn; a fresh session ticket alone cannot say whose turn
+  // is running. Only a matching identity and a known outcome may finish the
+  // run or expose Stop; anything else stays incomplete and holds the queue.
+  const REPLAY_OUTCOMES = new Set(['running', 'done', 'failed', 'stopped']);
+
+  function finishUnverifiedReplay(run) {
+    if (!run || run.finished) return;
+    run.replayPending = false;
+    run.stopBlocked = true;
+    run.replayUnverified = true;
+    run.complete = false;
+    run.outcome = 'unknown';
+    finishRun(run);
+  }
+
+  async function reconcileReplayedRun(run, accepted) {
     if (!sessionId || run.finished) return;
+    const acceptedTurnId = typeof accepted?.turn_id === 'string' ? accepted.turn_id.trim() : '';
+    const outcome = typeof accepted?.turn_outcome === 'string' ? accepted.turn_outcome.trim().toLowerCase() : '';
+    const identityMatches = Boolean(acceptedTurnId) && (!run.turnId || run.turnId === acceptedTurnId);
+    if (!identityMatches || !REPLAY_OUTCOMES.has(outcome)) {
+      if (acceptedTurnId && !run.turnId) run.turnId = acceptedTurnId;
+      finishUnverifiedReplay(run);
+      return;
+    }
+    run.turnId = acceptedTurnId;
+    run.replayOutcome = outcome;
     const watching = sessionId;
     let response = null;
     try {
@@ -1342,7 +1397,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     replaySnapshot = {
       run,
       through: Math.max(lastSequence, Number(data.stream_sequence) || 0),
-      running: data.running === true
+      running: data.running === true,
+      outcome
     };
     closeEvents();
     connectEvents(data.sse_ticket);
@@ -1353,15 +1409,44 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const snapshot = replaySnapshot;
     if (!snapshot || lastSequence < snapshot.through) return;
     replaySnapshot = null;
-    const { run, running } = snapshot;
+    const { run, running, outcome } = snapshot;
     if (run.finished || admitted !== run || disposed || leaving) return;
-    if (running) {
+    if (outcome === 'running') {
+      // The fresh runtime outcome named this exact turn as running. A ticket
+      // that cannot also vouch for a running turn is not enough to expose
+      // Stop or claim completion.
+      if (!running) {
+        finishUnverifiedReplay(run);
+        return;
+      }
+      run.replayPending = false;
+      run.stopBlocked = false;
+      run.replayed = true;
+      run.complete = !run.gapped;
       setPhase(pendingQuestions.size ? 'asking' : 'working');
       return;
     }
+    // A terminal outcome is exact proof for this turn. The ticket's running
+    // bit may still describe a later, unrelated turn: never expose Stop and
+    // never advance queued work into it.
+    run.replayPending = false;
+    run.stopBlocked = true;
     run.replayed = true;
     run.acceptedReplay = true;
-    if (!run.gapped) run.complete = true;
+    if (outcome === 'done') {
+      run.outcome = 'done';
+      run.complete = !run.gapped;
+    } else if (outcome === 'failed') {
+      run.outcome = 'failed';
+      run.failure = true;
+      run.complete = false;
+    } else if (outcome === 'stopped') {
+      run.outcome = 'stopped';
+      run.complete = false;
+    }
+    if (running && slot && !slot.held) {
+      fillSlot(slot, { held: true, reason: msg("modify.session.anotherRequestReachedThisConversation") });
+    }
     finishRun(run);
   }
 
@@ -1419,7 +1504,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         replaySnapshot = {
           run,
           through: Math.max(lastSequence, Number(data.stream_sequence) || 0),
-          running: data.running === true
+          running: data.running === true,
+          outcome: run.replayOutcome || ''
         };
       }
       if (observing) readObservedSnapshot(data);
@@ -1768,6 +1854,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       case 'exhibit_attachments':
         reportAttachments(ev);
         break;
+      case 'exhibit_attachment_removed':
+        applyAttachmentTombstone(ev.attachment_id, null, { fromStream: true });
+        break;
       case 'exhibit_diagnostics_requested':
         void answerDiagnostics(ev);
         break;
@@ -1801,10 +1890,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'agent_settled':
         // A settle closes this run only when it belongs to it: our own turn, or
-        // the foreign turn this page saw. The cursor means nothing earlier is
-        // replayed, but a turn whose echo was lost to retention still settles
-        // here (design §0.1 item 1).
-        if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped || admitted.replayed)) finishRun(admitted);
+        // the foreign turn this page saw. A replay whose identity is still
+        // being confirmed does not attribute this settle; reconciliation reads
+        // the exact turn outcome from the server instead.
+        if (admitted?.replayPending) admitted.replaySettleSeen = true;
+        else if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped || admitted.replayed)) finishRun(admitted);
         else if (observing && !historical) noteObservedSettle();
         break;
       case 'exhibit_interaction':
@@ -2081,8 +2171,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   async function stop() {
     const run = admitted;
-    // Stop is the run owner's control; an observer stops nothing.
-    if (observing || !run || run.finished) return;
+    // Stop is the run owner's control; an observer stops nothing, and a
+    // replay still confirming its turn identity has no proven turn to abort.
+    if (observing || !run || run.finished || run.replayPending || run.stopBlocked) return;
     run.stopRequested = true;
     if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.youStoppedThisChange") });
     stageLabel = msg("modify.session.stopping");
@@ -2562,6 +2653,57 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     transcript.dispose();
   }
 
+  function markSlotAttachmentRemoved(attachmentId) {
+    if (!slot) return false;
+    let changed = false;
+    const mark = summary => {
+      if (!summary || summary.id !== attachmentId || summary.unavailable) return summary;
+      changed = true;
+      return { ...summary, unavailable: true };
+    };
+    const markList = list => Array.isArray(list) ? list.map(mark) : list;
+    if (Array.isArray(slot.frozenAttachments)) slot.frozenAttachments = markList(slot.frozenAttachments);
+    if (slot.draft && Array.isArray(slot.draft.attachmentSummaries)) {
+      slot.draft = { ...slot.draft, attachmentSummaries: markList(slot.draft.attachmentSummaries) };
+    }
+    if (slot.request && Array.isArray(slot.request.attachmentSummaries)) {
+      slot.request = { ...slot.request, attachmentSummaries: markList(slot.request.attachmentSummaries) };
+    }
+    return changed;
+  }
+
+  function holdSlotForAttachmentRemoval() {
+    if (!slot) return;
+    if (!slot.held || !slot.attachmentReview || slot.reason !== ATTACHMENTS_CHANGED) {
+      fillSlot(slot, { held: true, reason: ATTACHMENTS_CHANGED, review: true });
+    }
+  }
+
+  function applyAttachmentTombstone(attachmentId, state = null, { fromStream = false } = {}) {
+    const id = String(attachmentId || '');
+    if (!id) return;
+    attachmentViews.markUnavailable(find('messages'), id);
+    const hasState = Array.isArray(state?.attachments)
+      || Number.isFinite(Number(state?.attachment_revision));
+    if (hasState) reportAttachments(state);
+    let activeChanged = false;
+    activeAttachments = activeAttachments.map(summary => {
+      if (summary.id !== id || summary.unavailable) return summary;
+      activeChanged = true;
+      return { ...summary, unavailable: true };
+    });
+    const slotChanged = markSlotAttachmentRemoved(id);
+    if (activeChanged || slotChanged) {
+      holdSlotForAttachmentRemoval();
+      publishAttachments();
+    }
+    if (fromStream && typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+      document.dispatchEvent(new CustomEvent('exhibit:attachment-removed', {
+        detail: { artifactId: artifact, sessionId, attachmentId: id, fromStream: true, state: attachmentsState() }
+      }));
+    }
+  }
+
   function wireAttachments() {
     const list = find('messages');
     listen(list, 'click', event => attachmentViews.handleClick(event, {
@@ -2575,18 +2717,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     listen(document, 'exhibit:attachment-removed', event => {
       const detail = event?.detail || {};
       if (detail.artifactId !== artifact) return;
-      attachmentViews.markUnavailable(find('messages'), detail.attachmentId);
       if (detail.sessionId && detail.sessionId !== conversationId && detail.sessionId !== sessionId) return;
-      const hasState = Array.isArray(detail.state?.attachments)
-        || Number.isFinite(Number(detail.state?.attachment_revision));
-      if (hasState) {
-        reportAttachments(detail.state);
-      } else if (activeAttachments.some(summary => summary.id === detail.attachmentId)) {
-        activeAttachments = activeAttachments.map(summary =>
-          summary.id === detail.attachmentId ? { ...summary, unavailable: true } : summary);
-        noteQueuedAttachmentChange();
-        publishAttachments();
-      }
+      applyAttachmentTombstone(detail.attachmentId, detail.state || null);
     });
   }
 

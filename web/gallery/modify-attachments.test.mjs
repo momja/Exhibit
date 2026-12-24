@@ -991,3 +991,47 @@ test("the shared API client leaves FormData's multipart Content-Type to the brow
   await page.window.apiFetch("/api/example", { method: "POST", body: JSON.stringify({ a: 1 }) });
   assert.equal(seen.options.headers["Content-Type"], "application/json");
 });
+
+test("a removal tombstone arrived before lazy hydration prevents preview revival", async () => {
+  const urls = makeURLStub();
+  const calls = [];
+  const { mod } = await loadAttachments({ URL: urls.URL });
+  const item = fakeAttachmentElement({ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 });
+  const root = { querySelectorAll: () => [item], matches: () => false };
+  const views = mod.createAttachmentViews({
+    artifactId: "art-1",
+    fetch: async path => {
+      calls.push(path);
+      return { ok: true, status: 200, blob: async () => new Blob(["png"], { type: "image/png" }) };
+    },
+    confirm: async () => true
+  });
+  // The tombstone arrives before the retained row is mounted or hydrated.
+  views.markUnavailable(null, "att-1");
+  views.hydrate(root, "sess-1");
+  await settle();
+  assert.deepEqual(calls, [], "a tombstoned file never fetches its preview");
+  assert.equal(item.classList.contains("is-unavailable"), true);
+  assert.equal(item.dataset.unavailable, "true");
+  assert.equal(item.controls.preview.children.some(child => child.className === "modify-attachment-thumb"), false);
+  await assert.rejects(views.blobURL("sess-1", { id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }),
+    /Unavailable/);
+  views.dispose();
+});
+
+test("a removal event tombstones an explicit reused selection in the composer", async () => {
+  const f = await composerFixture();
+  f.composer.setAttachments({ attachments: [], attachment_revision: 1 });
+  assert.equal(f.composer.reuseAttachments([{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }]), true);
+  await f.type("Use this screenshot");
+  assert.equal(f.send.disabled, false);
+  await f.page.document.dispatchEvent({
+    type: "exhibit:attachment-removed",
+    detail: { artifactId: "art-1", attachmentId: "att-1" }
+  });
+  assert.match(f.status.textContent, /no longer available/);
+  assert.equal(f.send.disabled, true, "a tombstoned reused file blocks Send until replaced or removed");
+  const active = f.active.children[0];
+  assert.equal(hasClass(active, "is-unavailable"), true);
+  assert.equal(textOf(active).includes("Unavailable"), true);
+});

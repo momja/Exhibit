@@ -614,6 +614,19 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     if (event.target?.closest?.('[data-action="close-version-viewer"]')) closeVersionPreview();
   });
   listen(elements.dialog, 'modal:closed', clearVersionPreview);
+  listen(document, 'exhibit:attachment-removed', event => {
+    const detail = event?.detail || {};
+    if (detail.artifactId !== artifactId) return;
+    if (detail.sessionId && state.session && detail.sessionId !== state.session) return;
+    const id = String(detail.attachmentId || '');
+    if (!id) return;
+    selectedReuse.delete(id);
+    const view = byId(VIEW_SELECTOR);
+    if (!view || state.view !== 'transcript') return;
+    attachmentViews.markUnavailable(view, id);
+    if (detail.fromStream) addReuseChooser(view);
+    syncReuseControls(view);
+  });
 
   const history = {
     showList: () => load(listUrl(), { kind: 'list', session: null }),

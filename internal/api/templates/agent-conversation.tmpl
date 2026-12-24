@@ -142,9 +142,15 @@
   {{- else if eq .Role "assistant" -}}
     {{template "agentMessage" .Text}}
   {{- else -}}
-    <div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{msg "templates.agentConversation.imagesAttached" "count" .Images}}</span>{{end}}{{if .Attachments}}{{template "agentMessageAttachments" .}}{{end}}</div>
+    <div class="msg {{.Role}}">{{.Text}}{{if .Images}}<span class="history-images">{{msg "templates.agentConversation.imagesAttached" "count" .Images}}</span>{{end}}{{if .Attachments}}{{template "agentMessageAttachments" .}}{{end}}{{if .AttachmentFailure}}{{template "agentAttachmentFailure" .AttachmentFailure}}{{end}}</div>
   {{- end -}}
 {{end}}{{end}}
+
+{{/* A safe, closed failure code persisted with the user turn when attached
+     files could not be projected into the provider request. The explanation is
+     catalogued here so History and live replay say why the model never saw the
+     message. */}}
+{{define "agentAttachmentFailure"}}<p class="modify-attachment-failure" data-attachment-failure="{{.}}">{{if eq . "image"}}{{msg "templates.agentConversation.attachmentFailureImage"}}{{else if eq . "context"}}{{msg "templates.agentConversation.attachmentFailureContext"}}{{else}}{{msg "templates.agentConversation.attachmentFailureProjection"}}{{end}}</p>{{end}}
 
 {{/* The files a user message carries (Exh-b81t). Explicit attachments are
      ordered previews and named chips with lazy owner fetch; inherited ones are

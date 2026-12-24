@@ -1,15 +1,20 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,8 +23,11 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/chromium"
 	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Exhibit/internal/mockllm"
 	"github.com/momja/Exhibit/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -794,4 +802,535 @@ func TestModifyAttachmentGuardRefusalKeepsDraftBrowser(t *testing.T) {
 	}, 10*time.Second, 50*time.Millisecond, "a guard refusal releases staged upload rows")
 	page.stable()
 	page.capture("19-390-guard-refused")
+}
+
+func TestAgentTranscriptRendersAttachmentFailureCodes(t *testing.T) {
+	rows := []agent.TranscriptMessage{
+		{Role: "user", Text: "image turn", AttachmentFailure: "image", Attachments: []agent.AttachmentSummary{{ID: "a1", Name: "shot.png", MimeType: "image/png", Size: 12}}},
+		{Role: "user", Text: "context turn", AttachmentFailure: "context"},
+		{Role: "user", Text: "projection turn", AttachmentFailure: "projection"},
+	}
+	html, err := renderPage(messages.EnglishUS, "agentTranscriptRows", rows)
+	require.NoError(t, err)
+	assert.Contains(t, html, `data-attachment-failure="image"`)
+	assert.Contains(t, html, "does not support attached images")
+	assert.Contains(t, html, `data-attachment-failure="context"`)
+	assert.Contains(t, html, "too large for the model’s context")
+	assert.Contains(t, html, `data-attachment-failure="projection"`)
+	assert.Contains(t, html, "could not be added to the agent’s request")
+	assert.NotContains(t, html, "attachment_failure")
+}
+
+// interceptPiHarnessLLM runs intercept before the mock LLM handles each chat
+// request, letting a browser test delay one guard screen or one slow turn
+// while keeping the harness recorder intact.
+func interceptPiHarnessLLM(h *piHarness, intercept func(raw []byte, req *http.Request) bool) {
+	h.llm.mu.Lock()
+	original := h.llm.inner
+	h.llm.mu.Unlock()
+	h.llm.inner = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		req.Body = io.NopCloser(bytes.NewReader(raw))
+		if intercept(raw, req) {
+			return
+		}
+		original.ServeHTTP(w, req)
+	})
+}
+
+func attachmentTestApp(t *testing.T, ro *Router, handler http.Handler) *httptest.Server {
+	t.Helper()
+	app := httptest.NewServer(handler)
+	renderMux := http.NewServeMux()
+	render := httptest.NewServer(renderMux)
+	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, render.URL
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
+	t.Cleanup(func() { app.CloseClientConnections(); app.Close(); render.Close() })
+	return app
+}
+
+func TestModifyAttachmentStopDuringScreeningBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarnessWith(t, false, mockGuardrail)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Stopped screen", "body": counterBody})
+
+	guardEntered := make(chan struct{})
+	guardRelease := make(chan struct{})
+	var enteredOnce sync.Once
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(guardRelease) }) }
+	defer release()
+	interceptPiHarnessLLM(h, func(raw []byte, req *http.Request) bool {
+		if bytes.Contains(raw, []byte("You are a usage-policy screen")) {
+			enteredOnce.Do(func() { close(guardEntered) })
+			select {
+			case <-guardRelease:
+			case <-req.Context().Done():
+				return true
+			}
+		}
+		return false
+	})
+
+	app := attachmentTestApp(t, ro, ro)
+	_, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Stop this screened change';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	select {
+	case <-guardEntered:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the allowed guard screen never started")
+	}
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'sending'`)
+	page.eval(`document.querySelector('#modify-stop').click()`)
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-stop').hidden`)
+	page.wait(`document.querySelector('#modify-request').value === 'Stop this screened change' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.wait(`document.querySelector('#modify-draft-status').textContent.includes('stopped before the agent accepted')`)
+	assert.Equal(t, "0", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`),
+		"no accepted user row exists")
+	assert.Zero(t, agentTurns(h), "the stopped screen never reached the agent model")
+	require.Eventually(t, func() bool {
+		rows, err := ro.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, id, page.string(`new URLSearchParams(location.search).get('saved_session') || ''`))
+		return err == nil && len(rows) == 0
+	}, 10*time.Second, 50*time.Millisecond, "the stopped request releases its staged rows")
+	release()
+	time.Sleep(250 * time.Millisecond)
+	assert.Equal(t, "0", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`),
+		"releasing the delayed screen never resurrects the stopped turn")
+	assert.Equal(t, "Stop this screened change", page.string(`document.querySelector('#modify-request').value`))
+	page.stable()
+	page.capture("20-390-stop-during-screening")
+}
+
+func TestModifyAttachmentReplayDoesNotAbortOtherRunningTurnBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Replay identity", "body": counterBody})
+
+	slowSeen := make(chan struct{})
+	slowRelease := make(chan struct{})
+	var slowOnce sync.Once
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(slowRelease) }) }
+	defer release()
+	interceptPiHarnessLLM(h, func(raw []byte, req *http.Request) bool {
+		if bytes.Contains(raw, []byte("SLOW_SECOND_TURN")) {
+			slowOnce.Do(func() { close(slowSeen) })
+			select {
+			case <-slowRelease:
+			case <-req.Context().Done():
+				return true
+			}
+		}
+		return false
+	})
+
+	var abortCalls atomic.Int32
+	app := attachmentTestApp(t, ro, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasSuffix(req.URL.Path, "/abort") {
+			abortCalls.Add(1)
+		}
+		ro.ServeHTTP(w, req)
+	}))
+
+	_, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		window.__submissionIds = [];
+		window.__promptURL = '';
+		window.__failNextPrompt = true;
+		const original = window.fetch.bind(window);
+		window.fetch = async (input, init = {}) => {
+			const url = typeof input === 'string' ? input : input.url;
+			const method = String(init.method || (typeof input !== 'string' ? input.method : 'GET') || 'GET').toUpperCase();
+			if (window.__failNextPrompt && method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url)) {
+				window.__failNextPrompt = false;
+				window.__promptURL = url;
+				if (init.body instanceof FormData) {
+					try { window.__submissionIds.push(JSON.parse(init.body.get('request')).submission_id); } catch {}
+				}
+				await original(input, init);
+				throw new TypeError('response lost after the server accepted it');
+			}
+			if (method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url) && init.body instanceof FormData) {
+				try { window.__submissionIds.push(JSON.parse(init.body.get('request')).submission_id); } catch {}
+			}
+			return original(input, init);
+		};
+	})()`)
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Retry this reference';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === 'Retry this reference'`)
+	promptURL := page.string(`window.__promptURL`)
+	require.Contains(t, promptURL, "/sessions/")
+	sid := strings.Split(strings.Split(promptURL, "/sessions/")[1], "/")[0]
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+
+	require.Eventually(t, func() bool {
+		turns, err := ro.cfg.Store.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sid)
+		return err == nil && len(turns) == 1
+	}, 20*time.Second, 50*time.Millisecond, "the lost-response turn settles and is recorded")
+	s := ro.cfg.Agent.Get(defaultOwnerID, sid)
+	require.NotNil(t, s)
+	require.Eventually(t, func() bool { return !s.AttachmentState().Running }, 10*time.Second, 25*time.Millisecond)
+
+	// Another tab starts a different turn in the same conversation and keeps it
+	// running while this page retries its own lost submission.
+	active := s.ActiveAttachments()
+	second := map[string]any{
+		"message": "SLOW_SECOND_TURN", "submission_id": "second-tab-1",
+		"attachment_revision": int(active.AttachmentRevision),
+	}
+	w := doAgentUploadMultipart(t, ro,
+		"/api/agent/sessions/"+sid+"/prompt?idle_only=1&stream_id="+s.StreamID, second, nil)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	select {
+	case <-slowSeen:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the other tab's turn never started")
+	}
+
+	// The exact retry replays the original done turn. It must not expose Stop,
+	// abort the other turn, or attribute completion through the ticket alone.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-request').value === '' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 0`)
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-stop').hidden`)
+	time.Sleep(300 * time.Millisecond)
+	assert.Equal(t, int32(0), abortCalls.Load(), "the page never issues abort for the unrelated running turn")
+	assert.Equal(t, "1", page.string(`String([...document.querySelectorAll('#messages .modify-message-user')].filter(n => n.textContent.includes('Retry this reference')).length)`),
+		"the replayed turn draws one user bubble")
+	page.stable()
+	page.capture("21-390-replay-other-turn")
+	release()
+}
+
+func TestModifyAttachmentRemovalRetainedLiveReplayBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Removed live replay", "body": counterBody})
+
+	app := attachmentTestApp(t, ro, ro)
+	pngPath, _, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Show the attached image';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{pngPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`new URLSearchParams(location.search).has('saved_session')`)
+	sid := page.string(`new URLSearchParams(location.search).get('saved_session')`)
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+	require.Eventually(t, func() bool {
+		turns, err := ro.cfg.Store.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sid)
+		return err == nil && len(turns) == 1
+	}, 20*time.Second, 50*time.Millisecond)
+	page.wait(`document.querySelectorAll('#messages .modify-message-user').length === 1 && document.querySelector('#modify-mode').dataset.run === 'idle'`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-grabber")))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
+	page.eval(`document.querySelector('#messages .modify-message-user [data-attachment-item]')?.scrollIntoView({ block: 'center' })`)
+	page.wait(`(() => { const img = document.querySelector('#messages .modify-attachment-thumb'); return !!img && img.complete && img.naturalWidth > 0; })()`)
+
+	rows, err := ro.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, id, sid)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	attachmentID := rows[0].ID
+	w := doJSON(t, ro, http.MethodDelete, "/api/artifacts/"+id+"/transcripts/"+sid+"/attachments/"+attachmentID, nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	// The removing page and this live page both receive the conversation-scoped
+	// tombstone; the existing message chip and active composer chip are marked
+	// unavailable and the cached preview is dropped.
+	page.wait(fmt.Sprintf(`document.querySelector('#messages [data-attachment-item][data-attachment-id="%s"]')?.classList.contains('is-unavailable')`, attachmentID))
+	page.wait(fmt.Sprintf(`document.querySelector('#modify-reply-active-attachments [data-active-attachment-id="%s"]')?.classList.contains('is-unavailable')`, attachmentID))
+	page.wait(`!document.querySelector('#messages .modify-attachment-thumb')`)
+
+	// Reopen the untrimmed live session in another tab: retained replay still
+	// carries the original user row plus the removal tombstone, so the removed
+	// image never reappears as available or fetches a preview.
+	ctx2, closeTab2, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab2()
+	ctx2, cancel2 := context.WithTimeout(ctx2, 90*time.Second)
+	defer cancel2()
+	secondPage := attachmentBrowser{t, ctx2}
+	secondPage.run(chromedp.EmulateViewport(390, 844),
+		chromedp.Navigate(app.URL+"/artifacts/"+id+"?saved_session="+sid))
+	secondPage.wait(`document.querySelector('#messages .modify-message-user')`)
+	require.Eventually(t, func() bool {
+		return secondPage.bool(fmt.Sprintf(`document.querySelector('#messages [data-attachment-item][data-attachment-id="%s"]')?.classList.contains('is-unavailable') === true`, attachmentID))
+	}, 15*time.Second, 50*time.Millisecond, "retained replay applies the removal tombstone to the old message")
+	require.Eventually(t, func() bool {
+		return secondPage.bool(`!document.querySelector('#messages .modify-attachment-thumb')`)
+	}, 5*time.Second, 50*time.Millisecond)
+	assert.True(t, secondPage.bool(fmt.Sprintf(`document.querySelector('#modify-reply-active-attachments [data-active-attachment-id="%s"]')?.classList.contains('is-unavailable') === true`, attachmentID)))
+	secondPage.stable()
+	secondPage.capture("22-390-reopened-removed-live")
+}
+
+func newAttachmentPiTextOnlyHarness(t *testing.T) *piHarness {
+	t.Helper()
+	pi, err := exec.LookPath("pi")
+	if err != nil {
+		t.Skip("pi binary not installed; skipping the attachment model browser test")
+	}
+	r := newTestRouter(t)
+	app := httptest.NewServer(r)
+	t.Cleanup(app.Close)
+	rec := &transcriptRecorder{inner: mockllm.Handler()}
+	llm := httptest.NewServer(rec)
+	t.Cleanup(llm.Close)
+	const modelID = "attachment-text-only"
+	models := fmt.Sprintf(`{
+  "providers": {
+    "openai": {
+      "baseUrl": %q,
+      "apiKey": "test",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": %q, "name": "Attachment text only", "reasoning": false,
+          "input": ["text"],
+          "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+          "contextWindow": 128000, "maxTokens": 8192
+        }
+      ]
+    }
+  }
+}`, llm.URL, modelID)
+	script := filepath.Join(t.TempDir(), "pi-models.sh")
+	body := "#!/bin/sh\nmkdir -p \"$HOME/.pi/agent\"\ncat > \"$HOME/.pi/agent/models.json\" <<'EXHIBIT_MODELS'\n" +
+		models + "\nEXHIBIT_MODELS\nexec " + pi + " \"$@\"\n"
+	require.NoError(t, os.WriteFile(script, []byte(body), 0755))
+	creds := agentscope.NewRegistry()
+	workRoot := t.TempDir()
+	mgr, err := agent.New(agent.Config{
+		PiBin: script, WorkRoot: workRoot, APIBaseURL: app.URL,
+		Credentials: creds, MockLLMURL: llm.URL,
+	}, r.cfg.Store)
+	require.NoError(t, err)
+	r.cfg.Agent = mgr
+	r.cfg.AgentCredentials = creds
+	r.cfg.MockEnabled = true
+	w := doJSON(t, r, "PUT", "/api/agent/key", map[string]string{
+		"provider": "openai", "model": modelID, "api_key": "test",
+	})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	return &piHarness{router: r, llm: rec, workRoot: workRoot}
+}
+
+func TestModifyAttachmentProjectionFailureReplayAndHistoryBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newAttachmentPiTextOnlyHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Saved projection failure", "body": counterBody})
+	app := attachmentTestApp(t, ro, ro)
+
+	pngPath, _, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		window.__promptURL = '';
+		window.__failNextPrompt = true;
+		const original = window.fetch.bind(window);
+		window.fetch = async (input, init = {}) => {
+			const url = typeof input === 'string' ? input : input.url;
+			const method = String(init.method || (typeof input !== 'string' ? input.method : 'GET') || 'GET').toUpperCase();
+			if (window.__failNextPrompt && method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url)) {
+				window.__failNextPrompt = false;
+				window.__promptURL = url;
+				await original(input, init);
+				throw new TypeError('response lost after the server accepted it');
+			}
+			return original(input, init);
+		};
+	})()`)
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Show this unsupported image';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{pngPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === 'Show this unsupported image'`)
+	promptURL := page.string(`window.__promptURL`)
+	require.Contains(t, promptURL, "/sessions/")
+	sid := strings.Split(strings.Split(promptURL, "/sessions/")[1], "/")[0]
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+
+	// The real shipping Pi refuses the image before any provider request and
+	// persists the safe failure marker on the accepted user row.
+	require.Eventually(t, func() bool {
+		stored, err := ro.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, id, sid)
+		if err != nil || stored == nil {
+			return false
+		}
+		for _, row := range agent.Messages(stored) {
+			if row.Role == "user" && row.AttachmentFailure == "image" {
+				return true
+			}
+		}
+		return false
+	}, 20*time.Second, 50*time.Millisecond, "the projection failure is persisted with the accepted turn")
+	assert.Zero(t, h.recordedTurnCount(), "an unsupported image never reaches the provider")
+
+	// Retry the exact lost submission. The replay outcome is failed, not done,
+	// so the page never reports successful completion.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-request').value === '' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 0`)
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-stop').hidden`)
+	require.Eventually(t, func() bool {
+		return page.bool(`!document.querySelector('#modify-notice')?.hidden && document.querySelector('#modify-status')?.textContent.includes('finish')`)
+	}, 10*time.Second, 50*time.Millisecond, "the failed replay outcome is shown as unfinished")
+	assert.Equal(t, "Couldn’t finish", page.string(`document.querySelector('#modify-status').textContent`))
+	page.stable()
+	page.capture("23-390-projection-failure-replay")
+
+	// Saved History keeps the explanation beside the user row and its image
+	// metadata, without any provider text or file bytes.
+	closeAndWait(t, ro, sid)
+	_, err = chromedp.RunResponse(ctx, chromedp.Navigate(app.URL+"/artifacts/"+id+"?conversation="+sid))
+	require.NoError(t, err)
+	page.wait(`document.querySelector('#history-view')?.dataset.historyView === 'transcript'`)
+	page.wait(`document.querySelector('#history-messages .modify-attachment-failure')`)
+	assert.Contains(t, page.string(`document.querySelector('#history-messages .modify-attachment-failure').textContent`),
+		"does not support attached images")
+	assert.Equal(t, "image", page.string(`document.querySelector('#history-messages .modify-attachment-failure').dataset.attachmentFailure`))
+	page.stable()
+	page.capture("24-390-projection-failure-history")
+}
+
+func TestModifyAttachmentDefinitiveServerFailureRetryBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Transient staging", "body": counterBody})
+
+	realStore := ro.cfg.Store
+	app := attachmentTestApp(t, ro, ro)
+	ro.cfg.Store = &transientStageAttachmentsStore{Store: realStore, failNext: true}
+	_, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		window.__submissionIds = [];
+		window.__promptURL = '';
+		const original = window.fetch.bind(window);
+		window.fetch = async (input, init = {}) => {
+			const url = typeof input === 'string' ? input : input.url;
+			const method = String(init.method || (typeof input !== 'string' ? input.method : 'GET') || 'GET').toUpperCase();
+			if (method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url) && init.body instanceof FormData) {
+				try { window.__submissionIds.push(JSON.parse(init.body.get('request')).submission_id); } catch {}
+				window.__promptURL = url;
+			}
+			return original(input, init);
+		};
+	})()`)
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Retry after staging failure';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === 'Retry after staging failure' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	assert.Zero(t, agentTurns(h), "the definitive staging failure never reaches Pi")
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`new URLSearchParams(location.search).has('saved_session') && document.querySelector('#modify-request').value === ''`)
+	promptURL := page.string(`window.__promptURL`)
+	require.Contains(t, promptURL, "/sessions/")
+	sid := strings.Split(strings.Split(promptURL, "/sessions/")[1], "/")[0]
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+	require.Eventually(t, func() bool {
+		turns, err := realStore.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sid)
+		return err == nil && len(turns) == 1
+	}, 20*time.Second, 50*time.Millisecond, "the exact retry succeeds on the real server")
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelectorAll('#messages .modify-message-user').length === 1`)
+	idsRaw := page.string(`JSON.stringify(window.__submissionIds)`)
+	var ids []string
+	require.NoError(t, json.Unmarshal([]byte(idsRaw), &ids))
+	require.Len(t, ids, 2)
+	assert.Equal(t, ids[0], ids[1], "the browser retries the same logical submission id")
+	assert.Greater(t, h.recordedTurnCount(), 0, "the retry reaches the model")
+	page.stable()
+	page.capture("25-390-retry-after-staging-failure")
 }

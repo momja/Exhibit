@@ -65,6 +65,16 @@ export function toolStatusLabel(toolName, args = {}) {
 // The assistant's Markdown snapshot is rendered by the server; htmx swaps it in
 // because a fragment of HTML is not text. A page without htmx (the transcript
 // is then not interactive anyway) keeps the streamed plain text it already has.
+// A persisted or live attachment failure carries one closed category. The
+// category never contains provider text or attachment content.
+export function attachmentFailureMessage(code) {
+  switch (String(code || '')) {
+    case 'image': return msg('modify.conversation.attachmentImageUnsupported');
+    case 'context': return msg('modify.conversation.attachmentContextTooLarge');
+    default: return msg('modify.conversation.attachmentProjectionFailed');
+  }
+}
+
 function swapAssistantHTML(bubble, ev) {
   if (typeof ev.exhibitMessageHTML === 'string' && typeof window.htmx?.swap === 'function') {
     window.htmx.swap({ sourceElement: bubble.node, target: bubble.content,
@@ -307,9 +317,9 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
         append('error', ev.message || msg("modify.conversation.agentSpendLimitReached"));
         break;
       case 'extension_error':
-        append('error', ev.error === 'attachment projection failed'
-          ? msg("modify.conversation.attachmentProjectionFailed")
-          : msg("modify.conversation.theAgentEncounteredAnErrorTry"));
+        if (ev.attachment_failure) append('error', attachmentFailureMessage(ev.attachment_failure));
+        else if (ev.error === 'attachment projection failed') append('error', attachmentFailureMessage('projection'));
+        else append('error', msg("modify.conversation.theAgentEncounteredAnErrorTry"));
         break;
       case 'exhibit_transcript_unsaved':
         append('error', msg("modify.conversation.transcriptUnsaved"));
