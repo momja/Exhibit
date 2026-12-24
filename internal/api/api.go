@@ -53,6 +53,7 @@ type Store interface {
 	store.MobileStore
 	store.VersionStore
 	store.AssetStore
+	store.AttachmentStore
 	store.BlobQueueStore
 	store.OriginStore
 	store.CollectionStore

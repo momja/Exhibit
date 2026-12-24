@@ -423,6 +423,102 @@
     "other": "at most {count} images may be attached",
     "description": "Error when too many images are attached to an agent message. {count} is the maximum."
   },
+  "server.api.agentUpload.attachmentCorrupt": {
+    "message": "An attachment could not be read. Choose the file again.",
+    "description": "Error when stored conversation attachment bytes are missing, damaged or do not match their metadata."
+  },
+  "server.api.agentUpload.attachmentInUse": {
+    "message": "This file is still in use. Stop the active turn or wait for the pending save before removing it.",
+    "description": "Error when an owner tries to remove a conversation file while a live turn or pending save still depends on it."
+  },
+  "server.api.agentUpload.attachmentMissing": {
+    "message": "The selected attachment was not found in this conversation.",
+    "description": "Error when a message names an attachment that is not present in this artifact's conversation."
+  },
+  "server.api.agentUpload.attachmentNotFound": {
+    "message": "This attachment is no longer available.",
+    "description": "Error when a person requests an attachment that is missing, removed or not theirs."
+  },
+  "server.api.agentUpload.attachmentUnavailable": {
+    "message": "This file is unavailable. Remove it or choose another file before sending.",
+    "description": "Error when a message would use a conversation file whose owner removed it."
+  },
+  "server.api.agentUpload.duplicateAttachmentID": {
+    "message": "The same attachment ID was listed more than once.",
+    "description": "Error when the attachment_ids list repeats one attachment."
+  },
+  "server.api.agentUpload.fileEmpty": {
+    "message": "file {index} is empty",
+    "description": "Error when a conversation attachment file has no bytes. {index} is the file's position, starting at 1."
+  },
+  "server.api.agentUpload.fileTooLarge": {
+    "message": "file {index} exceeds the {limit} byte limit",
+    "description": "Error when one conversation attachment file is too large. {index} is the file's position; {limit} is the maximum size in bytes."
+  },
+  "server.api.agentUpload.imageAnimated": {
+    "message": "file {index} is animated. Attach a still image.",
+    "description": "Error when an attached image is an APNG or animated WebP. {index} is the file's position."
+  },
+  "server.api.agentUpload.imageDimensions": {
+    "message": "file {index} has dimensions outside the allowed limit",
+    "description": "Error when an attached image is empty, too wide, too tall or has too many pixels to decode safely. {index} is the file's position."
+  },
+  "server.api.agentUpload.imageMalformed": {
+    "message": "file {index} is not a valid image",
+    "description": "Error when an attached image cannot be decoded or has a damaged structure. {index} is the file's position."
+  },
+  "server.api.agentUpload.imageMismatch": {
+    "message": "file {index} does not match its declared file type",
+    "description": "Error when an attached image's bytes are a different format from its declared type. {index} is the file's position."
+  },
+  "server.api.agentUpload.imageOrientation": {
+    "message": "file {index} uses a photo orientation this format cannot apply. Save or export the image upright and try again.",
+    "description": "Error when a WebP photo carries an EXIF orientation that cannot be re-encoded upright. {index} is the file's position."
+  },
+  "server.api.agentUpload.imagesTooLarge": {
+    "message": "Images exceed the {limit} byte combined limit",
+    "description": "Error when the attached images and marks together are too large. {limit} is the maximum total size in bytes."
+  },
+  "server.api.agentUpload.invalidFilename": {
+    "message": "file {index} has an invalid name",
+    "description": "Error when an uploaded file's display name is empty, too long or contains unsafe characters. {index} is the file's position."
+  },
+  "server.api.agentUpload.invalidRequest": {
+    "message": "The attachment upload request is invalid.",
+    "description": "Error when a multipart conversation upload cannot be parsed or has an unsupported shape."
+  },
+  "server.api.agentUpload.revisionInvalid": {
+    "message": "attachment_revision must be a non-negative integer",
+    "description": "Error when a message's attachment_revision is missing a valid non-negative integer."
+  },
+  "server.api.agentUpload.selectionInvalid": {
+    "message": "attachment_ids must be an array of saved attachment IDs",
+    "description": "Error when a message's attachment_ids field is not a JSON array of opaque attachment IDs."
+  },
+  "server.api.agentUpload.submissionInvalid": {
+    "message": "submission_id is not valid",
+    "description": "Error when a message's submission_id is empty, too long or contains control characters."
+  },
+  "server.api.agentUpload.submissionRequired": {
+    "message": "submission_id is required",
+    "description": "Error when a multipart conversation upload omits its submission_id."
+  },
+  "server.api.agentUpload.textInvalid": {
+    "message": "file {index} is not valid UTF-8 text",
+    "description": "Error when an attached text file is not valid UTF-8. {index} is the file's position."
+  },
+  "server.api.agentUpload.textTooLarge": {
+    "message": "Text files exceed the {limit} byte combined limit",
+    "description": "Error when attached text files together are too large. {limit} is the maximum total size in bytes."
+  },
+  "server.api.agentUpload.tooManyFiles": {
+    "message": "At most {count} files may be attached",
+    "description": "Error when too many files are attached to a conversation message. {count} is the maximum."
+  },
+  "server.api.agentUpload.unsupportedFileType": {
+    "message": "file {index} is not a supported image or text file",
+    "description": "Error when an attached file is not a static PNG, JPEG or WebP, or a UTF-8 TXT, Markdown, CSV or JSON document. {index} is the file's position."
+  },
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
     "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."
