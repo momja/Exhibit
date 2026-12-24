@@ -506,9 +506,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       || (Number.isFinite(entry?.attachmentRevision) && entry.attachmentRevision > 0));
   }
 
-  function submissionKey(entry) {
+  function submissionKeyParts(entry) {
     const body = entry.request.body;
-    return JSON.stringify({
+    return {
       draftId: entry.request.draftId,
       message: body.message,
       snippets: body.snippets,
@@ -516,11 +516,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       images: (body.images || []).map(image => [image.mime_type, String(image.data || '').length, String(image.data || '').slice(0, 24)]),
       attachmentIds: entry.request.attachmentIds ?? null,
       inherited: entry.request.attachmentIds === undefined,
-      attachmentRevision: entry.attachmentRevision,
       attachments: (entry.frozenAttachments || []).map(summary => [summary.id, summary.name, summary.mime_type, summary.size, Boolean(summary.unavailable)]),
       privacyIntent: typeof entry.privacyIntent === 'boolean' ? entry.privacyIntent : null,
       files: (entry.request.files || []).map(item => [item.id, item.name, item.mimeType, item.size])
-    });
+    };
   }
 
   function rememberSubmission(entry) {
@@ -528,11 +527,32 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       entry.submissionId = null;
       return null;
     }
-    const key = submissionKey(entry);
+    const parts = submissionKeyParts(entry);
+    const baseKey = JSON.stringify(parts);
+    const key = JSON.stringify({ ...parts, attachmentRevision: entry.attachmentRevision });
     const session = sessionId || null;
     const changedSession = submissionMemo?.session && session && submissionMemo.session !== session;
-    if (!submissionMemo || submissionMemo.key !== key || changedSession) {
-      submissionMemo = { key, id: requestID(), session };
+    let reuse = false;
+    let uncertainReplay = false;
+    if (submissionMemo && !changedSession) {
+      if (submissionMemo.key === key) {
+        reuse = true;
+      } else if (submissionMemo.uncertain && submissionMemo.matchKey === baseKey) {
+        // The server may have accepted the first attempt: its active set and
+        // revision can have moved as a result even though the draft did not
+        // change. An exact retry keeps the original submission and revision
+        // so the server can replay that outcome instead of starting a second
+        // turn against the files it just activated.
+        entry.attachmentRevision = submissionMemo.revision;
+        reuse = true;
+        uncertainReplay = true;
+      }
+    }
+    if (!reuse) {
+      submissionMemo = {
+        key, matchKey: baseKey, id: requestID(), session,
+        revision: entry.attachmentRevision, uncertain: false
+      };
     } else if (!submissionMemo.session && session) {
       // The first send starts its session before opening the request. Bind the
       // memo to that session once, so the exact retry after a lost response
@@ -540,6 +560,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       submissionMemo.session = session;
     }
     entry.submissionId = submissionMemo.id;
+    if (uncertainReplay) entry.retryOfUncertain = true;
     return submissionMemo.id;
   }
 
@@ -553,8 +574,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   function attachmentsHeld(entry) {
-    if (entry.attachmentRevision !== attachmentRevision) return true;
-    if (entry.request?.attachmentIds === undefined && Array.isArray(entry.frozenAttachments)) {
+    // An exact retry of an uncertain submission must reach the server with
+    // its original body so a recorded outcome can replay. If the first request
+    // never landed, the server's revision conflict answers instead.
+    const reconciling = entry.retryOfUncertain && submissionMemo?.uncertain
+      && entry.submissionId === submissionMemo.id
+      && entry.attachmentRevision === submissionMemo.revision;
+    if (!reconciling && entry.attachmentRevision !== attachmentRevision) return true;
+    if (!reconciling && entry.request?.attachmentIds === undefined && Array.isArray(entry.frozenAttachments)) {
       return attachmentFingerprint(entry.frozenAttachments) !== attachmentFingerprint(activeAttachments);
     }
     return false;
@@ -860,6 +887,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     } catch {
       uncertain = true;
     }
+    if (submissionMemo?.id === entry.submissionId) submissionMemo.uncertain = uncertain;
     if (disposed || leaving || sessionId !== run.sessionId) {
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }

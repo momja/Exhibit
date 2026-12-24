@@ -3424,6 +3424,42 @@ test("an uncertain multipart send reuses its submission id on an exact retry, an
   h.dispose();
 });
 
+test("an exact retry after an accepted-but-lost send replays its original revision when the active set moved", async () => {
+  const requests = [];
+  let fail = true;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+      prompt: call => {
+        requests.push(JSON.parse(call.body.get("request")));
+        if (fail) { fail = false; throw new TypeError("network down after server accepted"); }
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  const file = new File(["x"], "new.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Retry me", [{ name: "new.csv", mimeType: "text/csv", file }], { id: "draft-1" });
+  const first = await h.session.submit(snapshot);
+  assert.equal(first.kind, "held");
+  // The accepted request won the race on the server: its active set was
+  // activated and bumped the revision even though this page lost the response.
+  h.emit({
+    type: "exhibit_attachments", attachment_revision: 1,
+    attachments: [{ id: "att-new", name: "new.csv", mime_type: "text/csv", size: 1 }]
+  });
+  await h.settle();
+  const retry = await h.session.submit(snapshot);
+  assert.equal(retry.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].submission_id, requests[1].submission_id,
+    "the exact retry of an unknown response keeps its client request id");
+  assert.equal(requests[0].attachment_revision, 0);
+  assert.equal(requests[1].attachment_revision, 0,
+    "the retry carries the original revision so the server can replay the recorded outcome");
+  assert.deepEqual(Array.from(requests[1].attachment_ids), []);
+  h.dispose();
+});
+
 test("an attached change waits while the agent is asking instead of answering the question", async () => {
   const h = await harness();
   await h.session.submit(draft("Change the heading"));

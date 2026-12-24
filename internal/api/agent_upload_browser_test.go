@@ -1,0 +1,680 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/dom"
+	cdppage "github.com/chromedp/cdproto/page"
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Exhibit/internal/chromium"
+	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Private conversation attachments through the real Modify page, real Pi
+// runtime, local mock provider and real HTTP handlers (Exh-b81t).
+
+type attachmentBrowser struct {
+	t   *testing.T
+	ctx context.Context
+}
+
+func (b attachmentBrowser) run(actions ...chromedp.Action[chromedp.Void]) {
+	b.t.Helper()
+	require.NoError(b.t, chromedp.Do(b.ctx, actions...))
+}
+
+func (b attachmentBrowser) wait(js string) {
+	b.t.Helper()
+	if err := chromedp.Do(b.ctx, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingTimeout(25*time.Second))); err != nil {
+		state, _ := chromedp.Run(context.WithoutCancel(b.ctx), chromedp.Evaluate[string](`JSON.stringify({
+			url: location.href,
+			mode: {...document.querySelector('#modify-mode')?.dataset},
+			status: document.querySelector('#modify-draft-status')?.textContent,
+			replyStatus: document.querySelector('#modify-reply-status')?.textContent,
+			notice: document.querySelector('#modify-notice')?.textContent,
+			history: document.querySelector('#history')?.innerText?.slice(0, 400),
+			messages: [...document.querySelectorAll('#messages > *')].map(n => n.textContent.slice(0, 120)),
+			files: [...document.querySelectorAll('#modify-attachments, #modify-reply-attachments')].map(n => ({hidden: n.hidden, text: n.innerText})),
+			thumbs: [...document.querySelectorAll('#messages .modify-attachment-thumb')].map(i => ({src: i.src, complete: i.complete, w: i.naturalWidth, h: i.naturalHeight, parent: i.parentElement?.outerHTML?.slice(0,200)})),
+			active: [...document.querySelectorAll('#modify-active-attachments > *')].map(n => n.outerHTML.slice(0,200)),
+			replyActive: [...document.querySelectorAll('#modify-reply-active-attachments > *')].map(n => n.outerHTML.slice(0,200)),
+		})`))
+		b.t.Fatalf("waiting for %s: %v\nstate: %s", js, err, state)
+	}
+}
+
+func (b attachmentBrowser) eval(js string) {
+	b.t.Helper()
+	b.run(chromedp.Evaluate[chromedp.Void](js))
+}
+
+func (b attachmentBrowser) bool(js string) bool {
+	b.t.Helper()
+	value, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](js))
+	require.NoError(b.t, err)
+	return value
+}
+
+func (b attachmentBrowser) string(js string) string {
+	b.t.Helper()
+	value, err := chromedp.Run(b.ctx, chromedp.Evaluate[string](js))
+	require.NoError(b.t, err)
+	return value
+}
+
+func (b attachmentBrowser) viewport(width, height int64) {
+	b.t.Helper()
+	b.run(chromedp.EmulateViewport(width, height))
+	b.stable()
+}
+
+func (b attachmentBrowser) stable() {
+	b.t.Helper()
+	b.wait(`document.fonts?.status === 'loaded' && !document.activeViewTransition && !document.getAnimations().some(a => a.effect?.getTiming().iterations !== Infinity && a.playState === 'running')`)
+}
+
+func (b attachmentBrowser) capture(name string) {
+	b.t.Helper()
+	dir := os.Getenv("EXHIBIT_REVIEW_DIR")
+	if dir == "" {
+		return
+	}
+	b.stable()
+	require.NoError(b.t, os.MkdirAll(dir, 0755))
+	shot, err := chromedp.Run(b.ctx, chromedp.CaptureScreenshot())
+	require.NoError(b.t, err)
+	require.NoError(b.t, os.WriteFile(filepath.Join(dir, name+".png"), shot, 0644))
+}
+
+func (b attachmentBrowser) chooseFiles(buttonSelector string, paths []string) {
+	b.t.Helper()
+	b.stable()
+	_, err := chromedp.Call(b.ctx, cdppage.SetInterceptFileChooserDialog, cdppage.SetInterceptFileChooserDialogParams{Enabled: true})
+	require.NoError(b.t, err)
+	chooser, err := chromedp.Run(b.ctx, chromedp.WaitEvent(cdppage.FileChooserOpened, nil,
+		chromedp.Click(chromedp.CSS(buttonSelector))))
+	require.NoError(b.t, err)
+	require.NotZero(b.t, chooser.BackendNodeID)
+	_, err = chromedp.Call(b.ctx, dom.SetFileInputFiles, dom.SetFileInputFilesParams{
+		Files: paths, BackendNodeID: chooser.BackendNodeID,
+	})
+	require.NoError(b.t, err)
+}
+
+func (b attachmentBrowser) submit(text, field, form string, click string) {
+	b.t.Helper()
+	b.eval(fmt.Sprintf(`(() => {
+		const field = document.querySelector(%q);
+		field.value = %q;
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+		document.querySelector(%q).requestSubmit();
+	})()`, field, text, form))
+}
+
+// assertAttachmentSurfaceLayout checks the picker is visible and clickable and
+// every attachment chip is on screen, in its own container, and not covered by
+// another element at its centre.
+func (b attachmentBrowser) assertAttachmentSurfaceLayout(surface string) {
+	b.t.Helper()
+	b.assertAttachmentSurfaceLayoutChips(surface, true)
+}
+
+func (b attachmentBrowser) assertAttachmentSurfaceLayoutChips(surface string, wantChips bool) {
+	b.t.Helper()
+	config := map[string]string{
+		"artifact":     `{ picker: '#modify-attach', chips: '#modify-draft-attachments .modify-draft-file, #modify-active-attachments .modify-active-attachment', bar: '#modify-attachments' }`,
+		"conversation": `{ picker: '#modify-reply-attach', chips: '#modify-reply-draft-attachments .modify-draft-file, #modify-reply-active-attachments .modify-active-attachment', bar: '#modify-reply-attachments' }`,
+	}[surface]
+	require.NotEmpty(b.t, config)
+	js := fmt.Sprintf(`(() => {
+		const cfg = %s;
+		const surfaceName = %q;
+		const picker = document.querySelector(cfg.picker);
+		const bar = document.querySelector(cfg.bar);
+		const errors = [];
+		const describe = el => ({ tag: el.tagName, id: el.id, cls: el.className, rect: el.getBoundingClientRect().toJSON(), hidden: el.hidden, disabled: el.disabled });
+		const hit = (el, label) => {
+			const r = el.getBoundingClientRect();
+			if (el.hidden || el.disabled || getComputedStyle(el).display === 'none') { errors.push(label + ' hidden/disabled: ' + JSON.stringify(describe(el))); return; }
+			if (r.width < 1 || r.height < 1 || r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) {
+				errors.push(label + ' out of viewport: ' + JSON.stringify(describe(el))); return;
+			}
+			const x = r.left + r.width / 2, y = r.top + r.height / 2;
+			const at = document.elementFromPoint(x, y);
+			if (!at || !(at === el || el.contains(at))) errors.push(label + ' covered at ' + x + ',' + y + ' by ' + (at ? at.outerHTML.slice(0, 160) : 'none') + ' el=' + JSON.stringify(describe(el)));
+		};
+		if (!picker) errors.push('missing picker ' + cfg.picker);
+		else hit(picker, 'picker ' + surfaceName);
+		const chips = [...document.querySelectorAll(cfg.chips)].filter(el => el.getClientRects().length);
+		if (%t && !chips.length) errors.push('no visible attachment chips on ' + surfaceName);
+		for (const chip of chips) hit(chip, 'chip ' + surfaceName + ' ' + chip.textContent.trim());
+		if (bar && bar.getClientRects().length) {
+			const r = bar.getBoundingClientRect();
+			if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) errors.push('attachment bar out of viewport: ' + JSON.stringify(r));
+		}
+		return JSON.stringify({ ok: errors.length === 0, errors, chips: chips.map(chip => ({ text: chip.textContent.trim(), rect: chip.getBoundingClientRect().toJSON() })) });
+	})()`, config, surface, wantChips)
+	raw := b.string(js)
+	var result struct {
+		OK     bool     `json:"ok"`
+		Errors []string `json:"errors"`
+	}
+	require.NoError(b.t, json.Unmarshal([]byte(raw), &result))
+	require.True(b.t, result.OK, "%s/%s layout: %s", surface, b.string("String(innerWidth)"), strings.Join(result.Errors, "; "))
+}
+
+func (h *piHarness) recordedTurns() []string {
+	h.llm.mu.Lock()
+	defer h.llm.mu.Unlock()
+	out := make([]string, 0, len(h.llm.turns))
+	for _, turn := range h.llm.turns {
+		raw, _ := json.Marshal(turn)
+		out = append(out, string(raw))
+	}
+	return out
+}
+
+func (h *piHarness) recordedTurnCount() int {
+	h.llm.mu.Lock()
+	defer h.llm.mu.Unlock()
+	return len(h.llm.turns)
+}
+
+func (h *piHarness) assertTurnRequests(t *testing.T, from, to int, imageBase64, csvMarker string, imageCount, markerCount int) {
+	t.Helper()
+	rec := h.llm
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	require.GreaterOrEqual(t, len(rec.turns), to)
+	for i := from; i < to; i++ {
+		raw, _ := json.Marshal(rec.turns[i])
+		body := string(raw)
+		assert.Equal(t, imageCount, strings.Count(body, imageBase64), "provider request %d image occurrence", i)
+		assert.Equal(t, markerCount, strings.Count(body, csvMarker), "provider request %d text marker occurrence", i)
+		for _, message := range rec.turns[i] {
+			text := messageText(message.Content)
+			switch message.Role {
+			case "system":
+				assert.NotContains(t, text, imageBase64)
+				assert.NotContains(t, text, csvMarker)
+				assert.NotContains(t, text, "rows.csv")
+			case "user":
+				assert.NotContains(t, text, csvMarker)
+				assert.NotContains(t, text, "rows.csv")
+			}
+		}
+	}
+}
+
+func attachmentTestFiles(t *testing.T) (pngPath, csvPath string, pngData []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	pngData = agentUploadTestPNG(t, 12, 12)
+	pngPath = filepath.Join(dir, "shot.png")
+	require.NoError(t, os.WriteFile(pngPath, pngData, 0600))
+	csvPath = filepath.Join(dir, "rows.csv")
+	require.NoError(t, os.WriteFile(csvPath, []byte("name,value\nlayout,1\nCSV_FIRST_MARKER\n"), 0600))
+	return pngPath, csvPath, pngData
+}
+
+func TestModifyAttachmentsEndToEndBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Attachments", "body": counterBody})
+
+	app := httptest.NewServer(ro)
+	renderMux := http.NewServeMux()
+	render := httptest.NewServer(renderMux)
+	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, render.URL
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
+	t.Cleanup(func() { app.CloseClientConnections(); app.Close(); render.Close() })
+
+	pngPath, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	sessionID := func() string {
+		return page.string(`new URLSearchParams(location.search).get('saved_session') || new URLSearchParams(location.search).get('conversation') || ''`)
+	}
+	waitTurns := func(n int) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			turns, err := ro.cfg.Store.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sessionID())
+			return err == nil && len(turns) == n
+		}, 20*time.Second, 50*time.Millisecond, "saved attachment turn %d", n)
+	}
+	waitUserRows := func(n int) {
+		t.Helper()
+		page.wait(fmt.Sprintf(`document.querySelectorAll('#messages .modify-message-user').length === %d && document.querySelector('#modify-mode').dataset.run === 'idle'`, n))
+	}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.assertAttachmentSurfaceLayoutChips("artifact", false)
+
+	// Pick the PNG and CSV through the real file chooser, from the compact
+	// composer's visible picker.
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Summarize these references';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{pngPath, csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 2`)
+	assert.True(t, page.bool(`!!document.querySelector('#modify-draft-attachments .modify-draft-thumb')`))
+	assert.Contains(t, page.string(`document.querySelector('#modify-draft-attachments').innerText`), "rows.csv")
+	page.assertAttachmentSurfaceLayout("artifact")
+	page.capture("01-390-composer-files")
+
+	firstRequestStart := h.recordedTurnCount()
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`new URLSearchParams(location.search).has('saved_session')`)
+	sid := sessionID()
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+	waitUserRows(1)
+	waitTurns(1)
+	page.wait(`document.querySelectorAll('#messages .modify-message-user [data-attachment-item]').length === 2 &&
+		document.querySelectorAll('#modify-active-attachments .modify-active-attachment').length === 2`)
+	firstRequestEnd := h.recordedTurnCount()
+	require.Greater(t, firstRequestEnd, firstRequestStart)
+
+	rows, err := ro.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, id, sid)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	byName := map[string]string{}
+	for _, row := range rows {
+		attachmentPath := "/api/artifacts/" + id + "/transcripts/" + sid + "/attachments/" + row.ID
+		w := doJSON(t, ro, http.MethodGet, attachmentPath, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		byName[row.Name] = base64.StdEncoding.EncodeToString(w.Body.Bytes())
+	}
+	imageBase64, csvMarker := byName["shot.png"], "CSV_FIRST_MARKER"
+	require.NotEmpty(t, imageBase64)
+	h.assertTurnRequests(t, firstRequestStart, firstRequestEnd, imageBase64, csvMarker, 1, 1)
+
+	// Open the conversation: the accepted user row keeps its previews and
+	// named chips, and the follow-up reply carries the active set plus its own
+	// visible picker.
+	page.run(chromedp.Click(chromedp.CSS("#modify-grabber")))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
+	page.wait(`(() => {
+		const thumb = document.querySelector('#messages .modify-message-user .modify-attachment-thumb');
+		return !!thumb && thumb.complete && thumb.naturalWidth > 0;
+	})()`)
+	page.stable()
+	page.assertAttachmentSurfaceLayout("conversation")
+	page.capture("02-390-conversation-accepted")
+
+	// A plain follow-up inherits the live set through multipart omission.
+	secondRequestStart := h.recordedTurnCount()
+	page.submit("Make the button green", "#modify-reply-text", "#modify-reply", "")
+	waitUserRows(2)
+	waitTurns(2)
+	require.Eventually(t, func() bool {
+		return page.bool(`(() => {
+			const users = document.querySelectorAll('#messages .modify-message-user');
+			const second = users[1];
+			const first = users[0];
+			return users.length === 2 && second?.querySelector('.modify-attachments.is-inherited') &&
+				second.textContent.includes('shot.png') && second.textContent.includes('rows.csv') &&
+				!!first?.querySelector('.modify-attachment-thumb') &&
+				document.querySelectorAll('#modify-reply-active-attachments .modify-active-attachment').length === 2;
+		})()`)
+	}, 10*time.Second, 50*time.Millisecond)
+	secondRequestEnd := h.recordedTurnCount()
+	require.Greater(t, secondRequestEnd, secondRequestStart)
+	h.assertTurnRequests(t, secondRequestStart, secondRequestEnd, imageBase64, csvMarker, 1, 1)
+	page.assertAttachmentSurfaceLayout("conversation")
+	page.capture("03-390-inherited-followup")
+
+	// Reloading recovers the active set and transcript without resubmitting
+	// files to the provider.
+	reloadStart := h.recordedTurnCount()
+	_, err = chromedp.RunResponse(ctx, chromedp.Reload())
+	require.NoError(t, err)
+	page.wait(`document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.wait(`document.querySelectorAll('#messages .modify-message-user').length === 2 && document.querySelectorAll('#modify-reply-active-attachments .modify-active-attachment').length === 2`)
+	page.wait(`(() => { const img = document.querySelector('#messages .modify-message-user .modify-attachment-thumb'); return !!img && img.complete && img.naturalWidth > 0; })()`)
+	page.stable()
+	assert.Equal(t, reloadStart, h.recordedTurnCount(), "reload/reconnect makes no provider call and resubmits no files")
+	page.assertAttachmentSurfaceLayout("conversation")
+	page.capture("04-390-reloaded")
+
+	// Desktop and 320px widths keep the picker and chips visible on both
+	// composer surfaces.
+	page.viewport(1280, 800)
+	page.assertAttachmentSurfaceLayout("conversation")
+	page.capture("05-1280-conversation-active")
+	page.run(chromedp.KeyEvent(kb.Escape))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+	page.stable()
+	page.assertAttachmentSurfaceLayout("artifact")
+	page.capture("06-1280-composer-active")
+	page.run(chromedp.Click(chromedp.CSS("#modify-conversation-open")))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
+
+	page.viewport(320, 640)
+	page.assertAttachmentSurfaceLayout("conversation")
+	page.capture("07-320-conversation-active")
+	page.run(chromedp.KeyEvent(kb.Escape))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'artifact'`)
+	page.stable()
+	page.assertAttachmentSurfaceLayout("artifact")
+	page.capture("08-320-composer-active")
+
+	// Back at a phone width, clearing the inherited set sends an explicit empty
+	// selection and the next provider turn carries no files.
+	page.viewport(390, 844)
+	page.run(chromedp.Click(chromedp.CSS("#modify-grabber")))
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation'`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-reply-clear-attachments")))
+	page.wait(`document.querySelector('#modify-reply-attachments-empty') && !document.querySelector('#modify-reply-attachments-empty').hidden`)
+	clearRequestStart := h.recordedTurnCount()
+	page.submit("Now ignore the files", "#modify-reply-text", "#modify-reply", "")
+	waitUserRows(3)
+	waitTurns(3)
+	clearRequestEnd := h.recordedTurnCount()
+	require.Greater(t, clearRequestEnd, clearRequestStart)
+	h.assertTurnRequests(t, clearRequestStart, clearRequestEnd, imageBase64, csvMarker, 0, 0)
+	require.Eventually(t, func() bool {
+		return page.bool(`document.querySelectorAll('#modify-reply-active-attachments .modify-active-attachment').length === 0 && document.querySelectorAll('#messages .modify-message-user').length === 3`)
+	}, 10*time.Second, 50*time.Millisecond)
+	page.capture("09-390-cleared")
+
+	// Close the process. History still shows every turn with its own files,
+	// lazily fetched for the owner, and browsing it makes no provider call.
+	closeAndWait(t, ro, sid)
+	historyStart := h.recordedTurnCount()
+	_, err = chromedp.RunResponse(ctx, chromedp.Reload())
+	require.NoError(t, err)
+	page.wait(`new URLSearchParams(location.search).get('conversation') === ` + fmt.Sprintf("%q", sid) +
+		` && document.querySelector('#history-view')?.dataset.historyView === 'transcript'`)
+	page.wait(`document.querySelectorAll('#history-messages .msg.user').length === 3`)
+	page.wait(`(() => {
+		const img = document.querySelector('#history-messages .modify-attachment-thumb');
+		return !!img && img.complete && img.naturalWidth > 0;
+	})()`)
+	require.Eventually(t, func() bool {
+		return page.bool(`(() => {
+			const rows = [...document.querySelectorAll('#history-messages .msg.user')];
+			return rows.length === 3 &&
+				rows[0].querySelectorAll('[data-attachment-item]').length === 2 &&
+				rows[1].querySelector('.modify-attachments.is-inherited') &&
+				rows[1].textContent.includes('rows.csv') &&
+				rows[2].querySelectorAll('[data-attachment-item]').length === 0 &&
+				document.querySelectorAll('#resume-card [data-reuse-attachment]').length === 2 &&
+				[...document.querySelectorAll('#resume-card [data-reuse-attachment]')].every(box => !box.checked);
+		})()`)
+	}, 10*time.Second, 50*time.Millisecond)
+	page.stable()
+	assert.Equal(t, historyStart, h.recordedTurnCount(), "reading History makes no provider request")
+	page.capture("10-390-history")
+
+	// Explicit reuse on cold resume: choose only the CSV, continue, and the
+	// resumed process starts with no active files but sends the chosen one.
+	csvChoice := page.string(`(() => {
+		const item = [...document.querySelectorAll('#history-messages [data-attachment-item]')].find(el => el.textContent.includes('rows.csv'));
+		return item ? item.dataset.attachmentId : '';
+	})()`)
+	require.NotEmpty(t, csvChoice)
+	page.eval(fmt.Sprintf(`document.querySelector('#history-messages [data-attachment-item][data-attachment-id="%s"] [data-attachment-use]').click()`, csvChoice))
+	page.wait(`document.querySelector('#history-messages [data-attachment-item][data-attachment-id="` + csvChoice + `"] [data-attachment-use]')?.getAttribute('aria-pressed') === 'true'`)
+	page.eval(`document.querySelector('#resume-card [data-resume][data-rollback="0"]').click()`)
+	page.wait(`document.querySelector('#modify-mode').dataset.surface === 'conversation' && !document.querySelector('#modify-mode').dataset.modifyReadingHistory`)
+	page.wait(`document.querySelectorAll('#modify-reply-active-attachments .modify-active-attachment').length === 1 && document.querySelector('#modify-reply-active-attachments').textContent.includes('rows.csv')`)
+	page.stable()
+	page.capture("11-390-cold-resume-reuse")
+
+	reuseRequestStart := h.recordedTurnCount()
+	page.submit("Use the CSV again", "#modify-reply-text", "#modify-reply", "")
+	waitTurns(4)
+	require.Eventually(t, func() bool {
+		return page.bool(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelectorAll('#messages .modify-message-user, #messages .msg.user').length === 4`)
+	}, 20*time.Second, 50*time.Millisecond)
+	reuseRequestEnd := h.recordedTurnCount()
+	require.Greater(t, reuseRequestEnd, reuseRequestStart)
+	h.assertTurnRequests(t, reuseRequestStart, reuseRequestEnd, imageBase64, csvMarker, 0, 1)
+	page.capture("12-390-cold-resume-reuse-sent")
+
+	// Removal from History confirms, tombstones the file across uses, and
+	// deletes its bytes while leaving the saved row as an unavailable marker.
+	imageID := ""
+	for _, row := range rows {
+		if row.Name == "shot.png" {
+			imageID = row.ID
+		}
+	}
+	require.NotEmpty(t, imageID)
+	page.eval(`window.confirm = () => true`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-history-open")))
+	page.wait(`document.querySelector('#history-view')?.dataset.historyView === 'list'`)
+	page.eval(fmt.Sprintf(`document.querySelector('[data-history-transcript="%s"]').click()`, sid))
+	page.wait(`document.querySelector('#history-view')?.dataset.historyView === 'transcript'`)
+	page.run(chromedp.Click(chromedp.CSS(`#history-messages [data-attachment-item][data-attachment-id="` + imageID + `"] [data-attachment-remove]`)))
+	page.wait(fmt.Sprintf(`document.querySelector('#history-messages [data-attachment-item][data-attachment-id="%s"]')?.classList.contains('is-unavailable')`, imageID))
+	require.Eventually(t, func() bool {
+		att, err := ro.cfg.Store.GetAttachment(context.Background(), defaultOwnerID, id, sid, imageID)
+		return err == nil && att != nil && att.Status == "unavailable" && att.BlobID == ""
+	}, 10*time.Second, 50*time.Millisecond)
+	w := doJSON(t, ro, http.MethodGet, "/api/artifacts/"+id+"/transcripts/"+sid+"/attachments/"+imageID, nil)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	page.stable()
+	page.capture("13-390-history-removal")
+}
+
+func TestModifyAttachmentsDisabledGateBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = false
+	id := createArtifact(t, ro, map[string]any{"title": "No new files", "body": counterBody})
+
+	// A saved attachment from an earlier enabled run remains readable and
+	// removable while new uploads are off.
+	png := agentUploadTestPNG(t, 4, 4)
+	staged := stageTestUpload(t, ro, id, "saved-session", "kept.png", "image/png", png)
+	file := `{"type":"message","id":"user-1","message":{"role":"user","content":"Earlier files"}}` + "\n" +
+		`{"type":"message","id":"assistant-1","message":{"role":"assistant","content":[{"type":"text","text":"Earlier reply"}]}}` + "\n" +
+		agentUploadTranscriptFile(t, "turn-1", false, staged.Summary())
+	require.NoError(t, ro.cfg.Store.SaveTranscript(context.Background(), defaultOwnerID, store.Transcript{ArtifactID: id, SessionID: "saved-session", Title: "Earlier", SessionFile: file}))
+
+	app := httptest.NewServer(ro)
+	renderMux := http.NewServeMux()
+	render := httptest.NewServer(renderMux)
+	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, render.URL
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
+	t.Cleanup(func() { app.CloseClientConnections(); app.Close(); render.Close() })
+
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?conversation=saved-session"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.modifyHistory === 'true' || document.querySelector('#history-view')?.dataset.historyView === 'transcript'`)
+	page.wait(`!document.querySelector('#history')?.inert && document.querySelector('#history-view')?.dataset.historyView === 'transcript'`)
+	page.wait(`(() => { const img = document.querySelector('#history-messages .modify-attachment-thumb'); return !!img && img.complete && img.naturalWidth > 0; })()`)
+	assert.False(t, page.bool(`document.querySelector('#modify-mode').dataset.attachmentsEnabled === 'true'`))
+	assert.False(t, page.bool(`!!document.querySelector('#resume-card [data-reuse-attachment]')`), "reuse is hidden when uploads are off")
+	assert.True(t, page.bool(`document.querySelector('#modify-mode').dataset.modifyHistory !== 'true' || !document.querySelector('#modify-attach')?.getClientRects().length`))
+	page.stable()
+	page.capture("14-390-disabled-history")
+
+	// Removal is still available in History with the switch off.
+	page.eval(`window.confirm = () => true`)
+	page.run(chromedp.Click(chromedp.CSS(`#history-messages [data-attachment-item][data-attachment-id="` + staged.ID + `"] [data-attachment-remove]`)))
+	page.wait(fmt.Sprintf(`document.querySelector('#history-messages [data-attachment-item][data-attachment-id="%s"]')?.classList.contains('is-unavailable')`, staged.ID))
+	require.Eventually(t, func() bool {
+		att, err := ro.cfg.Store.GetAttachment(context.Background(), defaultOwnerID, id, "saved-session", staged.ID)
+		return err == nil && att != nil && att.Status == "unavailable"
+	}, 10*time.Second, 50*time.Millisecond)
+
+	// The owner's Modify surface has no picker and ordinary text still sends
+	// with the legacy JSON prompt shape.
+	page.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
+	page.wait(`document.querySelector('#modify-mode').dataset.attachmentsEnabled !== 'true'`)
+	assert.True(t, page.bool(`(() => {
+		const attach = document.querySelector('#modify-attach');
+		const input = document.querySelector('#modify-file-input');
+		const reply = document.querySelector('#modify-reply-attach');
+		return attach.hidden && attach.disabled && input.disabled && reply.hidden && reply.disabled;
+	})()`))
+	page.submit("Make the button green", "#modify-request", "#modify-compose", "")
+	page.wait(`new URLSearchParams(location.search).has('saved_session')`)
+	sid := page.string(`new URLSearchParams(location.search).get('saved_session')`)
+	require.NotEmpty(t, sid)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+	require.Eventually(t, func() bool {
+		return page.bool(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelectorAll('#messages .modify-message-user').length === 1`)
+	}, 20*time.Second, 50*time.Millisecond)
+	page.wait(`!document.querySelector('#modify-mode').dataset.modifyHistory`)
+	page.stable()
+	page.capture("15-390-disabled-composer")
+}
+
+func TestModifyAttachmentRetryAfterLostResponseBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Retry", "body": counterBody})
+	app := httptest.NewServer(ro)
+	renderMux := http.NewServeMux()
+	render := httptest.NewServer(renderMux)
+	ro.cfg.AppOrigin, ro.cfg.RenderOrigin = app.URL, render.URL
+	renderMux.Handle("/", ro.RenderHandler(testRenderStore(ro)))
+	t.Cleanup(func() { app.CloseClientConnections(); app.Close(); render.Close() })
+
+	_, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Retry this reference';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+
+	// Let the first multipart prompt reach the real handler and complete, then
+	// drop its response before the page sees it. The second send is an exact
+	// user retry of the same draft.
+	page.eval(`(() => {
+		window.__submissionIds = [];
+		window.__promptURL = '';
+		window.__failNextPrompt = true;
+		const original = window.fetch.bind(window);
+		window.fetch = async (input, init = {}) => {
+			const url = typeof input === 'string' ? input : input.url;
+			const method = String(init.method || (typeof input !== 'string' ? input.method : 'GET') || 'GET').toUpperCase();
+			if (window.__failNextPrompt && method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url)) {
+				window.__failNextPrompt = false;
+				window.__promptURL = url;
+				if (init.body instanceof FormData) {
+					try { window.__submissionIds.push(JSON.parse(init.body.get('request')).submission_id); } catch {}
+				}
+				await original(input, init);
+				throw new TypeError('response lost after the server accepted it');
+			}
+			if (method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url) && init.body instanceof FormData) {
+				try { window.__submissionIds.push(JSON.parse(init.body.get('request')).submission_id); } catch {}
+			}
+			return original(input, init);
+		};
+	})()`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === 'Retry this reference' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.wait(`document.querySelector('#messages').textContent.includes('may not have reached')`)
+	page.capture("16-390-retry-unknown")
+	promptURL := page.string(`window.__promptURL`)
+	sessionID := ""
+	if parts := strings.Split(promptURL, "/sessions/"); len(parts) == 2 {
+		sessionID = strings.Split(parts[1], "/")[0]
+	}
+	require.NotEmpty(t, sessionID)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sessionID) })
+
+	// Wait for the accepted turn to settle and persist once.
+	require.Eventually(t, func() bool {
+		turns, err := ro.cfg.Store.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sessionID)
+		return err == nil && len(turns) == 1
+	}, 20*time.Second, 50*time.Millisecond)
+	page.wait(`document.querySelector('#modify-stop').hidden && document.querySelector('#modify-mode').dataset.run === 'idle'`)
+	providerTurnsBeforeRetry := h.recordedTurnCount()
+	storedBeforeRetry, err := ro.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, id, sessionID)
+	require.NoError(t, err)
+	require.NotNil(t, storedBeforeRetry)
+	userMessagesBefore := 0
+	for _, row := range agent.Messages(storedBeforeRetry) {
+		if row.Role == "user" {
+			userMessagesBefore++
+		}
+	}
+	require.Equal(t, 1, userMessagesBefore)
+
+	// Retry the same draft: the stable submission id replays the recorded 202
+	// without staging or prompting again.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-request').value === '' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 0`)
+	idsRaw := page.string(`JSON.stringify(window.__submissionIds)`)
+	var submissionIDs []string
+	require.NoError(t, json.Unmarshal([]byte(idsRaw), &submissionIDs))
+	require.Len(t, submissionIDs, 2)
+	assert.Equal(t, submissionIDs[0], submissionIDs[1], "the exact retry keeps the same submission id")
+	assert.Equal(t, providerTurnsBeforeRetry, h.recordedTurnCount(), "replaying the accepted submission makes no second provider turn")
+	require.Eventually(t, func() bool {
+		turns, err := ro.cfg.Store.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sessionID)
+		return err == nil && len(turns) == 1
+	}, 5*time.Second, 50*time.Millisecond)
+	storedAfterRetry, err := ro.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, id, sessionID)
+	require.NoError(t, err)
+	userMessagesAfter := 0
+	for _, row := range agent.Messages(storedAfterRetry) {
+		if row.Role == "user" {
+			userMessagesAfter++
+		}
+	}
+	assert.Equal(t, 1, userMessagesAfter, "one accepted row, not a duplicate turn")
+	attachments, err := ro.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, id, sessionID)
+	require.NoError(t, err)
+	assert.Len(t, attachments, 1, "replay stages no second upload")
+	page.stable()
+	page.capture("17-390-retry-replayed")
+}
