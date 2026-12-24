@@ -601,17 +601,24 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     const baselineSeq = baselineFor(result);
     // An incomplete stream (a reconnect, an uncertain admission, a foreign
     // prompt) proves nothing about what did not arrive. Ask the artifact
-    // instead of claiming a result, and offer the reload if it moved on.
+    // instead of claiming a result, refresh it where this page marks the
+    // artifact, and otherwise offer the reload if it moved on.
     let movedOn = false;
+    let refreshedIncomplete = false;
     if (!complete && typeof baselineSeq === 'number') {
       const head = await readHead();
       if (result !== lastResult) return;
       movedOn = head !== null && head > baselineSeq;
+      if (movedOn && marksTheArtifact()) {
+        await catchUpWithSavedChange();
+        if (result !== lastResult) return;
+        refreshedIncomplete = true;
+      }
     }
 
     if (result.artifactSaved === true) {
-      await catchUpWithSavedChange();
-    } else if (movedOn) {
+      if (!refreshedIncomplete) await catchUpWithSavedChange();
+    } else if (movedOn && !refreshedIncomplete) {
       pendingSource = true;
       syncStale();
       offerLoadUpdate();

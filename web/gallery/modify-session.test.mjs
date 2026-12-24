@@ -15,6 +15,7 @@ import { connectModifyPrivacy } from './modify-privacy.js';
 import { diagnosticsTime } from './modify-diagnostics.js';
 
 const modulePath = fileURLToPath(new URL('./modify-session.js', import.meta.url));
+const outcomePath = fileURLToPath(new URL('./modify-outcome.js', import.meta.url));
 
 const json = (status, body = {}, headers = {}) => ({
   ok: status < 400,
@@ -87,6 +88,9 @@ function agentApi() {
     }
     if (call.method === 'GET' && path === '/api/artifacts/art-1') {
       return (overrides.artifact || (() => json(200, { version_seq: 7 })))(call);
+    }
+    if (call.method === 'GET' && path === '/api/artifacts/art-1/versions') {
+      return (overrides.versions || (() => json(200, { versions: [] })))(call);
     }
     if (call.method === 'DELETE') return answer('close', call);
     return json(200);
@@ -163,7 +167,28 @@ async function harness(options = {}) {
   const swaps = [];
   const observerEnds = [];
   const externalChanges = [];
+  const previewRequests = [];
   let finishedGate = null;
+
+  const initial = {
+    'interaction-load-error': { hidden: true },
+    'modify-notes': { hidden: true },
+    'modify-return-draft': { hidden: true },
+    'modify-queue': { hidden: true },
+    'modify-workspace': { hidden: true },
+    'modify-view-saved-conversation': { hidden: true }
+  };
+  if (options.withOutcome) {
+    Object.assign(initial, {
+      'modify-notice': { hidden: true },
+      'modify-view-changes': { hidden: true },
+      'modify-load-update': { hidden: true },
+      'modify-undo': { hidden: true },
+      'modify-dismiss': { hidden: true },
+      'modify-versions-link': { hidden: true },
+      'modify-undo-dialog': { open: false }
+    });
+  }
 
   const page = loadPageScript([], {
     sessionStorage: options.sessionStorage,
@@ -176,14 +201,7 @@ async function harness(options = {}) {
     setTimeout: ticks.setTimeout,
     clearTimeout: ticks.clearTimeout,
     htmx: { swap(args) { swaps.push(args); } }
-  }, {
-    'interaction-load-error': { hidden: true },
-    'modify-notes': { hidden: true },
-    'modify-return-draft': { hidden: true },
-    'modify-queue': { hidden: true },
-    'modify-workspace': { hidden: true },
-    'modify-view-saved-conversation': { hidden: true }
-  });
+  }, initial);
   const history = page.window.history;
   history.state = options.historyState ?? null;
   history.replaceState = (state, title, url) => {
@@ -195,15 +213,35 @@ async function harness(options = {}) {
   const byId = page.document.getElementById;
   page.document.getElementById = id => questionCards.get(id) || byId(id);
 
+  const root = page.byId('modify-mode');
+  Object.assign(root.dataset, options.rootDataset || {});
+  let outcome = null;
+  if (options.withOutcome) {
+    page.document.addEventListener('exhibit:modify-preview-request', event => {
+      previewRequests.push({ kind: event.detail.kind, artifactId: event.detail.artifactId });
+      event.detail.response = Promise.resolve(options.adapter ? options.adapter(event.detail.kind) : 'requested');
+    });
+    const outcomeModule = await page.loadModule(outcomePath);
+    outcome = outcomeModule.connectModifyOutcome({
+      root, frame: page.frame, artifactId: 'art-1',
+      marks: options.marks || { getState: () => ({ generation: 1, versionSeq: 7, marks: [] }) },
+      openConversation: options.openConversation
+    });
+  }
   const module = await page.loadModule(modulePath);
   const session = module.connectModifySession({
-    root: page.byId('modify-mode'),
+    root,
     artifactId: 'art-1',
-    beforeSend: options.beforeSend || (async () => ({ headSeq: 7, frameCurrent: true })),
-    onRun: run => runs.push(run),
+    beforeSend: options.beforeSend || (outcome ? draft => outcome.beforeSend(draft)
+      : async () => ({ headSeq: 7, frameCurrent: true })),
+    onRun: run => {
+      runs.push(run);
+      outcome?.setRun(run);
+    },
     onFinished: result => {
       finished.push(result);
-      return finishedGate ? finishedGate.promise : undefined;
+      const shown = outcome ? outcome.showResult(result) : undefined;
+      return finishedGate ? Promise.resolve(shown).then(() => finishedGate.promise) : shown;
     },
     onRestoreDraft: draft => { restored.push(draft); return options.restore?.(draft) ?? true; },
     hasConnection: options.hasConnection,
@@ -212,7 +250,10 @@ async function harness(options = {}) {
     onQuestionReady: question => ready.push(question),
     onAdmitted: draft => admitted.push(draft),
     onObserverEnded: id => observerEnds.push(id),
-    onExternalChange: () => externalChanges.push(true),
+    onExternalChange: () => {
+      externalChanges.push(true);
+      outcome?.refreshExternalChange();
+    },
     onAttachments: options.onAttachments,
     onReuseAttachments: options.onReuseAttachments,
     hasDraftAttachments: options.hasDraftAttachments
@@ -248,7 +289,7 @@ async function harness(options = {}) {
   const messages = () => page.byId('messages').children;
   return {
     page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps,
-    observerEnds, externalChanges, savedButton, messages,
+    observerEnds, externalChanges, previewRequests, outcome, savedButton, messages,
     session, settle,
     reply, questionCards, queueRow, stopHidden, emit, echo, stream,
     setFinishedGate(gate) { finishedGate = gate; },
@@ -3753,7 +3794,7 @@ test("a replay whose turn is still running waits for its settle without a new ec
   assert.equal((await h.session.submit(snapshot)).kind, "held");
   h.stream().deliver({
     type: "message_end",
-    message: { role: "user", content: [{ type: "text", text: "Still running" }], timestamp: 1 }
+    message: { role: "user", content: [{ type: "text", text: "Still running" }], timestamp: 1, turn_id: "turn-1" }
   }, { id: 1 });
   await h.settle();
 
@@ -3899,7 +3940,7 @@ test("a retry with a delayed response hides Stop and ignores a foreign identical
   assert.equal(h.stopHidden(), true);
   assert.equal(h.api.prompts().length, 2, "failed replay holds the queued change");
   assert.equal(h.queueRow.hidden(), false);
-  assert.match(h.queueRow.status(), /may be incomplete/);
+  assert.match(h.queueRow.status(), /Another request reached/);
   assert.equal(h.api.posts("/abort").length, 0);
   h.dispose();
 });
@@ -3999,7 +4040,8 @@ test("a matching settle during a delayed replay ticket finishes the run without 
   await h.settle();
   assert.equal(h.lastRun().phase, "idle", "the matching settle finishes without waiting for the delayed ticket");
   assert.equal(h.finished.at(-1)?.outcome, "done");
-  assert.equal(h.finished.at(-1)?.complete, true);
+  assert.equal(h.finished.at(-1)?.complete, false,
+    "a foreign turn in the same window invalidates the baseline even though this turn settled");
   assert.equal(h.api.prompts().length, 2, "queued work stays held while the ticket remains delayed");
   assert.equal(h.queueRow.hidden(), false);
   assert.equal(h.stopHidden(), true);
@@ -4218,7 +4260,8 @@ test("a fresh multipart upload buffers foreign echoes and settlements until its 
   await h.settle();
   assert.equal(h.finished.length, 1);
   assert.equal(h.finished[0].outcome, "done");
-  assert.equal(h.finished[0].complete, true, "only the exact accepted turn's settlement completes it");
+  assert.equal(h.finished[0].complete, false,
+    "foreign work invalidates the baseline even though only the exact accepted turn finishes the run");
   h.dispose();
 });
 
@@ -4655,4 +4698,382 @@ test("attachment failure categories render their own live notices", async () => 
   assert.match(errors[1], /too large for the model’s context/);
   assert.match(errors[2], /could not be added to the agent’s request/);
   h.dispose();
+});
+
+// --- attachment recovery across acceptance, retries and foreign work ------
+
+test("a delayed 202 still attributes saves and settlement that arrived before acceptance", async () => {
+  const answer = deferred();
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "delayed.csv", { type: "text/csv" });
+  const sending = h.session.submit(fileDraft("Delayed saves", [{
+    name: "delayed.csv", mimeType: "text/csv", file
+  }], { id: "draft-delayed" }));
+  await h.settle();
+
+  // The turn echoes, saves and settles while its HTTP 202 is still delayed.
+  h.echo("Delayed saves", 1, "turn-1");
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished.length, 0, "nothing finishes until the exact turn is accepted");
+
+  head = 8;
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  const result = await sending;
+  await h.settle();
+  await h.settle();
+  assert.equal(result.kind, "accepted");
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].draftId, "draft-delayed");
+  assert.equal(h.finished[0].outcome, "done");
+  assert.equal(h.finished[0].artifactSaved, true, "the save arrived before acceptance was not lost");
+  assert.equal(h.finished[0].complete, true);
+  assert.ok(h.previewRequests.some(request => request.kind === "source"),
+    "the saved document refreshes the preview");
+  assert.equal(h.page.byId("modify-status").textContent, "Change saved");
+  assert.equal(h.page.byId("modify-undo").hidden, false,
+    "a complete own save still offers its baseline Undo");
+  h.dispose();
+});
+
+test("a lost response followed by an exact retry keeps the baseline and buffered saves", async () => {
+  const requests = [];
+  let prompts = 0;
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => {
+        const { request } = multipartBody(call);
+        requests.push(request);
+        prompts++;
+        if (prompts === 1) throw new TypeError("network down after the server accepted it");
+        return json(202, { accepted: true, turn_id: "turn-1", turn_outcome: "done" },
+          { "X-Exhibit-Submission-Replayed": "true" });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "retry-save.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Retry saved", [{
+    name: "retry-save.csv", mimeType: "text/csv", file
+  }], { id: "draft-retry-saved" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+
+  // The save and settlement arrive while the lost attempt has no admitted run,
+  // between the lost response and the exact retry.
+  h.echo("Retry saved", 1, "turn-1");
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  head = 8;
+
+  const retry = await h.session.submit(snapshot);
+  await h.settle();
+  await h.settle();
+  assert.equal(retry.kind, "accepted");
+  assert.equal(retry.replayed, true);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].submission_id, requests[1].submission_id);
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.artifactSaved, true, "the buffered save belongs to the replayed turn");
+  assert.equal(result.complete, true);
+  assert.equal(result.startSeq, 7, "the original baseline survives the retry");
+  assert.equal(h.page.byId("modify-undo").hidden, false,
+    "Undo restores the original baseline, not the retry's later head");
+  h.dispose();
+});
+
+test("rejecting an intervening draft never changes a queued uncertain retry identity", async () => {
+  const seenSubmissions = new Set();
+  const bRequests = [];
+  let providerDeliveries = 0;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      }),
+      prompt: call => {
+        const { request } = multipartBody(call);
+        if (request.message === "A change") {
+          seenSubmissions.add(request.submission_id);
+          providerDeliveries++;
+          return json(202, { accepted: true, turn_id: "turn-1" });
+        }
+        if (request.message === "B change") {
+          bRequests.push(request);
+          if (seenSubmissions.has(request.submission_id)) {
+            return json(202, { accepted: true, turn_id: "turn-2", turn_outcome: "done" },
+              { "X-Exhibit-Submission-Replayed": "true" });
+          }
+          seenSubmissions.add(request.submission_id);
+          providerDeliveries++;
+          throw new TypeError("response lost after the server accepted B");
+        }
+        return json(202, { accepted: true, turn_id: "turn-c" });
+      }
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit({ ...draft("A change"), id: "draft-a" })).kind, "accepted");
+  assert.equal((await h.session.submit({ ...draft("B change"), id: "draft-b" })).kind, "queued");
+
+  h.echo("A change", 1, "turn-1");
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  await h.settle();
+  assert.equal(bRequests.length, 1, "B auto-sent once after A settled");
+  assert.equal(h.queueRow.hidden(), false, "the lost response holds B in the queue");
+  assert.equal(h.queueRow.sendHidden(), false);
+
+  // B's own turn settled while the response was lost and the active set stayed
+  // unchanged. Then the person tries another draft while B is still held.
+  h.echo("B change", 2, "turn-2");
+  h.emit({ type: "agent_settled", turn_id: "turn-2", turn_outcome: "done" });
+  await h.settle();
+  const file = new File(["x"], "c.csv", { type: "text/csv" });
+  const rejected = await h.session.submit(fileDraft("C change", [{
+    name: "c.csv", mimeType: "text/csv", file
+  }], { id: "draft-c" }));
+  assert.equal(rejected.kind, "rejected");
+  assert.equal(rejected.message, "A change is waiting. Send or remove it first.");
+  assert.equal(bRequests.length, 1, "the rejected draft never reached the server");
+
+  await h.queueRow.send();
+  await h.settle();
+  await h.settle();
+  assert.equal(bRequests.length, 2);
+  assert.equal(bRequests[1].submission_id, bRequests[0].submission_id,
+    "retrying B keeps its original submission id");
+  assert.equal(bRequests[1].attachment_revision, bRequests[0].attachment_revision,
+    "retrying B keeps its original attachment revision");
+  assert.equal(providerDeliveries, 2, "one provider delivery each for A and B");
+  assert.equal([...seenSubmissions].length, 2, "B was dispatched only once");
+  const bFinished = h.finished.filter(result => result.draftId === "draft-b");
+  assert.equal(bFinished.at(-1)?.outcome, "done");
+  assert.equal(bFinished.at(-1)?.complete, true);
+  h.dispose();
+});
+
+test("a foreign identical prompt and save during upload suppress Undo and queue advancement", async () => {
+  const answer = deferred();
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 9, origin: "agent", session_id: "session-1", current: true },
+          { seq: 8, origin: "agent", session_id: "session-1", current: false },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "same.csv", { type: "text/csv" });
+  const sending = h.session.submit(fileDraft("Same words", [{
+    name: "same.csv", mimeType: "text/csv", file
+  }], { id: "draft-same" }));
+  await h.settle();
+  assert.equal((await h.session.submit(draft("After the interfering change"))).kind, "queued");
+
+  // Another tab submits the identical words and saves while this upload is
+  // still in flight.
+  h.echo("Same words", 2, "turn-other");
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-other" });
+  h.emit({ type: "agent_settled", turn_id: "turn-other", turn_outcome: "done" });
+  head = 8;
+  await h.settle();
+
+  // This tab's own turn is accepted and saves version 9.
+  h.echo("Same words", 3, "turn-1");
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" });
+  head = 9;
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  assert.equal((await sending).kind, "accepted");
+  await h.settle();
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  await h.settle();
+
+  const local = h.finished.find(result => result.draftId === "draft-same");
+  assert.equal(local.outcome, "done");
+  assert.equal(local.artifactSaved, true);
+  assert.equal(local.complete, false, "intervening foreign work invalidates the baseline");
+  assert.equal(local.startSeq, 7);
+  assert.equal(h.api.prompts().length, 1, "the queued follow-up did not advance");
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.page.byId("modify-undo").hidden, true,
+    "Undo must not revert the other tab's identical-prompt save");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"),
+    "the authoritative saved document still refreshes the preview");
+  assert.equal(h.api.calls.some(call => call.path.endsWith("/versions")), false,
+    "an unsafe baseline never even asks for Undo versions");
+  h.dispose();
+});
+
+test("a stream interruption stays incomplete through a successful settlement and hides Undo", async () => {
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: () => json(202, { accepted: true, turn_id: "turn-1" })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit({ ...draft("Survive a gap"), id: "draft-gap" })).kind, "accepted");
+  assert.equal((await h.session.submit({ ...draft("After the gap"), id: "draft-after-gap" })).kind, "queued");
+  h.echo("Survive a gap", 1, "turn-1");
+  await h.settle();
+
+  h.stream().fail();
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), false, "the gap holds the waiting change");
+  await h.ticks.advance(1000);
+  await h.settle();
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" });
+  head = 8;
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  await h.settle();
+
+  const finished = h.finished.at(-1);
+  assert.equal(finished.outcome, "done");
+  assert.equal(finished.artifactSaved, true);
+  assert.equal(finished.complete, false, "a reconnect gap is not promoted back to complete");
+  assert.equal(h.api.prompts().length, 1, "the queued change never advances after a gap");
+  assert.equal(h.page.byId("modify-undo").hidden, true, "no Undo for a baseline a gap could not prove");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"),
+    "an incomplete outcome refreshes the authoritative saved state");
+  h.dispose();
+});
+
+test("legacy untagged saves are attributed only inside an unambiguous matching echo boundary", async () => {
+  const accepted = () => harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: () => json(202, { accepted: true, turn_id: "turn-1" })
+    }
+  });
+  const file = () => new File(["x"], "legacy.csv", { type: "text/csv" });
+
+  const inside = await accepted();
+  await inside.session.prepare();
+  assert.equal((await inside.session.submit(fileDraft("Legacy save", [{
+    name: "legacy.csv", mimeType: "text/csv", file: file()
+  }]))).kind, "accepted");
+  inside.echo("Legacy save", 1, "turn-1");
+  inside.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated" });
+  inside.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await inside.settle();
+  assert.equal(inside.finished.at(-1)?.artifactSaved, true);
+  assert.equal(inside.finished.at(-1)?.complete, true);
+  inside.dispose();
+
+  const before = await accepted();
+  await before.session.prepare();
+  assert.equal((await before.session.submit(fileDraft("Unordered save", [{
+    name: "legacy.csv", mimeType: "text/csv", file: file()
+  }]))).kind, "accepted");
+  // The legacy effect arrives before this turn's exact echo, so it has no
+  // unambiguous boundary and must not be asserted as this turn's save.
+  before.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated" });
+  before.echo("Unordered save", 2, "turn-1");
+  before.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await before.settle();
+  assert.equal(before.finished.at(-1)?.artifactSaved, false);
+  assert.equal(before.finished.at(-1)?.complete, false);
+  before.dispose();
+});
+
+test("an unavailable attachment manifest keeps the draft and retires its submission id", async () => {
+  for (const [body, expected] of [
+    [{ code: "attachment_input_unavailable", error: "The manifest could not be read." }, "The manifest could not be read."],
+    [{ code: "attachment_input_unavailable" }, "The attached files could not be read, so nothing was sent. Your draft and files are still here."]
+  ]) {
+    const requests = [];
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          if (prompts === 1) return json(422, { ...body, submission_id: request.submission_id });
+          return json(202, { accepted: true, turn_id: "turn-1" });
+        }
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "manifest.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Use the manifest", [{
+      name: "manifest.csv", mimeType: "text/csv", file
+    }]);
+    const refused = await h.session.submit(snapshot);
+    assert.equal(refused.kind, "refused");
+    assert.equal(refused.code, "attachment_input_unavailable");
+    assert.equal(refused.message, expected);
+    assert.equal(refused.submissionId, requests[0].submission_id);
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.stopHidden(), true);
+    assert.equal(h.finished.length, 0, "no Pi turn is awaited for a handled input");
+
+    const retried = await h.session.submit(snapshot);
+    assert.equal(retried.kind, "accepted");
+    assert.equal(requests.length, 2);
+    assert.notEqual(requests[1].submission_id, requests[0].submission_id,
+      "a handled input before acceptance retires its submission id");
+    h.dispose();
+  }
 });

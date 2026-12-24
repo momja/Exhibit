@@ -922,6 +922,10 @@
     "message": "The safety screen refused this attachment or message. Nothing was sent; your draft and files are still here.",
     "description": "Error in Modify when an attachment-aware send is refused by the usage-policy guardrail before reaching the agent. The draft and files remain in the composer."
   },
+  "modify.session.attachmentInputUnavailable": {
+    "message": "The attached files could not be read, so nothing was sent. Your draft and files are still here.",
+    "description": "Error in Modify when the server could not read the pending attachment manifest before starting an agent turn. The draft and files remain in the composer."
+  },
   "modify.session.attachmentsChanged": {
     "message": "The attached files changed. Check them and send again.",
     "description": "Status in Modify when the conversation's attached files changed elsewhere while a draft or queued change was waiting to be sent."

@@ -805,6 +805,89 @@ func TestModifyAttachmentGuardRefusalKeepsDraftBrowser(t *testing.T) {
 	page.capture("19-390-guard-refused")
 }
 
+func TestModifyAttachmentInputUnavailableKeepsDraftBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Unreadable manifest", "body": counterBody})
+
+	var mu sync.Mutex
+	interceptFirst := true
+	var interceptedPath string
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/prompt") {
+			mu.Lock()
+			intercept := interceptFirst
+			if intercept {
+				interceptFirst = false
+				interceptedPath = req.URL.Path
+			}
+			mu.Unlock()
+			if intercept {
+				payload, _ := json.Marshal(map[string]string{
+					"error": messages.Text(messages.EnglishUS, "server.api.agentUpload.attachmentInputUnavailable"),
+					"code":  "attachment_input_unavailable",
+				})
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = w.Write(payload)
+				return
+			}
+		}
+		ro.ServeHTTP(w, req)
+	})
+	app := attachmentTestApp(t, ro, wrapped)
+	_, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Use the unreadable file';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-stop').hidden`)
+	page.wait(`document.querySelector('#modify-draft-status').textContent.includes('couldn’t be read')`)
+	page.wait(`document.querySelector('#modify-request').value === 'Use the unreadable file' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	assert.Equal(t, "0", page.string(`String(document.querySelectorAll('#messages .modify-message-user').length)`))
+	assert.Zero(t, agentTurns(h), "an unavailable manifest starts no turn or provider request")
+	mu.Lock()
+	promptPath := interceptedPath
+	mu.Unlock()
+	parts := strings.Split(promptPath, "/sessions/")
+	require.Len(t, parts, 2)
+	sessionID := strings.Split(parts[1], "/")[0]
+	require.NotEmpty(t, sessionID)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sessionID) })
+	require.Eventually(t, func() bool {
+		rows, err := ro.cfg.Store.ListAttachments(context.Background(), defaultOwnerID, id, sessionID)
+		return err == nil && len(rows) == 0
+	}, 10*time.Second, 50*time.Millisecond, "an unavailable manifest releases staged upload rows")
+
+	// The preserved draft can be sent again as a fresh submission and succeeds.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === '' && document.querySelectorAll('#messages .modify-message-user').length === 1`)
+	require.Eventually(t, func() bool {
+		turns, err := ro.cfg.Store.ListAttachmentTurns(context.Background(), defaultOwnerID, id, sessionID)
+		return err == nil && len(turns) == 1
+	}, 20*time.Second, 50*time.Millisecond, "the preserved draft retries cleanly")
+	assert.Positive(t, agentTurns(h), "the retry reaches the provider")
+	page.stable()
+	page.capture("28-390-input-unavailable-keeps-draft")
+}
+
 func TestAgentTranscriptRendersAttachmentFailureCodes(t *testing.T) {
 	rows := []agent.TranscriptMessage{
 		{Role: "user", Text: "image turn", AttachmentFailure: "image", Attachments: []agent.AttachmentSummary{{ID: "a1", Name: "shot.png", MimeType: "image/png", Size: 12}}},
