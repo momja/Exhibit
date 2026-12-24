@@ -69,8 +69,8 @@ type InteractionCompletion struct {
 	questions *QuestionRequest
 	theme     *ThemeRequest
 	// prepareCommit runs adapter-owned durable work before a committed
-	// decision is recorded. apply updates the in-memory waiter under mu and
-	// release ends persistence admission.
+	// decision is recorded. apply runs with Session.mu held and must only
+	// assign in-memory fields; release ends persistence admission.
 	prepareCommit func(ctx context.Context, s *Session, id string) (apply func(*Interaction), release func(), err error)
 	// afterDelivery records a delivered, effect-free outcome whose history
 	// must not depend on the HTTP connection or Pi's later settlement.
@@ -292,33 +292,44 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	})
 
 	if err == nil {
+		delivered := interaction
 		s.mu.Lock()
-		interaction, err = s.currentInteractionLocked(id, revision, expectedKind)
-		if err == nil {
-			interaction.State = completion.state
-			interaction.DeliveryPending = false
-			interaction.resolving = false
-			interaction.Revision++
+		updated, updateErr := s.currentInteractionLocked(id, revision, expectedKind)
+		if updateErr == nil {
+			updated.State = completion.state
+			updated.DeliveryPending = false
+			updated.resolving = false
+			updated.Revision++
 			if completion.questions != nil {
-				interaction.Questions = cloneQuestionRequest(completion.questions)
+				updated.Questions = cloneQuestionRequest(completion.questions)
 			}
 			if completion.theme != nil {
 				theme := cloneThemeRequest(completion.theme)
-				if interaction.Theme != nil {
-					theme.ID, theme.ToolCallID, theme.Token = interaction.Theme.ID, interaction.Theme.ToolCallID, interaction.Theme.Token
+				if updated.Theme != nil {
+					theme.ID, theme.ToolCallID, theme.Token = updated.Theme.ID, updated.Theme.ToolCallID, updated.Theme.Token
 				}
-				interaction.Theme = theme
+				updated.Theme = theme
 			}
-			s.interactions[id] = interaction
+			s.interactions[id] = updated
 			s.lastActive = time.Now()
+			interaction = updated
 		}
 		s.mu.Unlock()
-	}
-	if err == nil && completion.afterDelivery != nil {
-		if persistErr := completion.afterDelivery(ctx, s, interaction); persistErr != nil {
-			s.armTurnClock()
-			s.interactionChanged(id)
+		// The reply reached Pi, so a delivered outcome stays recorded even if
+		// Pi retired the waiter before the post-write revision check.
+		var persistErr error
+		if completion.afterDelivery != nil {
+			persistErr = completion.afterDelivery(ctx, s, delivered)
+		}
+		if persistErr != nil {
+			if updateErr == nil {
+				s.armTurnClock()
+				s.interactionChanged(id)
+			}
 			return persistErr
+		}
+		if updateErr != nil {
+			err = updateErr
 		}
 	}
 	if err != nil {

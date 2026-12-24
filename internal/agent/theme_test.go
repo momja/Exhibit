@@ -383,6 +383,48 @@ func TestDeliveredThemeCancellationOutlivesCancelledRequest(t *testing.T) {
 	assert.Contains(t, capture.choices, `"cancelled":true`)
 }
 
+type expireOnWriteStdin struct {
+	*questionStdin
+	after func()
+}
+
+func (w *expireOnWriteStdin) Write(p []byte) (int, error) {
+	n, err := w.questionStdin.Write(p)
+	if err == nil {
+		w.after()
+	}
+	return n, err
+}
+
+func TestDeliveredThemeCancellationPersistsWhenWaiterExpiresDuringWrite(t *testing.T) {
+	s, input := newThemeSession(t)
+	s.stdin = &expireOnWriteStdin{questionStdin: input, after: func() { s.expireInteractions("tool-theme") }}
+	capture := &capturedTranscriptStore{}
+	s.mgr = &Manager{st: capture}
+	s.OwnerID, s.ID = 1, "session-theme"
+	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	s.grant = grant
+
+	err = s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCancelledCompletion(), nil
+		})
+	require.ErrorIs(t, err, ErrInteractionClosed)
+	live, _ := s.Interaction("theme-1")
+	assert.Equal(t, InteractionExpired, live.State, "the expired waiter is not revived")
+	assert.False(t, live.Pending())
+	assert.Empty(t, capture.look)
+	assert.Contains(t, capture.choices, `"cancelled":true`)
+	early, err := capture.GetTranscript(context.Background(), 1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	require.NotNil(t, early)
+	rows := Messages(early)
+	require.Len(t, rows, 1)
+	require.NotNil(t, rows[0].Theme)
+	assert.True(t, rows[0].Theme.Cancelled)
+}
+
 func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {
 	rows := Messages(&store.Transcript{ThemeChoices: `[{"token":"token-1","look":"studio"}]`})
 	require.Len(t, rows, 1)
