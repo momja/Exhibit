@@ -46,16 +46,33 @@ type Transcript struct {
 }
 
 // SaveTranscript stores a conversation, replacing what was kept of it before.
-// It is stamped with the artifact's head version in the same statement that
+// It is stamped with the artifact's head version in the same transaction that
 // stores the file, so the two cannot disagree about the moment they describe.
 // A save with no privacy choice leaves a kept one alone: a choice is never
 // withdrawn, and a session that cannot make one, such as the native app's,
 // continues the conversation without erasing it.
+//
+// The exact saved session_file is also the only authority for attachment turn
+// bindings: exhibit_attachments custom entries in it are validated against
+// this owner's upload records, bound in order and promoted from staged to
+// saved. A malformed or foreign reference rolls the whole save back, leaving
+// the last good transcript and bindings intact. Entries not present in the
+// exact prefix (for example a later in-flight prompt) stay staged.
 func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Transcript) error {
-	if err := s.ownsArtifact(ctx, ownerID, t.ArtifactID); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx,
+	defer func() { _ = tx.Rollback() }()
+
+	if err := ownsArtifactTx(ctx, tx, ownerID, t.ArtifactID); err != nil {
+		return err
+	}
+	entries, err := parseAttachmentEntries(t.SessionFile)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, version_seq, state_private, updated_at)
 		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
@@ -63,8 +80,13 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 		     version_seq=excluded.version_seq,
 		     state_private=COALESCE(excluded.state_private, agent_transcripts.state_private),
 		     updated_at=excluded.updated_at`,
-		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
-	return err
+		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate); err != nil {
+		return err
+	}
+	if err := bindTranscriptAttachments(ctx, tx, ownerID, t.ArtifactID, t.SessionID, entries); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetTranscriptThemeChoices records committed theme selections beside a

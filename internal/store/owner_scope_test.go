@@ -560,6 +560,12 @@ func TestEveryArtifactScopedMethodTakesAnOwner(t *testing.T) {
 		// the last record of whose it was. There is no owner left to scope by,
 		// and nothing to leak: the queue holds ids of bytes already condemned,
 		// never a way to reach a live artifact.
+		// The startup attachment janitor (Exh-b81t) sweeps abandoned staged
+		// uploads across the whole instance. Like the blob drain above it only
+		// removes already-expired, unaccepted upload rows and queues their
+		// blobs; live turns and pending saves are passed as protected ids.
+		"ExpireAllStagedAttachments": "startup janitor for expired staged uploads across owners; protects live turns and pending saves by id",
+
 		"QueueUnreferencedBlobs": "failed-write cleanup by server-minted blob id; skips every blob still referenced by any owner",
 		"PendingBlobDeletions":   "queued ids outlive the rows that owned them; there is no owner left",
 		"DrainBlobDeletions":     "removes bytes already condemned; the ids come from the caller's own delete",

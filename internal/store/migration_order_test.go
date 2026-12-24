@@ -170,7 +170,7 @@ func TestAnInstanceOnTheEarlierReleaseStillStarts(t *testing.T) {
 
 	// And the upgrade actually ran: the queue, the assets table, and the view
 	// that charges an asset's bytes to its owner are all there.
-	for _, obj := range []string{"pending_blob_deletions", "artifact_assets", "blob_references"} {
+	for _, obj := range []string{"pending_blob_deletions", "artifact_assets", "agent_attachments", "agent_attachment_turns", "agent_attachment_bindings", "blob_references"} {
 		var n int
 		require.NoError(t, upgraded.db.QueryRowContext(ctx,
 			"SELECT COUNT(*) FROM sqlite_master WHERE name = ?", obj).Scan(&n))

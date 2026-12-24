@@ -520,6 +520,7 @@ type Store interface {
 	TagStore
 	StateStore
 	AgentStore
+	AttachmentStore
 	InferenceStore
 	ShareStore
 	StorageAccountingStore
@@ -917,6 +918,55 @@ type AgentStore interface {
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (UsageTotals, error)
 	InstanceAgentSpend(ctx context.Context, since time.Time) (UsageTotals, error)
+}
+
+// AttachmentStore manages private Modify conversation files and their
+// History bindings (Exh-b81t). Every method is scoped to the owning artifact
+// and conversation; another owner, artifact or session reads as absent and
+// writes as ErrNotFound, never a permission oracle.
+type AttachmentStore interface {
+	// StageAttachments records newly uploaded files as staged for one owned
+	// artifact and conversation, before the first transcript row exists. The
+	// caller holds the owner's storage lock and any blob locks for the fresh
+	// blobs. Staged rows count toward this owner's storage usage until they are
+	// promoted by SaveTranscript, released, expired or tombstoned.
+	StageAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, uploads []NewAttachment, expiresAt time.Time) error
+	// GetAttachment returns one upload in scope, including its internal blob
+	// reference and lifecycle status, or (nil, nil) when absent or foreign. A
+	// removed attachment remains with status unavailable so callers can show
+	// its marker without opening a blob.
+	GetAttachment(ctx context.Context, ownerID int64, artifactID, sessionID, attachmentID string) (*Attachment, error)
+	// ListAttachments returns every upload record in scope, oldest first,
+	// including staged and unavailable entries.
+	ListAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string) ([]Attachment, error)
+	// ListAttachmentTurns returns the ordered accepted attachment entries from
+	// saved History, with safe summary metadata and unavailable markers. It
+	// never reads blobs or a Pi session file.
+	ListAttachmentTurns(ctx context.Context, ownerID int64, artifactID, sessionID string) ([]AttachmentTurn, error)
+	// TombstoneAttachment is the owner's confirmed removal across uses in this
+	// conversation: saved bindings stay and show unavailable, the blob
+	// reference is dropped and its bytes are queued for deletion. Staged
+	// uploads are refused with ErrAttachmentInUse; repeating on an unavailable
+	// record is an idempotent success. Returns queued blob ids for
+	// DrainBlobDeletions.
+	TombstoneAttachment(ctx context.Context, ownerID int64, artifactID, sessionID, attachmentID string) ([]string, error)
+	// DeleteAttachment permanently deletes a staged upload or an unbound
+	// unavailable marker and returns queued blob ids. A saved upload, or one
+	// still used by a History turn, is ErrAttachmentInUse.
+	DeleteAttachment(ctx context.Context, ownerID int64, artifactID, sessionID, attachmentID string) ([]string, error)
+	// ReleaseStagedAttachments discards unaccepted staged uploads after
+	// refusal, cancellation or a lost request. Empty ids releases all staged
+	// records in scope; otherwise only named staged ids are removed. Saved and
+	// unavailable records are untouched. Returns queued blob ids.
+	ReleaseStagedAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, ids []string) ([]string, error)
+	// ExpireStagedAttachments releases this owner's staged uploads whose lease
+	// is at or before now, except protected ids belonging to live turns or
+	// pending transcript saves. Returns queued blob ids.
+	ExpireStagedAttachments(ctx context.Context, ownerID int64, now time.Time, protectedIDs []string) ([]string, error)
+	// ExpireAllStagedAttachments is the process-wide startup janitor for
+	// abandoned staged uploads across every owner. Protected ids are live
+	// turns or pending saves. Returns queued blob ids.
+	ExpireAllStagedAttachments(ctx context.Context, now time.Time, protectedIDs []string) ([]string, error)
 }
 
 // InferenceStore manages inference consent and usage scoped to viewer or payer.
