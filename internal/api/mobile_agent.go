@@ -151,7 +151,7 @@ func (ro *Router) mobilePrompt(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 202, map[string]bool{"accepted": true})
 	case errors.As(err, &limit):
 		writeError(w, 429, limit.Message())
-	case errors.Is(err, agent.ErrMobilePrompt), errors.Is(err, agent.ErrQuestionPending), errors.Is(err, agent.ErrPromptWhileRunning), errors.Is(err, agent.ErrInteractionStopping):
+	case errors.Is(err, agent.ErrMobilePrompt), errors.Is(err, agent.ErrQuestionPending), errors.Is(err, agent.ErrThemePending), errors.Is(err, agent.ErrPromptWhileRunning), errors.Is(err, agent.ErrInteractionStopping):
 		writeError(w, 409, messages.Text(requestLocale(r), "server.api.mobileagent.checkChat"))
 	default:
 		writeError(w, 502, messages.Text(requestLocale(r), "server.api.mobileagent.unconfirmed"))

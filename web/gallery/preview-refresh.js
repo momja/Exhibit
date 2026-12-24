@@ -8,13 +8,13 @@ import { applyPageTheme } from './page-theme.js';
 const REFRESH_TIMEOUT_MS = 10000;
 let activeRefresh = null;
 
-export function refreshPreview(frame, artifactId, canReplace, applyApprovals) {
+export function refreshPreview(frame, artifactId, canReplace, options = {}, applyApprovals = null) {
   const channel = frame?.dataset.artifactChannel;
   if (!channel || !frame.isConnected) return Promise.resolve('ignored');
   // A save can race a state banner or network approval. Both notices should
   // reflect the newest load, even if the first fetch finishes out of order.
   const request = { controller: new AbortController() };
-  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace, applyApprovals).then(answer => {
+  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace, options, applyApprovals).then(answer => {
     if (activeRefresh === request) activeRefresh = null;
     return request.replacement ?? answer;
   });
@@ -26,7 +26,7 @@ export function refreshPreview(frame, artifactId, canReplace, applyApprovals) {
   return result;
 }
 
-async function loadPreview(frame, artifactId, channel, controller, canReplace, applyApprovals) {
+async function loadPreview(frame, artifactId, channel, controller, canReplace, options, applyApprovals) {
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
@@ -44,12 +44,22 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, a
     // Setup rows and first-use prompts belong to the surrounding owner
     // page. Never mount new code under a different or retired review.
     if (!checkPageSetup(frame, preview.setup_id)) return 'new-tab-required';
+    // A library theme change that leaves this artifact's effective theme alone
+    // has nothing to load and must not replace the frame. A successful
+    // comparison confirms what this frame's document is showing.
+    if (options?.existingTheme != null && preview.theme === options.existingTheme) {
+      if (preview.theme) frame.dataset.renderedTheme = preview.theme;
+      return 'unchanged';
+    }
     const current = new URL(held || frame.dataset.relaySrc || frame.src);
     const next = new URL(preview.url);
     if (next.origin !== current.origin || next.pathname !== current.pathname) return 'new-tab-required';
 
     if (!canReplace()) return 'failed';
 
+    // Until the replacement confirms, no theme can be attributed to the
+    // frame's document: an unconfirmed load may already carry the new URL.
+    frame.dataset.renderedTheme = '';
     // Assigning src on a connected iframe preserves its WindowProxy and
     // window.name. Retire that window *before* rotating authority, keeping the
     // element, its load listeners and the surrounding application intact.
@@ -72,6 +82,10 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, a
     const ready = waitForPreview(frame, artifactId, channel, preview.version_seq, signal);
     parent.insertBefore(frame, sibling);
     const answer = await ready;
+    if (answer === 'requested') {
+      frame.dataset.renderedVersion = String(preview.version_seq);
+      if (preview.theme) frame.dataset.renderedTheme = preview.theme;
+    }
     // Only the confirmed document can change the surrounding toolbar.
     if (answer === 'requested' && !signal.aborted && preview.theme) {
       applyPageTheme(preview.theme, { chromeLight: preview.chrome_light, chromeDark: preview.chrome_dark });

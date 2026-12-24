@@ -47,6 +47,7 @@ import { installSourceContext, type ArtifactSourceSnapshot } from "./source-cont
 import { registerAPIConnectors } from "./api-connectors.ts";
 import { registerPermissions } from "./permissions.ts";
 import { registerQuestions } from "./questions.ts";
+import { registerTheme } from "./theme.ts";
 import { registerClock } from "./clock.ts";
 
 const API = process.env.EXHIBIT_API_URL || "http://127.0.0.1:8080";
@@ -278,6 +279,7 @@ export default function (pi: ExtensionAPI) {
 	// The server independently enforces this allowlist on the grant.
 	const themeUpdate = process.env.EXHIBIT_THEME_UPDATE === "1";
 	const oneShot = themeUpdate || process.env.EXHIBIT_WIDGET_ONLY === "1";
+	const mobile = process.env.EXHIBIT_MOBILE === "1";
 	const hostedActions = !oneShot && process.env.EXHIBIT_HOSTED_ACTIONS === "1";
 	const document = process.env.EXHIBIT_WIDGET_DOCUMENT === "home-widget" ? "home_widget" : "widget";
 	const permitted = new Set(themeUpdate
@@ -317,12 +319,14 @@ export default function (pi: ExtensionAPI) {
 			widgetSnapshot = { body: null, revision: a.widget_revision };
 		}
 	}
-	// A background action has no chat surface to answer a dialog.
+	// A background action has no chat surface to answer a dialog. The iPhone
+	// app has its own transcript and no theme-choice card yet.
 	if (!oneShot) registerQuestions(pi);
 	const browserModify = !oneShot && process.env.EXHIBIT_MODIFY === "1" && !!boundArtifactId;
 	if (browserModify) {
 		registerPermissions(pi, api, requireBoundArtifact);
 	}
+	if (browserModify && !mobile) registerTheme(pi);
 	if (!themeUpdate) registerClock(pi);
 	pi.on("agent_settled", (_event, ctx) => {
 		// Pi has appended the settled messages and will emit its RPC

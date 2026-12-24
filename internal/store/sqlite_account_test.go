@@ -126,6 +126,8 @@ var accountTables = map[string]accountTable{
 		"SELECT COUNT(*) FROM artifact_network_origins WHERE artifact_id = '" + deletedArtifact + "'"},
 	"agent_transcripts": {reachCascade, "cascades from artifacts(id)",
 		"SELECT COUNT(*) FROM agent_transcripts WHERE artifact_id = '" + deletedArtifact + "'"},
+	"agent_transcript_theme_choices": {reachCascade, "cascades from artifacts(id)",
+		"SELECT COUNT(*) FROM agent_transcript_theme_choices WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_version_assets": {reachCascade, "cascades from artifact_versions; retained payloads are included in blob_references",
 		"SELECT COUNT(*) FROM artifact_version_assets WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_versions": {reachCascade,
@@ -360,6 +362,7 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	_, err = s.RequestArtifactConnection(ctx, member.ID, deletedArtifact, "basic", "Read my accounts")
 	require.NoError(t, err)
 	require.NoError(t, s.SaveTranscript(ctx, member.ID, Transcript{ArtifactID: deletedArtifact, SessionID: "sess-1", SessionFile: "{}\n"}))
+	require.NoError(t, s.SetTranscriptThemeChoices(ctx, member.ID, deletedArtifact, "sess-1", "Theme", `[{"token":"token-1","look":"grove"}]`))
 	// The recorded lengths of the two blobs the artifact above names, so the
 	// blob_sizes residue is asserted against rows that were really there.
 	require.NoError(t, s.RecordBlobSize(ctx, "member-body", 4096))

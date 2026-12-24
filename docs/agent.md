@@ -32,8 +32,9 @@ or legacy `set_state` / `delete_state` for stored state
 (av-fafu), plus `get_selection` for the elements the user picked in the preview,
 `get_diagnostics` for recent failures in a live Modify preview,
 `get_current_time` for the person's local date and time (Exh-yv8y),
-`get_permissions` and `request_permission` in browser Modify, and
-`ask_user` for questions in the chat —
+`get_permissions` and `request_permission` in browser Modify,
+`ask_user` for questions in the chat, and `choose_theme` for choosing the
+library theme from the Settings themes —
 all registered by a Pi extension (`internal/agent/ext/exhibit.ts`,
 materialized to the data dir at startup). Artifact tools call back into the
 Exhibit HTTP API; `ask_user` uses Pi's interactive RPC channel. Agent output is scanned like any other ingest; scanned origins are
@@ -429,7 +430,7 @@ ergonomics, once for real. `security.md` §5 is the full statement; the shape:
   `set_widget(body)`, `edit_widget(edits)`,
   `get_widget()`, `get_selection()`, `get_diagnostics()`, `get_permissions()`,
   `request_permission(permission, reason[, origin])`, `get_current_time()`,
-  `ask_user(questions)`. A tool with no artifact id parameter cannot be talked into a
+  `ask_user(questions)`, `choose_theme()`. A tool with no artifact id parameter cannot be talked into a
   different target. The [state tools](#artifact-state-av-lvi1) use the same
   binding. This matters because artifact bodies and titles are
   untrusted text that reaches the model's context. The extension resolves the
@@ -557,10 +558,11 @@ not change tool parameters, prompt wording, or owner/artifact scope.
 
 ## Conversation interactions
 
-The conversation delivers server-owned, typed interactions for questions and private
-API connector proposals. `internal/agent/interactions.go` owns identity, tool-call
-correlation, lifecycle, revision checks, cancellation and SSE change events;
-`questions.go` owns question validation and the Pi input/reply adapter.
+The conversation delivers server-owned, typed interactions for questions, theme
+choices and private API connector proposals. `internal/agent/interactions.go`
+owns identity, tool-call correlation, lifecycle, revision checks, cancellation
+and SSE change events; `questions.go`, `theme.go` and `api_connectors.go` own
+their kind validation and Pi input/reply adapters.
 The [decision/completion contract](agent-interactions.md) documents adapter
 construction, committed delivery recovery, errors and Stop/Close ordering. The
 session stores one interaction map, not a second question lifecycle.
@@ -585,7 +587,8 @@ controller, registered in `web/gallery/controllers.js`.
 On the artifact page (Modify), any pending blocking interaction is the run's
 asking phase: the conversation opens if it was closed, and the card is answered
 in place. The reply box can answer a question set (the `message` action), but
-cannot approve an API connector or an artifact permission.
+cannot approve an API connector or an artifact permission, and never a theme
+choice, because free text is not an approval.
 
 Actions POST to the same interaction URL with the reviewed `revision` and a
 kind-specific `action`. Missing revisions and incompatible actions are rejected;
@@ -674,6 +677,24 @@ same validation as composer attachments; a failed send preserves them for retry.
 Questions and answers are safely projected into history, never arbitrary tool
 result markup. Background widget generation does not register `ask_user` because
 it has no person-facing chat surface.
+
+## Theme choices in the chat
+
+The agent calls `choose_theme()` when the person asks to change or see their
+theme. The tool is `model-only` and available only in a bound browser Modify
+session; it is absent in background, unbound create and iPhone sessions.
+The card renders the canonical Settings themes with the same `themeSwatch`
+partial, so its previews follow `themeChoices` and the portable UI styles.
+Choosing a theme saves it as the owner's library look; cancellation leaves the
+setting unchanged. The browser posts `{"revision":N,"action":"choose","look":"studio"}`
+or `{"revision":N,"action":"cancel"}`; selection is a committed decision, so a
+failed delivery returns `interaction_delivery_pending` and explicit `reconcile`
+re-sends the choice recorded on the live interaction without choosing again. The stored
+conversation also keeps the committed choice — and a delivered cancellation —
+beside Pi's session bytes as soon as it is made, and gives it a readable History
+row when no settled transcript exists yet, so history keeps it even when delivery
+fails and Stop ends the turn. It projects as a read-only theme summary. Only the owner can answer the card; the agent
+credential cannot set the library theme.
 
 ## Artifact state (av-lvi1)
 
@@ -788,7 +809,7 @@ Two controls decide it, and the API enforces both in one place
 
   The server writes the choice to the conversation's record
   (`agent_transcripts.state_private`, NULL when it made none) and then to the
-  session's grant (`agentscope.Grant`), both under the session's `persistMu`,
+  session's grant (`agentscope.Grant`), both under the session's persistence gate,
   so a choice that could not be kept is not made, a transcript save cannot
   write back an older one, and continuing the conversation later holds it to
   the same choice. A conversation whose process has ended cannot be changed:

@@ -40,6 +40,9 @@ type Transcript struct {
 	// the bulk of a row, and a list has no use for them.
 	SessionFile string `json:"-"` // Pi's session file; empty for an older conversation
 	Messages    string `json:"-"` // that older conversation's message dump
+	// ThemeChoices is a small JSON array of committed theme selections kept
+	// beside the session file rather than inside Pi's bytes.
+	ThemeChoices string `json:"-"`
 }
 
 // SaveTranscript stores a conversation, replacing what was kept of it before.
@@ -61,6 +64,49 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 		     state_private=COALESCE(excluded.state_private, agent_transcripts.state_private),
 		     updated_at=excluded.updated_at`,
 		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
+	return err
+}
+
+// SetTranscriptThemeChoices records committed theme selections beside a
+// conversation, including before its first settled turn exists. A row made
+// here is readable in History but has no session file yet, so it cannot be
+// resumed from a half-finished Pi session.
+func (s *SQLiteStore) SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, title, choices string) error {
+	if err := s.ownsArtifact(ctx, ownerID, artifactID); err != nil {
+		return err
+	}
+	if choices == "" {
+		choices = "[]"
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := setTranscriptThemeChoicesExec(ctx, tx, artifactID, sessionID, title, choices); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setTranscriptThemeChoicesExec(ctx context.Context, exec sqlExecer, artifactID, sessionID, title, choices string) error {
+	_, err := exec.ExecContext(ctx,
+		`INSERT INTO agent_transcripts (artifact_id, session_id, title, version_seq)
+		 VALUES (?, ?, ?, COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), 0))
+		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
+		     title=CASE WHEN agent_transcripts.title = '' THEN excluded.title ELSE agent_transcripts.title END,
+		     updated_at=datetime('now')`,
+		artifactID, sessionID, title, artifactID)
+	if err != nil {
+		return err
+	}
+	_, err = exec.ExecContext(ctx,
+		`INSERT INTO agent_transcript_theme_choices (artifact_id, session_id, theme_choices, updated_at)
+		 VALUES (?, ?, ?, datetime('now'))
+		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
+		     theme_choices=excluded.theme_choices,
+		     updated_at=excluded.updated_at`,
+		artifactID, sessionID, choices)
 	return err
 }
 
@@ -118,10 +164,13 @@ func (s *SQLiteStore) GetTranscript(ctx context.Context, ownerID int64, artifact
 	var private sql.NullBool
 	var updatedAt any
 	err := s.db.QueryRowContext(ctx,
-		`SELECT title, version_seq, session_file, messages, state_private, updated_at
+		`SELECT title, version_seq, session_file, messages,
+		        COALESCE((SELECT theme_choices FROM agent_transcript_theme_choices
+		                   WHERE artifact_id = agent_transcripts.artifact_id AND session_id = agent_transcripts.session_id), '[]'),
+		        state_private, updated_at
 		   FROM agent_transcripts
 		  WHERE artifact_id = ? AND session_id = ? AND `+ownedArtifact("agent_transcripts"),
-		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &private, &updatedAt)
+		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &t.ThemeChoices, &private, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

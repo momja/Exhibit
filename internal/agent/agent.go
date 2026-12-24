@@ -43,7 +43,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/clock.ts ext/prompts/*.tmpl
+//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -122,6 +122,8 @@ type agentStore interface {
 	SaveTranscript(ctx context.Context, ownerID int64, t store.Transcript) error
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
 	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
+	SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, title, choices string) error
+	SetLibraryLookAndThemeChoices(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error
 	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (store.UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (store.UsageTotals, error)
@@ -170,7 +172,7 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 		return nil, fmt.Errorf("materialize exhibit extension: %w", err)
 	}
 	// Relative imports must sit beside the extension for Pi's loader.
-	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "clock.ts"} {
+	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "theme.ts", "clock.ts"} {
 		source, err := extFS.ReadFile("ext/" + name)
 		if err != nil {
 			return nil, err
@@ -505,6 +507,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if grant.Scope().Modify {
 		cmd.Env = append(cmd.Env, "EXHIBIT_MODIFY=1")
 	}
+	if opts.MobileDeviceID != "" {
+		cmd.Env = append(cmd.Env, "EXHIBIT_MOBILE=1")
+	}
 	if widget {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
 	} else if opts.ThemeUpdate {
@@ -556,6 +561,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		title:             title,
 		resumeNotice:      resumeNotice,
 		usageRecorded:     recorded,
+		committedThemes:   initialCommittedThemes(resume),
 		readDone:          make(chan struct{}),
 		processExited:     make(chan struct{}),
 		grant:             grant,
@@ -890,14 +896,19 @@ type Session struct {
 	workDir string
 	// sessionFile is where Pi records the conversation, in workDir.
 	sessionFile string
-	// Persistence runs off the read loop. Its mutex orders writes by
+	// Persistence runs off the read loop. Its gate orders writes by
 	// persistedSequence, and the scratch directory outlives all workers.
-	persistMu         sync.Mutex
+	persistGate       chan struct{} // persistence admission gate; guarded by mu
 	persistedSequence uint64
 	// privacyRevision counts this process's changes to the conversation's
 	// saved-data choice (Exh-uf6a), under mu, so pages can order reports.
 	privacyRevision uint64
 	persisting      sync.WaitGroup
+	// activeDecisions covers admitted ResolveInteraction work through its
+	// persistence, so teardown never releases a conversation identity before
+	// a committed decision is recorded. decisionsClosed is guarded by mu.
+	activeDecisions sync.WaitGroup
+	decisionsClosed bool
 	// The read loop receives this file length just before Pi's settlement.
 	settledFileSize int64
 	// readDone closes when everything the subprocess printed has been handled.
@@ -944,7 +955,8 @@ type Session struct {
 	hasAgentActions     bool
 	permissionPages     permissionPages
 	interactions        map[string]Interaction
-	decisionGate        chan struct{} // admission/commit gate; acquired with context
+	committedThemes     []committedTheme // chosen looks, persisted beside the transcript
+	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
 	interactionsStopped bool   // remains fenced after Stop until an explicit prompt
 	interactionEpoch    uint64 // fences prompts prepared before a concurrent Stop
@@ -1015,6 +1027,27 @@ var ErrPrivacyChanged = errors.New("the conversation's privacy changed before th
 // the conversation is held to could not be read, so the prompt was not sent.
 var ErrPrivacyUnknown = errors.New("couldn't read the conversation's privacy")
 
+// acquirePersist admits bounded stores and snapshots without letting a
+// cancelled caller wait behind another writer forever.
+func (s *Session) acquirePersist(ctx context.Context) (func(), error) {
+	s.mu.Lock()
+	if s.persistGate == nil {
+		s.persistGate = make(chan struct{}, 1)
+	}
+	gate := s.persistGate
+	s.mu.Unlock()
+	select {
+	case gate <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-gate
+			return nil, err
+		}
+		return func() { <-gate }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // SetStatePrivate records the owner's choice, in this conversation, about
 // whether the agent may use the artifact's saved data (Exh-uf6a), and returns
 // the choice's revision. It takes effect on the agent's next request,
@@ -1022,8 +1055,8 @@ var ErrPrivacyUnknown = errors.New("couldn't read the conversation's privacy")
 // conversation is told.
 //
 // The kept record is written first, so a choice that could not be kept is not
-// made either. persistMu orders it with persistTranscript, which saves the
-// choice the grant holds, and with the end of the session: removeScratch
+// made either. The persistence gate orders it with persistTranscript, which saves
+// the choice the grant holds, and with the end of the session: removeScratch
 // waits for it before a resume can read the record, and a change that comes
 // after the end is refused. Making a choice is using the conversation, so a
 // session prepared ahead of its first prompt is kept like one that has had it.
@@ -1031,8 +1064,11 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 	if scope := s.grant.Scope(); scope.Document != "" || scope.DeviceID != "" {
 		return 0, ErrNoPrivacyChoice
 	}
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
+	releasePersist, err := s.acquirePersist(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer releasePersist()
 	s.mu.Lock()
 	ended := s.closed
 	s.mu.Unlock()
@@ -1324,15 +1360,18 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		s.mu.Unlock()
 		return ErrInteractionStopping
 	}
-	connectorPending, permissionPending := false, false
+	connectorPending, permissionPending, themePending := false, false, false
 	for _, interaction := range s.interactions {
-		if interaction.Pending() {
-			switch interaction.Kind {
-			case InteractionAPIConnector:
-				connectorPending = true
-			case InteractionPermission:
-				permissionPending = true
-			}
+		if !interaction.Pending() {
+			continue
+		}
+		switch interaction.Kind {
+		case InteractionAPIConnector:
+			connectorPending = true
+		case InteractionPermission:
+			permissionPending = true
+		case InteractionTheme:
+			themePending = true
 		}
 	}
 	epoch := s.interactionEpoch
@@ -1343,6 +1382,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		}
 		if permissionPending {
 			return ErrPermissionPending
+		}
+		if themePending {
+			return ErrThemePending
 		}
 		return ErrQuestionPending
 	}
@@ -1669,7 +1711,7 @@ func (s *Session) handleLine(line []byte) {
 		s.handleGuardSignal(verb, detail)
 		return
 	}
-	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line)) {
+	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line) || s.receiveTheme(line)) {
 		return
 	}
 
@@ -1885,8 +1927,8 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 // kept tracks the conversation as it grows, and is exactly what Pi would start
 // from if the conversation were resumed: its own session file, read back.
 func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64) {
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
+	releasePersist, _ := s.acquirePersist(context.Background())
+	defer releasePersist()
 	if sequence != 0 && sequence <= s.persistedSequence {
 		return
 	}
@@ -1903,12 +1945,17 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	}
 	s.mu.Lock()
 	title := s.title
+	committedThemes := append([]committedTheme(nil), s.committedThemes...)
 	s.mu.Unlock()
+	var statePrivate *bool
+	if s.grant != nil {
+		statePrivate = s.grant.StateChoice()
+	}
 	// Older sidecars can still save their file, but only a Pi-provided
 	// boundary can be paired with an SSE cursor.
 	var snapshot TranscriptSnapshot
 	if sequence > 0 && size > 0 {
-		snapshot = TranscriptSnapshot{Messages: ProjectSessionFile(file), Since: sequence}
+		snapshot = TranscriptSnapshot{Messages: projectSessionFile(file, committedThemes), Since: sequence}
 	}
 	// The session's owner, not the artifact's: a transcript can only attach to
 	// an artifact this session's owner actually holds, so an artifact id the
@@ -1916,8 +1963,11 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// instead of writing across the tenant boundary.
 	err = s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
-		StatePrivate: s.grant.StateChoice(),
+		StatePrivate: statePrivate,
 	})
+	if err == nil && len(committedThemes) > 0 {
+		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, encodeCommittedThemes(committedThemes))
+	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 		return
@@ -2034,6 +2084,7 @@ func (s *Session) finish() {
 		return
 	}
 	s.closed = true
+	s.decisionsClosed = true
 	s.streaming = false
 	s.mu.Unlock()
 	s.expireInteractions("")
@@ -2052,11 +2103,17 @@ func (s *Session) finish() {
 // on disk after the account that owned it was erased.
 func (s *Session) removeScratch() {
 	<-s.readDone
+	s.mu.Lock()
+	s.decisionsClosed = true
+	s.mu.Unlock()
+	s.activeDecisions.Wait()
 	s.persisting.Wait()
 	// A privacy change still being kept finishes before a resume can read the
 	// record; any later one sees the session closed (SetStatePrivate).
-	s.persistMu.Lock()
-	s.persistMu.Unlock() //nolint:staticcheck // SA2001: a barrier, not a critical section
+	releasePersist, err := s.acquirePersist(context.Background())
+	if err == nil {
+		releasePersist()
+	}
 	// A dead process must not be offered as a resumable live session. Wait
 	// until its final transcript is stored before freeing its identity.
 	s.mgr.mu.Lock()

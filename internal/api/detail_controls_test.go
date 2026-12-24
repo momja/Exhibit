@@ -181,6 +181,7 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 
 	// The page loads what the conversation needs, and only on this page.
 	assert.Contains(t, page, `<link rel="stylesheet" href="`+assetURL("gallery/modify-shell.css")+`">`)
+	assert.Contains(t, page, `<link rel="stylesheet" href="`+assetURL("gallery/theme-picker.css")+`">`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/agent-interactions.js")+`"></script>`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/message-actions.js")+`"></script>`,
 		"Copy on a conversation message, live or saved, is message-actions.js's delegated listener")
@@ -203,7 +204,7 @@ func TestDetailPageHidesModifyFromRecipients(t *testing.T) {
 	for _, hook := range []string{
 		`id="modify-mode"`, `id="modify-pill"`, `id="modify-grabber"`, `id="modify-conversation"`,
 		`id="modify-compose"`, `id="modify-notice"`, `id="modify-undo-dialog"`, "data-modify-enter",
-		assetURL("gallery/modify-shell.css"), assetURL("gallery/agent-interactions.js"),
+		assetURL("gallery/modify-shell.css"), assetURL("gallery/theme-picker.css"), assetURL("gallery/agent-interactions.js"),
 	} {
 		assert.NotContains(t, page, hook)
 	}

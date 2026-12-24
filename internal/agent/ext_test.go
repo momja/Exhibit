@@ -38,6 +38,7 @@ func TestExtensionSuite(t *testing.T) {
 		"questions.test.ts",
 		"api-connectors.test.ts",
 		"permissions.test.ts",
+		"theme.test.ts",
 		"clock.test.ts",
 	}
 	args := append([]string{"--test", "--import", "./testdata/register-hooks.mjs"}, suites...)

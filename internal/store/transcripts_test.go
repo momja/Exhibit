@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -100,6 +101,66 @@ func TestAConversationKeptBeforeSessionFilesCanBeReadNotResumed(t *testing.T) {
 	assert.False(t, got.Resumable)
 	assert.Empty(t, got.SessionFile)
 	assert.Contains(t, got.Messages, `"hi"`)
+}
+
+func TestTranscriptThemeChoicesRoundTrip(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	putVersioned(t, s, "a1")
+	choices := `[{"token":"token-1","look":"grove"}]`
+	// A theme can commit before the first settled turn has a transcript row.
+	require.NoError(t, s.SetTranscriptThemeChoices(ctx, 1, "a1", "s1", "Theme", choices))
+	early, err := s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	require.NotNil(t, early, "the committed choice is readable before settlement")
+	assert.False(t, early.Resumable, "no Pi session file was settled yet")
+	assert.Equal(t, "Theme", early.Title)
+	assert.JSONEq(t, choices, early.ThemeChoices)
+	require.NoError(t, s.SaveTranscript(ctx, 1, Transcript{
+		ArtifactID: "a1", SessionID: "s1", Title: "Theme", SessionFile: "{}\n",
+	}))
+	got, err := s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.JSONEq(t, choices, got.ThemeChoices)
+	assert.Equal(t, "{}\n", got.SessionFile)
+	_, err = s.db.Exec(`UPDATE agent_transcripts SET updated_at = '2000-01-01 00:00:00' WHERE artifact_id = 'a1' AND session_id = 's1'`)
+	require.NoError(t, err)
+	newer := `[{"token":"token-2","look":"studio","position":2}]`
+	require.NoError(t, s.SetTranscriptThemeChoices(ctx, 1, "a1", "s1", "Theme", newer))
+	got, err = s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	assert.JSONEq(t, newer, got.ThemeChoices)
+	assert.True(t, got.UpdatedAt.After(time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)),
+		"recording a choice updates the conversation's activity date")
+	require.ErrorIs(t, s.SetTranscriptThemeChoices(ctx, 2, "a1", "s1", "Theme", choices), ErrNotFound)
+}
+
+func TestLibraryThemeCommitWritesPreferenceAndHistoryTogether(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	putVersioned(t, s, "a1")
+	require.NoError(t, s.SetLibraryLook(ctx, 1, LookGrove))
+	choices := `[{"token":"token-1","look":"studio","position":1}]`
+
+	require.ErrorIs(t, s.SetLibraryLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", "invented", choices), ErrInvalidLook)
+	require.ErrorIs(t, s.SetLibraryLookAndThemeChoices(ctx, 2, "a1", "s1", "Theme", LookStudio, choices), ErrNotFound)
+	look, err := s.GetLibraryLook(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, LookGrove, look, "a failed transaction changes no preference")
+	missing, err := s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	assert.Nil(t, missing, "a failed transaction writes no history")
+
+	require.NoError(t, s.SetLibraryLookAndThemeChoices(ctx, 1, "a1", "s1", "Theme", LookStudio, choices))
+	look, err = s.GetLibraryLook(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, LookStudio, look)
+	got, err := s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.False(t, got.Resumable)
+	assert.JSONEq(t, choices, got.ThemeChoices)
 }
 
 func TestConversationsListMostRecentFirst(t *testing.T) {

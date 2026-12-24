@@ -527,6 +527,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, agent.ErrPermissionPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewPermission"))
 			return
+		case errors.Is(err, agent.ErrThemePending):
+			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.chooseTheme"))
+			return
 		case errors.Is(err, agent.ErrConnectorPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
 			return

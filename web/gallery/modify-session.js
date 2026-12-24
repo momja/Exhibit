@@ -16,7 +16,7 @@
  * Two shapes leave this module:
  *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state
  *   onFinished({draftId, sessionId, startSeq, artifactSaved, widgetSaved, homeWidgetSaved,
- *               stateChanged, permissionSaved, outcome, complete, anchor})     — E's outcome
+ *               stateChanged, permissionSaved, themeSaved, outcome, complete, anchor})     — E's outcome
  * and `submit(draft)` answers `{kind:"accepted"|"queued"|"held"|"rejected",
  * message?}`, which is how C knows whether to clear the submitted text.
  *
@@ -378,6 +378,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let replySerial = 0;
   const pendingQuestions = new Map();   // requestId -> interaction kind
   const questionPolls = new Map();      // requestId -> timer id
+  const savedThemes = new Set();        // theme interaction requests already announced
   const listeners = [];
 
   const preparation = createSessionPreparation({
@@ -421,10 +422,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // artifact, so the panel's htmx fragments refresh whether this page sent the
   // turn or is watching one. Filtered here, because a session's events name the
   // artifact it is bound to and this page owns exactly one.
-  function notifyPage(type) {
+  function notifyPage(type, detail = {}) {
     const body = document.body;
     if (!body?.dispatchEvent) return;
-    body.dispatchEvent(new CustomEvent(type, { detail: { artifactId: artifact } }));
+    body.dispatchEvent(new CustomEvent(type, { detail: { artifactId: artifact, ...detail } }));
+  }
+
+  function announceSavedTheme(requestId) {
+    if (requestId) {
+      if (savedThemes.has(requestId)) return;
+      savedThemes.add(requestId);
+    }
+    notifyPage('exhibit:library-look-changed', requestId ? { requestId } : {});
+  }
+
+  function rememberThemeSaved(event) {
+    const requestId = event.detail?.requestId;
+    if (requestId) savedThemes.add(requestId);
   }
 
   function setPhase(next) {
@@ -548,6 +562,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       sessionId,
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
+      themeSaved: false, permissionSaved: false,
       complete: true, echoMatched: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
@@ -819,6 +834,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       homeWidgetSaved: run.homeWidgetSaved,
       stateChanged: run.stateChanged,
       permissionSaved: !!run.permissionSaved,
+      themeSaved: run.themeSaved,
       outcome,
       complete,
       anchor: run.anchor || transcript.anchor()
@@ -936,7 +952,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (attachment) {
         // Retention passed the prefix's cursor between the ticket and this
         // stream: the server's settled rows replace the ones installed.
-        if (typeof payload === 'string') transcript.replaceRows(attachmentRows, payload);
+        if (typeof payload === 'string') {
+          transcript.replaceRows(attachmentRows, payload);
+          announceThemeMarkup(payload);
+        }
         attachmentRows = null;
         // Replacement can skip the settle newer than the ticket's state. Read
         // a fresh state before making this conversation writable.
@@ -1045,9 +1064,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // What an observer's transcript is before any of its stream has been read:
   // the settled rows the attachment carried, then what this page is doing.
+  function announceThemeMarkup(html) {
+    if (typeof html === 'string' && html.includes('data-theme-outcome="saved"')) {
+      notifyPage('exhibit:library-look-changed');
+    }
+  }
+
   function installObservedTranscript(attached, notice) {
     transcript.clear();
-    attachmentRows = transcript.installRows(attached?.transcript_html || '');
+    const html = attached?.transcript_html || '';
+    attachmentRows = transcript.installRows(html);
+    announceThemeMarkup(html);
     transcript.addNotice(notice);
   }
 
@@ -1108,6 +1135,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     pendingQuestions.clear();
     for (const timer of questionPolls.values()) clearTimeout(timer);
     questionPolls.clear();
+    savedThemes.clear();
   }
 
   // Watch a conversation this page did not start (Exh-xj41). Its transcript is
@@ -1172,6 +1200,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // of the same messages is the fallback when the server sent none.
     if (typeof started.transcript_html === 'string' && started.transcript_html.trim()) {
       attachmentRows = transcript.installRows(started.transcript_html);
+      announceThemeMarkup(started.transcript_html);
     } else {
       transcript.seed(historyMessages);
     }
@@ -1367,6 +1396,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (admitted?.echoMatched && ev.kind === 'permission' && ev.decisionCommitted &&
             !ev.pending && ev.state !== 'cancelled') admitted.permissionSaved = true;
         handleInteraction(ev);
+        // Let the interaction settle and the shell restore its prior surface
+        // before the refresh policy decides whether automatic loading is
+        // allowed (Use mode must wait for a deliberate Load update).
+        if (ev.kind === 'theme' && (ev.state === 'completed' || ev.deliveryPending === true || ev.committed === true)) {
+          if (admitted?.echoMatched) admitted.themeSaved = true;
+          announceSavedTheme(ev.requestId);
+        }
         break;
       case 'exhibit_artifact_saved':
         if (ev.artifactId === artifact) {
@@ -2062,6 +2098,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);
   listen(document, 'exhibit:interaction-resolved', onQuestionResolved);
+  listen(document.body, 'exhibit:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
   wireReply();

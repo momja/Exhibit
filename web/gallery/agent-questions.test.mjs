@@ -309,6 +309,16 @@ test('a recovery refresh keeps focus on a pending card without stealing chat foc
   }
 });
 
+test('a saved theme choice announces the library look change without SSE', async () => {
+  const p = await fixture();
+  p.card.dataset.interactionKind = 'theme';
+  const events = [];
+  p.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail));
+  await p.controller.respond({ action: 'choose', look: 'studio' });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].requestId, p.card.dataset.interactionId);
+});
+
 test('a failed send cannot re-enable a form after the session ends', async () => {
   let reject;
   const p = await fixture({ responses: [() => new Promise((_, no) => { reject = no; })] });

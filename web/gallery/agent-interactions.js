@@ -134,6 +134,11 @@ document.getElementById('interaction-retry')?.addEventListener('click', () => {
 
 // Every type uses the same owner-authenticated action path. Only a type's
 // controller decides which typed action to submit; free text is not approval.
+function announceThemeSaved(kind, body, requestId) {
+  if (kind !== 'theme' || body?.action !== 'choose') return;
+  document.body?.dispatchEvent(new CustomEvent('exhibit:library-look-changed', { detail: { requestId } }));
+}
+
 export async function respondToInteraction(sessionId, requestId, responseBody) {
   const generation = sessionGeneration;
   if (!isCurrent(sessionId, generation)) return false;
@@ -144,6 +149,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
   const focusedField = document.activeElement;
   if (card.contains(focusedField)) focusAfterResponse.add(key);
   const status = card.querySelector('.interaction-status');
+  const kind = card.dataset.interactionKind;
   const fields = [...card.querySelectorAll('input, textarea, button')];
   const enabledFields = fields.filter(field => !field.disabled);
   fields.forEach(field => { field.disabled = true; });
@@ -170,6 +176,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
         // The decision is saved. Never re-enable a credential form as though
         // approval failed; canonical markup offers explicit redelivery.
         status.textContent = msg('agentInteractions.decisionSaved');
+        announceThemeSaved(kind, responseBody, requestId);
         await refreshInteraction(sessionId, requestId);
         return false;
       }
@@ -192,6 +199,7 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
     }
     card.dataset.pending = 'false';
     status.textContent = msg('agentInteractions.responseSent');
+    announceThemeSaved(kind, responseBody, requestId);
     resolved(sessionId, requestId);
     await refreshInteraction(sessionId, requestId);
     return true;

@@ -646,6 +646,7 @@ type ArtifactStore interface {
 	// SetLibraryLook upserts an owner's library-default look. Empty clears
 	// it back to inherit. Rejects anything ValidLook rejects.
 	SetLibraryLook(ctx context.Context, ownerID OwnerID, look string) error
+	SetLibraryLookAndThemeChoices(ctx context.Context, ownerID OwnerID, artifactID, sessionID, title, look, choices string) error
 	// ReplaceArtifactSnapshot atomically switches the body, asset generation,
 	// search text and timestamp, and queues superseded blobs for deletion.
 	// All new blobs must already be stored. An empty SourceBlobID keeps the
@@ -892,6 +893,7 @@ type AgentStore interface {
 	// SetTranscriptStatePrivate records a kept conversation's privacy choice
 	// between saves (Exh-uf6a); a conversation not kept yet is left alone.
 	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
+	SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, title, choices string) error
 
 	// Agent usage metering (av-2yws). RecordAgentUsage appends one usage
 	// event. The three sums below are the three questions spend enforcement
