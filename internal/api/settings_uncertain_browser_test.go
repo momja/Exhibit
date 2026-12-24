@@ -265,7 +265,7 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 				} else {
 					// The permission was chosen for the old source, so it
 					// must not be granted to the new one.
-					page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('changed elsewhere')`)
+					page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes('The code changed since you opened this page. Reload, then set permissions again.')`)
 				}
 				require.Contains(t, getArtifactBody(t, r, id), "theirs", "their source survived")
 				require.Equal(t, landed, getArtifactMetadata(t, r, id)["downloads_approved"])
