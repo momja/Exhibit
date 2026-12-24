@@ -522,6 +522,10 @@ func TestPhoneHeaderPinnedBrowser(t *testing.T) {
 	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 1280, Height: 800, DeviceScaleFactor: 1})
 	require.NoError(t, err)
 	require.NoError(t, chromedp.Do(ctx, chromedp.Navigate(app.URL+"/artifacts/"+id+"/edit?return_to=/artifacts/"+id), chromedp.Poll[chromedp.Void](inFlow)), "desktop keeps the sticky bar with no slot box")
+	// The redesigned edit page fits an 800px-tall desktop viewport without
+	// scrolling, so shrink the viewport to give the sticky bar a scroll.
+	_, err = chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 1280, Height: 500, DeviceScaleFactor: 1})
+	require.NoError(t, err)
 	eval(`window.scrollTo(0, 400)`)
 	poll(`window.scrollY > 0 && Math.abs(document.querySelector('.app-header').getBoundingClientRect().top) < 1`, "the sticky bar still holds at the top once the page scrolls")
 }

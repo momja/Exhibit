@@ -80,7 +80,7 @@ export async function editorJourney(page, api, evidence) {
   await save();
   await expect(status).toContainText('Your draft is still here');
   await expect(source).toHaveValue(draft);
-  await editor.getByText('Server definition', { exact: true }).click();
+  await editor.getByText('Latest saved JSON', { exact: true }).click();
   await expect(editor.locator('[data-home-editor-target=remote]')).toContainText('Other browser');
   await editor.locator('.home-comparison').screenshot({ path: join(evidence, 'web-compare.png') });
   await button('Keep editing my draft').click();

@@ -194,10 +194,10 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	editor := connectionBrowser{t, editorCtx}
 	editor.viewport(1280)
 	editor.run(chromedp.Navigate(app.URL + "/artifacts/" + id + "/edit#security-panel"))
-	editor.wait(`document.querySelector('#security-panel')?.open && document.querySelector('#editor-save-status')?.dataset.state === 'saved'`)
+	editor.wait(`document.body.dataset.currentSettingsSection === 'security-panel' && document.querySelector('#editor-save-status')?.dataset.state === 'saved'`)
 	editor.run(chromedp.Evaluate[chromedp.Void](`(() => {
 		const links = document.querySelector('#link-select');
-		links.value = 'true';
+		links.checked = true;
 		links.dispatchEvent(new Event('change', { bubbles:true }));
 	})()`))
 	editor.wait(`!document.querySelector('[data-save-editor]').disabled`)
@@ -236,7 +236,7 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Spring recipes", a.Title)
 	require.True(t, a.DownloadsApproved, "a title edit must preserve the new approval")
-	editor.wait(`document.querySelector('#dl-select').value === 'true'`)
+	editor.wait(`document.querySelector('#dl-select').checked`)
 	editor.run(chromedp.Evaluate[chromedp.Void](`document.querySelector('#security-panel').scrollIntoView({block:'center', behavior:'instant'})`))
 	editor.capture("permission-editor", 1280)
 	require.True(t, a.ClipboardApproved)

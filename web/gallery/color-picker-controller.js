@@ -4,7 +4,7 @@ import { msg } from './messages.js';
 // Local working-copy state only. The tag feature still owns saving, while
 // htmx and Stimulus own replacement and reconnection of the creation fields.
 export default class extends Controller {
-  static targets = ['picker', 'hex', 'swatch', 'selection', 'hint', 'error', 'empty'];
+  static targets = ['picker', 'hex', 'swatch', 'selection', 'error', 'empty'];
 
   connect() { this.refresh(); }
 
@@ -54,7 +54,6 @@ export default class extends Controller {
     this.hexTarget.setAttribute('aria-invalid', String(!valid));
     this.errorTarget.textContent = valid ? '' : msg('colorPicker.invalid');
     this.errorTarget.hidden = valid;
-    this.hintTarget.hidden = !valid;
     this.emptyTarget.hidden = valid;
   }
 

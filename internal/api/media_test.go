@@ -144,14 +144,9 @@ func TestEditPageRendersMediaControls(t *testing.T) {
 		testRenderURLs("https://render.example.com"), false, "", nil, editNavigation{})
 	require.NoError(t, err)
 
-	assert.Contains(t, page, `<select id="cam-select" class="select">`)
-	assert.Contains(t, page, `<select id="mic-select" class="select">`)
+	assert.Contains(t, page, `<input type="checkbox" id="cam-select" class="feature-switch" role="switch">`)
+	assert.Contains(t, page, `<input type="checkbox" id="mic-select" class="feature-switch" role="switch">`)
 	assert.Contains(t, page, "let cameraApproved = true;")
 	assert.Contains(t, page, "let microphoneApproved = false;")
 
-	editJS, err := embeddedAssets.ReadFile("assets/gallery/edit.js")
-	require.NoError(t, err)
-	js := string(editJS)
-	assert.Contains(t, js, "approvalControl('cam-select', 'camera_approved', cameraApproved)")
-	assert.Contains(t, js, "approvalControl('mic-select', 'microphone_approved', microphoneApproved)")
 }

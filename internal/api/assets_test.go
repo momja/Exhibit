@@ -79,8 +79,8 @@ func TestGalleryPagesLoadPhosphorIconsFromAppOrigin(t *testing.T) {
 	page := getPage(t, r, "/artifacts/"+id+"/edit")
 	assert.Contains(t, page, stylesheetTag)
 	assert.Contains(t, page, `<i class="ph ph-floppy-disk" aria-hidden="true"></i>`)
-	assert.Contains(t, page, `<i class="ph ph-x"></i>`)
-	assert.Contains(t, page, `<i class="ph ph-trash"></i>`)
+	assert.Contains(t, page, `<i class="ph ph-x" aria-hidden="true"></i>`)
+	assert.Contains(t, page, `<i class="ph ph-trash" aria-hidden="true"></i>`)
 }
 
 func TestGalleryEditPageAssets(t *testing.T) {

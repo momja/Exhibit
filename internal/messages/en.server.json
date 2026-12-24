@@ -2374,6 +2374,22 @@
     "message": "Reduce the widget definition to {limit} bytes or less.",
     "description": "Error editing Home Screen widget JSON. {limit} is the maximum size in bytes."
   },
+  "server.homewidget.duplicateKey": {
+    "message": "Remove the duplicate key {key}.",
+    "description": "Error editing Home Screen widget JSON: the same object key appears twice at the top level. {key} is the repeated key, quoted."
+  },
+  "server.homewidget.duplicateKeyIn": {
+    "message": "Remove the duplicate key {key} in {path}.",
+    "description": "Error editing Home Screen widget JSON: the same object key appears twice inside the document. {key} is the repeated key, quoted. {path} is where it sits, such as $.layouts or $.items[2]."
+  },
+  "server.homewidget.truncatedJSON": {
+    "message": "The JSON ends unexpectedly. Check for a missing bracket or brace.",
+    "description": "Error editing Home Screen widget JSON that ends before its brackets or braces close."
+  },
+  "server.origin.invalidEntry": {
+    "message": "{origin} isn't a valid site address.",
+    "description": "API error naming a site address the person entered that is not a valid origin. {origin} is the entered value, quoted."
+  },
   "server.api.widgetWrapper.frameTitle": {
     "message": "Connected glance",
     "description": "Accessible name of the frame that shows a tool’s glance when the glance uses the person’s connected accounts or protected data. Read by screen readers."
@@ -2503,5 +2519,130 @@
     "one": "You can have {count} connection of this type.",
     "other": "You can have up to {count} connections of this type.",
     "description": "Error when adding a connection. {count} is the limit for this type of connection."
+  },
+  "server.api.settingsNav.none": {
+    "message": "None",
+    "description": "Value in the artifact settings index when a section holds nothing, such as no tags."
+  },
+  "server.api.settingsNav.notSupported": {
+    "message": "Not supported",
+    "description": "Value in the artifact settings index when the artifact source does not support themes yet."
+  },
+  "server.api.settingsNav.asksFirst": {
+    "message": "Asks first",
+    "description": "Value in the artifact settings index for permissions when no site is allowed yet and network access is not open."
+  },
+  "server.api.settingsNav.anySite": {
+    "message": "Any site",
+    "description": "Value in the artifact settings index for permissions when the artifact may contact any website without asking."
+  },
+  "server.api.settingsNav.sitesToReview": {
+    "one": "{count} site to review",
+    "other": "{count} sites to review",
+    "description": "Value in the artifact settings index for permissions when sites in the source await a decision. {count} is how many."
+  },
+  "server.api.settingsNav.site": {
+    "one": "{count} site",
+    "other": "{count} sites",
+    "description": "Value in the artifact settings index for permissions, how many sites the artifact may contact. {count} is the number."
+  },
+  "server.api.settingsNav.tagMore": {
+    "message": "{first} +{count}",
+    "description": "Value in the artifact settings index for tags when more than two are attached. {first} is the first tag name; {count} is how many more there are."
+  },
+  "server.api.settingsNav.glanceCustom": {
+    "message": "Custom",
+    "description": "Value in the artifact settings index when the owner has customized the gallery glance, the read-only preview on the gallery card."
+  },
+  "server.api.settingsNav.glanceDefault": {
+    "message": "Default",
+    "description": "Value in the artifact settings index when no custom gallery glance is saved."
+  },
+  "server.api.settingsNav.actionsDisabled": {
+    "message": "Disabled",
+    "description": "Value in the artifact settings index for hosted actions when the server does not offer them."
+  },
+  "server.api.settingsNav.actionsApproved": {
+    "message": "Approved",
+    "description": "Value in the artifact settings index for hosted actions when the owner has approved the current code."
+  },
+  "server.api.settingsNav.actionsPaused": {
+    "message": "Paused",
+    "description": "Value in the artifact settings index for hosted actions when they are approved but suspended."
+  },
+  "server.api.settingsNav.actionsReview": {
+    "message": "Review required",
+    "description": "Value in the artifact settings index for hosted actions that wait for the owner's approval."
+  },
+  "server.api.settingsNav.versions": {
+    "one": "{count} version",
+    "other": "{count} versions",
+    "description": "Value in the artifact settings index counting the artifact's saved versions. {count} is the number."
+  },
+  "server.api.settingsNav.homeAvailable": {
+    "message": "Available",
+    "description": "Value in the artifact settings index when the artifact has a Home Screen widget."
+  },
+  "server.api.settingsNav.homeNeedsReview": {
+    "message": "Needs review",
+    "description": "Value in the artifact settings index when the artifact has a Home Screen widget that no longer matches the saved source and must be confirmed."
+  },
+  "server.api.settingsNav.homeNone": {
+    "message": "None",
+    "description": "Value in the artifact settings index when the artifact has no Home Screen widget."
+  },
+  "server.api.settingsNav.groupGeneral": {
+    "message": "General",
+    "description": "Group heading in the artifact settings index on the edit page, grouping related sections."
+  },
+  "server.api.settingsNav.groupAccess": {
+    "message": "Access",
+    "description": "Group heading in the artifact settings index on the edit page, grouping related sections."
+  },
+  "server.api.settingsNav.groupData": {
+    "message": "Data",
+    "description": "Group heading in the artifact settings index on the edit page, grouping related sections."
+  },
+  "server.api.settingsNav.groupWidgets": {
+    "message": "Widgets",
+    "description": "Group heading in the artifact settings index on the edit page, grouping related sections."
+  },
+  "server.api.settingsNav.groupSourceHistory": {
+    "message": "Source & history",
+    "description": "Group heading in the artifact settings index on the edit page, grouping related sections."
+  },
+  "server.api.settingsNav.aiToken": {
+    "message": "AI",
+    "description": "Token in the artifact settings index permissions value when AI access is allowed, joined with other allowed things by a middle dot."
+  },
+  "server.api.settingsNav.featureCount": {
+    "one": "{count} feature",
+    "other": "{count} features",
+    "description": "Part of the artifact settings index permissions value counting allowed features other than AI. {count} is the number."
+  },
+  "server.api.settingsNav.libraryLook": {
+    "message": "Library · {theme}",
+    "description": "Value in the artifact settings index for appearance when the artifact follows the library theme. {theme} is the library theme's name, such as Folio."
+  },
+  "server.api.settingsNav.keyCount": {
+    "one": "{count} key",
+    "other": "{count} keys",
+    "description": "Value in the artifact settings index counting the artifact's saved-data keys. {count} is the number."
+  },
+  "server.api.settingsNav.empty": {
+    "message": "Empty",
+    "description": "Value in the artifact settings index when the artifact has no saved data."
+  },
+  "server.api.settingsNav.stateProtected": {
+    "message": "Protected",
+    "description": "Value in the artifact settings index when saved data is protected by approved actions and cannot be edited here."
+  },
+  "server.api.settingsNav.agentDataPrivate": {
+    "message": "Private",
+    "description": "Part of the artifact settings index permissions value when the artifact's saved data is kept private from agents."
+  },
+  "server.api.settingsNav.addingThemes": {
+    "message": "Adding theme support…",
+    "description": "Value in the artifact settings index for appearance while the agent is adding theme support to the artifact, which keeps running if the person leaves."
   }
 }

@@ -38,6 +38,7 @@ ph-upload-simple
 ph-eye
 ph-eye-slash
 ph-floppy-disk
+ph-frame-corners
 ph-gear
 ph-globe
 ph-globe-hemisphere-west
@@ -63,6 +64,7 @@ ph-stop
 ph-squares-four
 ph-timer
 ph-trash
+ph-tag
 ph-user-circle
 ph-user-plus
 ph-users-three

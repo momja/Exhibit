@@ -27,6 +27,8 @@
  * widget editors above hold the text of the version it just replaced.
  */
 import { msg } from './messages.js';
+import { announceEditorNotice, lockEditorSave } from './editor-session.js';
+import { mayRecoverFocus, recoverFocus } from './focus-reveal.js';
 
 (function () {
   const panel = document.getElementById('versions-panel');
@@ -47,24 +49,55 @@ import { msg } from './messages.js';
 
   // The slot's contents are swapped in by htmx, so an opened viewer may sit well
   // above the row whose View was pressed.
-  slot.addEventListener('htmx:after:swap', function () {
-    if (slot.scrollIntoView) slot.scrollIntoView({ block: 'nearest' });
+  let viewStarter = null;
+  function viewerShown() {
+    // Bring the preview itself into view (it swaps in above a long list)
+    // and land focus on what it is, so looking starts at the version —
+    // for the View press that started it. A person who has moved to
+    // another control while the swap was in flight keeps theirs.
+    if (!mayRecoverFocus(viewStarter)) return;
+    if (slot.scrollIntoView) slot.scrollIntoView({ block: 'start' });
+    recoverFocus(slot.querySelector('.version-viewer-what'), null, viewStarter);
+  }
+  slot.addEventListener('htmx:after:swap', viewerShown);
+  // htmx 4 reports the swap on the triggering element, not the target:
+  // hear it at the panel too, or a View pressed far down the list would
+  // open its preview silently off-screen with focus left behind.
+  panel.addEventListener('htmx:after:swap', function (event) {
+    const target = event.detail?.target || event.detail?.ctx?.target;
+    if (event.target === slot || target === slot || slot.contains(event.target)) viewerShown();
   });
 
+  let viewedSeq = null;
   panel.addEventListener('click', function (e) {
+    const viewBtn = e.target.closest('[data-action="view"]');
+    if (viewBtn) { viewedSeq = viewBtn.dataset.seq; viewStarter = viewBtn; }
     if (e.target.closest('[data-action="close-version-viewer"]')) {
       slot.innerHTML = '';
+      const back = viewedSeq && panel.querySelector(`[data-action="view"][data-seq="${viewedSeq}"]`);
+      back?.scrollIntoView?.({ block: 'nearest' });
+      (back || panel.querySelector('h2'))?.focus?.({ preventScroll: true });
       return;
     }
 
     const btn = e.target.closest('[data-action="restore"]');
     if (!btn) return;
     const seq = btn.dataset.seq;
+    document.querySelectorAll('.versions-restore-failure').forEach(el => { el.textContent = ''; el.hidden = true; });
 
     if (!window.confirm(msg('versions.restore.confirm', { seq }))) return;
 
+    // A confirmed restore rewrites code and saved data together and
+    // then reloads: freeze the page for the whole flight so nothing
+    // typed meanwhile is silently lost on that reload. The freeze
+    // message rides the header notice (<main> is inert, silencing
+    // the local status live region); the local line still shows it
+    // for sighted readers. The lock is released on failure, then
+    // focus is recovered; success reloads instead.
+    const running = msg('versions.restoringVersion', { seq });
+    const unlock = lockEditorSave({ freeze: running });
     btn.disabled = true;
-    setStatus(msg('versions.restoring'));
+    setStatus(running);
     return window.apiFetch(
       '/api/artifacts/' + encodeURIComponent(ID) + '/versions/' + encodeURIComponent(seq) + '/restore',
       { method: 'POST' }
@@ -76,8 +109,32 @@ import { msg } from './messages.js';
       }
       return failureMessage(res).then(function (message) { throw new Error(message); });
     }).catch(function (err) {
+      unlock();
       btn.disabled = false;
-      setStatus(msg('versions.restore.failed', { error: err.message }), true);
+      const message = err instanceof TypeError
+        ? msg('versions.restoreUnreachable')
+        : msg('versions.restore.failed', { error: err.message });
+      // Beside the row (or viewer) whose Restore was pressed, where
+      // the button is: the end-of-list status can sit far below it.
+      // The failure appears once: beside its button when the panel
+      // is showing (the end-of-list line is cleared, not repeated —
+      // at the last row the two sat in adjacent lines saying the
+      // same thing), or in the header when the panel is hidden away
+      // on the index, where the owner is, without taking focus.
+      // Beside its own button, focus returns only for that button.
+      const row = btn.closest('.version-row');
+      const bar = btn.closest('.version-viewer-bar');
+      const placed = row || bar;
+      const panelVisible = !panel.hidden && (typeof panel.getClientRects !== 'function' || panel.getClientRects().length > 0);
+      const note = placed?.querySelector('.versions-restore-failure');
+      if (note) { note.textContent = message; note.hidden = false; }
+      if (placed && panelVisible) {
+        setStatus('');
+        recoverFocus(btn, panel.querySelector('h2'), btn);
+      } else {
+        setStatus(message, true);
+        announceEditorNotice(message);
+      }
     });
   });
 })();

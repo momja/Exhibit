@@ -1,7 +1,11 @@
 {{define "actionSettings"}}{{with .}}
-  <summary data-action-settings-target="summary"
-    data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{template "panelCaret"}} {{msg "templates.actionSettings.title"}} <span class="text-sm muted">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></summary>
-  {{template "helpTipButton" (helpTipButton "actions-help" (msg "templates.actionSettings.about"))}}
+  {{/* The status carrier is also the controller's summary target: it holds
+       the fresh revision/approval generation for the controls below, and
+       its data-action-status lets the settings index mirror the same word
+       without parsing text. */}}
+  <p class="action-status-line"><span class="action-status-text" data-action-settings-target="summary" data-action-status="{{if not .Enabled}}disabled{{else if .Active}}approved{{else if .Protected}}paused{{else}}review{{end}}"
+    data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></p>
+  <p class="form-help" aria-live="polite" data-action-settings-target="dropped" hidden></p>
   <div class="panel-body">
     {{if .Protected}}<p id="action-protected" class="form-help">{{msg "templates.actionSettings.protected"}}</p>{{end}}
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
@@ -15,9 +19,11 @@
             <div class="form-help">{{$definition.Description}}</div>
           </div>
         {{end}}
-        <details class="action-source"><summary>{{msg "templates.actionSettings.reviewCode"}}</summary><pre>{{.Manifest.Program}}</pre></details>
+        <details class="action-source"><summary>{{template "panelCaret"}} {{msg "templates.actionSettings.reviewCode"}}</summary><pre>{{.Manifest.Program}}</pre></details>
         {{if .HasAgentActions}}
-          <div class="field-label">{{msg "templates.actionSettings.agentAccess"}}</div>
+          <fieldset class="action-access" data-action-settings-target="access">
+          <legend class="field-label">{{msg "templates.actionSettings.agentAccess"}}</legend>
+          <p class="form-help">{{if .Active}}{{msg "templates.actionSettings.agentAccessNoteApproved"}}{{else}}{{msg "templates.actionSettings.agentAccessNote"}}{{end}}</p>
           <label class="row"><input type="checkbox" name="modify" {{if .Modify}}checked{{end}}> {{msg "templates.actionSettings.modify"}}</label>
           {{range .Grants}}
           <label class="row">
@@ -27,14 +33,17 @@
             </span>
           </label>
           {{end}}
+          </fieldset>
         {{end}}
-        {{if not .Protected}}<p class="form-help">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
+        {{if not .Protected}}<p class="form-help action-warning">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
       {{else}}
         <p>{{msgHTML "templates.actionSettings.checkSource" "declaration" (tag "code" "exhibit-actions") "script" (tag "code" "exhibit-handlers")}}</p>
       {{end}}
       <div class="btn-row">
+        <span class="form-help action-pending" data-action-settings-target="pending" hidden>{{msg "templates.actionSettings.pending"}}</span>
         {{if .Manifest}}<button type="button" class="btn" data-action="action-settings#save">{{if .Active}}{{msg "templates.actionSettings.saveAccess"}}{{else}}{{msg "templates.actionSettings.approve"}}{{end}}</button>{{end}}
         {{if .CanPause}}<button type="button" class="btn btn-sec" data-action="action-settings#pause">{{msg "templates.actionSettings.pause"}}</button>{{end}}
+        <button type="button" class="btn btn-sec" data-action-settings-target="retry" data-action="action-settings#retryRefresh" hidden>{{msg "templates.home.retry"}}</button>
         <span class="form-help" role="status" data-action-settings-target="status"></span>
       </div>
     {{end}}

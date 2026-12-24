@@ -4,7 +4,16 @@ import { msg } from './messages.js';
 // Only the initial POST can start a turn. A reconnect spends a fresh ticket
 // against the same process and resumes after the last consumed event.
 export async function generateHome(id, signal) {
-  const response = await apiFetch('/api/artifacts/' + encodeURIComponent(id) + '/home-widget/generate', { method: 'POST' });
+  // Stop works before the POST returns: the abort signal rides the
+  // request itself, and a failed POST reaches the owner as the shared
+  // unreachable sentence, never the browser's own fetch wording.
+  let response;
+  try {
+    response = await apiFetch('/api/artifacts/' + encodeURIComponent(id) + '/home-widget/generate', { method: 'POST', signal });
+  } catch (error) {
+    if (signal?.aborted) throw new Error(msg('home.generation.stopped'));
+    throw new Error(msg('editorSession.unreachable'));
+  }
   const job = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(job.error || msg('home.generation.startFailed'));
   if (!job.session_id || !job.stream_id || !job.sse_ticket) throw new Error(msg('home.generation.incomplete'));

@@ -116,7 +116,7 @@ func TestEditPageRendersTagsPanel(t *testing.T) {
 	require.Equal(t, http.StatusOK, w2.Code)
 	page := w2.Body.String()
 
-	assert.Contains(t, page, `<details class="details-panel" id="tags-panel" data-artifact-id="`+id+`">`)
+	assert.Contains(t, page, `<section class="settings-section" id="tags-panel" data-artifact-id="`+id+`"`)
 	assert.Contains(t, page, `hx-get="/partials/tag-panel?artifact=`+id+`"`)
 	// Mutations and GET-only recovery refresh the same stable native fieldset.
 	assert.Contains(t, page, `<fieldset id="tags-body"`)
@@ -155,7 +155,7 @@ func TestTagPanelPartial(t *testing.T) {
 
 	w := get(id)
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "This artifact has no tags.")
+	assert.NotContains(t, w.Body.String(), "Add a tag to find this artifact again.", "with no tags there is no second line under the status hint")
 	assert.Contains(t, w.Body.String(), `<option value="`+tag.ID+`">charts</option>`)
 
 	require.Equal(t, http.StatusNoContent, doJSON(t, r, "POST", "/api/tags/"+tag.ID+"/artifacts/"+id, nil).Code)
@@ -562,7 +562,7 @@ func TestEditPageShowsLinksCapabilitySelect(t *testing.T) {
 	page, err := renderEditPage(a, nil, nil, "<p>src</p>", "", testPageCreds, testRenderURLs("https://render.test"), true, "", nil, editNavigation{})
 	require.NoError(t, err)
 
-	assert.Contains(t, page, `<span class="spacer field-label">External links</span>`,
+	assert.Contains(t, page, `<span class="field-label">External links</span>`,
 		"capability names share the editor's field-caption role")
 	assert.Contains(t, page, `id="link-select"`)
 	assert.Contains(t, page, "let linksApproved = true;")

@@ -828,6 +828,10 @@ type StateStore interface {
 	// viewer's rows, hold nothing *this* caller can remove, so the deletes
 	// stay silent no-ops there too and those rows survive untouched.
 	GetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (map[string]string, error)
+	// CountStateKeys is GetState's row count without reading the values:
+	// the edit page shows how many keys an artifact holds before the
+	// inspector's cold load, and values can be megabytes apiece.
+	CountStateKeys(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) (int, error)
 	SetState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key, value string) error
 	DeleteState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID, key string) error
 	ClearState(ctx context.Context, ownerID OwnerID, artifactID string, userID ViewerID) error

@@ -15,7 +15,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
     const response = await api.put(`/api/artifacts/${artifact.id}/state`, { data: { key: 'sample', value: JSON.stringify(sample) } });
     expect(response.status(), await response.text()).toBe(204);
     await page.goto(`/artifacts/${artifact.id}/edit`);
-    for (const section of ['tags', 'security', 'state', 'assets', 'widget']) await page.locator(`#${section}-panel > summary`).click();
+    for (const section of ['tags', 'security', 'state', 'assets', 'widget']) await page.locator(`[data-settings-row="${section}-panel"]`).click();
     await expect(page.locator('.state-record')).toHaveCount(2);
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
@@ -23,6 +23,19 @@ test('expanded editor tools keep descriptions with actions and consistent operab
         await page.emulateMedia({ colorScheme });
         await page.mouse.move(1, 1);
         await page.evaluate(() => document.fonts.ready);
+        // One section shows at a time now; these measurements compare
+        // controls across sections, so reveal them all (and the create
+        // disclosure) as the stacked page used to.
+        await page.evaluate(() => {
+          document.querySelectorAll('.settings-section').forEach(section => { section.hidden = false; });
+          document.querySelectorAll('.state-record-body').forEach(body => { body.hidden = false; });
+          const create = document.getElementById('tag-create-details');
+          if (create instanceof HTMLDetailsElement) create.open = true;
+          const addKey = document.getElementById('state-add-details');
+          if (addKey instanceof HTMLDetailsElement) addKey.open = true;
+          const savebar = document.getElementById('state-savebar');
+          if (savebar) savebar.hidden = false;
+        });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px ${colorScheme}`).toBe(true);
         const permissionRoles = await page.locator('#security-panel').evaluate(panel => {
           const style = (element: Element) => {
@@ -36,7 +49,7 @@ test('expanded editor tools keep descriptions with actions and consistent operab
           return {
             heading: style(panel.querySelector('h3')!),
             sharedHeading: style(document.querySelector('.tag-create h3')!),
-            labels: [...panel.querySelectorAll('label.row > .field-label')].map(label => ({ name: label.textContent, style: style(label) })),
+            labels: [...panel.querySelectorAll('label.row > .field-label, .feature-row > .field-label')].map(label => ({ name: label.textContent, style: style(label) })),
             sharedLabel: style(document.querySelector('label[for=title]')!),
             add: buttonPaint(panel.querySelector('#al-add-btn')!),
             sharedAdd: buttonPaint(document.querySelector('.tag-add-row button')!),
@@ -88,23 +101,26 @@ test('expanded editor tools keep descriptions with actions and consistent operab
           });
           expect(tagPrimaryFillsColumn).toBe(true);
         }
-        const controls = await page.locator('#state-panel button,#assets-panel button,#widget-panel button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height));
+        // Visible controls only: the save bar and Export hide until there
+        // is something to save or export, and are measured when they show.
+        const controls = await page.locator('#state-panel button,#assets-panel button,#widget-panel button').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().height).filter(height => height > 0));
         expect(Math.min(...controls), `${width}px ${colorScheme} panel controls`).toBeGreaterThanOrEqual(width < 768 ? 44 : 36);
-        const icons = await page.locator('.state-record-head > button').evaluateAll(elements => elements.map(element => {
+        const icons = await page.locator('.state-record-actions > button').evaluateAll(elements => elements.map(element => {
           const bounds = element.getBoundingClientRect();
           return { width: bounds.width, height: bounds.height };
         }));
         expect(icons.every(bounds => bounds.width === bounds.height)).toBe(true);
         expect(Math.max(...icons.map(bounds => bounds.width)) - Math.min(...icons.map(bounds => bounds.width))).toBeLessThan(1);
-        const propertyActionsAlign = await page.getByRole('button', { name: 'Remove property', exact: true }).evaluateAll(elements => elements.every(element => Math.abs(element.getBoundingClientRect().right - element.closest('.state-field')!.getBoundingClientRect().right) < 1));
+        const propertyActionsAlign = await page.getByRole('button', { name: /^Remove property / }).evaluateAll(elements => elements.every(element => Math.abs(element.getBoundingClientRect().right - element.closest('.state-field')!.getBoundingClientRect().right) < 1));
         expect(propertyActionsAlign).toBe(true);
         for (const prefix of ['state', 'assets']) {
           for (const operation of ['export', 'import']) {
-            const layout = await page.locator(`#${prefix}-${operation}`).evaluate(button => {
-              const note = document.getElementById(button.getAttribute('aria-describedby')!)!;
+            const layout = await page.locator(`#${prefix}-${operation}`).evaluate((button, prefix) => {
+              const describedBy = button.getAttribute('aria-describedby');
+              const note = describedBy ? document.getElementById(describedBy)! : document.getElementById('assets-transfer-help')!;
               const action = button.getBoundingClientRect(), help = note.getBoundingClientRect();
-              return { gap: innerWidth <= 640 ? help.top - action.bottom : help.left - action.right };
-            });
+              return { gap: action.height === 0 || help.height === 0 ? 999 : help.top - action.bottom };
+            }, prefix);
             expect(layout.gap).toBeGreaterThanOrEqual(7.5);
           }
         }
@@ -134,8 +150,13 @@ test('expanded editor tools keep descriptions with actions and consistent operab
     await page.locator('#tag-edit-cancel').click();
     await expect(edit).toBeFocused();
     // The larger controls still operate the working copy and Cancel discards it.
-    await page.getByRole('button', { name: 'Move down', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Move down Morning', exact: true }).click();
     await expect(page.locator('.state-record input[type=number]').first()).toHaveValue('8');
+    // Moving keeps the record open and focus on its arrow (now Move up, as
+    // Morning sits last); adding a record opens it at its first field.
+    await expect(page.getByRole('button', { name: 'Move up Morning', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Add record', exact: true }).click();
+    await expect(page.locator('.state-record').last().locator('input').first()).toBeFocused();
     await page.locator('#state-cancel').click();
     await expect(page.locator('.state-record input[type=number]').first()).toHaveValue('5.2');
     const saved = await api.get(`/api/artifacts/${artifact.id}/state`);

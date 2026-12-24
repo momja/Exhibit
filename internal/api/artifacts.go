@@ -34,6 +34,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, msg string) {
+	// Marks this sentence as ours: mutation readers trust a 5xx reason
+	// only under this mark, never a proxy's bare status phrase.
+	w.Header().Set("X-Exhibit-Error", "true")
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
@@ -585,13 +588,25 @@ func (ro *Router) getArtifact(w http.ResponseWriter, r *http.Request) {
 	type artifactResponse struct {
 		*store.Artifact
 		*mcpSourceMetadata
-		Body            *string            `json:"body,omitempty"`
-		NetworkWarnings *[]scanner.Warning `json:"network_warnings,omitempty"`
+		Body             *string            `json:"body,omitempty"`
+		NetworkWarnings  *[]scanner.Warning `json:"network_warnings,omitempty"`
+		NetworkFootprint *[]string          `json:"network_footprint,omitempty"`
 	}
 	resp := artifactResponse{Artifact: a, mcpSourceMetadata: meta}
 	if includeBody {
 		warnings := scanner.Warnings(body, a.SourceURL)
 		resp.Body, resp.NetworkWarnings = &body, &warnings
+		// The owner's edit page rebuilds its site review from this
+		// footprint after a save whose answer was lost (the same scan
+		// a PATCH answer carries). It is the owner's read only: an
+		// agent grant gets its body without the footprint.
+		if p := principalFromCtx(r.Context()); p.Kind != PrincipalAgentGrant && p.Kind != PrincipalPublic && !p.ReadOnly {
+			footprint := networkFootprint(body, ro.cfg.RenderOrigin)
+			if footprint == nil {
+				footprint = []string{}
+			}
+			resp.NetworkFootprint = &footprint
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

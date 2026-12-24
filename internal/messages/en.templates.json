@@ -1176,6 +1176,10 @@
     "message": "Settings",
     "description": "Link to the Settings page."
   },
+  "templates.common.showIssue": {
+    "message": "Show",
+    "description": "Button in the header save message on an artifact's edit page. Opens the section the message is about and focuses what needs attention there. Shown only when a save finished while the person was working in another section."
+  },
   "templates.common.share": {
     "message": "Share",
     "description": "Button in the tool's bottom bar that opens the share panel."
@@ -2205,8 +2209,8 @@
     "description": "On a tool's edit page. Label of the AI permission menu."
   },
   "templates.edit.aiHint": {
-    "message": "Lets this artifact send text and images, including its saved data, to an AI service. Each person who uses it pays from their own AI allowance.",
-    "description": "On a tool's edit page. Help under the AI permission menu."
+    "message": "Can send text, images and saved data to an AI service. Each person pays from their own allowance.",
+    "description": "Help under the AI switch in artifact permissions. Each person who uses the artifact pays for their own AI use."
   },
   "templates.edit.agents": {
     "message": "Agents",
@@ -2225,16 +2229,12 @@
     "description": "Option of the Agents › Saved data setting: no agent may read or change this artifact's saved data."
   },
   "templates.edit.agentSavedDataHint": {
-    "message": "Private keeps agents from reading or changing this artifact’s saved data. They can still change its code. Private also hides preview errors from Modify. You can turn it off for one conversation.",
+    "message": "Private stops agents from reading or changing this data, and hides preview errors from Modify. They can still change the code. In Modify, you can allow access for one conversation.",
     "description": "Help under the Agents › Saved data setting on the edit page, explaining what Private does. Modify is the feature name of the built-in agent chat."
   },
   "templates.edit.allowAny": {
     "message": "Allow any site",
     "description": "On a tool's edit page. Button in the confirmation dialog that turns off site approval."
-  },
-  "templates.edit.alwaysAllow": {
-    "message": "Always allow",
-    "description": "On a tool's edit page. Option in a permission menu (downloads, clipboard and so on)."
   },
   "templates.edit.anySite": {
     "message": "Any site",
@@ -2261,40 +2261,24 @@
     "description": "On a tool's edit page. Heading of the source code editor section."
   },
   "templates.edit.artifactTitle": {
-    "message": "Artifact title",
-    "description": "On a tool's edit page. Label of the title field."
-  },
-  "templates.edit.askFirst": {
-    "message": "Ask first",
-    "description": "On a tool's edit page. Option in a permission menu: ask the first time."
-  },
-  "templates.edit.assetsDeleteHelp": {
-    "message": "Check the file URL in the source before deleting it. Deletion is permanent and may break the artifact.",
-    "description": "On a tool's edit page. Help in the stored files section."
+    "message": "Title",
+    "description": "Label of the editable title field at the top of the artifact settings index."
   },
   "templates.edit.assetsHelp": {
-    "message": "The artifact can still load these files if the original site changes.",
+    "message": "Stored copies keep working if the original site changes. Changes save immediately.",
     "description": "On a tool's edit page. Introduction of the stored files section."
   },
   "templates.edit.camera": {
     "message": "Camera",
     "description": "On a tool's edit page. Label of the camera permission menu."
   },
-  "templates.edit.cardWidgetCustom": {
-    "message": "Custom glance",
-    "description": "On a tool's edit page. Heading of the glance section when the tool has its own glance."
-  },
-  "templates.edit.cardWidgetDefault": {
-    "message": "Default glance",
-    "description": "On a tool's edit page. Heading of the glance section when the tool uses the default tile."
-  },
   "templates.edit.clipboard": {
     "message": "Clipboard",
     "description": "On a tool's edit page. Label of the clipboard permission menu."
   },
   "templates.edit.delete": {
-    "message": "Delete",
-    "description": "On a tool's edit page. Button that deletes the tool."
+    "message": "Delete artifact",
+    "description": "Button at the end of the artifact settings index that deletes the whole artifact."
   },
   "templates.edit.discardData": {
     "message": "Discard data edits",
@@ -2312,21 +2296,9 @@
     "message": "Erase current data",
     "description": "On a tool's edit page. Button that erases all the tool's saved data."
   },
-  "templates.edit.exportAssets": {
-    "message": "Export assets (ZIP)",
-    "description": "On a tool's edit page. Button that downloads the tool's stored files as a ZIP."
-  },
-  "templates.edit.exportAssetsHelp": {
-    "message": "Downloads all saved files and a manifest of their source URLs and content types.",
-    "description": "On a tool's edit page. Help under that button."
-  },
-  "templates.edit.exportData": {
-    "message": "Export data (JSON)",
-    "description": "On a tool's edit page. Button that downloads the tool's saved data as a JSON file."
-  },
   "templates.edit.exportHelp": {
-    "message": "Includes saved results from connected accounts. Excludes credentials and unsaved edits. Review the data before sharing the file.",
-    "description": "On a tool's edit page. Help under that button."
+    "message": "Exports include connected-account data, but not credentials or unsaved edits. Review before sharing.",
+    "description": "On a tool's edit page. Help under the Export buttons for saved data."
   },
   "templates.edit.externalLinks": {
     "message": "External links",
@@ -2340,25 +2312,13 @@
     "message": "Generate glance",
     "description": "On a tool's edit page. Button that asks the agent to make a glance."
   },
-  "templates.edit.importAssets": {
-    "message": "Import assets (ZIP)",
-    "description": "On a tool's edit page. Button that replaces the stored files from a ZIP."
-  },
   "templates.edit.importAssetsAria": {
     "message": "Import stored assets (ZIP)",
     "description": "On a tool's edit page. Accessible label of the hidden file input for that ZIP."
   },
-  "templates.edit.importAssetsHelp": {
-    "message": "Replaces saved files with files from a ZIP exported from this artifact.",
-    "description": "On a tool's edit page. Help under that button."
-  },
-  "templates.edit.importData": {
-    "message": "Import data (JSON)",
-    "description": "On a tool's edit page. Button that replaces the saved data from a JSON file."
-  },
   "templates.edit.importHelp": {
-    "message": "Replaces saved data with an exported JSON file. Unsaved data edits are discarded.",
-    "description": "On a tool's edit page. Help under that button."
+    "message": "Import replaces saved data and discards unsaved data edits.",
+    "description": "On a tool's edit page. Help under the Import button for saved data."
   },
   "templates.edit.importSavedAria": {
     "message": "Import saved data (JSON)",
@@ -2421,20 +2381,20 @@
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. First point. “Only allowed sites” is a choice in the Network access menu."
   },
   "templates.edit.permissionsAskTitle": {
-    "message": "“Ask first” asks until you allow it",
-    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the second point. “Ask first” is a choice in each feature’s menu."
+    "message": "Exhibit asks before using a feature that is off",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the second point. Each feature has an on/off switch."
   },
   "templates.edit.permissionsAskCopy": {
-    "message": "Exhibit asks when the artifact tries to use the feature. If you allow it, the setting changes to “Always allow”.",
-    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Second point. “Always allow” is a choice in each feature’s menu."
+    "message": "Exhibit asks when the artifact tries to use the feature. If you allow it, its switch turns on.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Second point. Each feature has an on/off switch."
   },
   "templates.edit.permissionsPeopleTitle": {
     "message": "People you share with use your settings",
     "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Heading of the third point."
   },
   "templates.edit.permissionsPeopleCopy": {
-    "message": "They can’t allow sites or features themselves. A feature set to “Ask first” won’t work for them.",
-    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Third point. “Ask first” is a choice in each feature’s menu."
+    "message": "They can’t allow sites or features themselves. A feature that is off won’t work for them.",
+    "description": "In the dialog explaining the Permissions section of the Edit page, which controls what an artifact may do. Third point. Each feature has an on/off switch."
   },
   "templates.edit.permissionsHelpSave": {
     "message": "Changes you make here apply when you save.",
@@ -2447,14 +2407,6 @@
   "templates.edit.regenerate": {
     "message": "Regenerate",
     "description": "On an artifact’s edit page. Button that asks the agent to make the glance again."
-  },
-  "templates.edit.remove": {
-    "message": "Remove",
-    "description": "On an artifact’s edit page. Button that removes the artifact’s own glance."
-  },
-  "templates.edit.returnTo": {
-    "message": "Return to {destination}",
-    "description": "On a tool's edit page. Button that leaves the editor. {destination} is a page name, e.g. Search or Starred."
   },
   "templates.edit.addingThemes": {
     "message": "Adding theme support…",
@@ -2469,8 +2421,8 @@
     "description": "In the Appearance panel of an artifact’s settings page, while the AI agent adds theme support to the artifact’s code (after the owner pressed Update artifact). Replaces “Adding theme support…” after three minutes."
   },
   "templates.edit.runsAgent": {
-    "message": "Runs the agent",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Note next to the Update Artifact button: pressing it runs the AI agent, which can use the person’s agent allowance."
+    "message": "Runs the agent and may use your allowance.",
+    "description": "Hint beside the add-theme-support button, warning that running the agent may use the owner's AI allowance."
   },
   "templates.edit.saveData": {
     "message": "Save data",
@@ -2483,10 +2435,6 @@
   "templates.edit.savedDataControls": {
     "message": "Saved data controls",
     "description": "On a tool's edit page. Accessible label of the saved data controls."
-  },
-  "templates.edit.savedDataSync": {
-    "message": "Data saved by this artifact syncs across your devices.",
-    "description": "On a tool's edit page. Introduction of the saved data section."
   },
   "templates.edit.siteToAllow": {
     "message": "Site to allow",
@@ -2505,16 +2453,16 @@
     "description": "On a tool's edit page. Error when the tag controls failed to reload."
   },
   "templates.edit.tagStatus": {
-    "message": "Tags save automatically when you add or remove them.",
-    "description": "On a tool's edit page. Note under the tags."
+    "message": "Changes save immediately.",
+    "description": "Status line at the top of the Tags section in artifact settings, telling the owner tag changes do not wait for the header Save button."
   },
   "templates.edit.tags": {
     "message": "Tags",
     "description": "On a tool's edit page. Heading of the tags section."
   },
   "templates.edit.themeHelp": {
-    "message": "This theme applies to shared and downloaded copies too.",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Help under the theme choices."
+    "message": "Shared and downloaded copies use this theme too.",
+    "description": "One line under the theme picker in artifact settings. The artifact's chosen theme also applies to copies of the artifact that were shared with other people or downloaded."
   },
   "templates.edit.themeLabel": {
     "message": "Theme for this artifact",
@@ -2545,8 +2493,8 @@
     "description": "On a tool's edit page. Value type option in the saved data editor (a yes/no value)."
   },
   "templates.edit.updateArtifact": {
-    "message": "Update artifact",
-    "description": "In the Appearance panel of a tool’s settings page, where the owner picks the tool’s color theme. A theme restyles Exhibit’s pages and tools that support themes. Button that asks the AI agent to add theme support to the tool’s code."
+    "message": "Add theme support",
+    "description": "Button offered when an artifact's source does not support themes yet, asking the agent to add that support."
   },
   "templates.edit.useLibraryTheme": {
     "message": "Use library theme",
@@ -2557,19 +2505,15 @@
     "description": "On a tool's edit page. Heading of the version history section."
   },
   "templates.edit.versionsHelp": {
-    "message": "Each version includes the source, glance, Home Screen widget layout and saved data. Restoring creates a new version and keeps the current one in history.",
-    "description": "Help in Versions. A glance is the preview on a gallery card. The Home Screen widget layout is for iPhone or iPad."
-  },
-  "templates.edit.widgetHelp": {
-    "message": "Enter a complete HTML document. Choose Remove to restore the default glance.",
-    "description": "On a tool's edit page. Help under the glance source field. 'Remove' is the button's name."
+    "message": "Restoring replaces code, widgets and saved data. The current version stays in history.",
+    "description": "Help at the top of the versions section in artifact settings, warning what a restore replaces."
   },
   "templates.edit.widgetHtml": {
     "message": "Glance HTML",
     "description": "On a tool's edit page. Label of the glance source field."
   },
   "templates.edit.widgetPreview": {
-    "message": "A glance is a read-only preview on the artifact’s gallery card. It can show saved data. Select the card to open the artifact.",
+    "message": "This read-only preview can show saved data. Select the card in your gallery to open the artifact.",
     "description": "Help below the glance editor preview. A glance is the read-only preview on the gallery card."
   },
   "templates.editOrigins.allow": {
@@ -2577,7 +2521,7 @@
     "description": "On a tool's edit page. Accessible label of the button that allows a site. {origin} is a web address."
   },
   "templates.editOrigins.allowSite": {
-    "message": "Allow site",
+    "message": "Allow",
     "description": "On a tool's edit page. Tooltip of that button."
   },
   "templates.editOrigins.allowed": {
@@ -2601,8 +2545,8 @@
     "description": "On a tool's edit page. Heading of the blocked sites list."
   },
   "templates.editOrigins.found": {
-    "message": "Found in source, not allowed",
-    "description": "On a tool's edit page. Heading of the list of sites found in the code but not allowed."
+    "message": "Sites awaiting approval",
+    "description": "Heading in artifact permissions for sites the source uses that have no decision yet."
   },
   "templates.editOrigins.none": {
     "message": "No sites allowed yet.",
@@ -2615,11 +2559,6 @@
   "templates.editOrigins.removeSite": {
     "message": "Remove site",
     "description": "On a tool's edit page. Tooltip of that button."
-  },
-  "templates.editVersionRows.count": {
-    "one": "{count} saved version",
-    "other": "{count} saved versions",
-    "description": "On a tool's edit page. Count above the version history. {count} is the number of versions."
   },
   "templates.editVersionRows.current": {
     "message": "Current",
@@ -2634,7 +2573,7 @@
     "description": "Button in that dialog that stays in the editor."
   },
   "templates.editVersionRows.leaveBody": {
-    "message": "Leaving without saving discards your edits.",
+    "message": "Leaving discards your remaining unsaved edits. Changes already saved will stay.",
     "description": "Explanation in that dialog."
   },
   "templates.editVersionRows.leaveTitle": {
@@ -3557,10 +3496,6 @@
     "message": "Color",
     "description": "In the tag dialog. Label of the colour choice."
   },
-  "templates.partials.colorHint": {
-    "message": "Pick a color or enter its code.",
-    "description": "In the tag dialog. Help under the custom colour field."
-  },
   "templates.partials.confirmTagDeletion": {
     "message": "Confirm tag deletion",
     "description": "In the tag dialog. Accessible label of the delete confirmation."
@@ -3569,12 +3504,8 @@
     "message": "Create and add tag",
     "description": "In the tag dialog. Button that creates a tag and adds it to the tool."
   },
-  "templates.partials.createFirst": {
-    "message": "Create your first tag below.",
-    "description": "In the tag dialog. Shown when there are no tags yet."
-  },
   "templates.partials.createNewTag": {
-    "message": "Create new tag",
+    "message": "New tag",
     "description": "In the tag dialog. Heading of the new tag form."
   },
   "templates.partials.customColor": {
@@ -3728,12 +3659,8 @@
     "description": "In a tool's permissions popover (the status icons on its card and page). Permission line. {count} is the number of allowed sites."
   },
   "templates.partials.noAssets": {
-    "message": "This artifact stores no assets of its own.",
-    "description": "On the edit page, shown when the tool has no stored files."
-  },
-  "templates.partials.noTags": {
-    "message": "This artifact has no tags.",
-    "description": "In the tag dialog. Shown when the tool has no tags."
+    "message": "No stored files.",
+    "description": "Empty state of the stored files list in artifact settings when the artifact holds no files of its own."
   },
   "templates.partials.notShared": {
     "message": "Not shared with anyone yet.",
@@ -3914,10 +3841,6 @@
   "templates.partials.unsavedPreview": {
     "message": "Changes in this preview won’t be saved. Restore v{version}, then make your changes again.",
     "description": "Warning in the earlier version preview after the tool tried to save. {version} is a number."
-  },
-  "templates.partials.upTo60": {
-    "message": "Up to 60 characters.",
-    "description": "In the tag dialog. Help under the tag name field."
   },
   "templates.partials.versionTitle": {
     "message": "{title}, version {version}",
@@ -4325,7 +4248,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Who may run one action: only the tool itself."
   },
   "templates.actionSettings.approvalNote": {
-    "message": "Approval permanently disables direct edits to this artifact’s saved data. Forms must use actions to save.",
+    "message": "Approving permanently turns off direct edits to saved data. Forms must save through actions. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Warning before the first approval."
   },
   "templates.actionSettings.approve": {
@@ -4348,10 +4271,6 @@
     "message": "Disabled",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Status beside the title when this server has actions turned off."
   },
-  "templates.actionSettings.intro": {
-    "message": "Review how this artifact can change {key}. If its code changes, approve the actions again.",
-    "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. {key} is the name of the saved data the actions change, shown as code."
-  },
   "templates.actionSettings.modify": {
     "message": "Modify",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Checkbox for Modify, Exhibit’s built-in AI agent. Keep the feature name as it appears elsewhere in the product."
@@ -4365,7 +4284,7 @@
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Status beside the title when approved actions are paused."
   },
   "templates.actionSettings.protected": {
-    "message": "This artifact protects saved data. You can still import a backup or restore a version.",
+    "message": "Direct edits to saved data are permanently off. You can still import a backup or restore a version.",
     "description": "In the Actions panel of a tool’s settings page. Actions are changes to the tool’s saved data that the owner approves once; the server then runs them for the tool and for chosen AI agents. Note when direct edits to saved data are turned off."
   },
   "templates.actionSettings.removesRecord": {
@@ -4508,10 +4427,6 @@
     "message": "What this widget can show and change",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable summary of the data the widget reads and changes."
   },
-  "templates.home.available": {
-    "message": "Available",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status beside the title when the tool has a widget."
-  },
   "templates.home.cancel": {
     "message": "Cancel",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that closes the confirmation dialog without deleting."
@@ -4529,12 +4444,12 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable section comparing earlier saves of the widget."
   },
   "templates.home.compatibility": {
-    "message": "I checked the updated artifact. Its storage keys, fields and actions still mean the same thing. Each device needs a new access review.",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Checkbox the owner ticks after the tool’s code changed, before saving the widget again."
+    "message": "I checked that the widget still works with the new source. Each device must approve access again.",
+    "description": "Checkbox in the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. Tick to confirm the widget still fits the updated artifact source."
   },
   "templates.home.conflictTitle": {
-    "message": "Someone saved a newer version",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Heading shown when someone saved the widget while the person was editing it."
+    "message": "Compare widget versions",
+    "description": "Heading in the Home Screen panel of a tool’s settings page when the saved widget or its artifact changed on the server while the owner was editing."
   },
   "templates.home.createTool": {
     "message": "Create artifact and widget",
@@ -4549,11 +4464,11 @@
     "description": "In the “Start with a Home Screen template” panel, which creates a ready-made tool together with its iPhone and iPad widget. Label of a number field for templates that track a daily target, e.g. glasses of water."
   },
   "templates.home.definition": {
-    "message": "Definition JSON",
+    "message": "Edit JSON",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the text area holding the widget’s JSON."
   },
   "templates.home.definitionHelp": {
-    "message": "Use schema 1 with a small, medium, large and extraLarge layout. Only approved changes to Exhibit data can run. Location, model calls and outside writes need the full artifact.",
+    "message": "Use schema 1 with small, medium, large and extraLarge layouts. Location, AI and external writes require the full artifact.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help under the text area. small, medium, large and extraLarge are JSON names; keep them as they are."
   },
   "templates.home.delete": {
@@ -4581,11 +4496,11 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of the menu of earlier saves."
   },
   "templates.home.editInstead": {
-    "message": "You can still edit the definition or use a template.",
+    "message": "You can still write JSON or start from a layout.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Follows a sentence explaining why the AI agent cannot write the widget."
   },
   "templates.home.editorIntro": {
-    "message": "Design a Home Screen widget for iPhone or iPad using this artifact’s saved data. The glance on its gallery card stays separate.",
+    "message": "Show saved data on your iPhone or iPad Home Screen. Your gallery glance stays separate.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Introduction. The gallery card is the tool’s separate tile in the library. A glance is the read-only preview on a gallery card."
   },
   "templates.home.editorTitle": {
@@ -4597,8 +4512,12 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that asks the AI agent to write the widget."
   },
   "templates.home.generateNote": {
-    "message": "Generation may use your agent allowance. It changes only the saved Home Screen widget definition.",
+    "message": "Creates the saved widget and may use your agent allowance.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the Generate button. The allowance is the person’s spending limit for the AI agent."
+  },
+  "templates.home.generateNoteSaved": {
+    "message": "The agent changes only the saved widget and may use your allowance.",
+    "description": "In the Home Screen section of the artifact settings page, the note beside the agent generation controls when a Home Screen widget is already saved."
   },
   "templates.home.guideApp": {
     "message": "In Exhibit on your iPhone or iPad, open this artifact, check the preview and choose Review access. Allow it on that device.",
@@ -4621,7 +4540,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that keeps the person’s unsaved changes."
   },
   "templates.home.layoutHelp": {
-    "message": "Match its keys and field names to this artifact’s storage before saving.",
+    "message": "Choose a layout, then select Edit JSON to match your data keys.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Help beside the example layouts."
   },
   "templates.home.manageSchedules": {
@@ -4631,10 +4550,6 @@
   "templates.home.missing": {
     "message": "This artifact has no Home Screen widget yet. Add a layout in the editor or ask the agent for one.",
     "description": "In the Home Screen dialog, when the tool has no widget. The agent is the AI assistant."
-  },
-  "templates.home.noWidget": {
-    "message": "No widget",
-    "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Status beside the title when the tool has no widget."
   },
   "templates.home.openEditor": {
     "message": "Open widget editor",
@@ -4649,7 +4564,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Accessible label of the preview."
   },
   "templates.home.previewNote": {
-    "message": "This preview uses live data. Buttons don’t save changes. Check the final layout in the iOS app.",
+    "message": "This preview uses live data. Buttons simulate changes. Check the layout on your device.",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Note under the preview."
   },
   "templates.home.removeHelp": {
@@ -4673,7 +4588,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that saves the widget."
   },
   "templates.home.serverDefinition": {
-    "message": "Server definition",
+    "message": "Latest saved JSON",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Label of an expandable block showing the newer saved JSON."
   },
   "templates.home.sizeExtraLarge": {
@@ -4725,7 +4640,91 @@
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that puts the chosen example layout into the editor."
   },
   "templates.home.useServer": {
-    "message": "Discard my draft and use the server version",
+    "message": "Discard my draft and use the latest version",
     "description": "In the Home Screen panel of a tool’s settings page, where the owner designs the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout, written as JSON. Button that throws away unsaved changes and loads the newer save."
+  },
+  "templates.settingsNav.unsaved": {
+    "message": "Unsaved",
+    "description": "Marker beside a settings row whose section has edits that are not saved yet."
+  },
+  "templates.edit.featuresHint": {
+    "message": "When off, the artifact asks before using a feature.",
+    "description": "Line above the feature switches in artifact permissions, telling the owner what off means."
+  },
+  "templates.edit.cardGlance": {
+    "message": "Gallery glance",
+    "description": "Heading of the gallery glance section in artifact settings. The glance is the read-only preview on the artifact's gallery card."
+  },
+  "templates.actionSettings.agentAccessNote": {
+    "message": "Approving also applies these choices.",
+    "description": "Help under the Agent access heading in the App actions panel, before the actions are approved. The button is named Approve actions."
+  },
+  "templates.settingsNav.label": {
+    "message": "Artifact settings",
+    "description": "Accessible name of the artifact settings index navigation on the edit page."
+  },
+  "templates.edit.assetsExportHelp": {
+    "message": "The ZIP includes stored files and a list of their URLs and types.",
+    "description": "On a tool's edit page. Help under the Export button for stored files: what the downloaded ZIP contains."
+  },
+  "templates.edit.assetsImportHelp": {
+    "message": "Import replaces stored files with a ZIP exported from this artifact.",
+    "description": "On a tool's edit page. Help under the Import button for stored files, including when no files are stored yet."
+  },
+  "templates.edit.newKeyType": {
+    "message": "Type of the new key",
+    "description": "Accessible name of the type selector in the Add key disclosure in saved data settings."
+  },
+  "templates.home.chooseLayout": {
+    "message": "Start from a layout",
+    "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing the definition editor with starter layouts."
+  },
+  "templates.home.writeJson": {
+    "message": "Write JSON",
+    "description": "Choice offered in the Home Screen section when the artifact has no widget yet, revealing a blank definition editor to write JSON in."
+  },
+  "templates.actionSettings.pending": {
+    "message": "Access changes aren't applied yet.",
+    "description": "In the App actions panel of a tool's settings page, beside the apply button, when access choices have been ticked but not yet applied."
+  },
+  "templates.edit.widgetRestoreDefault": {
+    "message": "Restore default",
+    "description": "Button in the gallery glance settings that removes the custom glance and restores the default gallery card."
+  },
+  "templates.home.backToChoices": {
+    "message": "Back to choices",
+    "description": "Button in the Home Screen widget editor that returns from a chosen starting path (layout or JSON) to the three choices."
+  },
+  "templates.edit.export": {
+    "message": "Export",
+    "description": "On a tool's edit page. Button that downloads saved data or stored files."
+  },
+  "templates.edit.import": {
+    "message": "Import",
+    "description": "On a tool's edit page. Button that replaces saved data or stored files from a file."
+  },
+  "templates.edit.savedDataSyncs": {
+    "message": "Saved data syncs across your devices.",
+    "description": "One line at the top of the saved data section of a tool's edit page."
+  },
+  "templates.actionSettings.agentAccessNoteApproved": {
+    "message": "Save access applies these choices.",
+    "description": "Help under the Agent access heading in the App actions panel, once the actions are approved. The button is named Save access."
+  },
+  "templates.settingsNav.notApplied": {
+    "message": "Not applied",
+    "description": "Marker beside the Actions row in the artifact settings index when access choices are ticked but not yet applied."
+  },
+  "templates.home.discardDraft": {
+    "message": "Discard draft",
+    "description": "Button in the Home Screen choices on a tool's settings page, shown when a draft definition exists. It throws the draft away and uses the saved widget."
+  },
+  "templates.edit.discardShort": {
+    "message": "Discard",
+    "description": "Visible label of the button in the saved-data dirty bar that throws unsaved saved-data edits away. Its accessible name is the fuller Discard data edits."
+  },
+  "templates.actionSettings.intro": {
+    "message": "Actions update saved data in {key}. Code changes need approval again.",
+    "description": "First line in the Actions panel of a tool’s settings page, whether or not the actions are approved yet. {key} is the saved-data key the actions change, shown in code type."
   }
 }

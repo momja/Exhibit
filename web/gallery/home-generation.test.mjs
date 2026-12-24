@@ -75,7 +75,7 @@ test('disconnect, an unexplained limit and a turn with no save close only this p
     const h = await harness();
     if (event === 'abort') h.controller.abort();
     else h.sources[0].emit(1, event);
-    await assert.rejects(h.done, event === 'exhibit_spend_cap' ? /Widget generation stopped/ : /Stopped|did not confirm/);
+    await assert.rejects(h.done, event === 'exhibit_spend_cap' ? /Widget generation stopped/ : /Stopped|didn't save a widget/);
     assert.equal(h.sources[0].closed, true);
     assert.equal(h.timers.size, 0);
     assert.equal(h.calls.filter(call => call[1] === 'DELETE').length, 1);

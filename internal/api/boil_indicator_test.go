@@ -67,8 +67,14 @@ func TestThemeUpdateCarriesTheBoilingBrush(t *testing.T) {
 
 	raw, err := fs.ReadFile(assetsFS(), "phosphor/paint-brush-household-boil.svg")
 	require.NoError(t, err)
-	assert.Equal(t, 1, strings.Count(page, strings.TrimSpace(string(raw))), "the baked SVG, inlined verbatim")
-	assert.Contains(t, page, `<i class="ph ph-sparkle" aria-hidden="true"></i> Update artifact</button>`)
+	svg := strings.TrimSpace(string(raw))
+	assert.Equal(t, 3, strings.Count(svg, "<path "), "exactly three frames")
+	for _, frame := range []string{`class="f f1"`, `class="f f2"`, `class="f f3"`} {
+		assert.Equal(t, 1, strings.Count(svg, frame), frame)
+	}
+	assert.Contains(t, svg, `fill="currentColor"`, "the icon takes the text colour")
+	assert.Equal(t, 1, strings.Count(page, svg), "the baked SVG, inlined verbatim")
+	assert.Contains(t, page, `<i class="ph ph-sparkle" aria-hidden="true"></i> Add theme support</button>`)
 
 	css, err := embeddedAssets.ReadFile("assets/gallery/edit.css")
 	require.NoError(t, err)

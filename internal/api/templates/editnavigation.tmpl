@@ -1,6 +1,31 @@
+{{/* settingsNav is the edit page's index: one link per section, grouped,
+     each row carrying the fact that makes opening it unnecessary (a count,
+     a status, a warning). Data: settingsNavView (settingsnav.go). The
+     value span keeps the ids the section summaries used to carry
+     (presentation-summary-text and friends), because page scripts still
+     write the live value there. */}}
+{{define "settingsNav"}}
+{{range .Groups}}<div class="settings-nav-group">
+<p class="settings-nav-group-title">{{.Title}}</p>
+{{range .Rows}}{{template "settingsNavRow" .}}{{end}}
+</div>{{end}}
+{{end}}
+
+{{define "settingsNavRow"}}
+<a class="settings-nav-row{{if .Attention}} is-attention{{end}}" href="#{{.Fragment}}" data-settings-section="{{.Fragment}}" data-settings-row="{{.Fragment}}">
+  <i class="ph {{.Icon}} settings-nav-icon" aria-hidden="true"></i>
+  <span class="settings-nav-text"><span class="settings-nav-label">{{.Label}}</span><span class="settings-nav-value"{{if .ValueID}} id="{{.ValueID}}"{{end}}{{if eq .Fragment "home-screen"}} data-home-summary{{end}}>{{.Value}}</span></span>
+  <span class="settings-nav-unsaved" data-settings-unsaved="{{.Fragment}}" hidden>{{.Unsaved}}</span>
+  <span class="settings-nav-attention" data-settings-attention="{{.Fragment}}"{{if not .Attention}} hidden{{end}}><i class="ph ph-warning" aria-hidden="true"></i></span>
+  <i class="ph ph-caret-right settings-nav-chevron" aria-hidden="true"></i>
+</a>
+{{end}}
+
+
 {{define "editorLeaveDialog"}}<dialog class="modal-dialog modal-wide editor-leave-dialog" data-unsaved-changes-target="dialog" data-controller="modal" data-action="modal:before-close->unsaved-changes#beforeClose modal:closed->unsaved-changes#closed" aria-labelledby="editor-leave-title">
   <h2 id="editor-leave-title">{{msg "templates.editVersionRows.leaveTitle"}}</h2>
   <p>{{msg "templates.editVersionRows.leaveBody"}}</p>
+  <p role="alert" data-unsaved-changes-target="leaveStatus" hidden></p>
   <div class="modal-actions">
     <button type="button" class="btn btn-sec" data-keep-editing autofocus data-modal-dismiss>{{msg "templates.editVersionRows.keepEditing"}}</button>
     <button type="button" class="btn btn-sec" data-action="unsaved-changes#discard">{{msg "templates.editVersionRows.discard"}}</button>
@@ -9,11 +34,10 @@
 </dialog>{{end}}
 
 {{define "editVersionRows"}}
-<p class="version-help">{{msg "templates.editVersionRows.count" "count" (len .Versions)}}</p>
 {{range .Versions}}<div class="version-row" data-seq="{{.Seq}}">
   <span class="version-seq">{{msg "templates.common.versionLabel" "version" .Seq}}</span>
   <span class="version-what"><strong>{{.Label}}</strong>{{if .Message}} <span class="muted">— {{.Message}}</span>{{end}}</span>
   <time class="text-sm muted version-when" datetime="{{.WhenISO}}">{{.When}}</time>
-  <span class="version-actions">{{if .Current}}<span class="badge version-current">{{msg "templates.editVersionRows.current"}}</span>{{else}}<button type="button" class="btn btn-sm btn-sec" data-action="view" data-seq="{{.Seq}}" hx-get="/partials/version-viewer?artifact={{$.ID | urlquery}}&amp;seq={{.Seq}}&amp;restorable=1" hx-target="#version-viewer-slot" hx-swap="innerHTML"><i class="ph ph-eye" aria-hidden="true"></i> {{msg "templates.editVersionRows.view"}}</button> <button type="button" class="btn btn-sm btn-sec" data-action="restore" data-seq="{{.Seq}}"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{msg "templates.editVersionRows.restore"}}</button>{{end}}</span>
+  <span class="version-actions">{{if .Current}}<span class="badge version-current">{{msg "templates.editVersionRows.current"}}</span>{{else}}<button type="button" class="btn btn-sm btn-sec" data-action="view" data-seq="{{.Seq}}" hx-get="/partials/version-viewer?artifact={{$.ID | urlquery}}&amp;seq={{.Seq}}&amp;restorable=1" hx-target="#version-viewer-slot" hx-swap="innerHTML"><i class="ph ph-eye" aria-hidden="true"></i> {{msg "templates.editVersionRows.view"}}</button> <button type="button" class="btn btn-sm btn-sec" data-action="restore" data-seq="{{.Seq}}"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> {{msg "templates.editVersionRows.restore"}}</button>{{end}}</span><p class="versions-restore-failure text-sm" role="alert" hidden></p>
 </div>{{end}}
 {{end}}
