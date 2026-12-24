@@ -533,6 +533,12 @@ type attachmentMockProvider struct {
 	// rejectMarker makes an agent request containing it fail with HTTP 400
 	// echoing the marker back in the provider error body.
 	rejectMarker string
+
+	// Source-read controls for the delayed source-preparation regression.
+	sourceRevision string
+	sourceReads    int
+	sourceGate     chan struct{}
+	sourceEntered  chan struct{}
 }
 
 func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
@@ -628,8 +634,32 @@ func newAttachmentRealPiHarness(t *testing.T) (*Manager, *attachmentMockProvider
 			fmt.Fprint(w, `{"assets":[]}`)
 			return
 		}
-		data := map[string]any{"id": "artifact", "title": "Title", "source_revision": "r1"}
-		if r.URL.Query().Get("body") == "true" {
+		bodyRead := r.URL.Query().Get("body") == "true"
+		provider.mu.Lock()
+		revision := provider.sourceRevision
+		if revision == "" {
+			revision = "r1"
+		}
+		gate, entered := provider.sourceGate, provider.sourceEntered
+		if bodyRead {
+			provider.sourceReads++
+		}
+		provider.mu.Unlock()
+		if bodyRead && gate != nil {
+			if entered != nil {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+			}
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		data := map[string]any{"id": "artifact", "title": "Title", "source_revision": revision}
+		if bodyRead {
 			data["body"] = "PRIVATE-SOURCE"
 		}
 		_ = json.NewEncoder(w).Encode(data)
@@ -660,6 +690,23 @@ func (p *attachmentMockProvider) guardCount() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.guardRequests)
+}
+
+func (p *attachmentMockProvider) sourceReadCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sourceReads
+}
+
+func (p *attachmentMockProvider) delayNextSourceRead() (entered chan struct{}, release func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sourceRevision = "r2"
+	entered = make(chan struct{}, 1)
+	gate := make(chan struct{})
+	p.sourceGate, p.sourceEntered = gate, entered
+	var once sync.Once
+	return entered, func() { once.Do(func() { close(gate) }) }
 }
 
 func stageRealAttachmentUploads(t *testing.T, m *Manager, sessionID string, attachments ...ResolvedAttachment) {
@@ -1180,6 +1227,133 @@ func TestRealPiAttachmentStopDuringGuardScreeningReturnsStoppedBeforeAcceptance(
 	s.mu.Unlock()
 }
 
+// Stop after Pi echoed the accepted user row while source preparation is
+// delayed must preserve the manifest and files so the row keeps its binding
+// and settles as stopped instead of losing the files as unaccepted staging.
+func TestRealPiAttachmentStopAfterEchoDuringDelayedSourcePreservesBinding(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return provider.sourceReadCount() >= 1 }, 10*time.Second, 10*time.Millisecond, "startup source warm completed")
+
+	entered, release := provider.delayNextSourceRead()
+	defer release()
+	data := []byte("name,value\nstop-delayed,1\nDELAYED_SOURCE_MARKER\n")
+	attachment := ResolvedAttachment{ID: "att-delayed", Name: "delayed.csv", MimeType: "text/csv", Size: int64(len(data)), Data: data}
+	stageRealAttachmentUploads(t, m, s.ID, attachment)
+
+	const turnID = "delayed-source-stop-turn"
+	const submissionID = "delayed-source-submission"
+	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "stop after echo with delayed source", nil, nil, "",
+		AttachmentAdmission{TurnID: turnID, SubmissionID: submissionID, Attachments: []ResolvedAttachment{attachment}}))
+
+	// The user echo is emitted before the context hook waits on source.
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, event := range s.backlog {
+			raw := string(event.Data)
+			if strings.Contains(raw, `"type":"message_end"`) && strings.Contains(raw, `"role":"user"`) &&
+				strings.Contains(raw, `"turn_id":"`+turnID+`"`) {
+				return true
+			}
+		}
+		return false
+	}, 10*time.Second, 10*time.Millisecond, "Pi echoed the accepted user row")
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("source preparation never blocked after the user echo")
+	}
+
+	abortDone := make(chan error, 1)
+	go func() { abortDone <- s.AbortAttachmentSubmission(ctx, submissionID) }()
+	require.Eventually(t, func() bool {
+		return s.AttachmentTurnOutcome(turnID) == "stopped"
+	}, 5*time.Second, 10*time.Millisecond)
+	// Binding is already secured before the slow source read resolves, and
+	// the accepted turn keeps its files.
+	assert.Len(t, s.ActiveAttachments().Attachments, 1)
+	s.attachmentMu.Lock()
+	acceptedID := s.acceptedAttachmentIDs["att-delayed"]
+	s.attachmentMu.Unlock()
+	assert.True(t, acceptedID, "accepted file stays protected while slow source work is in flight")
+	require.NotNil(t, readAttachmentManifestIfAny(t, s))
+	rawBeforeSettle, err := os.ReadFile(s.sessionFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(rawBeforeSettle), `"customType":"exhibit_attachments"`)
+	assert.Contains(t, string(rawBeforeSettle), `"turn_id":"`+turnID+`"`)
+
+	release()
+	select {
+	case err := <-abortDone:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("scoped abort did not finish after source preparation resumed")
+	}
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.streaming && s.settled
+	}, 15*time.Second, 20*time.Millisecond, "stopped turn did not settle")
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnID))
+	assert.Zero(t, provider.agentCount(), "Stop before provider dispatch keeps the model request from starting")
+	assert.Len(t, s.ActiveAttachments().Attachments, 1)
+
+	s.persistTranscript("artifact", 0, 0)
+	kept, err := m.st.GetTranscript(ctx, 7, "artifact", s.ID)
+	require.NoError(t, err)
+	require.NotNil(t, kept)
+	var row *TranscriptMessage
+	rows := ProjectSessionFile(kept.SessionFile)
+	for i := range rows {
+		if rows[i].Role == "user" && rows[i].TurnID == turnID {
+			copy := rows[i]
+			row = &copy
+			break
+		}
+	}
+	require.NotNil(t, row, "the stopped accepted row keeps its attachment binding")
+	require.Len(t, row.Attachments, 1)
+	assert.Equal(t, "att-delayed", row.Attachments[0].ID)
+	turns, err := m.st.(*store.SQLiteStore).ListAttachmentTurns(ctx, 7, "artifact", s.ID)
+	require.NoError(t, err)
+	require.Len(t, turns, 1)
+	assert.Equal(t, turnID, turns[0].TurnID)
+	require.Len(t, turns[0].Attachments, 1)
+	assert.Equal(t, "att-delayed", turns[0].Attachments[0].ID)
+}
+
+// A scoped cancellation arriving before admission tombstones the exact
+// submission and never writes a prompt or reaches the provider.
+func TestRealPiAttachmentSubmissionCancelledBeforeAdmissionNeverDispatches(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	data := []byte("name,value\ncancel,1\nCANCELLED_BEFORE_ADMISSION_MARKER\n")
+	attachment := ResolvedAttachment{ID: "att-cancelled", Name: "cancelled.csv", MimeType: "text/csv", Size: int64(len(data)), Data: data}
+	stageRealAttachmentUploads(t, m, s.ID, attachment)
+
+	const submissionID = "cancelled-before-admission"
+	const turnID = "cancelled-before-admission-turn"
+	require.NoError(t, s.AbortAttachmentSubmission(ctx, submissionID))
+
+	err = s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "never dispatch this", nil, nil, "",
+		AttachmentAdmission{TurnID: turnID, SubmissionID: submissionID, Attachments: []ResolvedAttachment{attachment}})
+	require.ErrorIs(t, err, ErrAttachmentStoppedBeforeAcceptance)
+	assert.Empty(t, attachmentFiles(t, s))
+	if manifest := readAttachmentManifestIfAny(t, s); manifest != nil {
+		assert.Nil(t, manifest.Pending)
+	}
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnID))
+	assert.Zero(t, provider.agentCount())
+	assert.Equal(t, "unknown", s.AttachmentTurnOutcome("never-accepted"))
+}
+
 // Provider error bodies can echo private attachment bytes. They must not reach
 // operator logs, the event stream or the stored session file.
 func TestRealPiAttachmentProviderErrorSanitizedInLogsStreamAndPersistence(t *testing.T) {
@@ -1233,11 +1407,13 @@ settled:
 	assert.Contains(t, logged.String(), platformAgentFailureMessage)
 	assert.Equal(t, "failed", s.AttachmentTurnOutcome(turnID))
 
-	// The live Pi file is the provider-owned copy; the durable transcript this
-	// server keeps must be sanitized before it is stored.
+	// The live Pi session file lives in private scratch until the process
+	// exits; the extension must sanitize the provider diagnostic before Pi
+	// persists it, not merely when the durable transcript is stored later.
 	rawSession, err := os.ReadFile(s.sessionFile)
 	require.NoError(t, err)
-	assert.Contains(t, string(rawSession), marker, "fixture proves Pi wrote the provider diagnostic to its session file")
+	assert.NotContains(t, string(rawSession), marker, "the live scratch JSONL never retains attachment content")
+	assert.Contains(t, string(rawSession), platformAgentFailureMessage)
 	s.persistTranscript("artifact", 0, 0)
 	kept, err := m.st.GetTranscript(ctx, 7, "artifact", s.ID)
 	require.NoError(t, err)

@@ -56,6 +56,7 @@ type ResolvedAttachmentSet interface {
 	InheritedAttachments() bool
 	ExpectedAttachmentRevision() *uint64
 	AttachmentTurnID() string
+	AttachmentSubmissionID() string
 }
 
 // AttachmentAdmission is the complete effective attachment set for one prompt.
@@ -71,12 +72,17 @@ type AttachmentAdmission struct {
 	// fresh ID per unique send so replay can reconcile the exact turn; zero
 	// falls back to a server-generated ID for older callers and tests.
 	TurnID string
+	// SubmissionID is the stable client send identity used by scoped Stop.
+	// A cancellation arriving before multipart processing still tombstones
+	// this exact send for the session lifetime.
+	SubmissionID string
 }
 
 func (a AttachmentAdmission) ResolvedAttachments() []ResolvedAttachment { return a.Attachments }
 func (a AttachmentAdmission) InheritedAttachments() bool                { return a.Inherited }
 func (a AttachmentAdmission) ExpectedAttachmentRevision() *uint64       { return a.ExpectedRevision }
-func (a AttachmentAdmission) AttachmentTurnID() string                   { return a.TurnID }
+func (a AttachmentAdmission) AttachmentTurnID() string                  { return a.TurnID }
+func (a AttachmentAdmission) AttachmentSubmissionID() string            { return a.SubmissionID }
 
 // ActiveAttachmentState is the live active set and its revision, for pages,
 // History reuse and follow-up resolution.
@@ -99,6 +105,11 @@ var ErrAttachmentGuardRefused = errors.New("the attachment request was refused b
 // accepted user row. The staged files are released and the caller can restore
 // the draft without waiting for a turn that never started.
 var ErrAttachmentStoppedBeforeAcceptance = errors.New("the attachment request was stopped before it was accepted")
+
+// ErrAttachmentSubmissionMismatch means a scoped Stop named a submission
+// while a different submission's turn owns the live agent. The target is
+// still tombstoned, but the unrelated turn is never aborted.
+var ErrAttachmentSubmissionMismatch = errors.New("a different attachment submission owns the running turn")
 
 // attachmentProjectionFailedError is the fixed live error for a failed
 // attachment projection; attachment_failure carries the catalogue code.
@@ -134,11 +145,16 @@ type attachmentManifestFile struct {
 }
 
 type stagedAttachments struct {
-	ref       string
-	turnID    string
-	inherited bool
-	entries   []attachmentManifestEntry
-	summaries []AttachmentSummary
+	ref          string
+	turnID       string
+	submissionID string
+	inherited    bool
+	entries      []attachmentManifestEntry
+	summaries    []AttachmentSummary
+	// accepted marks Pi's preflight acceptance (or a user echo/bind) so a
+	// later Stop preserves the metadata binding and files for the accepted
+	// user row instead of discarding them as unaccepted staging.
+	accepted bool
 	// stop is closed when Stop cancels this exact pending admission before
 	// Pi accepts it. stopped stays readable after the pending set is cleared.
 	stop    chan struct{}
@@ -196,17 +212,22 @@ func (s *Session) stageAttachments(admission ResolvedAttachmentSet) (*stagedAtta
 	if len(resolved) > maxAttachments {
 		return nil, fmt.Errorf("at most %d attachments may be sent", maxAttachments)
 	}
+	if submissionID := admission.AttachmentSubmissionID(); submissionID != "" && s.attachmentSubmissionCancelled(submissionID) {
+		s.noteAttachmentAdmissionStopped(admission)
+		return nil, ErrAttachmentStoppedBeforeAcceptance
+	}
 	turnID := admission.AttachmentTurnID()
 	if turnID == "" {
 		turnID = uuid.NewString()
 	}
 	staged := &stagedAttachments{
-		ref:       uuid.NewString(),
-		turnID:    turnID,
-		inherited: admission.InheritedAttachments(),
-		entries:   make([]attachmentManifestEntry, 0, len(resolved)),
-		summaries: make([]AttachmentSummary, 0, len(resolved)),
-		stop:      make(chan struct{}),
+		ref:          uuid.NewString(),
+		turnID:       turnID,
+		submissionID: admission.AttachmentSubmissionID(),
+		inherited:    admission.InheritedAttachments(),
+		entries:      make([]attachmentManifestEntry, 0, len(resolved)),
+		summaries:    make([]AttachmentSummary, 0, len(resolved)),
+		stop:         make(chan struct{}),
 	}
 	if len(resolved) == 0 {
 		return staged, nil
@@ -299,6 +320,10 @@ func (s *Session) armPendingAttachments(staged *stagedAttachments, expected *uin
 	}
 	if s.pendingAttachment != nil && !s.pendingAttachment.bound {
 		return errors.New("another attachment set is already pending")
+	}
+	if staged.submissionID != "" && s.cancelledSubmissions[staged.submissionID] {
+		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
+		return ErrAttachmentStoppedBeforeAcceptance
 	}
 	s.pendingAttachment = &pendingAttachment{staged: staged}
 	s.rememberAttachmentRefLocked(staged.ref, staged.turnID)
@@ -454,6 +479,7 @@ func (s *Session) bindPendingAttachments(ref string) {
 		s.attachmentMu.Unlock()
 		return
 	}
+	pending.staged.accepted = true
 	oldEntries := s.activeAttachmentEntries
 	newEntries := pending.staged.entries
 	newSummaries := cloneAttachmentSummaries(pending.staged.summaries)
@@ -483,6 +509,7 @@ func (s *Session) bindPendingAttachments(ref string) {
 	s.recordAttachmentTurnOutcomeLocked(pending.staged.turnID, attachmentOutcomeRunning)
 	s.currentTurnID = pending.staged.turnID
 	s.currentTurnRef = pending.staged.ref
+	s.currentSubmissionID = pending.staged.submissionID
 	s.currentTurnBound = true
 	s.currentTurnHasAttachments = len(newEntries) > 0
 	s.currentTurnProviderFailed = false
@@ -574,6 +601,9 @@ func (s *Session) takePendingEchoMetadata() ([]AttachmentSummary, string, bool, 
 	turnID := pending.staged.turnID
 	inherited := pending.staged.inherited
 	pending.echoed = true
+	if pending.staged != nil {
+		pending.staged.accepted = true
+	}
 	s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeRunning)
 	if pending.bound {
 		s.pendingAttachment = nil
@@ -696,6 +726,72 @@ func (s *Session) attachmentEchoMetadata(line []byte, probeType string, message 
 		return line
 	}
 	return encodedEvent
+}
+
+// attachmentEventMetadata adds the live attachment turn identity to terminal
+// events where the runtime knows it exactly: agent_settled carries the settled
+// turn ID, and message_end carries the active attachment turn ID. Events with
+// no attachment turn are returned byte-for-byte unchanged.
+func (s *Session) attachmentEventMetadata(line []byte, probeType, settledTurnID string) []byte {
+	switch probeType {
+	case "agent_settled":
+		if settledTurnID == "" {
+			return line
+		}
+		var event map[string]json.RawMessage
+		if json.Unmarshal(line, &event) != nil {
+			return line
+		}
+		encoded, err := json.Marshal(settledTurnID)
+		if err != nil {
+			return line
+		}
+		event["turn_id"] = encoded
+		out, err := json.Marshal(event)
+		if err != nil {
+			return line
+		}
+		return out
+	case "message_end":
+		var event map[string]json.RawMessage
+		if json.Unmarshal(line, &event) != nil {
+			return line
+		}
+		var msg map[string]json.RawMessage
+		if json.Unmarshal(event["message"], &msg) != nil {
+			return line
+		}
+		if _, exists := msg["turn_id"]; exists {
+			return line
+		}
+		var role string
+		if json.Unmarshal(msg["role"], &role) != nil || role == "user" || role == "" {
+			return line
+		}
+		s.attachmentMu.Lock()
+		turnID := s.currentTurnID
+		s.attachmentMu.Unlock()
+		if turnID == "" {
+			return line
+		}
+		encoded, err := json.Marshal(turnID)
+		if err != nil {
+			return line
+		}
+		msg["turn_id"] = encoded
+		encodedMessage, err := json.Marshal(msg)
+		if err != nil {
+			return line
+		}
+		event["message"] = encodedMessage
+		out, err := json.Marshal(event)
+		if err != nil {
+			return line
+		}
+		return out
+	default:
+		return line
+	}
 }
 
 // Cleanup for sessions that end with an unbound pending set. The active files

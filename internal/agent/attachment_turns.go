@@ -40,15 +40,24 @@ func safeAttachmentFailureCode(code string) string {
 // runtime state: running, done, failed, stopped or unknown. A different turn
 // running now is never treated as this one's outcome.
 func (s *Session) AttachmentTurnOutcome(turnID string) string {
-	if turnID == "" {
-		return attachmentOutcomeUnknown
-	}
+	outcome, _ := s.AttachmentTurnSnapshot(turnID)
+	return outcome
+}
+
+// AttachmentTurnSnapshot returns the exact outcome known for turnID and the
+// attachment turn currently running in this process, atomically under the
+// same lock. A caller can never pair one turn's outcome with another turn's
+// running flag.
+func (s *Session) AttachmentTurnSnapshot(turnID string) (outcome string, runningTurnID string) {
 	s.attachmentMu.Lock()
 	defer s.attachmentMu.Unlock()
-	if outcome := s.turnOutcomes[turnID]; outcome != "" {
-		return outcome
+	outcome = attachmentOutcomeUnknown
+	if turnID != "" {
+		if known := s.turnOutcomes[turnID]; known != "" {
+			outcome = known
+		}
 	}
-	return attachmentOutcomeUnknown
+	return outcome, s.currentTurnID
 }
 
 func (s *Session) rememberAttachmentRefLocked(ref, turnID string) {
@@ -113,8 +122,10 @@ func (s *Session) noteAttachmentPromptAccepted(staged *stagedAttachments) {
 	}
 	s.attachmentMu.Lock()
 	defer s.attachmentMu.Unlock()
+	staged.accepted = true
 	s.rememberAttachmentRefLocked(staged.ref, staged.turnID)
 	s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeRunning)
+	s.currentSubmissionID = staged.submissionID
 	if s.currentTurnID != staged.turnID {
 		s.currentTurnID = staged.turnID
 		s.currentTurnRef = staged.ref
@@ -141,12 +152,12 @@ func (s *Session) attachmentTurnCarriesPrivateFiles() bool {
 	return s.currentTurnID != "" && s.currentTurnHasAttachments
 }
 
-func (s *Session) finishAttachmentTurnOnSettle() {
+func (s *Session) finishAttachmentTurnOnSettle() string {
 	s.attachmentMu.Lock()
 	defer s.attachmentMu.Unlock()
 	id := s.currentTurnID
 	if id == "" {
-		return
+		return ""
 	}
 	if outcome := s.turnOutcomes[id]; outcome == "" || outcome == attachmentOutcomeRunning {
 		outcome = attachmentOutcomeFailed
@@ -157,9 +168,11 @@ func (s *Session) finishAttachmentTurnOnSettle() {
 	}
 	s.currentTurnID = ""
 	s.currentTurnRef = ""
+	s.currentSubmissionID = ""
 	s.currentTurnBound = false
 	s.currentTurnHasAttachments = false
 	s.currentTurnProviderFailed = false
+	return id
 }
 
 func (s *Session) stopCurrentAttachmentTurn() {
@@ -181,6 +194,14 @@ func (s *Session) stopUnboundPendingAttachments() {
 		return
 	}
 	staged := pending.staged
+	if staged != nil && (staged.accepted || pending.echoed) {
+		// Pi accepted the prompt or echoed its user row. Keep the one-use
+		// manifest and scratch files so the extension can still bind the
+		// accepted row and its projection/persistence never loses the files.
+		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
+		s.attachmentMu.Unlock()
+		return
+	}
 	s.pendingAttachment = nil
 	_ = s.writeAttachmentManifestLocked()
 	if staged != nil {
@@ -195,6 +216,53 @@ func (s *Session) stopUnboundPendingAttachments() {
 	if staged != nil {
 		s.removeStagedFiles(staged.entries)
 	}
+}
+
+// cancelUnacceptedPendingAttachmentsLocked cancels an unbound, unaccepted
+// pending set under attachmentMu and returns it for file cleanup. A bound or
+// accepted set is left intact for its accepted user row.
+func (s *Session) cancelUnacceptedPendingAttachmentsLocked() *stagedAttachments {
+	pending := s.pendingAttachment
+	if pending == nil || pending.bound {
+		return nil
+	}
+	staged := pending.staged
+	if staged != nil && (staged.accepted || pending.echoed) {
+		return nil
+	}
+	s.pendingAttachment = nil
+	_ = s.writeAttachmentManifestLocked()
+	if staged != nil {
+		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
+		staged.stopped = true
+		if staged.stop != nil {
+			close(staged.stop)
+			staged.stop = nil
+		}
+	}
+	return staged
+}
+
+func (s *Session) attachmentSubmissionCancelled(submissionID string) bool {
+	if submissionID == "" {
+		return false
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	return s.cancelledSubmissions[submissionID]
+}
+
+func (s *Session) noteAttachmentAdmissionStopped(admission ResolvedAttachmentSet) {
+	if admission == nil {
+		return
+	}
+	turnID := admission.AttachmentTurnID()
+	if turnID == "" {
+		return
+	}
+	s.attachmentMu.Lock()
+	s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeStopped)
+	s.attachmentMu.Unlock()
 }
 
 func (s *Session) attachmentAdmissionStopped(staged *stagedAttachments) bool {
@@ -219,6 +287,7 @@ func (s *Session) finishAttachmentTurnOnExit() {
 	}
 	s.currentTurnID = ""
 	s.currentTurnRef = ""
+	s.currentSubmissionID = ""
 	s.currentTurnBound = false
 	s.currentTurnHasAttachments = false
 	s.currentTurnProviderFailed = false

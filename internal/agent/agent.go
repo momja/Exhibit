@@ -512,6 +512,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		// Where the attachment extension finds the bounded one-use pending
 		// manifest (agent.attachments.go).
 		"EXHIBIT_ATTACHMENTS_FILE=" + filepath.Join(workDir, attachmentsDirName, attachmentManifest),
+		// The fixed provider-failure sentence the attachment extension writes
+		// before Pi persists an attachment turn's failed assistant message.
+		"EXHIBIT_AGENT_FAILURE_MESSAGE=" + platformAgentFailureMessage,
 		envKey + "=" + opts.APIKey,
 	}
 	if m.cfg.MockLLMURL != "" {
@@ -963,10 +966,14 @@ type Session struct {
 	attachmentRefOrder        []string
 	currentTurnID             string
 	currentTurnRef            string
+	currentSubmissionID       string
 	currentTurnBound          bool
 	currentTurnHasAttachments bool
 	currentTurnProviderFailed bool
-	abortMu                   sync.Mutex // serializes Stop requests, not decision work or delivery
+	// cancelledSubmissions tombstones scoped Stop identities for the whole
+	// session lifetime, including Stops that arrive before multipart parsing.
+	cancelledSubmissions map[string]bool
+	abortMu              sync.Mutex // serializes Stop requests, not decision work or delivery
 	// promptMu keeps one prompt in flight at a time, from send to response.
 	// Pi runs a prompt's input hook (the guardrail screen) before answering
 	// it, and the guard's signal names no prompt, so serializing is what ties
@@ -1437,6 +1444,10 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	s.mu.Unlock()
 	defer s.finishPromptAdmission()
 
+	if admission != nil && s.attachmentSubmissionCancelled(admission.AttachmentSubmissionID()) {
+		s.noteAttachmentAdmissionStopped(admission)
+		return ErrAttachmentStoppedBeforeAcceptance
+	}
 	// The between-turns gate (av-99f4), inside promptMu so two concurrent
 	// prompts cannot both pass it. It runs before the send because a session
 	// over budget must not pay for the guardrail screen either.
@@ -1509,6 +1520,27 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		if err := publish(); err != nil {
 			return err
 		}
+		release, err := s.acquireDecision(ctx)
+		if err != nil {
+			return err
+		}
+		defer release()
+		if staged != nil && staged.submissionID != "" && s.attachmentSubmissionCancelled(staged.submissionID) {
+			return ErrAttachmentStoppedBeforeAcceptance
+		}
+		s.mu.Lock()
+		fenceErr := ErrInteractionStopping
+		if !s.closed && !s.stopping && !s.aborting && s.interactionEpoch == epoch {
+			fenceErr = ErrPromptWhileRunning
+			if !idleOnly || !s.streaming {
+				fenceErr = nil
+				s.interactionsStopped = false
+			}
+		}
+		s.mu.Unlock()
+		if fenceErr != nil {
+			return fenceErr
+		}
 		if staged != nil {
 			var expected *uint64
 			if admission != nil {
@@ -1520,15 +1552,6 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		} else if err := s.ensureAttachmentManifest(); err != nil {
 			return err
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.closed || s.stopping || s.aborting || s.interactionEpoch != epoch {
-			return ErrInteractionStopping
-		}
-		if idleOnly && s.streaming {
-			return ErrPromptWhileRunning
-		}
-		s.interactionsStopped = false
 		return nil
 	}, admission != nil, stop)
 	resp := response.line
@@ -1809,6 +1832,7 @@ func (s *Session) handleLine(line []byte) {
 		Result  json.RawMessage `json:"result"`
 	}
 	sanitizeAttachmentDiagnostics := s.attachmentTurnCarriesPrivateFiles()
+	attachmentSettledTurnID := ""
 	if err := json.Unmarshal(line, &probe); err != nil {
 		if sanitizeAttachmentDiagnostics {
 			slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.Bool("suppressed", true))
@@ -1922,7 +1946,7 @@ func (s *Session) handleLine(line []byte) {
 		s.lastActive = time.Now()
 		s.mu.Unlock()
 		s.cleanupPendingAttachmentsOnSettle()
-		s.finishAttachmentTurnOnSettle()
+		attachmentSettledTurnID = s.finishAttachmentTurnOnSettle()
 		s.clearTurnClock()
 		// The settle is where the ledger is squared with Pi's own totals —
 		// usage sources that emit no event (tool-reported usage, cache
@@ -1963,6 +1987,7 @@ func (s *Session) handleLine(line []byte) {
 	}
 
 	line = s.attachmentEchoMetadata(line, probe.Type, probe.Message)
+	line = s.attachmentEventMetadata(line, probe.Type, attachmentSettledTurnID)
 	if sanitizeAttachmentDiagnostics {
 		line = redactAttachmentProviderDiagnostics(line)
 	}

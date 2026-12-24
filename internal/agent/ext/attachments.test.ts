@@ -41,7 +41,7 @@ function fixture(entries: any[] = []) {
 	};
 	installAttachments(pi as any, { manifestPath: () => manifestPath });
 	return {
-		dir, manifestPath, set, entries, notices, pi, ctx,
+		dir, manifestPath, set, entries, notices, pi, ctx, hooks,
 		get aborted() { return aborted; },
 		readManifest: () => JSON.parse(readFileSync(manifestPath, "utf8")),
 		writeManifest,
@@ -49,7 +49,10 @@ function fixture(entries: any[] = []) {
 			const result = await hooks.get("context")(event, ctx);
 			const finalMessages = result?.messages ?? event.messages;
 			const validate = hooks.get("context_with_system");
-			if (validate) await validate({ type: "context_with_system", messages: finalMessages }, ctx);
+			if (validate) {
+				const output = await validate({ type: "context_with_system", messages: finalMessages }, ctx);
+				if (output?.messages) return { ...(result ?? {}), messages: output.messages };
+			}
 			return result;
 		},
 		user(id: string, timestamp: number, text = "Match this layout") {
@@ -142,6 +145,39 @@ test("two identical prompts with different files bind the right rows and never p
 		assert.ok(!text.includes("CSV_MARKER_ONE"));
 		assert.ok(result.messages[0].content[0].text === "same words");
 		assert.ok(result.messages.find((m: any) => m.timestamp === 20 && m.role === "user"));
+	} finally {
+		f.cleanup();
+	}
+});
+
+test("binds before slow source work and sanitizes failed assistant diagnostics before persistence", async () => {
+	const f = fixture();
+	try {
+		const message = f.user("u1", 10);
+		// Binding happens during the context phase; projection waits for context_with_system.
+		const contextResult = await f.hooks.get("context")({ messages: [message] }, f.ctx);
+		assert.equal(contextResult, undefined);
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		const projected = await f.hooks.get("context")({ messages: [message] }, f.ctx);
+		assert.equal(projected, undefined);
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		const final = await f.hooks.get("context_with_system")({ messages: [message] }, f.ctx);
+		assert.ok(final.messages.some((m: any) => m.role === "toolResult" && m.toolName === "read_attachment"));
+		const sanitized = await f.hooks.get("message_end")({
+			type: "message_end",
+			message: { role: "assistant", stopReason: "error", errorMessage: "PRIVATE_PROVIDER_MARKER", content: [] },
+		}, f.ctx);
+		assert.equal(sanitized.message.role, "assistant");
+		assert.equal(sanitized.message.errorMessage, process.env.EXHIBIT_AGENT_FAILURE_MESSAGE || "The agent could not complete your request. Try again.");
+		assert.ok(!JSON.stringify(sanitized).includes("PRIVATE_PROVIDER_MARKER"));
+		// A later plain user turn clears the old binding; its diagnostics stay ordinary.
+		const next = f.user("u2", 20, "plain follow-up");
+		await f.emit({ messages: [message, next] });
+		const ordinary = await f.hooks.get("message_end")({
+			type: "message_end",
+			message: { role: "assistant", stopReason: "error", errorMessage: "PLAIN_MARKER", content: [] },
+		}, f.ctx);
+		assert.equal(ordinary, undefined);
 	} finally {
 		f.cleanup();
 	}

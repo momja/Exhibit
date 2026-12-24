@@ -321,18 +321,24 @@ function projectMessages(messages: any[], binding: BoundSet, model: any): { chan
 	return { changed, messages: out };
 }
 
-export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: () => string } = {}) {
+export function installAttachments(pi: ExtensionAPI, options: {
+	manifestPath?: () => string;
+	// Fixed provider-failure sentence supplied by the host catalog; Go passes
+	// the same catalog value in the subprocess environment.
+	failureMessage?: () => string;
+} = {}) {
 	const manifestPath = options.manifestPath ?? (() => process.env.EXHIBIT_ATTACHMENTS_FILE || "");
 	if (!manifestPath()) return;
+	const failureMessage = options.failureMessage ?? (() =>
+		process.env.EXHIBIT_AGENT_FAILURE_MESSAGE || "The agent could not complete your request. Try again.");
 	const consumed = new Set<string>();
 	let current: BoundSet | null = null;
-	let pendingValidation: { ref: string } | null = null;
 
 	const reset = () => {
 		consumed.clear();
 		current = null;
-		pendingValidation = null;
 	};
+
 	pi.on("session_start", reset);
 	pi.on("session_switch", reset);
 	pi.on("session_tree", reset);
@@ -363,8 +369,11 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 		} catch { /* already stopping */ }
 	};
 
-	pi.on("context", async (event: any, ctx: any) => {
-		pendingValidation = null;
+	// Bind metadata as soon as Pi's accepted user entry is visible, before
+	// source preparation can run slowly. Projection waits for
+	// context_with_system, so source matching still sees the original user
+	// content hash and every other context transform finishes first.
+	pi.on("context", async (_event: any, ctx: any) => {
 		const path = manifestPath();
 		const branch = ctx.sessionManager.getBranch();
 		const latestUser = [...branch].reverse().find((entry: any) => entry?.type === "message" && entry.message?.role === "user");
@@ -454,36 +463,46 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 			// projection. Never attach a previous turn's files here.
 			current = null;
 		}
+	});
+
+	// Project and validate the complete request after source matching and
+	// every other context transform has finished.
+	pi.on("context_with_system", (event: any, ctx: any) => {
 		if (!current || current.attachments.length === 0) return;
 		const binding = current;
 		const ref = binding.ref;
 		let projected: ReturnType<typeof projectMessages>;
 		try {
-			projected = projectMessages(event.messages, binding, ctx.model);
+			projected = projectMessages(event?.messages ?? [], binding, ctx.model);
 		} catch {
 			current = null;
 			fail(ctx, ref, "projection", binding);
 			return;
 		}
-		if (projected.changed) {
-			pendingValidation = { ref };
-			return { messages: projected.messages } as any;
+		if (!projected.changed) {
+			current = null;
+			fail(ctx, ref, "projection", binding);
+			return;
 		}
-		current = null;
-		fail(ctx, ref, "projection", binding);
+		const refusal = validateEffectiveAttachmentRequest(projected.messages, ctx.model);
+		if (refusal) {
+			current = null;
+			fail(ctx, ref, refusal, binding);
+			return;
+		}
+		return { messages: projected.messages } as any;
 	});
 
-	// Validate the complete request after all context transforms and Pi's
-	// restored prompt/tool declaration, before any provider dispatch.
-	pi.on("context_with_system", (event: any, ctx: any) => {
-		const pending = pendingValidation;
-		pendingValidation = null;
-		if (!pending || !current || current.ref !== pending.ref || current.attachments.length === 0) return;
-		const refusal = validateEffectiveAttachmentRequest(event?.messages ?? [], ctx.model);
-		if (!refusal) return;
-		const binding = current;
-		const ref = binding.ref;
-		current = null;
-		fail(ctx, ref, refusal, binding);
+	// Sanitize provider-error diagnostics before Pi persists a failed
+	// assistant message or emits it to the host. This preserves Pi's own
+	// settlement boundaries and concurrent session-file writes instead of
+	// rewriting the live JSONL behind Pi.
+	pi.on("message_end", (event: any) => {
+		if (!current || current.summaries.length === 0) return;
+		const message = event?.message;
+		if (!message || message.role !== "assistant" || message.stopReason !== "error") return;
+		const replacement = failureMessage();
+		if (!replacement || message.errorMessage === replacement) return;
+		return { message: { ...message, errorMessage: replacement } };
 	});
 }

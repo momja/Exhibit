@@ -619,6 +619,11 @@ export default function (pi: ExtensionAPI) {
 		sourceMetadata = snapshot.artifact;
 		sourceAssets = snapshot.assetSummary || "assets: unavailable";
 	}
+	// Register attachment metadata binding before source preparation so an
+	// accepted user row is bound before a slow artifact read or revision
+	// check. Attachment projection itself runs in context_with_system, after
+	// source-context has matched the original user content hash.
+	installAttachments(pi);
 	installSourceContext(pi, {
 		artifactId: () => boundArtifactId,
 		read: readArtifact,
@@ -629,9 +634,6 @@ export default function (pi: ExtensionAPI) {
 				...(widgetSnapshot ? { widget_revision: widgetSnapshot.revision } : {}) }, sourceAssets)
 			: null,
 	});
-	// Registered after source matching so the user message content hash used
-	// by source-context still matches before attachment projection copies it.
-	installAttachments(pi);
 
 	register({
 		name: "get_artifact",

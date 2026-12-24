@@ -1,6 +1,14 @@
 package agent
 
-import "sort"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // Attachment runtime seams used by the API's private conversation attachment
 // routes and janitor (Exh-b81t).
@@ -136,4 +144,136 @@ func (m *Manager) protectedAttachmentIDs(include func(*Session) bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// submissionOwnsActiveTurnLocked reports whether submissionID currently owns
+// the live agent turn (an accepted pending/bound set or the active turn).
+func (s *Session) submissionOwnsActiveTurnLocked(submissionID string) bool {
+	if submissionID == "" {
+		return false
+	}
+	if s.currentSubmissionID == submissionID && s.currentTurnID != "" {
+		return true
+	}
+	if pending := s.pendingAttachment; pending != nil && pending.staged != nil &&
+		pending.staged.submissionID == submissionID &&
+		(pending.bound || pending.echoed || pending.staged.accepted) {
+		return true
+	}
+	return false
+}
+
+var errAttachmentSubmissionNoLongerOwner = errors.New("attachment submission no longer owns the turn")
+
+// abortPiForSubmission sends Pi's session abort only while the exact
+// submission still owns the live turn under writer serialization. It never
+// interrupts another turn that started or settled in between. The command is
+// not awaited: a slow source preparation must not hold Stop open, and the
+// runtime already records the exact turn's stopped outcome here.
+func (s *Session) abortPiForSubmission(ctx context.Context, submissionID string) error {
+	line, err := json.Marshal(map[string]any{"type": "abort", "id": uuid.NewString()})
+	if err != nil {
+		return err
+	}
+	err = s.writePi(ctx, append(line, '\n'), func() error {
+		s.attachmentMu.Lock()
+		owns := s.submissionOwnsActiveTurnLocked(submissionID)
+		s.attachmentMu.Unlock()
+		if !owns {
+			return errAttachmentSubmissionNoLongerOwner
+		}
+		return nil
+	})
+	if errors.Is(err, errAttachmentSubmissionNoLongerOwner) {
+		return nil
+	}
+	return err
+}
+
+// AbortAttachmentSubmission cancels one exact client submission for the
+// session's lifetime. A Stop may arrive before its multipart body is parsed,
+// while files are being staged, while Pi is screening, or after the turn was
+// accepted:
+//
+//   - an unaccepted pending admission is released and its waiter fails with
+//     ErrAttachmentStoppedBeforeAcceptance;
+//   - an accepted turn keeps its manifest, scratch files and active metadata
+//     (its accepted user row still settles), records stopped, and aborts Pi
+//     only if this submission still owns the turn when the abort is written;
+//   - a different submission owning the turn is never aborted; the target is
+//     still tombstoned and ErrAttachmentSubmissionMismatch is returned.
+func (s *Session) AbortAttachmentSubmission(ctx context.Context, submissionID string) error {
+	if submissionID == "" {
+		return ErrAttachmentSubmissionMismatch
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	s.abortMu.Lock()
+	defer s.abortMu.Unlock()
+	release, err := s.acquireDecision(ctx)
+	if err != nil {
+		return err
+	}
+
+	s.attachmentMu.Lock()
+	if s.cancelledSubmissions == nil {
+		s.cancelledSubmissions = map[string]bool{}
+	}
+	s.cancelledSubmissions[submissionID] = true
+
+	pending := s.pendingAttachment
+	pendingMatch := pending != nil && pending.staged != nil && pending.staged.submissionID == submissionID
+	preserved := pendingMatch && s.submissionOwnsActiveTurnLocked(submissionID)
+	var removeStaged *stagedAttachments
+	if pendingMatch && !preserved {
+		removeStaged = s.cancelUnacceptedPendingAttachmentsLocked()
+	} else if preserved {
+		s.recordAttachmentTurnOutcomeLocked(pending.staged.turnID, attachmentOutcomeStopped)
+	}
+	currentMatch := s.currentSubmissionID == submissionID && s.currentTurnID != ""
+	if currentMatch {
+		s.recordAttachmentTurnOutcomeLocked(s.currentTurnID, attachmentOutcomeStopped)
+	}
+	ownsActive := preserved || currentMatch
+	activeSubmission := ""
+	if p := s.pendingAttachment; p != nil && p.staged != nil &&
+		(p.bound || p.echoed || p.staged.accepted) {
+		activeSubmission = p.staged.submissionID
+	}
+	if activeSubmission == "" && s.currentTurnID != "" && s.currentSubmissionID != "" {
+		activeSubmission = s.currentSubmissionID
+	}
+	otherOwned := activeSubmission != "" && activeSubmission != submissionID
+	s.attachmentMu.Unlock()
+
+	if !ownsActive {
+		s.mu.Lock()
+		otherRunning := s.streaming
+		s.mu.Unlock()
+		release()
+		if removeStaged != nil {
+			s.removeStagedFiles(removeStaged.entries)
+		}
+		if otherOwned || otherRunning {
+			return ErrAttachmentSubmissionMismatch
+		}
+		return nil
+	}
+
+	s.mu.Lock()
+	s.aborting = true
+	s.finishDiagnosticsLocked(nil)
+	s.interactionsStopped = true
+	s.interactionEpoch++
+	s.mu.Unlock()
+	s.expireInteractions("")
+	release()
+	if removeStaged != nil {
+		s.removeStagedFiles(removeStaged.entries)
+	}
+	abortErr := s.abortPiForSubmission(ctx, submissionID)
+	s.mu.Lock()
+	s.aborting = false
+	s.mu.Unlock()
+	return abortErr
 }

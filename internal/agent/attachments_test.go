@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -708,4 +709,175 @@ func TestProjectSessionFileProjectsAttachmentFailureBesideAcceptedRow(t *testing
 	assert.Contains(t, string(encoded), `"attachment_failure":"image"`)
 	assert.NotContains(t, string(encoded), "SECRET")
 	assert.NotContains(t, string(encoded), "unknown-code")
+}
+
+type recordingAbortStdin struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (w *recordingAbortStdin) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	w.lines = append(w.lines, string(p))
+	w.mu.Unlock()
+	return len(p), nil
+}
+
+func (w *recordingAbortStdin) Close() error { return nil }
+
+func (w *recordingAbortStdin) recorded() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.lines...)
+}
+
+func TestAttachmentTurnSnapshotAndSettleEventsCarryExactTurnID(t *testing.T) {
+	s := newAttachmentSession(t)
+	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+	s.mgr = &Manager{st: noopAgentStore{}}
+	s.stdin = deadPipe{}
+	staged, err := s.stageAttachments(AttachmentAdmission{
+		TurnID: "snap-turn", SubmissionID: "snap-sub",
+		Attachments: []ResolvedAttachment{{ID: "snap-file", Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+	s.noteAttachmentPromptAccepted(staged)
+	s.handleAttachmentSignal("bound " + staged.ref)
+
+	outcome, running := s.AttachmentTurnSnapshot("snap-turn")
+	assert.Equal(t, "running", outcome)
+	assert.Equal(t, "snap-turn", running)
+	otherOutcome, sameRunning := s.AttachmentTurnSnapshot("another-turn")
+	assert.Equal(t, "unknown", otherOutcome)
+	assert.Equal(t, "snap-turn", sameRunning, "snapshot returns outcome and running ID from one lock")
+
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"hi"}],"stopReason":"stop"}}`))
+	s.mu.Lock()
+	var assistantTurnID string
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "message_end" {
+			if msg, ok := decoded["message"].(map[string]any); ok && msg["role"] == "assistant" {
+				assistantTurnID, _ = msg["turn_id"].(string)
+			}
+		}
+	}
+	s.mu.Unlock()
+	assert.Equal(t, "snap-turn", assistantTurnID)
+
+	s.handleLine([]byte(`{"type":"agent_settled"}`))
+	s.mu.Lock()
+	var settled map[string]any
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "agent_settled" {
+			settled = decoded
+		}
+	}
+	s.mu.Unlock()
+	require.NotNil(t, settled)
+	assert.Equal(t, "snap-turn", settled["turn_id"])
+	outcome, running = s.AttachmentTurnSnapshot("snap-turn")
+	assert.Equal(t, "done", outcome)
+	assert.Empty(t, running, "a settled turn is no longer the running turn")
+}
+
+func TestAttachmentStopAfterEchoKeepsAcceptedBindingAndFiles(t *testing.T) {
+	s := newAttachmentSession(t)
+	staged, err := s.stageAttachments(AttachmentAdmission{
+		TurnID: "echoed-turn", SubmissionID: "echoed-sub",
+		Attachments: []ResolvedAttachment{{ID: "echo-file", Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+	before := attachmentFiles(t, s)
+	require.Len(t, before, 1)
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"look"}],"timestamp":10}}`))
+	assert.Equal(t, "running", s.AttachmentTurnOutcome("echoed-turn"))
+	s.stopUnboundPendingAttachments()
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	s.attachmentMu.Unlock()
+	require.NotNil(t, pending, "an echoed accepted row keeps its unbound metadata")
+	assert.NotNil(t, readAttachmentManifest(t, s).Pending)
+	assert.Equal(t, before, attachmentFiles(t, s), "accepted files stay until projection/persistence")
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome("echoed-turn"))
+	s.handleAttachmentSignal("bound " + staged.ref)
+	require.Len(t, s.ActiveAttachments().Attachments, 1)
+	assert.Equal(t, "echoed-turn", s.finishAttachmentTurnOnSettle(), "settle reports its exact turn identity")
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome("echoed-turn"), "a stop is never overwritten by done")
+}
+
+func TestAbortAttachmentSubmissionScopesCancellationAndNeverAbortsAnotherTurn(t *testing.T) {
+	ctx := context.Background()
+	t.Run("before admission tombstones and never writes", func(t *testing.T) {
+		s := newAttachmentSession(t)
+		writer := &recordingAbortStdin{}
+		s.stdin = writer
+		require.NoError(t, s.AbortAttachmentSubmission(ctx, "early-sub"))
+		err := s.PromptIdleAttachments(ctx, "never send", nil, nil, "", AttachmentAdmission{
+			TurnID: "early-turn", SubmissionID: "early-sub",
+			Attachments: []ResolvedAttachment{{ID: "early", Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+		})
+		require.ErrorIs(t, err, ErrAttachmentStoppedBeforeAcceptance)
+		assert.Equal(t, "stopped", s.AttachmentTurnOutcome("early-turn"))
+		assert.Empty(t, writer.recorded())
+		assert.Empty(t, attachmentFiles(t, s))
+		if manifest := readAttachmentManifestIfAny(t, s); manifest != nil {
+			assert.Nil(t, manifest.Pending)
+		}
+	})
+
+	t.Run("pending unaccepted releases and wakes waiter", func(t *testing.T) {
+		s := newAttachmentSession(t)
+		writer := &recordingAbortStdin{}
+		s.stdin = writer
+		staged, err := s.stageAttachments(AttachmentAdmission{
+			TurnID: "pending-turn", SubmissionID: "pending-sub",
+			Attachments: []ResolvedAttachment{{ID: "pending", Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.armPendingAttachments(staged, nil))
+		stop := staged.stop
+		require.NoError(t, s.AbortAttachmentSubmission(ctx, "pending-sub"))
+		select {
+		case <-stop:
+		default:
+			t.Fatal("unaccepted cancellation did not wake its prompt waiter")
+		}
+		assert.Equal(t, "stopped", s.AttachmentTurnOutcome("pending-turn"))
+		assert.Empty(t, attachmentFiles(t, s))
+		assert.Nil(t, readAttachmentManifest(t, s).Pending)
+		assert.Empty(t, writer.recorded(), "unaccepted pending never aborts Pi")
+	})
+
+	t.Run("active turn ignores another submission and stops exact owner", func(t *testing.T) {
+		s := newAttachmentSession(t)
+		writer := &recordingAbortStdin{}
+		s.stdin = writer
+		staged, err := s.stageAttachments(AttachmentAdmission{
+			TurnID: "active-turn", SubmissionID: "active-sub",
+			Attachments: []ResolvedAttachment{{ID: "active", Name: "a.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+		})
+		require.NoError(t, err)
+		require.NoError(t, s.armPendingAttachments(staged, nil))
+		s.handleAttachmentSignal("bound " + staged.ref)
+		s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"look"}],"timestamp":10}}`))
+
+		err = s.AbortAttachmentSubmission(ctx, "other-sub")
+		require.ErrorIs(t, err, ErrAttachmentSubmissionMismatch)
+		assert.Equal(t, "running", s.AttachmentTurnOutcome("active-turn"))
+		assert.Empty(t, writer.recorded(), "a different submission never aborts the running turn")
+		assert.True(t, s.attachmentSubmissionCancelled("other-sub"), "the named submission is still tombstoned")
+
+		require.NoError(t, s.AbortAttachmentSubmission(ctx, "active-sub"))
+		lines := writer.recorded()
+		require.Len(t, lines, 1)
+		assert.Contains(t, lines[0], `"type":"abort"`)
+		assert.Equal(t, "stopped", s.AttachmentTurnOutcome("active-turn"))
+		require.Len(t, s.ActiveAttachments().Attachments, 1, "accepted active files stay for persistence")
+	})
 }
