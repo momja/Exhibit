@@ -2709,38 +2709,6 @@
     "message": "Changes you can make",
     "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Heading over the list of saved-data keys the widget’s buttons can change."
   },
-  "home.templates.creating": {
-    "message": "Creating artifact…",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Status while the new tool is being created."
-  },
-  "home.templates.loadFailed": {
-    "message": "Could not load templates. Close and reopen to try again.",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Error when the list of starters did not load."
-  },
-  "home.templates.loading": {
-    "message": "Loading templates…",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Status while the list of starters loads."
-  },
-  "home.templates.saveFailed": {
-    "message": "Could not save. Check the title and settings.",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Error when the server refused to create the tool without giving a reason."
-  },
-  "home.templates.styleBar": {
-    "message": "Bar",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Option in the Style menu: progress drawn as a bar, or a chart drawn as bars."
-  },
-  "home.templates.styleLine": {
-    "message": "Line",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Option in the Style menu: a chart drawn as a line."
-  },
-  "home.templates.styleRing": {
-    "message": "Ring",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Option in the Style menu: progress drawn as a circular ring."
-  },
-  "home.templates.unconfirmed": {
-    "message": "Could not confirm creation. Check your library before trying again.",
-    "description": "In the Home Screen templates dialog, which creates a new tool from a starter design for an iPhone and iPad Home Screen widget. Error when the request to create the tool may or may not have finished."
-  },
   "actionSettings.approved": {
     "message": "Actions approved.",
     "description": "In the App actions panel of a tool’s settings page, where the owner approves the actions (server-side record changes) the tool may run. Confirmation after the owner approved the tool’s actions."

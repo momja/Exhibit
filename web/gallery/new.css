@@ -125,11 +125,3 @@ a.btn{text-decoration:none}
 @media(max-width:640px){.ingest-foot button[type=submit]{order:-1}}
 
 .ingest-field:has([aria-invalid=true]) .cm-editor{border-color:var(--color-danger)}
-
-.home-starters{margin-top:var(--space-6);background:var(--color-panel)}
-.home-starters fieldset{display:grid;border:none;min-width:0;gap:var(--space-4);margin-top:var(--space-4)}
-.home-starters .ingest-field{display:grid;gap:var(--space-2);margin:0;max-width:32rem}
-.home-starters [hidden]{display:none}
-.home-starters .field{min-height:44px;font-size:var(--field-font-size)}
-.home-starters button{justify-self:start;min-height:44px}
-.home-starters [role=status]:not(:empty){margin-top:var(--space-3)}
