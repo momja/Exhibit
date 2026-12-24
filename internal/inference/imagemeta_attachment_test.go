@@ -2,6 +2,7 @@ package inference
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -76,12 +77,32 @@ func TestPrepareAttachmentImageStripsAndValidatesStandardFormats(t *testing.T) {
 	require.Equal(t, 2, jpgOut.Width)
 	require.Equal(t, 1, jpgOut.Height)
 
-	webp := readCorpusFile(t, "webp-simple-lossless.out.webp")
+	webp := validAttachmentWebP(t)
 	webpOut, err := PrepareAttachmentImage("image/webp", webp)
 	require.NoError(t, err)
-	assert.Equal(t, 1, webpOut.Width)
-	assert.Equal(t, 1, webpOut.Height)
+	assert.Equal(t, 2, webpOut.Width)
+	assert.Equal(t, 2, webpOut.Height)
 	assert.Equal(t, webp, webpOut.Data)
+}
+
+// validAttachmentWebP is a real 2x2 lossy WebP generated with libwebp. It
+// exercises the bounded pixel decoder rather than a synthetic header with no
+// compressed image data.
+func validAttachmentWebP(t *testing.T) []byte {
+	t.Helper()
+	raw, err := base64.StdEncoding.DecodeString("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8Oj3/yC5YXXI1/8gP+QH/ID/+PIAAAA=")
+	require.NoError(t, err)
+	return raw
+}
+
+func webpVP8Payload(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	if len(raw) < 20 || string(raw[12:16]) != "VP8 " {
+		t.Fatal("fixture is not a simple VP8 WebP")
+	}
+	size := int(binary.LittleEndian.Uint32(raw[16:20]))
+	require.LessOrEqual(t, 20+size, len(raw))
+	return append([]byte(nil), raw[20:20+size]...)
 }
 
 func TestPrepareAttachmentImageRefusesMismatchAnimationAndMalformed(t *testing.T) {
@@ -102,6 +123,38 @@ func TestPrepareAttachmentImageRefusesMismatchAnimationAndMalformed(t *testing.T
 	animatedWebP := readCorpusFile(t, "webp-anim.in.webp")
 	_, err = PrepareAttachmentImage("image/webp", animatedWebP)
 	assert.ErrorIs(t, err, ErrImageAnimated)
+}
+
+func TestPrepareAttachmentImageRefusesInvalidAndInconsistentWebP(t *testing.T) {
+	valid := validAttachmentWebP(t)
+	payload := webpVP8Payload(t, valid)
+
+	// A syntactically complete VP8 chunk with a plausible frame header but an
+	// incomplete compressed pixel stream must not pass validation.
+	truncated := riff(webpChunk("VP8 ", payload[:12]))
+	_, err := PrepareAttachmentImage("image/webp", truncated)
+	assert.ErrorIs(t, err, ErrImageMalformed)
+
+	// A full-length chunk whose pixel data never decodes is refused too.
+	corruptPayload := append([]byte(nil), payload...)
+	for i := 10; i < len(corruptPayload); i++ {
+		corruptPayload[i] = 0xff
+	}
+	_, err = PrepareAttachmentImage("image/webp", riff(webpChunk("VP8 ", corruptPayload)))
+	assert.ErrorIs(t, err, ErrImageMalformed)
+
+	// A VP8X canvas that disagrees with the image chunk's own dimensions is
+	// inconsistent and refused, rather than trusting the canvas header.
+	mismatched := riff(vp8x(0), webpChunk("VP8 ", payload))
+	_, err = PrepareAttachmentImage("image/webp", mismatched)
+	assert.ErrorIs(t, err, ErrImageMalformed)
+
+	// The real file still passes the same dimension consistency checks.
+	consistent := riff(webpChunk("VP8 ", payload))
+	prepared, err := PrepareAttachmentImage("image/webp", consistent)
+	require.NoError(t, err)
+	assert.Equal(t, 2, prepared.Width)
+	assert.Equal(t, 2, prepared.Height)
 }
 
 func TestPrepareAttachmentImageAppliesPhoneOrientation(t *testing.T) {

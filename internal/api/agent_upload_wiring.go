@@ -111,10 +111,11 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 		}
 	}
 
-	var active []store.Attachment
+	var resolvedFiles []resolvedAgentAttachment
 	if useAttachments || hasFiles || len(inheritedIDs) > 0 {
+		var releaseReservations func()
 		var err error
-		active, err = ro.resolveActiveAgentAttachments(ctx, resolveAgentAttachmentsInput{
+		resolvedFiles, releaseReservations, err = ro.resolveAndReserveAgentAttachmentFiles(ctx, resolveAgentAttachmentsInput{
 			Locale: loc, OwnerID: ownerID, ArtifactID: artifactID, SessionID: sessionID,
 			Selection: selection, InheritedIDs: inheritedIDs, NewIDs: stagedIDs,
 			MarkImages: upload.MarkImages, MarkImageBytes: upload.MarkImageBytes,
@@ -124,20 +125,7 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 			ro.writeAgentUploadError(w, r, err)
 			return
 		}
-	}
-	activeIDs := make([]string, 0, len(active))
-	for _, attachment := range active {
-		activeIDs = append(activeIDs, attachment.ID)
-	}
-	var resolvedFiles []resolvedAgentAttachment
-	if useAttachments || len(activeIDs) > 0 {
-		var err error
-		resolvedFiles, err = ro.resolveAgentAttachmentFiles(ctx, loc, ownerID, artifactID, sessionID, activeIDs)
-		if err != nil {
-			releaseStaged()
-			ro.writeAgentUploadError(w, r, err)
-			return
-		}
+		defer releaseReservations()
 	}
 
 	var admission agent.ResolvedAttachmentSet
@@ -203,6 +191,10 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 		case errors.Is(err, agent.ErrAttachmentsChanged):
 			ro.writeAgentAttachmentChanged(w, r, s.ActiveAttachments(), false)
 			return
+		case errors.Is(err, agent.ErrAttachmentGuardRefused):
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusUnprocessableEntity, "attachment_guard_refused",
+				messages.Text(loc, "server.api.agentUpload.attachmentGuardRefused"), err))
+			return
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(loc, "server.agent.answerQuestions"))
 			return
@@ -246,6 +238,7 @@ func agentPromptRefusalDefinite(err error) bool {
 	}
 	for _, sentinel := range []error{
 		agent.ErrPrivacyUnknown, agent.ErrPrivacyChanged, agent.ErrAttachmentsChanged,
+		agent.ErrAttachmentGuardRefused,
 		agent.ErrQuestionPending, agent.ErrPermissionPending, agent.ErrConnectorPending,
 		agent.ErrInteractionStopping, agent.ErrPromptWhileRunning,
 	} {

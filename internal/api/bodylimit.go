@@ -33,8 +33,10 @@
 // An undeclared length (chunked) is wrapped in http.MaxBytesReader, which
 // stops reading one byte past the limit; the handler's decode then fails,
 // and decodeJSON answers 413 rather than the 400 a malformed body gets.
-// This file owns all direct reads of r.Body, through the JSON decoders and
-// readRequestBody; bodylimit_test.go walks the package's AST to keep it that way.
+// This file owns all direct reads of r.Body, through the JSON decoders,
+// readRequestBody and requestBodyReader (the streaming multipart parser keeps
+// its own additional ceiling); bodylimit_test.go walks the package's AST to
+// keep it that way.
 package api
 
 import (
@@ -111,6 +113,14 @@ func limitRequestBody(limit int64) func(http.Handler) http.Handler {
 // narrowBody adds a route-specific budget without relaxing the global cap.
 func narrowBody(w http.ResponseWriter, r *http.Request, n int64) {
 	r.Body = http.MaxBytesReader(w, r.Body, n)
+}
+
+// requestBodyReader exposes the already-limited request body to a streaming
+// parser that applies its own route ceiling on top of the router-wide limit
+// (the multipart attachment upload parser). It keeps bodylimit.go the one
+// place that reaches r.Body, so every over-limit body still gets its 413.
+func requestBodyReader(r *http.Request) io.Reader {
+	return r.Body
 }
 
 // decodeJSON reads the request body into v. When it cannot, it answers the

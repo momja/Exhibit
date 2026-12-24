@@ -523,6 +523,10 @@
     "message": "Files can only be attached to a conversation on an existing artifact.",
     "description": "Error when a create-mode agent conversation tries to upload or reuse conversation attachments before it has an artifact."
   },
+  "server.api.agentUpload.attachmentGuardRefused": {
+    "message": "This message and its files were refused by this instance's usage policy, so they were not sent.",
+    "description": "Error when the usage-policy guard refuses a Modify message with attached files before it reaches the agent. The files are not sent and the draft remains in the composer."
+  },
   "server.api.agentUpload.attachmentChanged": {
     "message": "The conversation's files changed. Review the current files before sending again.",
     "description": "Error when a message's attachment_revision does not match the conversation's active files, or must be supplied to inherit them."

@@ -130,7 +130,7 @@ func (s *agentSubmissionStore) evictSessionLocked() {
 	}
 }
 
-func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, record *agentSubmissionRecord, result bufferedAgentResponse) {
+func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, record *agentSubmissionRecord, result bufferedAgentResponse, retain bool) {
 	body := append([]byte(nil), result.body.Bytes()...)
 	header := result.header.Clone()
 	s.mu.Lock()
@@ -139,6 +139,20 @@ func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, r
 	record.body = body
 	record.complete = true
 	close(record.ready)
+	if !retain {
+		// Waiters already hold record and read its snapshot after ready closes;
+		// removing it from the session lets a later intentional retry with the
+		// same submission_id start fresh after a definitive refusal.
+		if session := s.sessions[scope]; session != nil && session.records[id] == record {
+			delete(session.records, id)
+			for i, existing := range session.order {
+				if existing == id {
+					session.order = append(session.order[:i], session.order[i+1:]...)
+					break
+				}
+			}
+		}
+	}
 	s.mu.Unlock()
 }
 
@@ -193,6 +207,23 @@ func (b *bufferedAgentResponse) Write(p []byte) (int, error) {
 	return b.body.Write(p)
 }
 
+// agentSubmissionRetainsOutcome keeps accepted and uncertain outcomes for exact
+// retries. Definitive client-fault refusals have no side effect to replay and
+// must not poison a later intentional retry, so only those are retired.
+func agentSubmissionRetainsOutcome(status int) bool {
+	return status < http.StatusBadRequest || status >= http.StatusInternalServerError
+}
+
+// writeReplayedAgentSubmission answers a cached or waited idempotent retry.
+// An accepted 202 carries the replay indicator so the browser can reconcile
+// against authoritative session state instead of starting a second run.
+func writeReplayedAgentSubmission(w http.ResponseWriter, response bufferedAgentResponse) {
+	if response.status == http.StatusAccepted {
+		w.Header().Set("X-Exhibit-Submission-Replayed", "true")
+	}
+	writeBufferedAgentResponse(w, response)
+}
+
 func writeBufferedAgentResponse(w http.ResponseWriter, response bufferedAgentResponse) {
 	for key, values := range response.header {
 		for _, value := range values {
@@ -218,7 +249,7 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 			messages.Text(requestLocale(r), "server.api.agentUpload.submissionConflict"), nil))
 		return
 	case agentSubmissionReplay:
-		writeBufferedAgentResponse(w, ro.agentSubmissions.snapshot(record))
+		writeReplayedAgentSubmission(w, ro.agentSubmissions.snapshot(record))
 		return
 	case agentSubmissionWait:
 		select {
@@ -231,7 +262,7 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 				})
 				return
 			}
-			writeBufferedAgentResponse(w, response)
+			writeReplayedAgentSubmission(w, response)
 		case <-r.Context().Done():
 		}
 		return
@@ -248,7 +279,7 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 	if capture.status == 0 {
 		capture.status = http.StatusOK
 	}
-	ro.agentSubmissions.complete(scope, upload.SubmissionID, record, *capture)
+	ro.agentSubmissions.complete(scope, upload.SubmissionID, record, *capture, agentSubmissionRetainsOutcome(capture.status))
 	completed = true
 	writeBufferedAgentResponse(w, *capture)
 }

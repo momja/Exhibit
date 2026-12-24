@@ -226,6 +226,9 @@ type Router struct {
 	// agentSubmissions keeps bounded per-conversation submission_id outcomes
 	// for attachment prompt retries (Exh-b81t). Zero value is ready to use.
 	agentSubmissions agentSubmissionStore
+	// attachmentReservations pins the attachment IDs one in-flight prompt has
+	// resolved until admission or refusal (Exh-b81t). Zero value is ready.
+	attachmentReservations agentAttachmentReservationStore
 }
 
 // compressibleTypes is the explicit set of response content types worth

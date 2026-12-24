@@ -8,6 +8,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"net/http"
+
+	"golang.org/x/image/webp"
 )
 
 // Private conversation attachment image validation (Exh-b81t).
@@ -86,11 +88,8 @@ func PrepareAttachmentImage(mimeType string, raw []byte) (AttachmentImage, error
 		return AttachmentImage{}, ErrImageOrientation
 	}
 	if mimeType == "image/webp" {
-		width, height, err := webpDimensions(stripped)
+		width, height, err := validateWebPImage(stripped)
 		if err != nil {
-			return AttachmentImage{}, err
-		}
-		if err := checkAttachmentImageDimensions(width, height); err != nil {
 			return AttachmentImage{}, err
 		}
 		return AttachmentImage{Data: stripped, Width: width, Height: height}, nil
@@ -159,16 +158,51 @@ func decodeAttachmentImage(mimeType string, data []byte) (int, int, image.Image,
 	return config.Width, config.Height, img, nil
 }
 
-// webpDimensions reads the canvas or image chunk dimensions from already
-// stripped WebP bytes. It is structure-only because the standard library has
-// no WebP pixel decoder.
-func webpDimensions(raw []byte) (int, int, error) {
+// validateWebPImage checks that a stripped WebP has one consistent canvas and
+// image geometry within the attachment limits, then decodes its pixels with a
+// bounded decoder so a plausible header with missing or invalid compressed
+// data cannot pass. The standard library has no WebP decoder, so it uses
+// golang.org/x/image/webp after the dimensions are already bounded here.
+func validateWebPImage(raw []byte) (int, int, error) {
+	width, height, err := webpImageDimensions(raw)
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := checkAttachmentImageDimensions(width, height); err != nil {
+		return 0, 0, err
+	}
+	config, err := webp.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || config.Width != width || config.Height != height {
+		return 0, 0, ErrImageMalformed
+	}
+	img, err := webp.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return 0, 0, ErrImageMalformed
+	}
+	bounds := img.Bounds()
+	if bounds.Dx() != width || bounds.Dy() != height {
+		return 0, 0, ErrImageMalformed
+	}
+	return width, height, nil
+}
+
+// webpImageDimensions walks the already stripped RIFF chunks and returns the
+// single consistent still-image size. A VP8X canvas must match the image
+// chunk's own dimensions, there must be exactly one VP8/VP8L image chunk, and
+// unknown chunks are refused rather than silently ignored by the decoder.
+func webpImageDimensions(raw []byte) (int, int, error) {
 	if len(raw) < 12 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WEBP" {
 		return 0, 0, ErrImageMalformed
 	}
-	end := len(raw)
+	riffSize := binary.LittleEndian.Uint32(raw[4:])
+	if riffSize < 4 || uint64(riffSize) != uint64(len(raw)-8) {
+		return 0, 0, ErrImageMalformed
+	}
+	end := 8 + int(riffSize)
 	canvasW, canvasH := 0, 0
+	hasCanvas := false
 	imageW, imageH := 0, 0
+	imageChunks := 0
 	for i := 12; i < end; {
 		if i+8 > end {
 			return 0, 0, ErrImageMalformed
@@ -179,19 +213,18 @@ func webpDimensions(raw []byte) (int, int, error) {
 		if next > uint64(end) {
 			return 0, 0, ErrImageMalformed
 		}
-		payload := raw[i+8 : int(next)]
-		if len(payload) > int(size) {
-			payload = payload[:size]
-		}
+		payload := raw[i+8 : i+8+int(size)]
 		switch kind {
 		case "VP8X":
-			if len(payload) < 10 {
+			if hasCanvas || i != 12 || size != 10 {
 				return 0, 0, ErrImageMalformed
 			}
+			hasCanvas = true
 			canvasW = (int(payload[4]) | int(payload[5])<<8 | int(payload[6])<<16) + 1
 			canvasH = (int(payload[7]) | int(payload[8])<<8 | int(payload[9])<<16) + 1
 		case "VP8L":
-			if len(payload) < 5 || payload[0] != 0x2f {
+			imageChunks++
+			if imageChunks > 1 || len(payload) < 5 || payload[0] != 0x2f {
 				return 0, 0, ErrImageMalformed
 			}
 			bits := binary.LittleEndian.Uint32(payload[1:5])
@@ -201,7 +234,8 @@ func webpDimensions(raw []byte) (int, int, error) {
 			imageW = int(bits&0x3fff) + 1
 			imageH = int((bits>>14)&0x3fff) + 1
 		case "VP8 ":
-			if len(payload) < 10 {
+			imageChunks++
+			if imageChunks > 1 || len(payload) < 10 {
 				return 0, 0, ErrImageMalformed
 			}
 			if payload[3] != 0x9d || payload[4] != 0x01 || payload[5] != 0x2a {
@@ -209,17 +243,23 @@ func webpDimensions(raw []byte) (int, int, error) {
 			}
 			imageW = int(binary.LittleEndian.Uint16(payload[6:8]) & 0x3fff)
 			imageH = int(binary.LittleEndian.Uint16(payload[8:10]) & 0x3fff)
+		case "ALPH":
+			if size == 0 {
+				return 0, 0, ErrImageMalformed
+			}
+		default:
+			return 0, 0, ErrImageMalformed
 		}
 		i = int(next)
 	}
-	if canvasW > 0 || canvasH > 0 {
-		if canvasW <= 0 || canvasH <= 0 {
+	if imageChunks != 1 || imageW <= 0 || imageH <= 0 {
+		return 0, 0, ErrImageMalformed
+	}
+	if hasCanvas {
+		if canvasW <= 0 || canvasH <= 0 || canvasW != imageW || canvasH != imageH {
 			return 0, 0, ErrImageMalformed
 		}
 		return canvasW, canvasH, nil
-	}
-	if imageW <= 0 || imageH <= 0 {
-		return 0, 0, ErrImageMalformed
 	}
 	return imageW, imageH, nil
 }

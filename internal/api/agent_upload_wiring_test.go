@@ -502,7 +502,7 @@ func TestBoundedAgentSubmissionStore(t *testing.T) {
 		id := "sub-" + strconv.Itoa(i)
 		rec, role := store.acquire(scope, id, [32]byte{byte(i)})
 		require.Equal(t, agentSubmissionOwner, role)
-		store.complete(scope, id, rec, bufferedAgentResponse{header: http.Header{"Content-Type": []string{"application/json"}}, status: http.StatusAccepted})
+		store.complete(scope, id, rec, bufferedAgentResponse{header: http.Header{"Content-Type": []string{"application/json"}}, status: http.StatusAccepted}, true)
 	}
 	store.mu.Lock()
 	assert.LessOrEqual(t, len(store.sessions[scope].records), maxAgentSubmissionsPerSession)
@@ -513,7 +513,7 @@ func TestBoundedAgentSubmissionStore(t *testing.T) {
 		other := agentSubmissionScope{ownerID: 1, sessionID: "session-" + strconv.Itoa(i)}
 		rec, role := store.acquire(other, "one", [32]byte{1})
 		require.Equal(t, agentSubmissionOwner, role)
-		store.complete(other, "one", rec, bufferedAgentResponse{status: http.StatusAccepted})
+		store.complete(other, "one", rec, bufferedAgentResponse{status: http.StatusAccepted}, true)
 	}
 	store.mu.Lock()
 	assert.LessOrEqual(t, len(store.sessions), maxAgentSubmissionSessions)

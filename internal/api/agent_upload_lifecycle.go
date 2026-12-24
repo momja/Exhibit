@@ -242,12 +242,18 @@ func (ro *Router) latestActiveAgentAttachmentIDs(ctx context.Context, ownerID in
 // and returns the validated records. Missing/unavailable files, duplicates,
 // file count and combined image/text/mark budgets are refused before dispatch.
 func (ro *Router) resolveActiveAgentAttachments(ctx context.Context, in resolveAgentAttachmentsInput) ([]store.Attachment, error) {
+	unlock := ro.cfg.Store.LockStorage(in.OwnerID)
+	defer unlock()
+	return ro.resolveActiveAgentAttachmentsLocked(ctx, in)
+}
+
+// resolveActiveAgentAttachmentsLocked is resolveActiveAgentAttachments with the
+// owner's storage lock already held by the caller.
+func (ro *Router) resolveActiveAgentAttachmentsLocked(ctx context.Context, in resolveAgentAttachmentsInput) ([]store.Attachment, error) {
 	loc := in.Locale
 	if loc == "" {
 		loc = messages.EnglishUS
 	}
-	unlock := ro.cfg.Store.LockStorage(in.OwnerID)
-	defer unlock()
 	var base []string
 	switch {
 	case in.Selection.Specified:
@@ -362,11 +368,17 @@ type resolvedAgentAttachment struct {
 // file must be staged or saved (not unavailable), and bytes are bounded and
 // revalidated before they are returned.
 func (ro *Router) resolveAgentAttachmentFiles(ctx context.Context, loc messages.Locale, ownerID int64, artifactID, sessionID string, activeIDs []string) ([]resolvedAgentAttachment, error) {
+	unlock := ro.cfg.Store.LockStorage(ownerID)
+	defer unlock()
+	return ro.resolveAgentAttachmentFilesLocked(ctx, loc, ownerID, artifactID, sessionID, activeIDs)
+}
+
+// resolveAgentAttachmentFilesLocked is resolveAgentAttachmentFiles with the
+// owner's storage lock already held by the caller.
+func (ro *Router) resolveAgentAttachmentFilesLocked(ctx context.Context, loc messages.Locale, ownerID int64, artifactID, sessionID string, activeIDs []string) ([]resolvedAgentAttachment, error) {
 	if loc == "" {
 		loc = messages.EnglishUS
 	}
-	unlock := ro.cfg.Store.LockStorage(ownerID)
-	defer unlock()
 	if len(activeIDs) > maxAgentAttachmentFiles {
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.tooManyFiles", "count", messages.Number(loc, maxAgentAttachmentFiles)))
 	}
@@ -458,6 +470,36 @@ func (ro *Router) resolveAgentAttachmentFiles(ctx context.Context, loc messages.
 		})
 	}
 	return out, nil
+}
+
+// resolveAndReserveAgentAttachmentFiles resolves the effective active set,
+// loads its validated bytes, and reserves every selected attachment ID in one
+// owner-storage critical section. Removal and expiry take the same lock and
+// refuse reserved IDs, so a confirmed removal cannot delete a reused file
+// between resolution and admission. The caller must invoke the returned
+// release after admission or refusal.
+func (ro *Router) resolveAndReserveAgentAttachmentFiles(ctx context.Context, in resolveAgentAttachmentsInput) ([]resolvedAgentAttachment, func(), error) {
+	unlock := ro.cfg.Store.LockStorage(in.OwnerID)
+	defer unlock()
+	active, err := ro.resolveActiveAgentAttachmentsLocked(ctx, in)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]string, 0, len(active))
+	keys := make([]agentAttachmentReservationKey, 0, len(active))
+	for _, attachment := range active {
+		ids = append(ids, attachment.ID)
+		keys = append(keys, agentAttachmentReservationKey{
+			OwnerID: in.OwnerID, ArtifactID: in.ArtifactID, SessionID: in.SessionID, AttachmentID: attachment.ID,
+		})
+	}
+	files, err := ro.resolveAgentAttachmentFilesLocked(ctx, in.Locale, in.OwnerID, in.ArtifactID, in.SessionID, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	ro.attachmentReservations.reserve(keys)
+	release := func() { ro.attachmentReservations.release(keys) }
+	return files, release, nil
 }
 
 // readAgentAttachmentScoped reads one attachment's bytes for the owner's GET
@@ -591,6 +633,11 @@ func (ro *Router) deleteAgentAttachmentScoped(ctx context.Context, ownerID int64
 		}
 		if att == nil {
 			return store.ErrNotFound
+		}
+		if ro.attachmentReservations.reserved(agentAttachmentReservationKey{
+			OwnerID: ownerID, ArtifactID: artifactID, SessionID: sessionID, AttachmentID: attachmentID,
+		}) {
+			return fmt.Errorf("%w: attachment is reserved by an in-flight prompt", store.ErrAttachmentInUse)
 		}
 		if inUse != nil {
 			used, err := inUse(ctx, att)

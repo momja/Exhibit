@@ -201,7 +201,7 @@ func parseAgentPromptUpload(r *http.Request, loc messages.Locale) (*agentPromptU
 	if strings.EqualFold(mediaType, "multipart/form-data") {
 		return parseAgentMultipartUpload(r, params["boundary"], loc)
 	}
-	limited := &agentUploadLimitedReader{r: r.Body, remaining: maxAgentAttachmentMultipartBytes}
+	limited := &agentUploadLimitedReader{r: requestBodyReader(r), remaining: maxAgentAttachmentMultipartBytes}
 	body, err := io.ReadAll(limited)
 	if err != nil {
 		return nil, agentUploadReadFailure(loc, err, limited)
@@ -213,7 +213,7 @@ func parseAgentMultipartUpload(r *http.Request, boundary string, loc messages.Lo
 	if boundary == "" {
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
 	}
-	limited := &agentUploadLimitedReader{r: r.Body, remaining: maxAgentAttachmentMultipartBytes}
+	limited := &agentUploadLimitedReader{r: requestBodyReader(r), remaining: maxAgentAttachmentMultipartBytes}
 	reader := multipart.NewReader(limited, boundary)
 	var requestBody []byte
 	var rawFiles []agentUploadRawFile
