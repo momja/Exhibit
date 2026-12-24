@@ -193,3 +193,71 @@ Capture **01 phone Use**, **02 phone entrance** (short clip or mid-reveal freeze
 - Tune the corner's reach and flick threshold in Safari with the browser toolbar visible. The current bar has prior WebKit coverage, but that does not establish that the new pull is comfortable.
 - Compare the desktop scaled dock with a naturally reflowed frame on dense artifacts. Keep the scale-first design unless text and target sizes routinely become unusable.
 - Validate dictation permissions and latency across supported devices. A typed request remains the complete path when device/browser speech is unavailable. If browser speech processing is unacceptable for a deployment, decide whether to hide Mic there before rollout.
+
+## 7. Private conversation attachments (Exh-b81t)
+
+Private files are an opt-in extension of the Modify composer and conversation,
+separate from the pen's old mark-image path (which is unchanged). The operator
+turns them on with `MODIFY_ATTACHMENTS_ENABLED=true`; the detail page binds
+`data-attachments-enabled="true"` on `#modify-mode` only for the owner's Modify
+page. Off: pickers and file inputs are hidden/disabled, History reuse is hidden,
+the API refuses new files and non-empty reuse selections, and existing files
+stay previewable, downloadable and removable.
+
+**Draft and send.** Both the compact field (`#modify-attach`,
+`#modify-file-input`) and the conversation reply (`#modify-reply-attach`,
+`#modify-reply-file-input`) expose the same picker, with paste and drop on the
+message fields. Accepted types are static PNG/JPEG/WebP up to 5 MiB each and
+UTF-8 TXT/Markdown/CSV/JSON up to 64 KiB combined; at most 8 files, marks count
+against the 8-image and 16 MiB image budgets. Picking, pasting, dropping or
+removing a draft never uploads; files and their previews live in browser memory
+until Send, stay with their own draft after rejection/refusal, survive the
+single queue slot, and release object URLs on removal, acceptance or dispose.
+The field shows draft files and the saved set the next message will carry
+(`#modify-active-attachments`, `#modify-draft-attachments`,
+`#modify-reply-active-attachments`, `#modify-reply-draft-attachments`, plus
+Clear files) on both surfaces; the picker and chips must remain visible, at
+least 44 px targets on touch and unoccluded at 320 px, 390 px and desktop.
+
+**Admission and inheritance.** Send snapshots words, marks, selected files and
+explicit saved-ID selection (or omission to inherit) with the current
+`attachment_revision`. A live follow-up carries only the latest active set: no
+new selection inherits it, a new file selection replaces it, removing the last
+new file returns to the inherited set, Clear files sends an explicit empty
+selection, and History is never changed by clearing. A missing/unavailable
+active file stays visible and blocks Send until replaced/removed. Attachments
+require the owner's idle browser Modify conversation on an existing artifact,
+`idle_only=1`, the matching `stream_id`, and the applicable privacy expectation;
+the request is bounded multipart with a stable `submission_id` and
+`attachment_revision`. Exact retry after an uncertain response keeps the same
+`submission_id` and original revision so an already-accepted send replays
+instead of duplicating a turn; changing the draft, selection, privacy or
+session starts a new submission. Conflicts with another tab's active-set
+revision refresh the authoritative set and hold the change for review. A
+question intervening holds an attached change rather than answering the
+question; Stop cancels without auto-retry.
+
+**Transcript and History.** Every accepted user turn shows its ordered files:
+images as lazy owner-fetched thumbnails and documents as named chips. Explicit
+turns carry previews and Use again/Remove; inherited follow-ups show a compact
+"Using earlier files" reminder while the original message keeps its previews.
+Live echoes, replay, reload, History and resumed transcripts use the same
+server-rendered projection and never draw a second bubble. Reload/reconnect
+recovers the active set and original rows from the server without resubmitting
+files. History renders original messages read-only with lazy previews and no Pi
+session, inference or version change; the continue card offers the last set for
+reuse, initially off, only while uploads are on. Continuing cold starts with no
+active files; chosen History files attach explicitly to the next send. Restore
+and continue follows today's version-restore rules and never rewinds or
+publishes conversation files.
+
+**Removal and privacy.** Remove from a live/History attachment chip confirms,
+refuses while a live turn or pending save depends on the file, tombstones saved
+bindings as unavailable across History and live chips, and releases the blob;
+earlier replies, provider submissions and artifact changes cannot be recalled.
+Files are private to owner/artifact/conversation, never artifact assets, not in
+shares/exports/forks/versions, served only through owner-scoped `private,
+no-store` routes with sandbox CSP/nosniff and safe inline raster previews,
+and never named or logged with their content. See `docs/agent.md` "Private
+conversation files (Exh-b81t)" for the full API, storage, idempotency, runtime
+projection and guardrail contract.

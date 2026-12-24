@@ -1522,9 +1522,96 @@ descriptors, sent with the prompt as `snippets` and read by the agent through
 captured by the render surface's own best-effort rasterizer and kept on the host
 until the prompt is admitted; images are sent as `images: [{data, mime_type}]`.
 `agentprompt.go` validates both routes (PNG/JPEG/GIF/WebP, at most 8, 5 MiB each
-and 16 MiB decoded in total), so an old client's attachment still works. There
-is no general file picker and no paste-to-attach flow: what a request is about is
-either said in words or marked on the artifact.
+and 16 MiB decoded in total), so an old client's attachment still works. The
+separate, opt-in private conversation file picker below appends its validated
+files beside marks; the legacy mark-only path and its limits are unchanged.
+
+### Private conversation files (Exh-b81t)
+
+Modify can attach private images and text files to a conversation when
+`MODIFY_ATTACHMENTS_ENABLED=true` (the default is off; see
+[deployment](deployment.md)). The page renders
+`#modify-mode[data-attachments-enabled="true"]`; when the switch is off, the
+picker buttons and file inputs stay hidden and disabled, History hides reuse,
+and the API refuses new files and non-empty reuse selections, while existing
+files remain readable, downloadable and removable.
+
+**Accepted files.** Static PNG, JPEG and WebP images up to 5 MiB each (max
+12,000 px per side and 50 million decoded pixels; animation is refused), plus
+UTF-8 TXT, Markdown, CSV and JSON documents up to 64 KiB combined. There are at
+most 8 selected files; mark rasters count against the same 8-image and 16 MiB
+combined-image limits. Images are validated by format, pixels and orientation,
+with metadata stripped and orientation applied before storage. Text is data:
+never executed, rendered as Markdown/HTML, or fetched remotely. Filenames are
+safe display labels only; storage uses opaque IDs.
+
+**Request contract.** New files and reuse travel together as one bounded
+multipart request to the existing `POST /api/agent/sessions/:sessionID/prompt`
+route: a `request` JSON part (the usual prompt fields plus `submission_id`,
+`attachment_revision`, optional `attachment_ids`) and repeated `files` parts;
+the multipart body is capped at 24 MiB. Plain JSON prompts keep their old
+shape. The attachment contract is accepted only for the session owner's browser
+Modify conversation on an existing artifact (not create, widget, theme or
+native-app sessions), only with `idle_only=1` and the current process's matching
+`stream_id`, and with the applicable `expect_private_state` checked at
+admission. `attachment_ids` omitted inherits the conversation's active set
+(and requires the current `attachment_revision`), `[]` clears it, and an array
+explicitly reuses those saved IDs in order; newly uploaded files follow the
+selection. A missing, unavailable, duplicate, foreign or over-limit file is
+refused before dispatch, never silently dropped or downgraded.
+
+**Idempotency and privacy.** `submission_id` is stable per logical send. An
+exact retry replays the recorded outcome (including after a lost response when
+the first request actually landed) without restaging or prompting again; reusing
+the id for a different request is a conflict. An exact retry after an uncertain
+send keeps the original revision so the server can reconcile it even if the
+first request already advanced the active set. Refusals (privacy mismatch,
+validation, guardrail, missing files) release this request's staged uploads.
+The conversation's Private saved-data mode still permits deliberately sent files
+and follow-ups; the configured usage-policy guardrail screens new text content
+before use, and image screening remains the documented provider limitation.
+Follow-ups repeat input charges for the active set.
+
+**Runtime projection.** The service resolves authorized bytes into private
+session scratch under server-generated names and writes a one-use manifest. The
+Pi attachments extension consumes that reference once, verifies the bounded
+manifest, binds metadata (`exhibit_attachments`: opaque IDs, display metadata,
+turn ID and inherited flag) to the real accepted Pi user entry, and projects
+only the latest anchor into provider requests: images as extra image blocks on a
+copy of the user message, text as clearly labelled untrusted tool results.
+Neither payload is written to Pi's session file, SSE events or logs; older
+custom entries are never resurrected automatically after resume or compaction.
+A projection failure aborts visibly (`extension_error`) without reaching the
+provider. The effective set is per accepted turn: inheriting carries the
+previous set, a new selection replaces it, clearing leaves all History intact,
+and a cold resume starts with no active files and offers explicit reuse instead.
+
+**Storage, History and removal.** Uploads and ordered turn bindings are private
+to the owner, artifact and conversation; they are not artifact assets, versions,
+exports or shared content, and count toward owner storage/quota. Staged rows
+expire after 15 minutes (protected while a live turn or pending save needs
+them). `SaveTranscript` saves the exact settled prefix, validates its custom
+entries, binds included turns and promotes only those uploads to saved in the
+same transaction; failure keeps the last good transcript. History lazily
+previews images and lists named chips on their original messages without
+starting Pi, inference or a version change, and downloads documents as
+attachments. Removal confirms, refuses while a live turn/pending save uses the
+file, replaces bindings with an unavailable marker and releases the blob;
+earlier replies, provider submissions and artifact changes cannot be recalled.
+Owner-scoped `GET/DELETE /api/artifacts/:id/transcripts/:session/attachments/:id`
+serve bytes with `private, no-store`, `nosniff`, a sandbox CSP, inline only for
+safe raster images and `attachment` disposition for documents; agent/MCP
+credentials, shares, public visitors and other owners are refused. Names and
+content never enter logs or telemetry.
+
+**UI.** The compact composer and conversation reply each have a visible,
+keyboard-accessible picker plus paste/drop in the message field, previews,
+removal and progress/retry; files stay in browser memory with their own draft
+until accepted, including across rejection and the single queue slot. The
+composer shows the set the next message will carry with a way to remove or clear
+it; inherited follow-ups show a compact reminder while the original message
+keeps its previews. History offers the last set for reuse in the continue card
+(off by default) and explicit use-again controls only while the switch is on.
 
 ## Snippet mode (element → agent context)
 
@@ -1563,6 +1650,7 @@ capture leaves the sandbox only as data posted to that host.
 | `AGENT_SPEND_CAP_SESSION_CENTS` | per-session agent ceiling |
 | `AGENT_SPEND_CAP_INSTANCE_CENTS` | instance-wide agent ceiling per calendar month (guardrail spend included) |
 | `AGENT_SPEND_CAP_TURN_SECONDS` | wall-clock ceiling per turn (0/unset is off) |
+| `MODIFY_ATTACHMENTS_ENABLED` | opt-in for new private Modify conversation file uploads/reuse (default `false`, fail-closed). Reading, previewing, downloading and removing already-saved files stay available while off |
 
 A platform credential with none of the `AGENT_SPEND_CAP_*` set fails at
 startup (av-99f4).
