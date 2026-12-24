@@ -19,6 +19,8 @@ type Interaction struct {
 	Blocking          bool             `json:"blocking"`
 	DeliveryPending   bool             `json:"deliveryPending"`
 	Questions         *QuestionRequest `json:"questions,omitempty"`
+	Theme             *ThemeRequest    `json:"theme,omitempty"`
+	themeOccurrence   int
 	resolving         bool
 	claim             uint64
 	ProposalID        string            `json:"proposalId,omitempty"`
@@ -30,6 +32,7 @@ const (
 	InteractionQuestions    = "questions"
 	InteractionAPIConnector = "api-connector"
 	InteractionPermission   = "permission"
+	InteractionTheme        = "theme"
 	InteractionPending      = "pending"
 	InteractionCompleted    = "completed"
 	InteractionCancelled    = "cancelled"
@@ -65,6 +68,7 @@ type InteractionCompletion struct {
 	cancelled bool
 	committed bool
 	questions *QuestionRequest
+	theme     *ThemeRequest
 }
 
 // InteractionResolver must honor ctx and do only bounded local work. It may
@@ -89,6 +93,15 @@ func interactionSnapshot(interaction Interaction) Interaction {
 		questions.Expired = interaction.State == InteractionExpired
 		questions.Blocked = interaction.State == InteractionBlocked
 		interaction.Questions = questions
+	}
+	if interaction.Theme != nil {
+		theme := cloneThemeRequest(interaction.Theme)
+		theme.Pending = interaction.Pending()
+		// A committed look remains the outcome even if delivery later expires:
+		// the library preference was already saved.
+		theme.Cancelled = (interaction.State == InteractionCancelled || interaction.State == InteractionExpired) && theme.Look == ""
+		theme.Expired = interaction.State == InteractionExpired
+		interaction.Theme = theme
 	}
 	return interaction
 }
@@ -118,6 +131,7 @@ func (s *Session) addInteraction(interaction Interaction) bool {
 	}
 	interaction.State, interaction.Revision, interaction.DeliveryPending = InteractionPending, 1, false
 	interaction.Questions = cloneQuestionRequest(interaction.Questions)
+	interaction.Theme = cloneThemeRequest(interaction.Theme)
 	s.interactions[interaction.ID] = interaction
 	s.lastActive = time.Now()
 	s.mu.Unlock()
@@ -209,6 +223,20 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		interaction.DeliveryPending = err == nil
 		interaction.Revision++
 		revision = interaction.Revision
+		// Keep the committed theme choice on the live waiter so recovery
+		// reports what this interaction decided, not a later preference change.
+		if completion.theme != nil {
+			theme := cloneThemeRequest(completion.theme)
+			if interaction.Theme != nil {
+				theme.ID, theme.ToolCallID = interaction.Theme.ID, interaction.Theme.ToolCallID
+			}
+			interaction.Theme = theme
+			if theme.Look != "" && interaction.ToolCallID != "" {
+				s.committedThemes = append(s.committedThemes, committedTheme{
+					ToolCallID: interaction.ToolCallID, Occurrence: interaction.themeOccurrence, Look: theme.Look,
+				})
+			}
+		}
 		s.interactions[id] = interaction
 		s.mu.Unlock()
 		if err != nil {
@@ -254,6 +282,13 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 			interaction.Revision++
 			if completion.questions != nil {
 				interaction.Questions = cloneQuestionRequest(completion.questions)
+			}
+			if completion.theme != nil {
+				theme := cloneThemeRequest(completion.theme)
+				if interaction.Theme != nil {
+					theme.ID, theme.ToolCallID = interaction.Theme.ID, interaction.Theme.ToolCallID
+				}
+				interaction.Theme = theme
 			}
 			s.interactions[id] = interaction
 			s.lastActive = time.Now()
@@ -382,6 +417,9 @@ func (s *Session) interactionChanged(id string) {
 	}
 	if interaction.Kind == InteractionPermission && interaction.DecisionCommitted {
 		fields["decisionCommitted"] = true
+	}
+	if interaction.Kind == InteractionTheme && interaction.Theme != nil && interaction.Theme.Look != "" {
+		fields["committed"] = true
 	}
 	event, _ := json.Marshal(fields)
 	s.broadcast(event)

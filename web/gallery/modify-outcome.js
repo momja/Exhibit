@@ -55,6 +55,7 @@ const SUCCESS_NOTICE_MS = 6000;
 const WORKING = msg("modify.working");
 const NEEDS_ANSWER = msg("modify.outcome.exhibitNeedsYourAnswer");
 const CHANGE_SAVED = msg("modify.outcome.changeSaved");
+const THEME_SAVED = msg("modify.outcome.themeSaved");
 const NOTHING_SAVED = msg("modify.outcome.finishedWithoutASave");
 const SOME_SAVED = msg("modify.outcome.someChangesWereSaved");
 const FAILED = msg("modify.outcome.couldNotFinish");
@@ -62,7 +63,7 @@ const STOPPED = msg("modify.outcome.stopped");
 const MOVED_ON = msg("modify.outcome.artifactChangedElsewhere");
 const BEHIND_HEAD = msg("modify.outcome.thePreviewIsBehindTheArtifact");
 
-const PREVIEW_ANSWERS = new Set(['requested', 'new-tab-required', 'failed', 'ignored']);
+const PREVIEW_ANSWERS = new Set(['requested', 'new-tab-required', 'failed', 'ignored', 'unchanged']);
 
 export function connectModifyOutcome({ root, frame, artifactId, marks, openConversation }) {
   // `frame` is part of the shell's constructor contract and is deliberately
@@ -89,10 +90,15 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   let undoOffer = null;
   let run = { phase: 'idle' };
   let lastRefresh = null;
+  let lastRefreshKind = 'source';
   let dismissTimer = null;
   let pendingRefresh = null;
   let restoring = false;
   let disposed = false;
+  // What still needs loading into the frame. Source wins over theme because a
+  // source reload also applies the newest library theme.
+  let pendingSource = false;
+  let pendingTheme = false;
   // The frame is behind a body the server has saved. Set whenever a save could
   // not be loaded into it, and only a real source reload clears it: until then
   // every outcome keeps offering the one action that can catch the frame up.
@@ -106,6 +112,11 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function busy() {
     return pendingRefresh !== null || restoring;
+  }
+
+  function syncStale() {
+    frameStale = pendingSource || pendingTheme;
+    return frameStale;
   }
 
   // --- the notice ---------------------------------------------------------
@@ -143,13 +154,14 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (statusText) statusText.textContent = view.text;
     showWhen(viewChangesButton, view.seeChanges === true);
     showWhen(undoButton, view.undo === true);
-    showWhen(loadUpdateButton, view.loadUpdate === true || frameStale);
-    if (loadUpdateButton && (view.loadUpdate === true || frameStale)) {
+    const needsUpdate = view.loadUpdate === true || frameStale;
+    showWhen(loadUpdateButton, needsUpdate);
+    if (loadUpdateButton && needsUpdate) {
       loadUpdateButton.textContent = updateLabel();
     }
     showWhen(versionsLink, view.versionsLink === true);
     showWhen(dismissButton, view.dismiss !== false);
-    armDismiss(view.dismissAfter || 0);
+    armDismiss(needsUpdate ? 0 : (view.dismissAfter || 0));
   }
 
   function presentWorking(stageLabel, phase) {
@@ -177,9 +189,18 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // success toast's timer: a message with something to press is not a message
   // to take away. It also marks the frame stale, so the next outcome keeps the
   // action the frame has not made unnecessary yet.
-  function offerLoadUpdate() {
+  function offerLoadUpdate(status = CHANGE_SAVED) {
     frameStale = true;
     clearDismiss();
+    // The button lives inside the outcome notice. A working notice is about to
+    // be dismissed at settle, so turn it into a visible outcome that keeps the
+    // only way to load the pending update.
+    if (notice && (notice.hidden || notice.dataset?.tone === 'working')) {
+      notice.hidden = false;
+      if (notice.dataset) notice.dataset.tone = 'success';
+      if (statusText) statusText.textContent = status;
+      showWhen(dismissButton, true);
+    }
     if (loadUpdateButton) {
       loadUpdateButton.textContent = updateLabel();
     }
@@ -188,27 +209,39 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   // --- talking to the page's reload adapter -------------------------------
 
-  function requestPreview(kind) {
-    const detail = { kind, artifactId: artifactId, response: null };
+  function requestPreview(kind, canReplace = null) {
+    const detail = { kind, artifactId: artifactId, canReplace, response: null };
     document.dispatchEvent(new CustomEvent('exhibit:modify-preview-request', { detail }));
     return Promise.resolve(detail.response).then(
       answer => PREVIEW_ANSWERS.has(answer) ? answer : 'ignored',
       () => 'ignored');
   }
 
-  async function loadUpdatedArtifact({ manual = false } = {}) {
+  async function loadUpdatedArtifact({ manual = false, kind = 'source' } = {}) {
     const result = lastResult;
     const timed = dismissTimer !== null || (manual && !undoOffer && run.phase === 'idle');
     clearDismiss();
-    const request = requestPreview('source');
+    const actualKind = kind === 'theme' && pendingSource ? 'source' : kind;
+    lastRefreshKind = actualKind;
+    const allowed = manual ? null : () => !disposed && marksTheArtifact();
+    const request = requestPreview(actualKind, allowed);
     pendingRefresh = request;
     const answer = await request;
     if (pendingRefresh !== request || disposed) return;
     pendingRefresh = null;
     lastRefresh = answer;
+    if (answer === 'unchanged') {
+      if (actualKind === 'theme') pendingTheme = false;
+      if (!syncStale()) showWhen(loadUpdateButton, false);
+      if (timed && !undoOffer && result === lastResult && !frameStale) armDismiss(SUCCESS_NOTICE_MS);
+      return;
+    }
     if (answer !== 'requested') return offerLoadUpdate();
-    frameStale = false;
-    renderedSeq = null;
+    pendingSource = false;
+    pendingTheme = false;
+    syncStale();
+    const rendered = Number(frame?.dataset?.renderedVersion);
+    renderedSeq = Number.isInteger(rendered) && rendered > 0 ? rendered : null;
     showWhen(loadUpdateButton, false);
     if (timed && !undoOffer && result === lastResult) armDismiss(SUCCESS_NOTICE_MS);
   }
@@ -217,17 +250,43 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // filling in the artifact, so the saved change is loaded straight away. In
   // Use they may have unsaved work in the frame, so it waits for a tap.
   function marksTheArtifact() {
-    return root?.dataset?.intent === 'modify' || root?.dataset?.surface === 'conversation';
+    return root?.dataset?.intent === 'modify' ||
+      (root?.dataset?.surface === 'conversation' && root?.dataset?.forced !== 'true');
   }
 
   async function catchUpWithSavedChange() {
     lastRefresh = null;
+    pendingSource = true;
+    syncStale();
     if (marksTheArtifact()) await loadUpdatedArtifact();
     else {
       pendingRefresh = null;
       offerLoadUpdate();
     }
   }
+
+  // A library theme change is not a new artifact version. Apply the same
+  // deliberate-load policy as a save, and let the detail adapter report an
+  // unchanged effective theme without replacing the frame.
+  async function refreshLibraryTheme() {
+    if (disposed) return;
+    lastRefresh = null;
+    pendingTheme = true;
+    syncStale();
+    if (marksTheArtifact()) {
+      await loadUpdatedArtifact({ kind: 'theme' });
+    } else {
+      lastRefreshKind = pendingSource ? 'source' : 'theme';
+      pendingRefresh = null;
+      offerLoadUpdate(pendingSource ? CHANGE_SAVED : THEME_SAVED);
+    }
+  }
+
+  function libraryLookChanged(event) {
+    if (event.detail?.artifactId && event.detail.artifactId !== artifactId) return;
+    return refreshLibraryTheme().catch(() => {});
+  }
+  document.body?.addEventListener('exhibit:library-look-changed', libraryLookChanged);
 
   // A change this page did not send: a version History restored, or a save
   // observed while watching somebody else's run (Exh-xj41). It catches the frame
@@ -238,7 +297,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   async function refreshExternalChange() {
     undoOffer = null;
     showWhen(undoButton, false);
-    if (renderedSeq !== null && !frameStale && await readHead() === renderedSeq) return;
+    if (renderedSeq !== null && !pendingSource && await readHead() === renderedSeq) return;
     await catchUpWithSavedChange();
   }
 
@@ -329,7 +388,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     lastBaseline = { draftId: draft?.id ?? null, headSeq };
     const problem = markProblem(draft, headSeq);
     if (problem?.behind) {
-      frameStale = true;
+      pendingSource = true;
+      syncStale();
+      lastRefreshKind = 'source';
       presentNotice({
         text: BEHIND_HEAD,
         tone: 'warning',
@@ -355,13 +416,28 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       presentWorking(run.stageLabel, run.phase);
       return;
     }
-    if (notice && !notice.hidden && notice.dataset?.tone === 'working') dismissNotice();
+    if (notice && !notice.hidden && notice.dataset?.tone === 'working') {
+      if (frameStale) {
+        presentNotice({
+          text: pendingSource ? CHANGE_SAVED : THEME_SAVED,
+          tone: 'success',
+          dismissAfter: 0
+        });
+      } else {
+        dismissNotice();
+      }
+    }
   }
 
   // --- outcomes ------------------------------------------------------------
 
   function anySaved(result) {
-    return result.artifactSaved === true || result.widgetSaved === true || result.homeWidgetSaved === true || result.stateChanged === true;
+    return result.artifactSaved === true || result.widgetSaved === true || result.homeWidgetSaved === true || result.stateChanged === true || result.themeSaved === true;
+  }
+
+  function themeOnlySaved(result) {
+    return result.themeSaved === true && result.permissionSaved !== true && result.artifactSaved !== true &&
+      result.widgetSaved !== true && result.homeWidgetSaved !== true && result.stateChanged !== true;
   }
 
   // Only a complete stream may report that a turn finished. A save that arrived
@@ -373,7 +449,8 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     const changed = anySaved(result);
     const saved = changed || result.permissionSaved === true;
     if (result.outcome === 'done' && complete) {
-      const text = changed ? CHANGE_SAVED : saved ? msg("modify.outcome.permissionSaved") : NOTHING_SAVED;
+      const text = changed ? (themeOnlySaved(result) ? THEME_SAVED : CHANGE_SAVED)
+        : saved ? msg("modify.outcome.permissionSaved") : NOTHING_SAVED;
       return { text, tone: 'success', dismissAfter: SUCCESS_NOTICE_MS };
     }
     if (result.outcome === 'stopped') {
@@ -448,6 +525,8 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (result.artifactSaved === true) {
       await catchUpWithSavedChange();
     } else if (movedOn) {
+      pendingSource = true;
+      syncStale();
       offerLoadUpdate();
     }
 
@@ -566,7 +645,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       window.open('/artifacts/' + encodeURIComponent(artifactId), '_blank', 'noopener,noreferrer');
       return;
     }
-    await loadUpdatedArtifact({ manual: true });
+    await loadUpdatedArtifact({ manual: true, kind: pendingSource ? 'source' : pendingTheme ? 'theme' : lastRefreshKind });
   }
 
   const listeners = {
@@ -593,6 +672,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function dispose() {
     disposed = true;
+    document.body?.removeEventListener('exhibit:library-look-changed', libraryLookChanged);
     clearDismiss();
     viewChangesButton?.removeEventListener('click', listeners.viewChanges);
     loadUpdateButton?.removeEventListener('click', listeners.loadUpdate);

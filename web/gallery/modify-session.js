@@ -16,7 +16,7 @@
  * Two shapes leave this module:
  *   onRun({phase, sessionId, queued, pending, stageLabel?})   — A's run state
  *   onFinished({draftId, sessionId, startSeq, artifactSaved, widgetSaved, homeWidgetSaved,
- *               stateChanged, permissionSaved, outcome, complete, anchor})     — E's outcome
+ *               stateChanged, permissionSaved, themeSaved, outcome, complete, anchor})     — E's outcome
  * and `submit(draft)` answers `{kind:"accepted"|"queued"|"held"|"rejected",
  * message?}`, which is how C knows whether to clear the submitted text.
  *
@@ -378,6 +378,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let replySerial = 0;
   const pendingQuestions = new Map();   // requestId -> interaction kind
   const questionPolls = new Map();      // requestId -> timer id
+  const savedThemes = new Set();        // theme interaction requests already announced
   const listeners = [];
 
   const preparation = createSessionPreparation({
@@ -548,6 +549,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       sessionId,
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
+      themeSaved: false, permissionSaved: false,
       complete: true, echoMatched: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
@@ -819,6 +821,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       homeWidgetSaved: run.homeWidgetSaved,
       stateChanged: run.stateChanged,
       permissionSaved: !!run.permissionSaved,
+      themeSaved: run.themeSaved,
       outcome,
       complete,
       anchor: run.anchor || transcript.anchor()
@@ -1108,6 +1111,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     pendingQuestions.clear();
     for (const timer of questionPolls.values()) clearTimeout(timer);
     questionPolls.clear();
+    savedThemes.clear();
   }
 
   // Watch a conversation this page did not start (Exh-xj41). Its transcript is
@@ -1367,6 +1371,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (admitted?.echoMatched && ev.kind === 'permission' && ev.decisionCommitted &&
             !ev.pending && ev.state !== 'cancelled') admitted.permissionSaved = true;
         handleInteraction(ev);
+        // Let the interaction settle and the shell restore its prior surface
+        // before the refresh policy decides whether automatic loading is
+        // allowed (Use mode must wait for a deliberate Load update).
+        if (ev.kind === 'theme' && (ev.state === 'completed' || ev.deliveryPending === true || ev.committed === true)) {
+          if (admitted?.echoMatched) admitted.themeSaved = true;
+          if (!savedThemes.has(ev.requestId)) {
+            savedThemes.add(ev.requestId);
+            notifyPage('exhibit:library-look-changed');
+          }
+        }
         break;
       case 'exhibit_artifact_saved':
         if (ev.artifactId === artifact) {

@@ -40,6 +40,9 @@ type Transcript struct {
 	// the bulk of a row, and a list has no use for them.
 	SessionFile string `json:"-"` // Pi's session file; empty for an older conversation
 	Messages    string `json:"-"` // that older conversation's message dump
+	// ThemeChoices is a small JSON array of committed theme selections kept
+	// beside the session file rather than inside Pi's bytes.
+	ThemeChoices string `json:"-"`
 }
 
 // SaveTranscript stores a conversation, replacing what was kept of it before.
@@ -52,15 +55,20 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 	if err := s.ownsArtifact(ctx, ownerID, t.ArtifactID); err != nil {
 		return err
 	}
+	themeChoices := t.ThemeChoices
+	if themeChoices == "" {
+		themeChoices = "[]"
+	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, version_seq, state_private, updated_at)
-		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
+		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, theme_choices, version_seq, state_private, updated_at)
+		 VALUES (?, ?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
 		     title=excluded.title, session_file=excluded.session_file,
+		     theme_choices=excluded.theme_choices,
 		     version_seq=excluded.version_seq,
 		     state_private=COALESCE(excluded.state_private, agent_transcripts.state_private),
 		     updated_at=excluded.updated_at`,
-		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
+		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, themeChoices, t.ArtifactID, t.StatePrivate)
 	return err
 }
 
@@ -118,10 +126,10 @@ func (s *SQLiteStore) GetTranscript(ctx context.Context, ownerID int64, artifact
 	var private sql.NullBool
 	var updatedAt any
 	err := s.db.QueryRowContext(ctx,
-		`SELECT title, version_seq, session_file, messages, state_private, updated_at
+		`SELECT title, version_seq, session_file, messages, theme_choices, state_private, updated_at
 		   FROM agent_transcripts
 		  WHERE artifact_id = ? AND session_id = ? AND `+ownedArtifact("agent_transcripts"),
-		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &private, &updatedAt)
+		artifactID, sessionID, ownerID).Scan(&t.Title, &t.VersionSeq, &file, &t.Messages, &t.ThemeChoices, &private, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

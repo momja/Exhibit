@@ -1,0 +1,257 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/momja/Exhibit/internal/store"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newThemeSession(t *testing.T) (*Session, *questionStdin) {
+	t.Helper()
+	s, input := newQuestionSession(t)
+	s.expireInteractions("")
+	payload, _ := json.Marshal(map[string]string{"toolCallId": "tool-theme"})
+	line, _ := json.Marshal(map[string]string{"type": "extension_ui_request", "method": "input", "id": "theme-1", "title": themeDialogTitle, "placeholder": string(payload)})
+	s.handleLine(line)
+	return s, input
+}
+
+func TestThemeInteractionWaitsForTheSettingsChoice(t *testing.T) {
+	s, input := newThemeSession(t)
+	interaction, ok := s.Interaction("theme-1")
+	require.True(t, ok)
+	assert.Equal(t, InteractionTheme, interaction.Kind)
+	assert.True(t, interaction.Blocking)
+	require.NotNil(t, interaction.Theme)
+	assert.True(t, interaction.Theme.Pending)
+	assert.Empty(t, interaction.Theme.Look)
+
+	require.ErrorIs(t, s.Prompt(context.Background(), "change it instead", nil, nil, ""), ErrThemePending)
+	require.ErrorIs(t, s.AnswerQuestions("theme-1", QuestionResponse{Cancelled: true}), ErrQuestionExpired)
+	assert.Empty(t, input.String())
+
+	require.NoError(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookStudio)
+		}))
+	interaction, _ = s.Interaction("theme-1")
+	assert.Equal(t, InteractionCompleted, interaction.State)
+	assert.False(t, interaction.Theme.Pending)
+	assert.Equal(t, store.LookStudio, interaction.Theme.Look)
+	assert.Equal(t, "theme-1", interaction.Theme.ID)
+	assert.Contains(t, input.String(), `\"status\":\"selected\",\"theme\":\"studio\"`)
+	assert.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 2, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookStudio)
+		}), ErrInteractionClosed)
+}
+
+func TestThemeCompletionRejectsUnknownThemesAndKeepsTheCardEditableOnCancel(t *testing.T) {
+	s, input := newThemeSession(t)
+	for _, look := range []string{"", "invented", "<script>"} {
+		_, err := ThemeCompletion(look)
+		assert.ErrorIs(t, err, ErrInvalidInteractionAction, look)
+	}
+	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 0, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookIris)
+		}), ErrInvalidInteractionAction)
+	input.fail = true
+	err := s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCancelledCompletion(), nil
+		})
+	require.Error(t, err)
+	interaction, _ := s.Interaction("theme-1")
+	assert.True(t, interaction.Pending(), "a cancelled card stays available after a failed write")
+	input.fail = false
+	require.NoError(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCancelledCompletion(), nil
+		}))
+	interaction, _ = s.Interaction("theme-1")
+	assert.Equal(t, InteractionCancelled, interaction.State)
+	assert.True(t, interaction.Theme.Cancelled)
+	assert.False(t, interaction.Theme.Expired)
+	assert.Empty(t, interaction.Theme.Look)
+	assert.Contains(t, input.String(), `\"status\":\"cancelled\"`)
+	assert.Contains(t, input.String(), `"cancelled":true`)
+}
+
+func TestThemeDecisionRecoversAfterDeliveryFailure(t *testing.T) {
+	s, input := newThemeSession(t)
+	input.fail = true
+	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookGrove)
+		}), ErrInteractionDeliveryPending)
+	interaction, _ := s.Interaction("theme-1")
+	assert.True(t, interaction.Pending())
+	assert.True(t, interaction.DeliveryPending)
+	assert.EqualValues(t, 2, interaction.Revision)
+	require.NotNil(t, interaction.Theme)
+	assert.Equal(t, store.LookGrove, interaction.Theme.Look, "recovery keeps the committed choice")
+	input.fail = false
+	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 2, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookIris)
+		}), ErrInteractionDeliveryPending, "a fresh theme cannot repeat the durable choice")
+	require.NoError(t, s.RedeliverInteraction(context.Background(), "theme-1", 2, InteractionTheme,
+		func(_ context.Context, current Interaction) (InteractionCompletion, error) {
+			require.NotNil(t, current.Theme)
+			return ThemeCompletion(current.Theme.Look)
+		}))
+	interaction, _ = s.Interaction("theme-1")
+	assert.Equal(t, InteractionCompleted, interaction.State)
+	assert.False(t, interaction.DeliveryPending)
+	assert.Equal(t, store.LookGrove, interaction.Theme.Look)
+	assert.NotContains(t, input.String(), "iris")
+	assert.Contains(t, input.String(), `\"theme\":\"grove\"`)
+}
+
+func TestCommittedThemeExpiryKeepsTheSavedChoice(t *testing.T) {
+	s, input := newThemeSession(t)
+	input.fail = true
+	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookGrove)
+		}), ErrInteractionDeliveryPending)
+	s.expireInteractions("tool-theme")
+	interaction, _ := s.Interaction("theme-1")
+	assert.Equal(t, InteractionExpired, interaction.State)
+	require.NotNil(t, interaction.Theme)
+	assert.Equal(t, store.LookGrove, interaction.Theme.Look, "the saved choice survives a stopped delivery")
+	assert.False(t, interaction.Theme.Cancelled, "an expired delivery is not a cancelled choice after commit")
+	assert.True(t, interaction.Theme.Expired)
+}
+
+type capturedTranscriptStore struct{ saved *store.Transcript }
+
+func (c *capturedTranscriptStore) SaveTranscript(_ context.Context, _ int64, transcript store.Transcript) error {
+	copy := transcript
+	copy.Resumable = transcript.SessionFile != ""
+	c.saved = &copy
+	return nil
+}
+func (*capturedTranscriptStore) GetTranscript(context.Context, int64, string, string) (*store.Transcript, error) {
+	return nil, nil
+}
+func (*capturedTranscriptStore) SetTranscriptStatePrivate(context.Context, int64, string, string, bool) error {
+	return nil
+}
+func (*capturedTranscriptStore) RecordAgentUsage(context.Context, store.AgentUsage) error { return nil }
+func (*capturedTranscriptStore) OwnerAgentSpend(context.Context, int64, time.Time) (store.UsageTotals, error) {
+	return store.UsageTotals{}, nil
+}
+func (*capturedTranscriptStore) SessionAgentSpend(context.Context, int64, string) (store.UsageTotals, error) {
+	return store.UsageTotals{}, nil
+}
+func (*capturedTranscriptStore) InstanceAgentSpend(context.Context, time.Time) (store.UsageTotals, error) {
+	return store.UsageTotals{}, nil
+}
+
+func TestResumedSessionRestoresCommittedThemeChoices(t *testing.T) {
+	resume := &store.Transcript{ThemeChoices: `[{"toolCallId":"old","occurrence":1,"look":"grove"}]`}
+	restored := initialCommittedThemes(resume)
+	require.Len(t, restored, 1)
+	assert.Equal(t, committedTheme{ToolCallID: "old", Occurrence: 1, Look: store.LookGrove}, restored[0])
+	merged := append(restored, committedTheme{ToolCallID: "new", Occurrence: 2, Look: store.LookIris})
+	assert.JSONEq(t, `[{"toolCallId":"old","occurrence":1,"look":"grove"},{"toolCallId":"new","occurrence":2,"look":"iris"}]`, encodeCommittedThemes(merged))
+}
+
+func TestCommittedThemeOutcomeBindsToItsToolCallOccurrence(t *testing.T) {
+	file := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"shared","name":"choose_theme","arguments":{}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"shared","details":{"exhibit":"theme_chosen","status":"cancelled","expired":false}}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"shared","name":"choose_theme","arguments":{}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"shared","details":{"exhibit":"theme_chosen","status":"cancelled","expired":true}}}
+`
+	assert.Equal(t, 2, initialThemeToolCounts(&store.Transcript{SessionFile: file})["shared"])
+	rows := projectSessionFile(file, []committedTheme{{ToolCallID: "shared", Occurrence: 2, Look: store.LookGrove}})
+	require.Len(t, rows, 2)
+	require.NotNil(t, rows[0].Theme)
+	assert.True(t, rows[0].Theme.Cancelled)
+	assert.Empty(t, rows[0].Theme.Look, "the cancelled first occurrence stays cancelled")
+	require.NotNil(t, rows[1].Theme)
+	assert.Equal(t, store.LookGrove, rows[1].Theme.Look)
+}
+
+func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
+	s, input := newThemeSession(t)
+	input.fail = true
+	require.ErrorIs(t, s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+		func(context.Context, Interaction) (InteractionCompletion, error) {
+			return ThemeCompletion(store.LookGrove)
+		}), ErrInteractionDeliveryPending)
+	s.expireInteractions("tool-theme")
+	live, _ := s.Interaction("theme-1")
+	require.NotNil(t, live.Theme)
+	assert.Equal(t, store.LookGrove, live.Theme.Look)
+	assert.False(t, live.Theme.Cancelled)
+
+	// Pi can record a cancelled result, or none at all, after the committed
+	// choice failed delivery and Stop ended the turn. The stored conversation
+	// keeps the authoritative outcome beside Pi's file.
+	const liveFile = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool-theme","name":"choose_theme","arguments":{}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"tool-theme","details":{"exhibit":"theme_chosen","status":"cancelled","expired":true}}}
+`
+	s.mgr = &Manager{st: &capturedTranscriptStore{}}
+	s.OwnerID, s.ID = 1, "session-theme"
+	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(liveFile), 0o600))
+	s.persistTranscript("artifact-1", 0, 0)
+	capture := s.mgr.st.(*capturedTranscriptStore)
+	require.NotNil(t, capture.saved)
+	assert.Equal(t, liveFile, capture.saved.SessionFile, "Pi's session bytes stay untouched")
+	assert.Contains(t, capture.saved.ThemeChoices, `"toolCallId":"tool-theme"`)
+	assert.Contains(t, capture.saved.ThemeChoices, `"look":"grove"`)
+	rows := Messages(capture.saved)
+	require.Len(t, rows, 1)
+	require.NotNil(t, rows[0].Theme)
+	assert.Equal(t, store.LookGrove, rows[0].Theme.Look)
+	assert.False(t, rows[0].Theme.Cancelled)
+}
+
+func TestThemeTranscriptProjectionUsesOnlyTheToolOutcome(t *testing.T) {
+	file := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{"theme":"invented"}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"selected","theme":"grove","secret":"private"}}}
+`
+	rows := ProjectSessionFile(file)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "theme", rows[0].Role)
+	require.NotNil(t, rows[0].Theme)
+	assert.Equal(t, "grove", rows[0].Theme.Look)
+	assert.False(t, rows[0].Theme.Cancelled)
+	encoded, _ := json.Marshal(rows)
+	assert.NotContains(t, string(encoded), "invented")
+	assert.NotContains(t, string(encoded), "private")
+
+	cancelled := ProjectSessionFile(`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"cancelled","expired":false}}}
+`)
+	require.Len(t, cancelled, 1)
+	require.NotNil(t, cancelled[0].Theme)
+	assert.True(t, cancelled[0].Theme.Cancelled)
+	assert.False(t, cancelled[0].Theme.Expired)
+
+	bad := ProjectSessionFile(`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"selected","theme":"<script>"}}}
+`)
+	require.Len(t, bad, 1)
+	require.NotNil(t, bad[0].Theme)
+	assert.Empty(t, bad[0].Theme.Look)
+	assert.True(t, bad[0].Theme.Cancelled)
+	assert.NotContains(t, strings.ToLower(string(mustJSON(bad))), "script")
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}

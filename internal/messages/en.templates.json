@@ -868,6 +868,78 @@
     "message": "Write a different answer",
     "description": "Expander under a single-choice question for typing an answer instead."
   },
+  "templates.agentTheme.aria": {
+    "message": "Theme choice from the agent",
+    "description": "Accessible label of the agent's card where the person chooses a library theme."
+  },
+  "templates.agentTheme.closed": {
+    "message": "Theme choice closed.",
+    "description": "Outcome on the theme card when the agent stopped waiting before a theme was chosen."
+  },
+  "templates.agentTheme.deliveryPending": {
+    "message": "Your choice is saved. Send it to the agent to continue.",
+    "description": "Shown on the theme card when the saved theme could not yet be sent to the agent; the button below sends it again."
+  },
+  "templates.agentTheme.heading": {
+    "message": "Choose a theme",
+    "description": "Heading of the agent's card that offers the themes from Settings."
+  },
+  "templates.agentTheme.help": {
+    "message": "Pick a theme for Exhibit. It applies to the gallery and artifacts that support themes.",
+    "description": "Help under the heading of the theme card in the agent conversation."
+  },
+  "templates.agentTheme.historyLabel": {
+    "message": "Theme choice",
+    "description": "Accessible label of a saved theme choice in a conversation transcript."
+  },
+  "templates.agentTheme.notNow": {
+    "message": "Not now",
+    "description": "Button on the theme card that closes it without changing the person's theme."
+  },
+  "templates.agentTheme.saved": {
+    "message": "Theme saved.",
+    "description": "Fallback outcome on the theme card when the chosen theme's name is unavailable."
+  },
+  "templates.agentTheme.setFolio": {
+    "message": "Theme set to Folio.",
+    "description": "Outcome on the theme card after the person chose the Folio theme."
+  },
+  "templates.agentTheme.setGrove": {
+    "message": "Theme set to Grove.",
+    "description": "Outcome on the theme card after the person chose the Grove theme."
+  },
+  "templates.agentTheme.setIris": {
+    "message": "Theme set to Iris.",
+    "description": "Outcome on the theme card after the person chose the Iris theme."
+  },
+  "templates.agentTheme.setKiln": {
+    "message": "Theme set to Kiln.",
+    "description": "Outcome on the theme card after the person chose the Kiln theme."
+  },
+  "templates.agentTheme.setNightshade": {
+    "message": "Theme set to Nightshade.",
+    "description": "Outcome on the theme card after the person chose the Nightshade theme."
+  },
+  "templates.agentTheme.setStudio": {
+    "message": "Theme set to Studio.",
+    "description": "Outcome on the theme card after the person chose the Studio theme."
+  },
+  "templates.agentTheme.setTide": {
+    "message": "Theme set to Tide.",
+    "description": "Outcome on the theme card after the person chose the Tide theme."
+  },
+  "templates.agentTheme.themeLabel": {
+    "message": "Theme",
+    "description": "Accessible name of the group of theme choices in the agent's theme card."
+  },
+  "templates.agentTheme.unchanged": {
+    "message": "Theme not changed.",
+    "description": "Outcome on the theme card when the person chose Not now."
+  },
+  "templates.agentTheme.useTheme": {
+    "message": "Use theme",
+    "description": "Button on the theme card that applies the selected theme."
+  },
   "templates.agentSettings.apiKey": {
     "message": "API key",
     "description": "Label of the AI provider key field on Settings."

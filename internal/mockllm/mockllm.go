@@ -234,6 +234,11 @@ func decide(messages []chatMessage) turnPlan {
 				return turnPlan{kind: "text", text: "Permission saved. You can change it in the artifact’s settings."}
 			}
 			return turnPlan{kind: "text", text: "I’ll leave that feature off."}
+		case "choose_theme":
+			if strings.Contains(result, "unchanged") {
+				return turnPlan{kind: "text", text: "Left your theme unchanged."}
+			}
+			return turnPlan{kind: "text", text: "Updated your theme."}
 		case "propose_api_connector":
 			return turnPlan{kind: "text", text: "Connection decision received. The app stays disconnected until artifact access is approved."}
 		case "ask_user":
@@ -363,6 +368,9 @@ func questionPlan(userText string) (turnPlan, bool) {
 			query["origin"] = req["origin"]
 		}
 		return turnPlan{kind: "tool", toolName: "get_permissions", toolArgs: query}, true
+	}
+	if strings.Contains(userText, "mock-choose-theme") {
+		return turnPlan{kind: "tool", toolName: "choose_theme", toolArgs: map[string]any{}}, true
 	}
 	if strings.Contains(userText, "mock-propose-api-connector") {
 		return turnPlan{kind: "tool", toolName: "propose_api_connector", toolArgs: map[string]any{"name": "Weather API", "origin": "https://api.weather.example.com", "auth": "api-key", "header": "X-API-Key", "reason": "Show the weather for your chosen city."}}, true

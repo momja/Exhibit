@@ -8,13 +8,13 @@ import { applyPageTheme } from './page-theme.js';
 const REFRESH_TIMEOUT_MS = 10000;
 let activeRefresh = null;
 
-export function refreshPreview(frame, artifactId, canReplace, applyApprovals) {
+export function refreshPreview(frame, artifactId, canReplace, options = {}, applyApprovals = null) {
   const channel = frame?.dataset.artifactChannel;
   if (!channel || !frame.isConnected) return Promise.resolve('ignored');
   // A save can race a state banner or network approval. Both notices should
   // reflect the newest load, even if the first fetch finishes out of order.
   const request = { controller: new AbortController() };
-  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace, applyApprovals).then(answer => {
+  const result = loadPreview(frame, artifactId, channel, request.controller, canReplace, options, applyApprovals).then(answer => {
     if (activeRefresh === request) activeRefresh = null;
     return request.replacement ?? answer;
   });
@@ -26,7 +26,7 @@ export function refreshPreview(frame, artifactId, canReplace, applyApprovals) {
   return result;
 }
 
-async function loadPreview(frame, artifactId, channel, controller, canReplace, applyApprovals) {
+async function loadPreview(frame, artifactId, channel, controller, canReplace, options, applyApprovals) {
   const { signal } = controller;
   const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
@@ -44,6 +44,9 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, a
     // Setup rows and first-use prompts belong to the surrounding owner
     // page. Never mount new code under a different or retired review.
     if (!checkPageSetup(frame, preview.setup_id)) return 'new-tab-required';
+    // A library theme change that leaves this artifact's effective theme alone
+    // has nothing to load and must not replace the frame.
+    if (options?.existingTheme != null && preview.theme === options.existingTheme) return 'unchanged';
     const current = new URL(held || frame.dataset.relaySrc || frame.src);
     const next = new URL(preview.url);
     if (next.origin !== current.origin || next.pathname !== current.pathname) return 'new-tab-required';
@@ -72,6 +75,7 @@ async function loadPreview(frame, artifactId, channel, controller, canReplace, a
     const ready = waitForPreview(frame, artifactId, channel, preview.version_seq, signal);
     parent.insertBefore(frame, sibling);
     const answer = await ready;
+    if (answer === 'requested') frame.dataset.renderedVersion = String(preview.version_seq);
     // Only the confirmed document can change the surrounding toolbar.
     if (answer === 'requested' && !signal.aborted && preview.theme) {
       applyPageTheme(preview.theme, { chromeLight: preview.chrome_light, chromeDark: preview.chrome_dark });

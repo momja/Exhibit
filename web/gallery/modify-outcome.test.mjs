@@ -131,7 +131,7 @@ async function mount({
 
 const done = (overrides = {}) => ({
   draftId: "d1", sessionId: "s1", startSeq: 7, artifactSaved: false,
-  widgetSaved: false, stateChanged: false, outcome: "done", complete: true,
+  widgetSaved: false, stateChanged: false, permissionSaved: false, themeSaved: false, outcome: "done", complete: true,
   anchor: "m1", ...overrides
 });
 
@@ -312,6 +312,175 @@ test("a saved permission has its own receipt and never offers version Undo or re
   assert.equal(byId("modify-status").textContent, "Permission saved");
   assert.equal(byId("modify-undo").hidden, true);
   assert.deepEqual(requests, []);
+});
+
+test("a theme change uses the refresh policy and skips an unchanged theme", async () => {
+  const { outcome, requests, byId, document } = await mount({
+    intent: "modify",
+    adapter: () => "unchanged"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+
+  assert.deepEqual(requests.map(request => request.kind), ["theme"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("a forced question conversation in Use mode does not authorize replacement", async () => {
+  const { root, document, requests, byId } = await mount({
+    intent: "use",
+    surface: "conversation",
+    adapter: () => "requested"
+  });
+  root.dataset.forced = "true";
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+
+  assert.deepEqual(requests, []);
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Load update");
+});
+
+test("an observer theme update survives the working notice settling", async () => {
+  const { outcome, document, byId } = await mount({
+    intent: "use",
+    surface: "artifact",
+    adapter: () => "requested"
+  });
+  outcome.setRun({ phase: "working" });
+  assert.equal(byId("modify-notice").hidden, false);
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  outcome.setRun({ phase: "idle" });
+
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(byId("modify-status").textContent, "Theme saved");
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Load update");
+});
+
+test("a successful theme reload keeps the rendered version for settlement checks", async () => {
+  const { outcome, document, byId, requests } = await mount({
+    intent: "modify",
+    surface: "conversation",
+    versionSeq: 7,
+    adapter: () => "requested"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.deepEqual(requests.map(request => request.kind), ["theme"]);
+  await outcome.showResult(done({ themeSaved: true }));
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("a pending theme update survives Continue working and idle transitions", async () => {
+  const { outcome, document, byId } = await mount({
+    intent: "use",
+    surface: "artifact",
+    adapter: () => "unchanged"
+  });
+  outcome.setRun({ phase: "working" });
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  outcome.setRun({ phase: "working" });
+  outcome.setRun({ phase: "idle" });
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(byId("modify-status").textContent, "Theme saved");
+  assert.equal(byId("modify-load-update").hidden, false);
+});
+
+test("a confirmed source reload keeps its rendered version for later settlement checks", async () => {
+  const mounted = await mount({
+    intent: "modify",
+    surface: "conversation",
+    versionSeq: 7,
+    routes: [route(HEAD_URL, artifactAt(7))],
+    adapter: kind => kind === "source" ? "requested" : "unchanged"
+  });
+  mounted.frame.dataset.renderedVersion = "7";
+  await mounted.outcome.showResult(done({ artifactSaved: true }));
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["source"]);
+  await mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await mounted.outcome.refreshExternalChange();
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["source", "theme"],
+    "settlement must not start another source reload for the version already rendered");
+});
+
+test("a failed theme refresh offers Retry update and retries the theme check", async () => {
+  const { outcome, requests, byId, document } = await mount({
+    intent: "modify",
+    adapter: kind => requests.length === 1 ? "failed" : "requested"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Retry update");
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["theme", "theme"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("a deferred source update after a theme update keeps source precedence", async () => {
+  const { outcome, requests, byId, document } = await mount({
+    intent: "use",
+    adapter: kind => kind === "source" ? "requested" : "unchanged"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.deepEqual(requests, []);
+  await outcome.showResult(done({ artifactSaved: true }));
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["source"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("an observer theme update reveals the notice and keeps its action", async () => {
+  const { document, byId } = await mount({
+    intent: "use",
+    adapter: () => "unchanged"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(byId("modify-status").textContent, "Theme saved");
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Load update");
+});
+
+test("a failed theme update keeps its notice and does not time out", async () => {
+  const { outcome, byId, document, clock } = await mount({
+    intent: "modify",
+    adapter: () => "failed"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await outcome.showResult(done({ themeSaved: true }));
+  assert.equal(byId("modify-notice").hidden, false);
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Retry update");
+  assert.deepEqual(clock.delays(), []);
+});
+
+test("a theme change in Use mode waits for a deliberate Load update", async () => {
+  const { outcome, requests, byId, document } = await mount({
+    intent: "use",
+    adapter: () => "requested"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.deepEqual(requests, []);
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Load update");
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["theme"]);
+});
+
+test("a theme-only save says the theme was saved without reloading the artifact", async () => {
+  const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
+
+  await outcome.showResult(done({ themeSaved: true }));
+
+  assert.deepEqual(requests, []);
+  assert.equal(byId("modify-status").textContent, "Theme saved");
 });
 
 test("a turn that saved nothing says so, and goes away on its own", async () => {

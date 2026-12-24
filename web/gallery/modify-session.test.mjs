@@ -2586,6 +2586,51 @@ test('leaving the selected History transcript cancels a pending restore before i
   h.dispose();
 });
 
+test("a theme choice is saved without pretending the artifact version changed", async () => {
+  const h = await harness();
+  const events = [];
+  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+  await h.session.submit(draft('Change the theme'));
+  h.echo('Change the theme');
+  h.emit({ type: 'agent_start' });
+  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
+  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' });
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  assert.deepEqual(events, ['art-1']);
+  assert.equal(h.finished[0].themeSaved, true);
+  assert.equal(h.finished[0].artifactSaved, false);
+  assert.equal(h.finished[0].widgetSaved, false);
+  assert.equal(h.finished[0].stateChanged, false);
+  h.dispose();
+});
+
+test('an expired committed theme still notifies the page', async () => {
+  const h = await harness();
+  await h.session.submit(draft('Change the theme'));
+  h.echo('Change the theme');
+  h.emit({ type: 'agent_start' });
+  const events = [];
+  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+  h.emit({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'expired', committed: true });
+  assert.deepEqual(events, ['art-1']);
+  h.dispose();
+});
+
+test('a theme change in a reconnect snapshot still notifies the page', async () => {
+  const h = await harness();
+  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+    transcript_since: 0, transcript_html: '', running: true, stream_sequence: 5 }));
+  await h.session.attachExisting('session-7', { reloaded: true });
+  const events = [];
+  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+  // Sequence 5 is inside the snapshot the observer already accounted for.
+  h.stream().deliver({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
+  h.stream().deliver({ type: 'exhibit_interaction', kind: 'theme', blocking: true, requestId: 't1', pending: false, state: 'completed' }, { id: 5 });
+  assert.deepEqual(events, ['art-1']);
+  h.dispose();
+});
+
 test('native widget saves notify this tool independently of the gallery card', async () => {
   const h = await harness();
   const events = [];

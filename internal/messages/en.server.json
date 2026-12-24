@@ -156,6 +156,10 @@
     "message": "Requesting permission",
     "description": "Status line in a saved conversation while the agent asks the owner to review a permission."
   },
+  "server.agent.chooseTheme": {
+    "message": "Choose a theme in the conversation or stop this request.",
+    "description": "An agent is waiting for the person to pick a theme from the card in the conversation."
+  },
   "server.agent.reviewConnection": {
     "message": "Review the connection request in the conversation. Never send a key in chat.",
     "description": "A connection request needs attention. The person may have already answered it and only need to continue."
@@ -2399,8 +2403,8 @@
     "description": "API error: only the library’s owner, not an agent, can choose the library’s theme. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
   },
   "server.api.libraryLook.setInExhibit": {
-    "message": "set the look in Exhibit Settings",
-    "description": "API error: the library’s theme can only be changed on Exhibit’s own Settings page. Keep the field name “look” as is. A theme restyles Exhibit’s pages and compatible tools; “look” is the field name."
+    "message": "Change the library theme in Exhibit.",
+    "description": "API error: the library’s theme can only be changed from Exhibit’s own pages, such as Settings or the agent’s theme card. A theme restyles Exhibit’s pages and compatible tools."
   },
   "server.api.themes.folio": {
     "message": "Folio",

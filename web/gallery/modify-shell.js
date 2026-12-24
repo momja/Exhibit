@@ -229,6 +229,8 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     root.dataset.surface = state.surface;
     root.dataset.run = state.run;
     root.dataset.pen = state.pen;
+    if (forcedByAgent) root.dataset.forced = 'true';
+    else delete root.dataset.forced;
     lockBar(state.intent === 'modify' || state.surface === 'conversation');
     layout();
     applyKeyboardInset();
@@ -2046,6 +2048,6 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     const wasLocked = barLocked;
     barLocked = false;
     if (wasLocked) document.dispatchEvent(new CustomEvent('exhibit:modify-bar-lock', { detail: { locked: false } }));
-    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide', 'answerIn']) delete root.dataset[key];
+    for (const key of ['intent', 'surface', 'run', 'pen', 'floatSide', 'answerIn', 'forced']) delete root.dataset[key];
   }
 }

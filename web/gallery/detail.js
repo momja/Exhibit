@@ -685,13 +685,14 @@ window.addEventListener('message', function (e) {
 // new one. Check again just before replacing the frame in case either came
 // while the preview was fetched. A refusal not yet placed may be the frame's
 // own, so ask the frame again and decide once the preview has been fetched.
-function refreshArtifact(offer) {
+function refreshArtifact(offer, allowed = null, previewOptions = null) {
   const generation = previewGeneration;
   const canReplace = () => generation === previewGeneration && !pendingStateWrites && !stateRefusalUnplaced &&
-    (offer ? offer === stateReloadOffer && !pendingStateDocumentCheck : !stateWriteBlocked);
+    (offer ? offer === stateReloadOffer && !pendingStateDocumentCheck : !stateWriteBlocked) &&
+    (!allowed || allowed());
   if (stateRefusalUnplaced) checkStateDocument();
   else if (!canReplace()) return Promise.resolve('failed');
-  return refreshPreview(liveArtifactFrame(), ID, canReplace, applyBrowserApprovals);
+  return refreshPreview(liveArtifactFrame(), ID, canReplace, previewOptions || {}, applyBrowserApprovals);
 }
 
 // The state banner, network approvals and URL imports use the same refresh
@@ -827,7 +828,11 @@ if (stateReload) wireStateReload(stateReload);
 document.addEventListener('exhibit:modify-preview-request', function (event) {
   const detail = event.detail;
   if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
-  if (detail.kind === 'source') detail.response = refreshArtifact();
+  const allowed = typeof detail.canReplace === 'function' ? detail.canReplace : null;
+  if (detail.kind === 'source') detail.response = refreshArtifact(false, allowed);
+  else if (detail.kind === 'theme') detail.response = refreshArtifact(false, allowed, {
+    existingTheme: document.documentElement.dataset.galleryTheme
+  });
   else if (detail.kind === 'state') {
     resyncState();
     detail.response = Promise.resolve('requested');

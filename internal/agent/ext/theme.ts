@@ -1,0 +1,49 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+export function registerTheme(pi: ExtensionAPI) {
+	pi.registerTool({
+		name: "choose_theme",
+		label: "Choose a theme",
+		// Model-only keeps the choice a top-level card the person sees and the
+		// transcript can project, rather than a nested call inside a script.
+		exposure: "model-only",
+		description: "Show the Exhibit themes from Settings inline in the chat and let the person choose their library theme. " +
+			"Use when they ask to change the theme or see the available themes. The card applies the person's choice to their library theme; " +
+			"never choose a theme for them or claim one was chosen before the card confirms it. " +
+			"A cancelled card leaves their theme unchanged and is not permission to pick one.",
+		parameters: Type.Object({}),
+		async execute(toolCallId, _params, signal, _onUpdate, ctx) {
+			// input() supports AbortSignal in RPC mode; Exhibit recognizes this
+			// private title and renders the settings swatches in chat.
+			const reply = await ctx.ui.input("exhibit:theme:v1", JSON.stringify({ toolCallId }), { signal });
+			const cancelled = reply === undefined || signal?.aborted === true;
+			const expired = cancelled && signal?.aborted === true;
+			let look = "";
+			let status = "cancelled";
+			if (!cancelled) {
+				try {
+					const response = JSON.parse(reply);
+					if (response?.status === "selected" && typeof response.theme === "string" && /^[a-z][a-z0-9-]*$/.test(response.theme)) {
+						look = response.theme;
+						status = "selected";
+					}
+				} catch {
+					// A malformed reply is not a choice: leave the theme unchanged.
+				}
+			}
+			return {
+				content: [{ type: "text", text: status === "selected"
+					? `The person chose the ${look} theme. It was applied to their library theme when chosen. Do not change it again unless they ask.`
+					: "The person did not choose a theme. Their theme is unchanged; do not treat this as a choice." }],
+				details: {
+					exhibit: "theme_chosen",
+					status,
+					theme: look,
+					cancelled: status !== "selected",
+					expired,
+				},
+			};
+		},
+	});
+}

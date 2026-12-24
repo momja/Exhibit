@@ -35,6 +35,9 @@ type TranscriptMessage struct {
 	// Questions contains only the explicitly projected prompts and answers,
 	// never a tool's arbitrary details or source content.
 	Questions *QuestionRequest `json:"questions,omitempty"`
+	// Theme contains only the explicitly projected theme choice, never tool
+	// arguments or arbitrary details.
+	Theme *ThemeRequest `json:"theme,omitempty"`
 }
 
 // titleRunes is the longest a conversation's title gets.
@@ -72,7 +75,7 @@ type piBlock struct {
 // it was kept in.
 func Messages(t *store.Transcript) []TranscriptMessage {
 	if t.Resumable {
-		return ProjectSessionFile(t.SessionFile)
+		return projectSessionFile(t.SessionFile, decodeCommittedThemes(t.ThemeChoices))
 	}
 	return ProjectMessageDump(t.Messages)
 }
@@ -81,6 +84,10 @@ func Messages(t *store.Transcript) []TranscriptMessage {
 // session file, in order. A line that is not an entry — anything unparseable —
 // is skipped: the file is Pi's, and the projection reads what it understands.
 func ProjectSessionFile(file string) []TranscriptMessage {
+	return projectSessionFile(file, nil)
+}
+
+func projectSessionFile(file string, committed []committedTheme) []TranscriptMessage {
 	var msgs []piMessage
 	for _, line := range bytes.Split([]byte(file), []byte("\n")) {
 		var entry struct {
@@ -99,7 +106,7 @@ func ProjectSessionFile(file string) []TranscriptMessage {
 			msgs = append(msgs, entry.Message)
 		}
 	}
-	return project(msgs)
+	return project(msgs, committed)
 }
 
 // ProjectMessageDump is ProjectSessionFile for a conversation kept before
@@ -109,10 +116,10 @@ func ProjectMessageDump(dump string) []TranscriptMessage {
 	if json.Unmarshal([]byte(dump), &msgs) != nil {
 		return nil
 	}
-	return project(msgs)
+	return project(msgs, nil)
 }
 
-func project(msgs []piMessage) []TranscriptMessage {
+func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 	out := []TranscriptMessage{}
 	// Match each result to the preceding call. Providers can reuse a tool ID
 	// in a later turn. Its reply must not replace an earlier outcome.
@@ -121,6 +128,7 @@ func project(msgs []piMessage) []TranscriptMessage {
 		name string
 	}
 	pending := map[string]pendingTool{}
+	themeRowsByCall := map[string][]int{}
 	for _, m := range msgs {
 		switch m.Role {
 		case "toolResult":
@@ -145,7 +153,13 @@ func project(msgs []piMessage) []TranscriptMessage {
 						out = append(out, TranscriptMessage{Role: "assistant", Text: b.Text})
 					}
 				case "toolCall":
-					pending[b.ID] = pendingTool{row: len(out), name: b.Name}
+					if b.Name == "choose_theme" {
+						request := ThemeRequest{Cancelled: true, Expired: true}
+						themeRowsByCall[b.ID] = append(themeRowsByCall[b.ID], len(out))
+						pending[b.ID] = pendingTool{row: len(out), name: b.Name}
+						out = append(out, TranscriptMessage{Role: "theme", Theme: &request})
+						continue
+					}
 					if b.Name == "ask_user" {
 						args, _ := json.Marshal(b.Arguments)
 						var prompts struct {
@@ -154,10 +168,12 @@ func project(msgs []piMessage) []TranscriptMessage {
 						_ = json.Unmarshal(args, &prompts)
 						request := QuestionRequest{Questions: prompts.Questions, Cancelled: true, Expired: true}
 						if validQuestions(request.Questions) {
+							pending[b.ID] = pendingTool{row: len(out), name: b.Name}
 							out = append(out, TranscriptMessage{Role: "questions", Questions: &request})
 							continue
 						}
 					}
+					pending[b.ID] = pendingTool{row: len(out), name: b.Name}
 					out = append(out, TranscriptMessage{
 						Role: "tool", Text: toolLabel(b.Name, b.Arguments),
 						Unavailable: b.Name == "get_diagnostics", // until a report arrives
@@ -166,6 +182,17 @@ func project(msgs []piMessage) []TranscriptMessage {
 			}
 		}
 	}
+	for _, outcome := range committed {
+		rows := themeRowsByCall[outcome.ToolCallID]
+		if len(rows) == 0 {
+			continue
+		}
+		index := outcome.Occurrence - 1
+		if index < 0 || index >= len(rows) {
+			continue
+		}
+		out[rows[index]].Theme = &ThemeRequest{Look: outcome.Look}
+	}
 	return out
 }
 
@@ -173,6 +200,18 @@ func project(msgs []piMessage) []TranscriptMessage {
 // and arbitrary details stay in Pi's session file.
 func (row *TranscriptMessage) projectResult(name string, m piMessage) {
 	row.Failed = m.IsError && row.Role == "tool"
+	if name == "choose_theme" && row.Role == "theme" {
+		if m.IsError {
+			return
+		}
+		var result themeResultDetails
+		if json.Unmarshal(m.Details, &result) == nil {
+			if theme, ok := themeResult(result); ok {
+				row.Theme = &theme
+			}
+		}
+		return
+	}
 	if name == "get_diagnostics" {
 		var status struct {
 			Exhibit string `json:"exhibit"`
@@ -296,4 +335,36 @@ func toolLabel(name string, args map[string]any) string {
 		return messages.Text(loc, "server.agent.tool.askingYou")
 	}
 	return name
+}
+
+// initialThemeToolCounts reads existing choose_theme calls from a resumed
+// session file so occurrence numbers continue across processes.
+func initialThemeToolCounts(resume *store.Transcript) map[string]int {
+	if resume == nil || resume.SessionFile == "" {
+		return nil
+	}
+	counts := map[string]int{}
+	countThemeToolCalls(resume.SessionFile, counts)
+	return counts
+}
+
+func countThemeToolCalls(file string, counts map[string]int) {
+	for _, line := range bytes.Split([]byte(file), []byte("\n")) {
+		var entry struct {
+			Type    string    `json:"type"`
+			Message piMessage `json:"message"`
+		}
+		if json.Unmarshal(line, &entry) != nil || entry.Type != "message" || entry.Message.Role != "assistant" {
+			continue
+		}
+		var blocks []piBlock
+		if json.Unmarshal(entry.Message.Content, &blocks) != nil {
+			continue
+		}
+		for _, block := range blocks {
+			if block.Type == "toolCall" && block.Name == "choose_theme" && block.ID != "" {
+				counts[block.ID]++
+			}
+		}
+	}
 }

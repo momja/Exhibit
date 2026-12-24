@@ -43,7 +43,7 @@ import (
 	"github.com/momja/Exhibit/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/clock.ts ext/prompts/*.tmpl
+//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -170,7 +170,7 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 		return nil, fmt.Errorf("materialize exhibit extension: %w", err)
 	}
 	// Relative imports must sit beside the extension for Pi's loader.
-	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "clock.ts"} {
+	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "theme.ts", "clock.ts"} {
 		source, err := extFS.ReadFile("ext/" + name)
 		if err != nil {
 			return nil, err
@@ -505,6 +505,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if grant.Scope().Modify {
 		cmd.Env = append(cmd.Env, "EXHIBIT_MODIFY=1")
 	}
+	if opts.MobileDeviceID != "" {
+		cmd.Env = append(cmd.Env, "EXHIBIT_MOBILE=1")
+	}
 	if widget {
 		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
 	} else if opts.ThemeUpdate {
@@ -556,6 +559,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		title:             title,
 		resumeNotice:      resumeNotice,
 		usageRecorded:     recorded,
+		committedThemes:   initialCommittedThemes(resume),
+		themeToolCounts:   initialThemeToolCounts(resume),
 		readDone:          make(chan struct{}),
 		processExited:     make(chan struct{}),
 		grant:             grant,
@@ -944,7 +949,9 @@ type Session struct {
 	hasAgentActions     bool
 	permissionPages     permissionPages
 	interactions        map[string]Interaction
-	decisionGate        chan struct{} // admission/commit gate; acquired with context
+	committedThemes     []committedTheme // chosen looks, persisted beside the transcript
+	themeToolCounts     map[string]int   // choose_theme occurrences seen per provider toolCallId
+	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
 	interactionsStopped bool   // remains fenced after Stop until an explicit prompt
 	interactionEpoch    uint64 // fences prompts prepared before a concurrent Stop
@@ -1324,15 +1331,18 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		s.mu.Unlock()
 		return ErrInteractionStopping
 	}
-	connectorPending, permissionPending := false, false
+	connectorPending, permissionPending, themePending := false, false, false
 	for _, interaction := range s.interactions {
-		if interaction.Pending() {
-			switch interaction.Kind {
-			case InteractionAPIConnector:
-				connectorPending = true
-			case InteractionPermission:
-				permissionPending = true
-			}
+		if !interaction.Pending() {
+			continue
+		}
+		switch interaction.Kind {
+		case InteractionAPIConnector:
+			connectorPending = true
+		case InteractionPermission:
+			permissionPending = true
+		case InteractionTheme:
+			themePending = true
 		}
 	}
 	epoch := s.interactionEpoch
@@ -1343,6 +1353,9 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		}
 		if permissionPending {
 			return ErrPermissionPending
+		}
+		if themePending {
+			return ErrThemePending
 		}
 		return ErrQuestionPending
 	}
@@ -1669,7 +1682,7 @@ func (s *Session) handleLine(line []byte) {
 		s.handleGuardSignal(verb, detail)
 		return
 	}
-	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line)) {
+	if probe.Type == "extension_ui_request" && (s.receiveQuestions(line) || s.receiveAPIConnector(line) || s.receivePermission(line) || s.receiveTheme(line)) {
 		return
 	}
 
@@ -1903,12 +1916,18 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	}
 	s.mu.Lock()
 	title := s.title
+	committedThemes := append([]committedTheme(nil), s.committedThemes...)
 	s.mu.Unlock()
+	themeChoices := encodeCommittedThemes(committedThemes)
+	var statePrivate *bool
+	if s.grant != nil {
+		statePrivate = s.grant.StateChoice()
+	}
 	// Older sidecars can still save their file, but only a Pi-provided
 	// boundary can be paired with an SSE cursor.
 	var snapshot TranscriptSnapshot
 	if sequence > 0 && size > 0 {
-		snapshot = TranscriptSnapshot{Messages: ProjectSessionFile(file), Since: sequence}
+		snapshot = TranscriptSnapshot{Messages: projectSessionFile(file, committedThemes), Since: sequence}
 	}
 	// The session's owner, not the artifact's: a transcript can only attach to
 	// an artifact this session's owner actually holds, so an artifact id the
@@ -1916,7 +1935,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// instead of writing across the tenant boundary.
 	err = s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
-		StatePrivate: s.grant.StateChoice(),
+		StatePrivate: statePrivate, ThemeChoices: themeChoices,
 	})
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))

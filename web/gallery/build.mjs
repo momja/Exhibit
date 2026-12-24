@@ -70,7 +70,7 @@ const files = [
   // went with the agent workspace page (Exh-xj41): the conversation is on the
   // artifact page now, and its transcript, typed interactions and message
   // actions are the parts still loaded there.
-  "session-preparation.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "agent-permission-controller.js", "message-actions.js",
+  "session-preparation.js", "agent-interactions.js", "agent-questions-controller.js", "agent-api-connector-controller.js", "agent-permission-controller.js", "agent-theme-controller.js", "message-actions.js",
   // The login page (av-q30x) works without script, being the one page a
   // not-yet-authenticated visitor has to be able to use. Its only script is
   // the descent module (Exh-vsw0), loaded on the one visit that animates; it

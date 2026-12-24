@@ -102,6 +102,21 @@ func TestAConversationKeptBeforeSessionFilesCanBeReadNotResumed(t *testing.T) {
 	assert.Contains(t, got.Messages, `"hi"`)
 }
 
+func TestTranscriptThemeChoicesRoundTrip(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	putVersioned(t, s, "a1")
+	require.NoError(t, s.SaveTranscript(ctx, 1, Transcript{
+		ArtifactID: "a1", SessionID: "s1", Title: "Theme", SessionFile: "{}\n",
+		ThemeChoices: `[{"toolCallId":"t1","occurrence":2,"look":"grove"}]`,
+	}))
+	got, err := s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.JSONEq(t, `[{"toolCallId":"t1","occurrence":2,"look":"grove"}]`, got.ThemeChoices)
+	assert.Equal(t, "{}\n", got.SessionFile)
+}
+
 func TestConversationsListMostRecentFirst(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()

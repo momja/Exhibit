@@ -121,6 +121,16 @@ func TestSystemPromptReusesKnownSourceAfterSuccessfulSaves(t *testing.T) {
 	assert.NotContains(t, prompt, "You are not given an artifact's source up front")
 }
 
+// The theme card exists only in browser conversations: mobile sessions run
+// without the tool, so the prompt must not advertise it there.
+func TestSystemPromptOffersThemeChoiceOnlyInBrowserConversations(t *testing.T) {
+	desktop := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a"})
+	assert.Contains(t, desktop, "choose_theme()")
+	mobile := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", MobileDeviceID: "device-1"})
+	assert.NotContains(t, mobile, "choose_theme()")
+	assert.Contains(t, mobile, "theme-choice card is unavailable")
+}
+
 func TestSystemPromptRequiresSourceRefreshWhenNeeded(t *testing.T) {
 	prompt := buildSystemPrompt("", nil, CreateOpts{})
 
