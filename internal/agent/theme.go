@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -134,10 +135,81 @@ func validThemeToken(token string) bool {
 	return true
 }
 
-// persistThemeCancellation records a delivered skip independently of Pi's
-// settlement, so closing before the tool result is saved keeps the History
-// outcome. It changes no library preference.
-func (s *Session) persistThemeCancellation(ctx context.Context, interaction Interaction) error {
+// themeHistoryPosition gives the next theme outcome's display insertion point,
+// counting every row History currently shows, including earlier synthetic ones.
+func (s *Session) themeHistoryPosition(ctx context.Context, artifactID string) (int, error) {
+	transcript, err := s.mgr.st.GetTranscript(ctx, s.OwnerID, artifactID, s.ID)
+	if err != nil {
+		return 0, err
+	}
+	if transcript == nil {
+		return 1, nil
+	}
+	return len(Messages(transcript)) + 1, nil
+}
+
+// prepareThemeCommit is the theme adapter's durable half of a committed
+// choice: it saves the library preference and History record atomically and
+// returns the in-memory update for the shared resolver to apply under mu.
+func prepareThemeCommit(look string) func(context.Context, *Session, string) (func(*Interaction), func(), error) {
+	return func(ctx context.Context, s *Session, id string) (func(*Interaction), func(), error) {
+		releasePersist, err := s.acquirePersist(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		fail := func(err error) (func(*Interaction), func(), error) {
+			releasePersist()
+			return nil, nil, err
+		}
+		s.mu.Lock()
+		nextTheme := &ThemeRequest{Look: look}
+		if current := s.interactions[id]; current.Theme != nil {
+			nextTheme.ID, nextTheme.ToolCallID, nextTheme.Token = current.Theme.ID, current.Theme.ToolCallID, current.Theme.Token
+		}
+		choices := append([]committedTheme(nil), s.committedThemes...)
+		title := s.title
+		artifactID := ""
+		if s.grant != nil {
+			artifactID = s.ArtifactID()
+		}
+		stored := s.mgr != nil && s.mgr.st != nil && s.grant != nil
+		s.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return fail(err)
+		}
+		if validThemeToken(nextTheme.Token) {
+			position := 1
+			if stored && artifactID != "" {
+				position, err = s.themeHistoryPosition(ctx, artifactID)
+				if err != nil {
+					return fail(err)
+				}
+			}
+			choices = append(choices, committedTheme{Token: nextTheme.Token, Look: nextTheme.Look, Position: position})
+		}
+		if stored {
+			if err := ctx.Err(); err != nil {
+				return fail(err)
+			}
+			if err := s.mgr.st.SetLibraryLookAndThemeChoices(ctx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices)); err != nil {
+				return fail(err)
+			}
+		}
+		apply := func(interaction *Interaction) {
+			interaction.Theme = nextTheme
+			if validThemeToken(nextTheme.Token) {
+				s.committedThemes = choices
+			}
+		}
+		return apply, releasePersist, nil
+	}
+}
+
+// persistDeliveredThemeCancellation records a delivered skip independently of
+// Pi's settlement, on a bounded lifetime detached from the HTTP connection, so
+// closing before the tool result is saved keeps the History outcome. It
+// changes no library preference.
+func (s *Session) persistDeliveredThemeCancellation(interaction Interaction) error {
 	if s.mgr == nil || s.mgr.st == nil || s.grant == nil || interaction.Theme == nil || !validThemeToken(interaction.Theme.Token) {
 		return nil
 	}
@@ -145,22 +217,20 @@ func (s *Session) persistThemeCancellation(ctx context.Context, interaction Inte
 	if artifactID == "" {
 		return nil
 	}
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
-	if err := ctx.Err(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	releasePersist, err := s.acquirePersist(ctx)
+	if err != nil {
 		return err
 	}
+	defer releasePersist()
 	s.mu.Lock()
 	title := s.title
 	choices := append([]committedTheme(nil), s.committedThemes...)
 	s.mu.Unlock()
-	position := 1
-	transcript, err := s.mgr.st.GetTranscript(ctx, s.OwnerID, artifactID, s.ID)
+	position, err := s.themeHistoryPosition(ctx, artifactID)
 	if err != nil {
 		return err
-	}
-	if transcript != nil {
-		position = len(Messages(transcript)) + 1
 	}
 	choices = append(choices, committedTheme{Token: interaction.Theme.Token, Cancelled: true, Position: position})
 	if err := ctx.Err(); err != nil {
@@ -191,7 +261,7 @@ func ThemeCompletion(look string) (InteractionCompletion, error) {
 	}{"selected", look})
 	return InteractionCompletion{
 		kind: InteractionTheme, state: InteractionCompleted, value: string(value), committed: true,
-		theme: &ThemeRequest{Look: look},
+		theme: &ThemeRequest{Look: look}, prepareCommit: prepareThemeCommit(look),
 	}, nil
 }
 
@@ -201,7 +271,12 @@ func ThemeCancelledCompletion() InteractionCompletion {
 	value, _ := json.Marshal(struct {
 		Status string `json:"status"`
 	}{"cancelled"})
-	return InteractionCompletion{kind: InteractionTheme, state: InteractionCancelled, value: string(value), cancelled: true}
+	return InteractionCompletion{
+		kind: InteractionTheme, state: InteractionCancelled, value: string(value), cancelled: true,
+		afterDelivery: func(_ context.Context, s *Session, interaction Interaction) error {
+			return s.persistDeliveredThemeCancellation(interaction)
+		},
+	}
 }
 
 func cloneThemeRequest(request *ThemeRequest) *ThemeRequest {

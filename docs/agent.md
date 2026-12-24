@@ -808,7 +808,7 @@ Two controls decide it, and the API enforces both in one place
 
   The server writes the choice to the conversation's record
   (`agent_transcripts.state_private`, NULL when it made none) and then to the
-  session's grant (`agentscope.Grant`), both under the session's `persistMu`,
+  session's grant (`agentscope.Grant`), both under the session's persistence gate,
   so a choice that could not be kept is not made, a transcript save cannot
   write back an older one, and continuing the conversation later holds it to
   the same choice. A conversation whose process has ended cannot be changed:

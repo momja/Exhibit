@@ -315,7 +315,8 @@ func TestCancelledThemeRequestDoesNotCommitAfterWaitingForPersistence(t *testing
 	s.grant = grant
 
 	ctx, cancel := context.WithCancel(context.Background())
-	s.persistMu.Lock()
+	releasePersist, err := s.acquirePersist(context.Background())
+	require.NoError(t, err)
 	decided := make(chan struct{})
 	result := make(chan error, 1)
 	go func() {
@@ -327,13 +328,59 @@ func TestCancelledThemeRequestDoesNotCommitAfterWaitingForPersistence(t *testing
 	}()
 	<-decided
 	cancel()
-	s.persistMu.Unlock()
-	require.ErrorIs(t, <-result, context.Canceled)
+	select {
+	case err := <-result:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("a cancelled request kept waiting for persistence admission")
+	}
+	releasePersist()
 	assert.Empty(t, capture.look, "a cancelled request saves no preference")
 	assert.Empty(t, capture.choices, "a cancelled request writes no history")
 	pending, _ := s.Interaction("theme-1")
 	assert.True(t, pending.Pending())
 	assert.EqualValues(t, 1, pending.Revision)
+}
+
+func TestDeliveredThemeCancellationOutlivesCancelledRequest(t *testing.T) {
+	s, _ := newThemeSession(t)
+	capture := &capturedTranscriptStore{}
+	s.mgr = &Manager{st: capture}
+	s.OwnerID, s.ID = 1, "session-theme"
+	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	s.grant = grant
+
+	releasePersist, err := s.acquirePersist(context.Background())
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		result <- s.ResolveInteraction(ctx, "theme-1", 1, InteractionTheme,
+			func(context.Context, Interaction) (InteractionCompletion, error) {
+				return ThemeCancelledCompletion(), nil
+			})
+	}()
+	deadline := time.Now().Add(time.Second)
+	for {
+		current, _ := s.Interaction("theme-1")
+		if current.State == InteractionCancelled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cancellation was not delivered to Pi")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cancel()
+	releasePersist()
+	select {
+	case err := <-result:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("delivered cancellation history did not finish on its bounded lifetime")
+	}
+	assert.Contains(t, capture.choices, `"cancelled":true`)
 }
 
 func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {

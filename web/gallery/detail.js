@@ -830,9 +830,15 @@ document.addEventListener('exhibit:modify-preview-request', function (event) {
   if (!detail || (detail.artifactId && detail.artifactId !== ID)) return;
   const allowed = typeof detail.canReplace === 'function' ? detail.canReplace : null;
   if (detail.kind === 'source') detail.response = refreshArtifact(false, allowed);
-  else if (detail.kind === 'theme') detail.response = refreshArtifact(false, allowed, {
-    existingTheme: document.documentElement.dataset.galleryTheme
-  });
+  else if (detail.kind === 'theme') {
+    const frame = liveArtifactFrame();
+    const confirmed = frame?.dataset?.renderedTheme;
+    detail.response = refreshArtifact(false, allowed, {
+      existingTheme: confirmed === undefined
+        ? document.documentElement.dataset.galleryTheme
+        : (confirmed || null)
+    });
+  }
   else if (detail.kind === 'state') {
     resyncState();
     detail.response = Promise.resolve('requested');

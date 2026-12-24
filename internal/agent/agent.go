@@ -896,9 +896,9 @@ type Session struct {
 	workDir string
 	// sessionFile is where Pi records the conversation, in workDir.
 	sessionFile string
-	// Persistence runs off the read loop. Its mutex orders writes by
+	// Persistence runs off the read loop. Its gate orders writes by
 	// persistedSequence, and the scratch directory outlives all workers.
-	persistMu         sync.Mutex
+	persistGate       chan struct{} // persistence admission gate; guarded by mu
 	persistedSequence uint64
 	// privacyRevision counts this process's changes to the conversation's
 	// saved-data choice (Exh-uf6a), under mu, so pages can order reports.
@@ -1027,6 +1027,27 @@ var ErrPrivacyChanged = errors.New("the conversation's privacy changed before th
 // the conversation is held to could not be read, so the prompt was not sent.
 var ErrPrivacyUnknown = errors.New("couldn't read the conversation's privacy")
 
+// acquirePersist admits bounded stores and snapshots without letting a
+// cancelled caller wait behind another writer forever.
+func (s *Session) acquirePersist(ctx context.Context) (func(), error) {
+	s.mu.Lock()
+	if s.persistGate == nil {
+		s.persistGate = make(chan struct{}, 1)
+	}
+	gate := s.persistGate
+	s.mu.Unlock()
+	select {
+	case gate <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-gate
+			return nil, err
+		}
+		return func() { <-gate }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // SetStatePrivate records the owner's choice, in this conversation, about
 // whether the agent may use the artifact's saved data (Exh-uf6a), and returns
 // the choice's revision. It takes effect on the agent's next request,
@@ -1034,8 +1055,8 @@ var ErrPrivacyUnknown = errors.New("couldn't read the conversation's privacy")
 // conversation is told.
 //
 // The kept record is written first, so a choice that could not be kept is not
-// made either. persistMu orders it with persistTranscript, which saves the
-// choice the grant holds, and with the end of the session: removeScratch
+// made either. The persistence gate orders it with persistTranscript, which saves
+// the choice the grant holds, and with the end of the session: removeScratch
 // waits for it before a resume can read the record, and a change that comes
 // after the end is refused. Making a choice is using the conversation, so a
 // session prepared ahead of its first prompt is kept like one that has had it.
@@ -1043,8 +1064,11 @@ func (s *Session) SetStatePrivate(ctx context.Context, private bool) (uint64, er
 	if scope := s.grant.Scope(); scope.Document != "" || scope.DeviceID != "" {
 		return 0, ErrNoPrivacyChoice
 	}
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
+	releasePersist, err := s.acquirePersist(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer releasePersist()
 	s.mu.Lock()
 	ended := s.closed
 	s.mu.Unlock()
@@ -1903,8 +1927,8 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 // kept tracks the conversation as it grows, and is exactly what Pi would start
 // from if the conversation were resumed: its own session file, read back.
 func (s *Session) persistTranscript(artifactID string, sequence uint64, size int64) {
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
+	releasePersist, _ := s.acquirePersist(context.Background())
+	defer releasePersist()
 	if sequence != 0 && sequence <= s.persistedSequence {
 		return
 	}
@@ -2086,8 +2110,10 @@ func (s *Session) removeScratch() {
 	s.persisting.Wait()
 	// A privacy change still being kept finishes before a resume can read the
 	// record; any later one sees the session closed (SetStatePrivate).
-	s.persistMu.Lock()
-	s.persistMu.Unlock() //nolint:staticcheck // SA2001: a barrier, not a critical section
+	releasePersist, err := s.acquirePersist(context.Background())
+	if err == nil {
+		releasePersist()
+	}
 	// A dead process must not be offered as a resumable live session. Wait
 	// until its final transcript is stored before freeing its identity.
 	s.mgr.mu.Lock()

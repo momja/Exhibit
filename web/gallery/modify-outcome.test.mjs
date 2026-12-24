@@ -1332,6 +1332,41 @@ test("a changed setup cannot put a new document under a previous review", async 
   }
 });
 
+test("a failed theme replacement leaves the confirmed theme unknown until acknowledged", async () => {
+  const page = await loadDetail();
+  page.document.documentElement = { dataset: { galleryTheme: "grove" } };
+  const metas = new Map();
+  const originalQuery = page.document.querySelector.bind(page.document);
+  page.document.querySelector = selector => {
+    if (String(selector).startsWith('meta[name="theme-color"]')) {
+      if (!metas.has(selector)) metas.set(selector, { content: "" });
+      return metas.get(selector);
+    }
+    return originalQuery(selector);
+  };
+  const { preview, ready, calls } = mockPreview(page, { autoLoad: false });
+  const clock = timers(page);
+  preview.theme = "iris";
+  preview.chrome_light = "#111";
+  preview.chrome_dark = "#000";
+
+  const first = previewRequest(page, { kind: "theme", artifactId: ID });
+  await new Promise(resolve => setImmediate(resolve));
+  await clock.run();
+  assert.equal(await first, "failed");
+  assert.equal(page.document.documentElement.dataset.galleryTheme, "grove");
+  assert.equal(page.frame.dataset.renderedTheme, "", "an unconfirmed replacement has no confirmed theme");
+
+  preview.theme = "grove";
+  const second = previewRequest(page, { kind: "theme", artifactId: ID });
+  await new Promise(resolve => setImmediate(resolve));
+  await page.frame.dispatchEvent({ type: "load" });
+  await page.postFromFrame(ready);
+  assert.equal(await second, "requested");
+  assert.equal(calls.length, 2, "Grove is not skipped as unchanged against the stale toolbar");
+  assert.equal(page.frame.dataset.renderedTheme, "grove");
+});
+
 test("a failed request leaves the current preview and its permissions alone", async () => {
   const page = await loadDetail();
   mockPreview(page);

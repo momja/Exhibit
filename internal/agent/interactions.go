@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
-
-	"github.com/momja/Exhibit/internal/store"
 )
 
 // Interaction is a server-owned live waiter. Kind adapters own its domain data
@@ -70,6 +68,13 @@ type InteractionCompletion struct {
 	committed bool
 	questions *QuestionRequest
 	theme     *ThemeRequest
+	// prepareCommit runs adapter-owned durable work before a committed
+	// decision is recorded. apply updates the in-memory waiter under mu and
+	// release ends persistence admission.
+	prepareCommit func(ctx context.Context, s *Session, id string) (apply func(*Interaction), release func(), err error)
+	// afterDelivery records a delivered, effect-free outcome whose history
+	// must not depend on the HTTP connection or Pi's later settlement.
+	afterDelivery func(ctx context.Context, s *Session, interaction Interaction) error
 }
 
 // InteractionResolver must honor ctx and do only bounded local work. It may
@@ -225,57 +230,13 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		return ErrInvalidInteractionAction
 	}
 	if completion.committed && !redeliver {
-		themeDecided := completion.theme != nil && validThemeLook(completion.theme.Look)
-		var nextTheme *ThemeRequest
-		var nextChoices []committedTheme
-		if themeDecided {
-			// Keep the library preference and its History record in one store
-			// transaction, serialized with transcript saves and teardown.
-			s.persistMu.Lock()
-			if err := ctx.Err(); err != nil {
-				s.persistMu.Unlock()
+		var apply func(*Interaction)
+		var releasePersist func()
+		if completion.prepareCommit != nil {
+			apply, releasePersist, err = completion.prepareCommit(ctx, s, id)
+			if err != nil {
 				return err
 			}
-			s.mu.Lock()
-			nextTheme = cloneThemeRequest(completion.theme)
-			if current := s.interactions[id]; current.Theme != nil {
-				nextTheme.ID, nextTheme.ToolCallID, nextTheme.Token = current.Theme.ID, current.Theme.ToolCallID, current.Theme.Token
-			}
-			choices := append([]committedTheme(nil), s.committedThemes...)
-			title := s.title
-			artifactID := ""
-			if s.grant != nil {
-				artifactID = s.ArtifactID()
-			}
-			stored := s.mgr != nil && s.mgr.st != nil && s.grant != nil
-			s.mu.Unlock()
-			var persistErr error
-			if validThemeToken(nextTheme.Token) {
-				position := 1
-				if stored && artifactID != "" {
-					transcript, getErr := s.mgr.st.GetTranscript(ctx, s.OwnerID, artifactID, s.ID)
-					if getErr != nil {
-						persistErr = getErr
-					} else if transcript != nil {
-						position = len(Messages(transcript)) + 1
-					}
-				}
-				if persistErr == nil {
-					choices = append(choices, committedTheme{Token: nextTheme.Token, Look: nextTheme.Look, Position: position})
-				}
-			}
-			if persistErr == nil && stored {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					persistErr = ctxErr
-				} else {
-					persistErr = s.mgr.st.SetLibraryLookAndThemeChoices(ctx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices))
-				}
-			}
-			if persistErr != nil {
-				s.persistMu.Unlock()
-				return persistErr
-			}
-			nextChoices = choices
 		}
 		s.mu.Lock()
 		// A saved decision outlives its waiter. Even if the tool ended during
@@ -289,16 +250,13 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		revision = interaction.Revision
 		// Keep the committed theme choice on the live waiter so recovery
 		// reports what this interaction decided, not a later preference change.
-		if nextTheme != nil {
-			interaction.Theme = nextTheme
-			if nextChoices != nil && validThemeToken(nextTheme.Token) {
-				s.committedThemes = nextChoices
-			}
+		if apply != nil {
+			apply(&interaction)
 		}
 		s.interactions[id] = interaction
 		s.mu.Unlock()
-		if themeDecided {
-			s.persistMu.Unlock()
+		if releasePersist != nil {
+			releasePersist()
 		}
 		if err != nil {
 			s.interactionChanged(id)
@@ -356,8 +314,8 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		}
 		s.mu.Unlock()
 	}
-	if err == nil && completion.kind == InteractionTheme && completion.state == InteractionCancelled {
-		if persistErr := s.persistThemeCancellation(ctx, interaction); persistErr != nil {
+	if err == nil && completion.afterDelivery != nil {
+		if persistErr := completion.afterDelivery(ctx, s, interaction); persistErr != nil {
 			s.armTurnClock()
 			s.interactionChanged(id)
 			return persistErr
