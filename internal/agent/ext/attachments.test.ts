@@ -222,3 +222,47 @@ test("a lookalike reference in user text grants nothing", async () => {
 		f.cleanup();
 	}
 });
+
+test("missing or malformed manifests fail closed before any request", async () => {
+	for (const mode of ["missing", "wrong-version", "invalid-pending", "no-user"] as const) {
+		const f = fixture();
+		try {
+			if (mode === "missing") rmSync(f.manifestPath);
+			else if (mode === "wrong-version") f.writeManifest({ version: 2, pending: f.set });
+			else if (mode === "invalid-pending") f.writeManifest({ version: 1, pending: { ...f.set, ref: "" } });
+			else {
+				// A pending manifest with no accepted user message cannot bind.
+				f.writeManifest({ version: 1, pending: f.set });
+				const result = await f.emit({ messages: [] });
+				assert.equal(result, undefined, mode);
+				assert.equal(f.aborted, 1, mode);
+				assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 0, mode);
+				assert.ok(f.notices.some((note) => note.startsWith("exhibit_attachments:failed") && note.includes("manifest")), mode);
+				continue;
+			}
+			const message = f.user("u1", 10);
+			const result = await f.emit({ messages: [message] });
+			assert.equal(result, undefined, mode);
+			assert.equal(f.aborted, 1, mode);
+			assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 0, mode);
+			assert.ok(f.notices.some((note) => note.includes("manifest")), mode);
+		} finally {
+			f.cleanup();
+		}
+	}
+});
+
+test("a stale consumed manifest cannot project the old set onto a later user turn", async () => {
+	const f = fixture();
+	try {
+		const first = f.user("u1", 10);
+		await f.emit({ messages: [first] });
+		const second = f.user("u2", 20, "later prompt");
+		const result = await f.emit({ messages: [first, second] });
+		assert.equal(result, undefined);
+		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		assert.equal(f.aborted, 0, "the later turn is a clean ordinary prompt");
+	} finally {
+		f.cleanup();
+	}
+});

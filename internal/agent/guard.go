@@ -166,6 +166,9 @@ func (s *Session) noteGuardBlocked(detail string) {
 	s.mu.Lock()
 	s.guardBlocked = true
 	s.mu.Unlock()
+	// A refused input never reaches the attachment projector; release its
+	// staged set now so it cannot become the next turn's manifest.
+	s.discardUnboundPendingAttachments()
 	slog.Warn("agent prompt blocked by the usage-policy guardrail",
 		slog.String("session_id", s.ID),
 		slog.Int64("owner_id", s.OwnerID),

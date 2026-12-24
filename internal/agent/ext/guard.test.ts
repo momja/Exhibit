@@ -170,6 +170,46 @@ describe("attached text screening", () => {
     assert.equal(attachedText(""), "");
     assert.equal(attachedText("/nonexistent/manifest.json"), "");
   });
+  it("fails closed when a promised attachment manifest or text cannot be read", async () => {
+    for (const setup of ["missing-manifest", "malformed", "wrong-version", "invalid-pending", "missing-text", "changed-size"] as const) {
+      const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-fail-"));
+      const manifest = join(dir, "manifest.json");
+      const previous = process.env.EXHIBIT_ATTACHMENTS_FILE;
+      const previousEnv = { ...process.env };
+      try {
+        if (setup !== "missing-manifest") {
+          if (setup === "malformed") {
+            writeFileSync(manifest, "{");
+          } else {
+            let value: any = { version: 1, pending: { ref: "r", turn_id: "t", inherited: false, attachments: [
+              { id: "1", name: "data.csv", mime_type: "text/csv", size: 5, kind: "text", file: "files/text.bin" },
+            ] } };
+            if (setup === "wrong-version") value = { version: 2, pending: value.pending };
+            if (setup === "invalid-pending") value = { version: 1, pending: { ref: "r", turn_id: "t", inherited: false, attachments: "no" } };
+            if (setup === "changed-size") {
+              mkdirSync(join(dir, "files"), { recursive: true });
+              writeFileSync(join(dir, "files/text.bin"), "x");
+            }
+            writeFileSync(manifest, JSON.stringify(value));
+          }
+        }
+        Object.assign(process.env, { EXHIBIT_ATTACHMENTS_FILE: manifest, EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "guard-key" });
+        let handler: any = null;
+        guard({ on: (event: string, h: any) => { if (event === "input") handler = h; } } as any);
+        const registry = chatRegistry("ALLOW");
+        const c = { notes: [] as string[], modelRegistry: registry, ui: { notify: (msg: string) => c.notes.push(msg) } };
+        const result = await handler({ type: "input", text: "typed request", source: "rpc" }, c);
+        assert.deepEqual(result, { action: "handled" }, setup);
+        assert.equal(registry.calls.length, 0, `${setup} never spends a screen call`);
+        assert.ok(c.notes.some((note) => note.startsWith(GUARD_SIGNAL + "error")), setup);
+      } finally {
+        process.env = previousEnv;
+        if (previous === undefined) delete process.env.EXHIBIT_ATTACHMENTS_FILE;
+        else process.env.EXHIBIT_ATTACHMENTS_FILE = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
   it("includes text attachment content in the input screen", async () => {
     const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-screen-"));
     const previous = process.env.EXHIBIT_ATTACHMENTS_FILE;

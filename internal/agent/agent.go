@@ -1492,6 +1492,8 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 			if err := s.armPendingAttachments(staged, expected); err != nil {
 				return err
 			}
+		} else if err := s.ensureAttachmentManifest(); err != nil {
+			return err
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -1639,6 +1641,7 @@ func (s *Session) Abort(ctx context.Context) error {
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
+	s.discardUnboundPendingAttachments()
 	// Retire actions before sending Stop, never after its acknowledgement.
 	s.expireInteractions("")
 	release()

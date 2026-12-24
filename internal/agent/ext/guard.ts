@@ -145,6 +145,79 @@ export function attachedText(manifestPath: string): string {
 	}
 }
 
+// guardAttachedText is the fail-closed form the input hook uses. Unlike the
+// older helper above (kept for callers that only want best-effort context),
+// a missing/malformed manifest, an invalid entry or an unreadable/changed
+// text file throws instead of silently screening only the user's words. Go
+// writes an empty version-1 manifest before every prompt, so absence here is
+// a failure, never an ordinary prompt.
+function guardAttachedText(manifestPath: string): string {
+	if (!manifestPath) return "";
+	let info: ReturnType<typeof statSync>;
+	try {
+		info = statSync(manifestPath);
+	} catch {
+		throw new Error("attachment manifest is unavailable");
+	}
+	if (!info.isFile() || info.size > (512 << 10)) throw new Error("attachment manifest is invalid");
+	let manifest: any;
+	try {
+		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+	} catch {
+		throw new Error("attachment manifest is unreadable");
+	}
+	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1) {
+		throw new Error("attachment manifest is invalid");
+	}
+	const pending = manifest.pending;
+	if (pending === undefined || pending === null) return "";
+	if (typeof pending !== "object" || Array.isArray(pending) || typeof pending.ref !== "string" || !pending.ref ||
+		typeof pending.turn_id !== "string" || !pending.turn_id || typeof pending.inherited !== "boolean" ||
+		!Array.isArray(pending.attachments) || pending.attachments.length > 8) {
+		throw new Error("attachment manifest is invalid");
+	}
+	const base = dirname(manifestPath);
+	const pieces: string[] = [];
+	let total = 0;
+	for (const entry of pending.attachments) {
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("attachment manifest is invalid");
+		const { id, name, mime_type, size, kind, file } = entry as any;
+		if (typeof id !== "string" || !id || typeof name !== "string" || !name ||
+			typeof mime_type !== "string" || !mime_type || !Number.isInteger(size) || size < 0 ||
+			(kind !== "image" && kind !== "text") || typeof file !== "string" || !file ||
+			file.includes("\0") || isAbsolute(file) || file.split(/[\\/]/).some((part) => part === "..")) {
+			throw new Error("attachment manifest is invalid");
+		}
+		const lowerMime = mime_type.toLowerCase();
+		if (kind === "image" ? !lowerMime.startsWith("image/") : lowerMime.startsWith("image/")) {
+			throw new Error("attachment manifest is invalid");
+		}
+		const path = resolve(base, file);
+		const rel = relative(base, path);
+		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new Error("attachment manifest is invalid");
+		if (kind !== "text") continue;
+		let fileInfo: ReturnType<typeof statSync>;
+		try {
+			fileInfo = statSync(path);
+		} catch {
+			throw new Error("attached text is unavailable");
+		}
+		if (!fileInfo.isFile() || fileInfo.size > (64 << 10) || fileInfo.size !== size) {
+			throw new Error("attached text is unavailable");
+		}
+		total += fileInfo.size;
+		if (total > (64 << 10)) throw new Error("attached text is too large");
+		let text: string;
+		try {
+			text = readFileSync(path, "utf8");
+		} catch {
+			throw new Error("attached text is unavailable");
+		}
+		pieces.push(`Attached file ${name}:\n${text}`);
+	}
+	return pieces.join("\n\n");
+}
+
 /** The instruction a chat model screens with. The message itself travels separately, JSON-encoded. */
 export function chatScreenPrompt(policy: string): string {
 	return renderPolicyPrompt("guard_chat_screen", policy);
@@ -238,7 +311,13 @@ export default function (pi: ExtensionAPI) {
 	pi.on("input", async (event, ctx) => {
 		if (event.source === "extension") return { action: "continue" };
 		const words = userWords(event.text, cfg.dataFence);
-		const attached = attachedText(process.env.EXHIBIT_ATTACHMENTS_FILE || "");
+		let attached = "";
+		try {
+			attached = guardAttachedText(process.env.EXHIBIT_ATTACHMENTS_FILE || "");
+		} catch (err) {
+			ctx.ui.notify(`${GUARD_SIGNAL}error ${err instanceof Error ? err.message : String(err)}`, "error");
+			return { action: "handled" };
+		}
 		const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg);
 		return { action: allowed ? "continue" : "handled" };
 	});

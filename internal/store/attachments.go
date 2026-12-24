@@ -795,8 +795,17 @@ func bindTranscriptAttachments(ctx context.Context, tx *sql.Tx, ownerID int64, a
 			if name != ref.Name || mime != ref.MIMEType || size != ref.Size {
 				return invalidAttachment("attachment %q metadata does not match its upload", ref.ID)
 			}
-			if AttachmentStatus(status) == AttachmentStaged {
+			switch AttachmentStatus(status) {
+			case AttachmentStaged:
 				promoteIDs[ref.ID] = true
+			case AttachmentSaved:
+				// Reuse binds the same saved upload for another turn.
+			case AttachmentUnavailable:
+				// A tombstone stays a history marker. Re-saving the exact
+				// transcript (or a later one that still names the id) must
+				// never promote it back to staged/saved or restore bytes.
+			default:
+				return invalidAttachment("attachment %q has unknown status", ref.ID)
 			}
 			refs = append(refs, resolvedRef{id: ref.ID})
 		}

@@ -323,6 +323,55 @@ func TestTombstoneMarksBindingsUnavailableAndReleasesBlob(t *testing.T) {
 	assert.NoFileExists(t, fx.path("att-blob"))
 }
 
+func TestTombstoneStaysUnavailableWhenTheSameTranscriptIsSavedAgain(t *testing.T) {
+	fx := newQueueFixture(t)
+	ctx := context.Background()
+	seedOwnerAccounts(t, fx.store)
+	attachmentTestArtifact(t, fx.store, alice, "a1")
+	fx.putBody(t, "body-a1", "<html></html>")
+	fx.putBody(t, "att-blob", "private bytes")
+
+	expires := time.Now().Add(time.Hour).UTC()
+	require.NoError(t, fx.store.StageAttachments(ctx, alice, "a1", "s1", []NewAttachment{{
+		ID: "att", Name: "private.txt", MIMEType: "text/plain", Size: 13, BlobID: "att-blob",
+	}}, expires))
+	file := sessionFile(attachmentEntryLine(t, "u1", "turn-1", false,
+		AttachmentSummary{ID: "att", Name: "private.txt", MIMEType: "text/plain", Size: 13}))
+	require.NoError(t, fx.store.SaveTranscript(ctx, alice, Transcript{ArtifactID: "a1", SessionID: "s1", SessionFile: file}))
+
+	queued, err := fx.store.TombstoneAttachment(ctx, alice, "a1", "s1", "att")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"att-blob"}, queued)
+	_, err = fx.store.DrainBlobDeletions(ctx, fx.blobs, queued)
+	require.NoError(t, err)
+	assert.NoFileExists(t, fx.path("att-blob"))
+	// Saving the same transcript again is normal after a turn settles: its
+	// old turn entry still names the tombstoned id. It must stay an
+	// unavailable marker with no blob id, reference or resurrection.
+	require.NoError(t, fx.store.SaveTranscript(ctx, alice, Transcript{
+		ArtifactID: "a1", SessionID: "s1", Title: "again", SessionFile: file,
+	}))
+	att, err := fx.store.GetAttachment(ctx, alice, "a1", "s1", "att")
+	require.NoError(t, err)
+	require.NotNil(t, att)
+	assert.Equal(t, AttachmentUnavailable, att.Status)
+	assert.Empty(t, att.BlobID)
+	assert.Equal(t, "private.txt", att.Name)
+	assert.Equal(t, int64(13), att.Size)
+	turns, err := fx.store.ListAttachmentTurns(ctx, alice, "a1", "s1")
+	require.NoError(t, err)
+	require.Len(t, turns, 1)
+	require.Len(t, turns[0].Attachments, 1)
+	assert.True(t, turns[0].Attachments[0].Unavailable)
+	var references int
+	require.NoError(t, fx.store.db.QueryRow(`SELECT COUNT(*) FROM blob_references WHERE blob_id = 'att-blob'`).Scan(&references))
+	assert.Zero(t, references)
+	remaining, err := fx.store.DrainAllBlobDeletions(ctx, fx.blobs)
+	require.NoError(t, err)
+	assert.Zero(t, remaining, "re-saving a tombstoned attachment queues no deletion or recreation")
+	assert.NoFileExists(t, fx.path("att-blob"))
+}
+
 func TestStagedReleaseExpiryAndDeleteReleaseOnlyUnacceptedFiles(t *testing.T) {
 	fx := newQueueFixture(t)
 	ctx := context.Background()

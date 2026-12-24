@@ -141,6 +141,41 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 		require.Greater(t, len(requests), i)
 		return requests[i], requestMessages[i]
 	}
+	requestCount := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(requests)
+	}
+	sqlite := m.st.(*store.SQLiteStore)
+	stage := func(sessionID string, attachments ...ResolvedAttachment) {
+		uploads := make([]store.NewAttachment, 0, len(attachments))
+		for _, attachment := range attachments {
+			uploads = append(uploads, store.NewAttachment{
+				ID: attachment.ID, Name: attachment.Name, MIMEType: attachment.MimeType,
+				Size: attachment.Size, BlobID: "blob-" + attachment.ID,
+			})
+		}
+		require.NoError(t, sqlite.StageAttachments(context.Background(), 7, "artifact", sessionID, uploads, time.Now().Add(time.Hour)))
+	}
+	persist := func(s *Session) {
+		s.persistTranscript("artifact", 0, 0)
+	}
+	listTurns := func(sessionID string) []store.AttachmentTurn {
+		turns, err := sqlite.ListAttachmentTurns(context.Background(), 7, "artifact", sessionID)
+		require.NoError(t, err)
+		return turns
+	}
+	summaryIDs := func(summaries []store.AttachmentSummary) []string {
+		ids := make([]string, 0, len(summaries))
+		for _, summary := range summaries {
+			ids = append(ids, summary.ID)
+		}
+		return ids
+	}
+	checkTurn := func(turn store.AttachmentTurn, inherited bool, ids ...string) {
+		assert.Equal(t, inherited, turn.Inherited)
+		assert.Equal(t, append([]string{}, ids...), summaryIDs(turn.Attachments))
+	}
 	eventOf := func(events []map[string]any, tell func(map[string]any) bool) map[string]any {
 		for _, ev := range events {
 			if tell(ev) {
@@ -182,6 +217,7 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 	attachCSV3 := ResolvedAttachment{ID: "att-csv3", Name: "third.csv", MimeType: "text/csv", Size: int64(len(csvThird)), Data: csvThird}
 
 	s := create("")
+	stage(s.ID, attachA, attachCSV)
 	first := send(s, "first prompt", AttachmentAdmission{Attachments: []ResolvedAttachment{attachA, attachCSV}})
 	rawFirst, messagesFirst := requestAt(0)
 	assert.Equal(t, 1, strings.Count(rawFirst, baseA), "the image reaches the provider exactly once")
@@ -204,6 +240,14 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 		}
 	}
 	assert.True(t, foundUser)
+	for _, message := range messagesFirst {
+		if message["role"] == "system" {
+			raw, _ := json.Marshal(message)
+			assert.NotContains(t, string(raw), "CSV_FIRST_MARKER")
+			assert.NotContains(t, string(raw), "first.csv")
+			assert.NotContains(t, string(raw), baseA)
+		}
+	}
 	echo := userEcho(first.events)
 	assert.Equal(t, "first prompt", echo["content"].([]any)[0].(map[string]any)["text"])
 	require.NotNil(t, echo["attachments"])
@@ -230,6 +274,21 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 		assert.NotContains(t, string(encoded), baseA)
 		assert.NotContains(t, string(encoded), "CSV_FIRST_MARKER")
 	}
+	persist(s)
+	turns := listTurns(s.ID)
+	require.Len(t, turns, 1)
+	assert.Equal(t, firstTurnID, turns[0].TurnID)
+	assert.NotEmpty(t, turns[0].Anchor)
+	checkTurn(turns[0], false, "att-a", "att-csv")
+	require.Len(t, turns[0].Attachments, 2)
+	assert.Equal(t, "red screen.png", turns[0].Attachments[0].Name)
+	assert.Equal(t, "first.csv", turns[0].Attachments[1].Name)
+	records, err := sqlite.ListAttachments(context.Background(), 7, "artifact", s.ID)
+	require.NoError(t, err)
+	require.Len(t, records, 2)
+	for _, record := range records {
+		assert.Equal(t, store.AttachmentSaved, record.Status)
+	}
 
 	secondAttachment := attachCSV
 	secondAttachment.ID = "att-csv"
@@ -242,10 +301,20 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 	assert.Equal(t, 1, count)
 	echo = userEcho(second.events)
 	assert.Equal(t, true, echo["inherited"])
-	assert.NotEqual(t, firstTurnID, echo["turn_id"])
+	secondTurnID := echo["turn_id"].(string)
+	assert.NotEqual(t, firstTurnID, secondTurnID)
 	assert.Nil(t, attachmentEvent(second.events), "an unchanged active set is not republished")
 	assert.Equal(t, uint64(1), s.ActiveAttachments().AttachmentRevision)
+	persist(s)
+	turns = listTurns(s.ID)
+	require.Len(t, turns, 2)
+	assert.Equal(t, secondTurnID, turns[1].TurnID)
+	checkTurn(turns[1], true, "att-a", "att-csv")
+	records, err = sqlite.ListAttachments(context.Background(), 7, "artifact", s.ID)
+	require.NoError(t, err)
+	assert.Len(t, records, 2, "inherited reuse creates no second upload record")
 
+	stage(s.ID, attachB, attachCSV3)
 	third := send(s, "second prompt", AttachmentAdmission{Attachments: []ResolvedAttachment{attachB, attachCSV3}})
 	rawThird, messagesThird := requestAt(2)
 	assert.Equal(t, 1, strings.Count(rawThird, baseB))
@@ -258,6 +327,52 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 	ev = attachmentEvent(third.events)
 	require.NotNil(t, ev)
 	assert.Equal(t, float64(2), ev["attachment_revision"])
+	thirdTurnID := userEcho(third.events)["turn_id"].(string)
+	persist(s)
+	turns = listTurns(s.ID)
+	require.Len(t, turns, 3)
+	assert.Equal(t, thirdTurnID, turns[2].TurnID)
+	checkTurn(turns[2], false, "att-b", "att-csv3")
+	records, err = sqlite.ListAttachments(context.Background(), 7, "artifact", s.ID)
+	require.NoError(t, err)
+	assert.Len(t, records, 4)
+
+	// An explicit empty admission clears the live set and leaves a turn entry.
+	clear := send(s, "clear attachments", AttachmentAdmission{Attachments: []ResolvedAttachment{}})
+	rawClear, _ := requestAt(3)
+	for _, marker := range []string{"CSV_FIRST_MARKER", "CSV_THIRD_MARKER"} {
+		assert.Zero(t, strings.Count(rawClear, marker), marker)
+	}
+	assert.Zero(t, strings.Count(rawClear, baseA))
+	assert.Zero(t, strings.Count(rawClear, baseB))
+	echo = userEcho(clear.events)
+	require.NotNil(t, echo["attachments"])
+	assert.Empty(t, echo["attachments"].([]any))
+	assert.Equal(t, false, echo["inherited"])
+	assert.Equal(t, uint64(3), s.ActiveAttachments().AttachmentRevision)
+	assert.Empty(t, s.ActiveAttachments().Attachments)
+	ev = attachmentEvent(clear.events)
+	require.NotNil(t, ev)
+	assert.Equal(t, float64(3), ev["attachment_revision"])
+	assert.Empty(t, attachmentFiles(t, s), "replacing the set deletes the old scratch files")
+	clearTurnID := echo["turn_id"].(string)
+	persist(s)
+	turns = listTurns(s.ID)
+	require.Len(t, turns, 4)
+	assert.Equal(t, clearTurnID, turns[3].TurnID)
+	checkTurn(turns[3], false)
+
+	// A stale expected revision fails admission without touching Pi or state.
+	beforeFailed := requestCount()
+	staleRevision := uint64(2)
+	err = s.PromptIdleAttachments(context.Background(), "must not send", nil, nil, "", AttachmentAdmission{
+		Attachments:      []ResolvedAttachment{{ID: "att-stale", Name: "stale.txt", MimeType: "text/plain", Size: 1, Data: []byte("x")}},
+		ExpectedRevision: &staleRevision,
+	})
+	require.ErrorIs(t, err, ErrAttachmentsChanged)
+	assert.Equal(t, beforeFailed, requestCount())
+	assert.Equal(t, uint64(3), s.ActiveAttachments().AttachmentRevision)
+	assert.Empty(t, attachmentFiles(t, s), "a refused admission leaves no scratch")
 
 	// Give Pi enough user-authored history to exceed the retained tail, then
 	// compact explicitly and ensure the next attachment set still projects.
@@ -284,9 +399,10 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(response, &compactResult))
 	require.True(t, compactResult.Success, compactResult.Error)
-	beforeCompactReq := len(requests)
+	beforeCompactReq := requestCount()
 	csvCompact := []byte("name,value\ncompact,4\nCSV_COMPACT_MARKER\n")
 	attachCompact := ResolvedAttachment{ID: "att-csv-compact", Name: "compact.csv", MimeType: "text/csv", Size: int64(len(csvCompact)), Data: csvCompact}
+	stage(s.ID, attachCompact)
 	fourth := send(s, "after compaction", AttachmentAdmission{Attachments: []ResolvedAttachment{attachA, attachCompact}})
 	rawFourth, messagesFourth := requestAt(beforeCompactReq)
 	assert.Equal(t, 1, strings.Count(rawFourth, baseA))
@@ -298,10 +414,16 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 	echo = userEcho(fourth.events)
 	require.NotNil(t, echo["attachments"])
 	assert.Len(t, echo["attachments"].([]any), 2)
+	assert.Equal(t, uint64(4), s.ActiveAttachments().AttachmentRevision)
+	fourthTurnID := echo["turn_id"].(string)
+	persist(s)
+	turns = listTurns(s.ID)
+	require.Len(t, turns, 5)
+	assert.Equal(t, fourthTurnID, turns[4].TurnID)
+	checkTurn(turns[4], false, "att-a", "att-csv-compact")
 
 	// Persist, close and resume. Old custom entries are not auto-projected;
 	// explicit reuse supplies the chosen file again.
-	s.persistTranscript("artifact", 0, 0)
 	id := s.ID
 	m.Close(7, id)
 	<-s.Done()
@@ -322,16 +444,23 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 
 	resumed := create(id)
 	assert.Zero(t, resumed.ActiveAttachments().AttachmentRevision)
-	before := len(requests)
+	before := requestCount()
 	noReuse := send(resumed, "after resume without reuse", AttachmentAdmission{Attachments: []ResolvedAttachment{}})
-	rawNoReuse, messagesNoReuse := requestAt(before)
+	rawNoReuse, _ := requestAt(before)
 	for _, marker := range []string{"CSV_FIRST_MARKER", "CSV_THIRD_MARKER", "CSV_COMPACT_MARKER"} {
 		assert.Equal(t, 0, strings.Count(rawNoReuse, marker), marker)
 	}
 	assert.Equal(t, 0, strings.Count(rawNoReuse, baseA))
 	assert.Equal(t, 0, strings.Count(rawNoReuse, baseB))
-	assert.NotNil(t, userEcho(noReuse.events)["attachments"])
-	_ = messagesNoReuse
+	echo = userEcho(noReuse.events)
+	require.NotNil(t, echo["attachments"])
+	assert.Empty(t, echo["attachments"].([]any))
+	noReuseTurnID := echo["turn_id"].(string)
+	persist(resumed)
+	turns = listTurns(resumed.ID)
+	require.Len(t, turns, 6)
+	assert.Equal(t, noReuseTurnID, turns[5].TurnID)
+	checkTurn(turns[5], false)
 
 	// Explicit reuse after resume: CSV_FIRST only, no old image.
 	reuse := send(resumed, "reuse first csv", AttachmentAdmission{Attachments: []ResolvedAttachment{attachCSV}})
@@ -347,8 +476,31 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 	require.NotNil(t, ev)
 	echo = userEcho(reuse.events)
 	assert.Equal(t, false, echo["inherited"])
-	assert.NotEqual(t, firstTurnID, echo["turn_id"])
-	resumed.persistTranscript("artifact", 0, 0)
+	reuseTurnID := echo["turn_id"].(string)
+	assert.NotEqual(t, firstTurnID, reuseTurnID)
+	persist(resumed)
+	turns = listTurns(resumed.ID)
+	require.Len(t, turns, 7)
+	assert.Equal(t, reuseTurnID, turns[6].TurnID)
+	checkTurn(turns[6], false, "att-csv")
+	// Reuse bound the same saved upload record; no new upload or duplicate row.
+	records, err = sqlite.ListAttachments(context.Background(), 7, "artifact", resumed.ID)
+	require.NoError(t, err)
+	assert.Len(t, records, 5)
+	for _, record := range records {
+		assert.Equal(t, store.AttachmentSaved, record.Status)
+	}
+	seenTurns := map[string]bool{}
+	for _, turn := range turns {
+		assert.NotEmpty(t, turn.TurnID)
+		assert.False(t, seenTurns[turn.TurnID], "each accepted turn binds once")
+		seenTurns[turn.TurnID] = true
+		for _, summary := range turn.Attachments {
+			assert.NotEmpty(t, summary.ID)
+			assert.NotEmpty(t, summary.Name)
+			assert.False(t, summary.Unavailable)
+		}
+	}
 	m.Close(7, resumed.ID)
 	<-resumed.Done()
 	waitForConversationRelease(t, m, resumed.ID)
@@ -356,4 +508,285 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 		_, err := os.Stat(resumed.workDir)
 		return os.IsNotExist(err)
 	}, 3*time.Second, 10*time.Millisecond, "session scratch, including staged attachments, is removed")
+}
+
+// attachmentMockProvider serves both the mock agent provider and, when a
+// guardrail is configured, the guardrail's screening model. It records only
+// agent requests separately so a blocked screen can never be mistaken for a
+// provider turn.
+type attachmentMockProvider struct {
+	mu            sync.Mutex
+	agentRequests []string
+	guardRequests []string
+	blockMarker   string
+}
+
+func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body bytes.Buffer
+		_, _ = body.ReadFrom(r.Body)
+		raw := body.String()
+		var request struct {
+			Stream   bool             `json:"stream"`
+			Messages []map[string]any `json:"messages"`
+		}
+		_ = json.Unmarshal(body.Bytes(), &request)
+		isGuard := strings.Contains(raw, "usage-policy screen")
+		content := "Mock response."
+		status := http.StatusOK
+		if isGuard {
+			p.mu.Lock()
+			p.guardRequests = append(p.guardRequests, raw)
+			marker := p.blockMarker
+			p.mu.Unlock()
+			content = "ALLOW"
+			if marker != "" && strings.Contains(raw, marker) {
+				content = "BLOCK"
+			}
+			if strings.Contains(raw, "GUARD_FAIL_MARKER") {
+				content = "NOT_A_VERDICT"
+			}
+		} else {
+			p.mu.Lock()
+			p.agentRequests = append(p.agentRequests, raw)
+			p.mu.Unlock()
+		}
+		if request.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, "data: {\"id\":\"reply\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":%q},\"finish_reason\":null}]}\n\n", content)
+			fmt.Fprint(w, "data: {\"id\":\"reply\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "reply", "object": "chat.completion",
+			"choices": []map[string]any{{"index": 0, "message": map[string]any{"role": "assistant", "content": content}, "finish_reason": "stop"}},
+			"usage":   map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+		})
+	}
+}
+
+func newAttachmentRealPiHarness(t *testing.T) (*Manager, *attachmentMockProvider) {
+	t.Helper()
+	pi, err := exec.LookPath("pi")
+	if err != nil {
+		t.Skip("pi is not installed")
+	}
+	m := newLimitedManager(t)
+	m.cfg.PiBin = pi
+	provider := &attachmentMockProvider{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		grant := m.cfg.Credentials.Resolve(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		if grant == nil || grant.Scope().OwnerID != 7 || grant.Scope().ArtifactID != "artifact" || grant.Scope().Library || !strings.HasPrefix(r.URL.Path, "/api/artifacts/artifact") {
+			http.Error(w, "forbidden", 403)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/assets") {
+			fmt.Fprint(w, `{"assets":[]}`)
+			return
+		}
+		data := map[string]any{"id": "artifact", "title": "Title", "source_revision": "r1"}
+		if r.URL.Query().Get("body") == "true" {
+			data["body"] = "PRIVATE-SOURCE"
+		}
+		_ = json.NewEncoder(w).Encode(data)
+	}))
+	t.Cleanup(api.Close)
+	llm := httptest.NewServer(provider.handler(t))
+	t.Cleanup(llm.Close)
+	m.cfg.APIBaseURL, m.cfg.MockLLMURL = api.URL, llm.URL
+	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(context.Background(), &store.Artifact{ID: "artifact", OwnerID: 7, Title: "T", SourceBlobID: "body", Tier: 1}))
+	return m, provider
+}
+
+func (p *attachmentMockProvider) agentCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.agentRequests)
+}
+
+func (p *attachmentMockProvider) agentRequest(t *testing.T, index int) string {
+	t.Helper()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	require.Greater(t, len(p.agentRequests), index)
+	return p.agentRequests[index]
+}
+
+func (p *attachmentMockProvider) guardCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.guardRequests)
+}
+
+func stageRealAttachmentUploads(t *testing.T, m *Manager, sessionID string, attachments ...ResolvedAttachment) {
+	t.Helper()
+	uploads := make([]store.NewAttachment, 0, len(attachments))
+	for _, attachment := range attachments {
+		uploads = append(uploads, store.NewAttachment{
+			ID: attachment.ID, Name: attachment.Name, MIMEType: attachment.MimeType,
+			Size: attachment.Size, BlobID: "blob-" + attachment.ID,
+		})
+	}
+	require.NoError(t, m.st.(*store.SQLiteStore).StageAttachments(context.Background(), 7, "artifact", sessionID, uploads, time.Now().Add(time.Hour)))
+}
+
+// sendAttachmentPrompt waits for the accepted turn's settle and returns its
+// event stream, draining replay first.
+func sendAttachmentPrompt(t *testing.T, s *Session, text string, admission ResolvedAttachmentSet) []map[string]any {
+	t.Helper()
+	s.mu.Lock()
+	replayCount := len(s.backlog)
+	s.mu.Unlock()
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	deadline := time.After(5 * time.Second)
+	for i := 0; i < replayCount; i++ {
+		select {
+		case <-events:
+		case <-deadline:
+			t.Fatal("replay did not drain")
+		}
+	}
+	require.NoError(t, s.PromptHeldToAttachments(context.Background(), false, func() (bool, error) { return false, nil },
+		true, text, nil, nil, "", admission))
+	var out []map[string]any
+	deadline = time.After(20 * time.Second)
+	for {
+		select {
+		case event := <-events:
+			var ev map[string]any
+			require.NoError(t, json.Unmarshal(event.Data, &ev))
+			out = append(out, ev)
+			if ev["type"] == "agent_settled" {
+				return out
+			}
+		case <-deadline:
+			t.Fatal("Pi never settled")
+		}
+	}
+}
+
+func TestRealPiAttachmentProjectionFailureAbortsWithoutSendingOrLeaking(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	bad := ResolvedAttachment{ID: "bad-text", Name: "bad.txt", MimeType: "text/plain", Size: 2, Data: []byte{0xff, 0xfe}}
+	stageRealAttachmentUploads(t, m, s.ID, bad)
+
+	s.mu.Lock()
+	replayCount := len(s.backlog)
+	s.mu.Unlock()
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	for i := 0; i < replayCount; i++ {
+		<-events
+	}
+	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "project bad text", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{bad}}))
+
+	var failure map[string]any
+	var settled bool
+	deadline := time.After(10 * time.Second)
+	for failure == nil || !settled {
+		select {
+		case event := <-events:
+			var ev map[string]any
+			require.NoError(t, json.Unmarshal(event.Data, &ev))
+			if ev["type"] == "extension_error" {
+				failure = ev
+			}
+			if ev["type"] == "agent_settled" {
+				settled = true
+			}
+		case <-deadline:
+			t.Fatalf("projection failure did not settle visibly (error=%v settled=%v)", failure != nil, settled)
+		}
+	}
+	assert.Equal(t, "attachment projection failed", failure["error"])
+	assert.Zero(t, provider.agentCount(), "a failed projection must not reach the provider")
+
+	// The failed turn's set must not be projected into a later plain prompt.
+	plain := sendAttachmentPrompt(t, s, "plain prompt after failure", nil)
+	require.Equal(t, 1, provider.agentCount())
+	raw := provider.agentRequest(t, 0)
+	assert.NotContains(t, raw, "bad.txt")
+	assert.NotContains(t, raw, "//4=")
+	assert.NotContains(t, raw, "project bad text\x00")
+	foundUser := false
+	for _, ev := range plain {
+		if ev["type"] == "message_end" {
+			if msg, ok := ev["message"].(map[string]any); ok && msg["role"] == "user" {
+				foundUser = true
+			}
+		}
+	}
+	assert.True(t, foundUser)
+}
+
+func TestRealPiAttachmentGuardRefusalAndFailureDoNotSendOrLeak(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	m.cfg.Guardrail = &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"}
+	provider.blockMarker = "BLOCKED_BY_POLICY"
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+
+	imageA := tinyPNG(t, color.RGBA{255, 0, 0, 255})
+	baseA := base64.StdEncoding.EncodeToString(imageA)
+	attachA := ResolvedAttachment{ID: "att-a", Name: "red.png", MimeType: "image/png", Size: int64(len(imageA)), Data: imageA}
+	csv := []byte("name,value\nallowed,1\nALLOWED_CSV_MARKER\n")
+	attachCSV := ResolvedAttachment{ID: "att-csv", Name: "allowed.csv", MimeType: "text/csv", Size: int64(len(csv)), Data: csv}
+	stageRealAttachmentUploads(t, m, s.ID, attachA, attachCSV)
+	_ = sendAttachmentPrompt(t, s, "first allowed prompt", AttachmentAdmission{Attachments: []ResolvedAttachment{attachA, attachCSV}})
+	require.Equal(t, 1, provider.agentCount())
+	firstRaw := provider.agentRequest(t, 0)
+	assert.Equal(t, 1, strings.Count(firstRaw, baseA))
+	assert.Equal(t, 1, strings.Count(firstRaw, "ALLOWED_CSV_MARKER"))
+	require.GreaterOrEqual(t, provider.guardCount(), 1)
+	activeBefore := s.ActiveAttachments()
+	require.Len(t, activeBefore.Attachments, 2)
+
+	blockedText := []byte("name,value\nblocked,1\nBLOCKED_BY_POLICY\n")
+	attachBlocked := ResolvedAttachment{ID: "att-blocked", Name: "blocked.csv", MimeType: "text/csv", Size: int64(len(blockedText)), Data: blockedText}
+	stageRealAttachmentUploads(t, m, s.ID, attachBlocked)
+	guardBefore := provider.guardCount()
+	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "use blocked file", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachBlocked}}))
+	require.Greater(t, provider.guardCount(), guardBefore, "the guard screens the staged text")
+	assert.Equal(t, 1, provider.agentCount(), "guard refusal never reaches the model")
+	assert.Equal(t, activeBefore, s.ActiveAttachments(), "refused input leaves the accepted set alone")
+	assert.Len(t, attachmentFiles(t, s), 2, "refused staging is released, active scratch kept")
+	s.attachmentMu.Lock()
+	assert.Nil(t, s.pendingAttachment)
+	s.attachmentMu.Unlock()
+	manifest := readAttachmentManifest(t, s)
+	assert.Nil(t, manifest.Pending)
+
+	// Guard screen failure (unparseable verdict) fails closed too.
+	failText := []byte("name,value\nfail,1\nGUARD_FAIL_MARKER\n")
+	attachFail := ResolvedAttachment{ID: "att-fail", Name: "fail.csv", MimeType: "text/csv", Size: int64(len(failText)), Data: failText}
+	stageRealAttachmentUploads(t, m, s.ID, attachFail)
+	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "screen failure prompt", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachFail}}))
+	assert.Equal(t, 1, provider.agentCount(), "guard failure never reaches the model")
+	assert.Equal(t, activeBefore, s.ActiveAttachments())
+	assert.Len(t, attachmentFiles(t, s), 2)
+	s.attachmentMu.Lock()
+	assert.Nil(t, s.pendingAttachment)
+	s.attachmentMu.Unlock()
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+
+	// The next accepted plain prompt must not resurrect either refused set or
+	// project the previous active set into its model request.
+	_ = sendAttachmentPrompt(t, s, "plain allowed prompt", nil)
+	require.Equal(t, 2, provider.agentCount())
+	nextRaw := provider.agentRequest(t, 1)
+	for _, forbidden := range []string{baseA, "ALLOWED_CSV_MARKER", "BLOCKED_BY_POLICY", "att-blocked", "GUARD_FAIL_MARKER", "att-fail"} {
+		assert.NotContains(t, nextRaw, forbidden)
+	}
+	assert.Equal(t, activeBefore, s.ActiveAttachments(), "plain prompts do not change the active set")
 }

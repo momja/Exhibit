@@ -320,3 +320,82 @@ func TestAttachmentPendingRefMustMatchAndExpiresOnSettle(t *testing.T) {
 	assert.Empty(t, attachmentFiles(t, s))
 	assert.Nil(t, readAttachmentManifest(t, s).Pending)
 }
+
+func TestPlainPromptManifestAndGuardRefusalCleanup(t *testing.T) {
+	s := newAttachmentSession(t)
+	require.NoError(t, s.ensureAttachmentManifest())
+	manifest := readAttachmentManifest(t, s)
+	assert.Equal(t, 1, manifest.Version)
+	assert.Nil(t, manifest.Pending)
+
+	oldSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "old", Name: "old.txt", MimeType: "text/plain", Data: []byte("old")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(oldSet, nil))
+	s.handleAttachmentSignal("bound " + oldSet.ref)
+	oldFiles := attachmentFiles(t, s)
+	require.Len(t, oldFiles, 1)
+	oldActive := s.ActiveAttachments()
+	require.Equal(t, uint64(1), oldActive.AttachmentRevision)
+
+	newSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "refused", Name: "refused.txt", MimeType: "text/plain", Data: []byte("refused")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(newSet, nil))
+	require.Len(t, attachmentFiles(t, s), 2)
+	s.noteGuardBlocked("blocked")
+
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	s.attachmentMu.Unlock()
+	assert.Nil(t, pending)
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+	assert.Equal(t, oldFiles, attachmentFiles(t, s), "only the refused staged file is removed")
+	assert.Equal(t, oldActive, s.ActiveAttachments(), "the accepted active set survives refusal")
+}
+
+type abortResponderStdin struct{ session *Session }
+
+func (w abortResponderStdin) Write(data []byte) (int, error) {
+	var cmd struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(data, &cmd) == nil && cmd.ID != "" {
+		go w.session.handleLine([]byte(`{"type":"response","id":"` + cmd.ID + `","success":true}`))
+	}
+	return len(data), nil
+}
+
+func (abortResponderStdin) Close() error { return nil }
+
+func TestInterruptedPromptDiscardsUnboundSetAndKeepsActiveSet(t *testing.T) {
+	s := newAttachmentSession(t)
+	s.stdin = abortResponderStdin{session: s}
+	oldSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "old", Name: "old.txt", MimeType: "text/plain", Data: []byte("old")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(oldSet, nil))
+	s.handleAttachmentSignal("bound " + oldSet.ref)
+	oldActive := s.ActiveAttachments()
+	oldFiles := attachmentFiles(t, s)
+	require.Len(t, oldFiles, 1)
+
+	interrupted, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "interrupted", Name: "interrupted.txt", MimeType: "text/plain", Data: []byte("new")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(interrupted, nil))
+	require.Len(t, attachmentFiles(t, s), 2)
+	require.NoError(t, s.Abort(context.Background()))
+
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	s.attachmentMu.Unlock()
+	assert.Nil(t, pending)
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+	assert.Equal(t, oldFiles, attachmentFiles(t, s))
+	assert.Equal(t, oldActive, s.ActiveAttachments())
+}

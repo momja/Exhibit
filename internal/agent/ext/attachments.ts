@@ -269,58 +269,82 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 		const branch = ctx.sessionManager.getBranch();
 		const latestUser = [...branch].reverse().find((entry: any) => entry?.type === "message" && entry.message?.role === "user");
 		const loaded = await readManifest(path);
+		if (loaded.state === "missing") {
+			current = null;
+			fail(ctx, "-", "manifest");
+			return;
+		}
 		if (loaded.state === "error") {
+			current = null;
 			fail(ctx, "-", "manifest");
 			return;
 		}
-		const manifest = loaded.state === "ok" ? loaded.manifest : null;
-		const pending = manifest?.version === 1 ? manifest.pending : undefined;
-		if (manifest && manifest.version !== 1 && manifest.pending !== undefined) {
+		const manifest = loaded.manifest;
+		if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1) {
+			current = null;
 			fail(ctx, "-", "manifest");
 			return;
 		}
-		if (pending && typeof pending.ref === "string" && pending.ref && !consumed.has(pending.ref)) {
-			if (!latestUser) return;
-			consumed.add(pending.ref);
-			let valid: ReturnType<typeof validateSet>;
-			try {
-				valid = validateSet(pending);
-			} catch {
+		const pending = manifest.pending;
+		if (pending !== undefined && pending !== null) {
+			if (typeof pending !== "object" || Array.isArray(pending) ||
+				typeof (pending as any).ref !== "string" || !(pending as any).ref) {
 				current = null;
-				fail(ctx, pending.ref, "manifest");
+				fail(ctx, "-", "manifest");
 				return;
 			}
-			try {
-				pi.appendEntry(ATTACHMENTS_ENTRY, {
+			const ref = (pending as any).ref as string;
+			if (!consumed.has(ref)) {
+				if (!latestUser) {
+					current = null;
+					fail(ctx, ref, "manifest");
+					return;
+				}
+				consumed.add(ref);
+				let valid: ReturnType<typeof validateSet>;
+				try {
+					valid = validateSet(pending);
+				} catch {
+					current = null;
+					fail(ctx, ref, "manifest");
+					return;
+				}
+				try {
+					pi.appendEntry(ATTACHMENTS_ENTRY, {
+						anchor: latestUser.id,
+						turn_id: valid.turnID,
+						attachments: valid.summaries,
+						inherited: valid.inherited,
+					});
+				} catch {
+					current = null;
+					fail(ctx, valid.ref, "persist");
+					return;
+				}
+				try {
+					ctx.ui.notify(`${ATTACHMENTS_SIGNAL}bound ${valid.ref}`, "info");
+				} catch { /* host still observes the custom entry and active state */ }
+				const binding: BoundSet = {
+					ref: valid.ref,
 					anchor: latestUser.id,
-					turn_id: valid.turnID,
-					attachments: valid.summaries,
+					userTimestamp: latestUser.message?.timestamp,
+					userContentHash: contentHash(latestUser.message?.content),
+					turnID: valid.turnID,
 					inherited: valid.inherited,
-				});
-			} catch {
+					summaries: valid.summaries,
+					attachments: [],
+				};
+				current = binding;
+				try {
+					binding.attachments = await loadAttachments(valid.entries, path);
+				} catch {
+					current = null;
+					fail(ctx, valid.ref, "projection");
+					return;
+				}
+			} else if (!current || current.ref !== ref) {
 				current = null;
-				fail(ctx, valid.ref, "persist");
-				return;
-			}
-			try {
-				ctx.ui.notify(`${ATTACHMENTS_SIGNAL}bound ${valid.ref}`, "info");
-			} catch { /* host still observes the custom entry and active state */ }
-			const binding: BoundSet = {
-				ref: valid.ref,
-				anchor: latestUser.id,
-				userTimestamp: latestUser.message?.timestamp,
-				userContentHash: contentHash(latestUser.message?.content),
-				turnID: valid.turnID,
-				inherited: valid.inherited,
-				summaries: valid.summaries,
-				attachments: [],
-			};
-			current = binding;
-			try {
-				binding.attachments = await loadAttachments(valid.entries, path);
-			} catch {
-				current = null;
-				fail(ctx, valid.ref, "projection");
+				fail(ctx, ref, "manifest");
 				return;
 			}
 		}
@@ -331,7 +355,10 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 			current = null;
 		}
 		if (!current || current.attachments.length === 0) return;
+		const ref = current.ref;
 		const projected = projectMessages(event.messages, current, ctx.model);
 		if (projected.changed) return { messages: projected.messages } as any;
+		current = null;
+		fail(ctx, ref, "projection");
 	});
 }

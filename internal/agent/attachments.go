@@ -283,6 +283,35 @@ func (s *Session) armPendingAttachments(staged *stagedAttachments, expected *uin
 	return nil
 }
 
+// ensureAttachmentManifest writes the current manifest, including the empty
+// version-1 manifest for a prompt with no attachment admission. The guard and
+// projector require that file on every prompt: a missing or malformed manifest
+// is a failure, never an ordinary un-attached prompt.
+func (s *Session) ensureAttachmentManifest() error {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	return s.writeAttachmentManifestLocked()
+}
+
+// discardUnboundPendingAttachments releases a staged set whose prompt was
+// refused or interrupted before the extension bound it. Active attachments
+// from earlier accepted turns stay untouched.
+func (s *Session) discardUnboundPendingAttachments() {
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	if pending == nil || pending.bound {
+		s.attachmentMu.Unlock()
+		return
+	}
+	staged := pending.staged
+	s.pendingAttachment = nil
+	_ = s.writeAttachmentManifestLocked()
+	s.attachmentMu.Unlock()
+	if staged != nil {
+		s.removeStagedFiles(staged.entries)
+	}
+}
+
 // checkAttachmentRevision compares the active revision before any scratch
 // bytes are written, and again under the manifest writer at admission.
 func (s *Session) checkAttachmentRevision(admission ResolvedAttachmentSet) error {
