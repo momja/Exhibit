@@ -55,7 +55,7 @@ func (s *SQLiteStore) ArtifactPreferences(ctx context.Context, viewer ViewerID, 
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT artifact_id, starred, COALESCE(last_opened_at,'') FROM artifact_preferences
+	rows, err := s.reads.QueryContext(ctx, `SELECT artifact_id, starred, COALESCE(last_opened_at,'') FROM artifact_preferences
         WHERE viewer_id = ? AND artifact_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`)`, args...)
 	if err != nil {
 		return nil, err

@@ -25,7 +25,7 @@ func (s *SQLiteStore) UpsertUser(ctx context.Context, externalID, email string) 
 	if externalID == "" {
 		return nil, errors.New("upsert user: empty external id")
 	}
-	u, err := s.getUserBy(ctx, "external_id=?", externalID)
+	u, err := getUserBy(ctx, s.db, "external_id=?", externalID)
 	switch {
 	case err == nil:
 		if u.Email == email {
@@ -45,7 +45,7 @@ func (s *SQLiteStore) UpsertUser(ctx context.Context, externalID, email string) 
 	if err := s.insertUser(ctx, externalID, email, nil); err != nil {
 		return nil, err
 	}
-	return s.getUserBy(ctx, "external_id=?", externalID)
+	return getUserBy(ctx, s.db, "external_id=?", externalID)
 }
 
 // insertUser is the only statement in the system that creates a users row, and
@@ -73,7 +73,7 @@ func (s *SQLiteStore) insertUser(ctx context.Context, externalID, email string, 
 
 // GetUser looks a user up by the integer every other table calls owner_id.
 func (s *SQLiteStore) GetUser(ctx context.Context, id int64) (*User, error) {
-	return s.getUserBy(ctx, "id=?", id)
+	return getUserBy(ctx, s.reads, "id=?", id)
 }
 
 // GetUserByExternalID looks a user up by the key a *person* is known by: the
@@ -87,7 +87,7 @@ func (s *SQLiteStore) GetUser(ctx context.Context, id int64) (*User, error) {
 // identity a provider issued has no password to remove and is precisely the
 // kind of account that has to be disable-able (av-utap, migration 017).
 func (s *SQLiteStore) GetUserByExternalID(ctx context.Context, externalID string) (*User, error) {
-	return s.getUserBy(ctx, "external_id=?", externalID)
+	return getUserBy(ctx, s.db, "external_id=?", externalID)
 }
 
 // GetUserByEmail is the fallback half of naming a recipient (av-6xjd): the way
@@ -155,9 +155,11 @@ const userColumns = `id, external_id, email, created_at, is_admin,
                      plan, storage_limit_bytes, entitlement_ref,
                      connection_native_limit,connection_oauth_limit,connection_vendor_limit,relay_schedule_limit`
 
-func (s *SQLiteStore) getUserBy(ctx context.Context, where string, arg any) (*User, error) {
+// getUserBy takes the connection to ask because UpsertUser and CreateLocalUser
+// decide a write from the answer, and those reads belong on the writer.
+func getUserBy(ctx context.Context, q rowQueryer, where string, arg any) (*User, error) {
 	var sc userScan
-	err := s.db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		"SELECT "+userColumns+" FROM users WHERE "+where, arg,
 	).Scan(sc.dest()...)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -224,7 +226,7 @@ func (s *SQLiteStore) CreateLocalUser(ctx context.Context, u NewLocalUser) (*Use
 	case u.PasswordHash == "":
 		return nil, errors.New("create local user: empty password hash")
 	}
-	if _, err := s.getUserBy(ctx, "external_id=?", u.ExternalID); err == nil {
+	if _, err := getUserBy(ctx, s.db, "external_id=?", u.ExternalID); err == nil {
 		return nil, ErrDuplicateName
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
@@ -232,7 +234,7 @@ func (s *SQLiteStore) CreateLocalUser(ctx context.Context, u NewLocalUser) (*Use
 	if err := s.insertUser(ctx, u.ExternalID, u.Email, &u.PasswordHash); err != nil {
 		return nil, err
 	}
-	return s.getUserBy(ctx, "external_id=?", u.ExternalID)
+	return getUserBy(ctx, s.db, "external_id=?", u.ExternalID)
 }
 
 // SetLocalPassword replaces an account's password, or removes it when hash is
@@ -367,11 +369,11 @@ func (s *SQLiteStore) guardedUserUpdate(ctx context.Context, query string, userI
 }
 
 // rowQueryer is the one method refusedOrMissing needs, so it can be handed
-// either the pool or an open transaction.
+// either a pool or an open transaction.
 //
 // That is not a generalization for its own sake — it is the difference between
-// working and deadlocking. The pool is capped at one connection (SQLite is
-// single-writer, sqlite.go), so a *DB read issued while a transaction is still
+// working and deadlocking. The writer pool is capped at one connection (SQLite
+// is single-writer, sqlite.go), so an s.db read issued while a transaction is still
 // open waits for a connection the transaction itself is holding, forever. The
 // caller inside a transaction must therefore ask that transaction.
 type rowQueryer interface {
@@ -460,7 +462,7 @@ func (s *SQLiteStore) CreateSession(ctx context.Context, sess *Session) error {
 func (s *SQLiteStore) GetSession(ctx context.Context, id string) (*Session, error) {
 	var sess Session
 	var created, expires any
-	err := s.db.QueryRowContext(ctx,
+	err := s.reads.QueryRowContext(ctx,
 		`SELECT id, user_id, created_at, expires_at FROM sessions
          WHERE id=? AND expires_at > datetime('now')`, id,
 	).Scan(&sess.ID, &sess.UserID, &created, &expires)

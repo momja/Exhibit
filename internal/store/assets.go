@@ -206,7 +206,7 @@ func (s *SQLiteStore) ListArtifactAssets(ctx context.Context, ownerID int64, art
 // leaks nothing an artifact's own render does not already expose: these are
 // precisely the bytes the document is about to fetch.
 func (s *SQLiteStore) ArtifactAssetsUnscoped(ctx context.Context, artifactID string) ([]ArtifactAsset, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.reads.QueryContext(ctx,
 		`SELECT id, artifact_id, generation_id, source_url, blob_id,
                 content_type, size_bytes, created_at
            FROM artifact_assets
@@ -244,7 +244,7 @@ func (s *SQLiteStore) GetArtifactAsset(ctx context.Context, ownerID int64, artif
 // another's bytes even knowing both ids. Unscoped for the same reason as
 // ArtifactAssetsUnscoped: shares have no owner.
 func (s *SQLiteStore) GetArtifactAssetUnscoped(ctx context.Context, artifactID, assetID string) (*ArtifactAsset, error) {
-	row := s.db.QueryRowContext(ctx,
+	row := s.reads.QueryRowContext(ctx,
 		`SELECT id, artifact_id, generation_id, source_url, blob_id,
                 content_type, size_bytes, created_at
            FROM artifact_assets
@@ -358,7 +358,7 @@ func versionAssetsQuery() string {
 // VersionAssets returns the payload metadata captured when this version was
 // superseded. It is owner-scoped and never reads the live generation.
 func (s *SQLiteStore) VersionAssets(ctx context.Context, ownerID int64, artifactID string, seq int) ([]ArtifactAsset, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.reads.QueryContext(ctx,
 		versionAssetsQuery(), artifactID, seq, ownerID)
 	if err != nil {
 		return nil, err

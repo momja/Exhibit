@@ -38,7 +38,7 @@ func TestArtifactSetupUpgradeAndRestart(t *testing.T) {
 	path := newMigratedTo(t, 72)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	old := &SQLiteStore{db: db}
+	old := &SQLiteStore{db: db, reads: db}
 	require.NoError(t, old.PutArtifact(ctx, &Artifact{ID: "old", OwnerID: alice, Title: "Calendar", SourceBlobID: "source", Tier: Tier1}))
 	// Insert using the pre-upgrade schema, which has no presentation bit.
 	_, err = db.ExecContext(ctx, `INSERT INTO artifact_connection_requests(id,owner_id,artifact_id,provider,reason)

@@ -13,7 +13,7 @@ func TestPersonalConnectionUpgradeKeepsSavedResultsAndOwnerAccess(t *testing.T) 
 	path := newMigratedTo(t, 50)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := t.Context()
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "shared-tool", OwnerID: 1, Title: "Connected tool", SourceBlobID: "body", Tier: Tier1}))
 	require.NoError(t, legacy.CreateConnection(ctx, &ConnectionRecord{ID: "personal", OwnerID: 1, Name: "Account", Provider: "bearer", Kind: "native", RecipeJSON: `{"origins":["https://api.example.test"]}`, EncryptedSecret: "sealed"}, -1))
@@ -53,7 +53,7 @@ func TestPersonalConnectionUpgradeRetainsSharedStateOwnerProvenance(t *testing.T
 	path := newMigratedTo(t, 50)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := t.Context()
 	require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: "shared-data", OwnerID: 1, Title: "Shared results", SourceBlobID: "body", Tier: Tier1}))
 	_, err = db.ExecContext(ctx, `UPDATE artifacts SET share_state_mode='shared' WHERE id='shared-data'`)

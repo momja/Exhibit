@@ -224,7 +224,7 @@ type VersionView struct {
 func (s *SQLiteStore) GetVersionView(ctx context.Context, ownerID int64, artifactID string, seq int) (*VersionView, error) {
 	var body string
 	var snapshot sql.NullString
-	err := s.db.QueryRowContext(ctx,
+	err := s.reads.QueryRowContext(ctx,
 		`SELECT body_blob_id, state_json FROM artifact_versions
 		  WHERE artifact_id = ? AND seq = ? AND `+ownedArtifact("artifact_versions"),
 		artifactID, seq, ownerID).Scan(&body, &snapshot)

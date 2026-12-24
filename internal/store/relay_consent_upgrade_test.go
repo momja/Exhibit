@@ -16,7 +16,7 @@ func TestRelayConsentUpgradeKeepsOnlyFullGrantsAndDropsAllowWrites(t *testing.T)
 	path := newMigratedTo(t, 49)
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	legacy := &SQLiteStore{db: db}
+	legacy := &SQLiteStore{db: db, reads: db}
 	ctx := t.Context()
 	for _, id := range []string{"full", "reads-only", "none"} {
 		require.NoError(t, legacy.PutArtifact(ctx, &Artifact{ID: id, OwnerID: 1, Title: id, SourceBlobID: "body-" + id, Tier: Tier1}))

@@ -44,7 +44,7 @@ func (s *SQLiteStore) ListArtifactsSharedWith(ctx context.Context, viewer Viewer
 }
 
 func (s *SQLiteStore) listArtifactsWithOwner(ctx context.Context, query string, args []any) ([]*SharedArtifact, error) {
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.reads.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func sharedWithOwnersQuery() string {
 }
 
 func (s *SQLiteStore) SharedWithOwners(ctx context.Context, viewer ViewerID) ([]SharedOwner, error) {
-	rows, err := s.db.QueryContext(ctx, sharedWithOwnersQuery(), viewer, viewer)
+	rows, err := s.reads.QueryContext(ctx, sharedWithOwnersQuery(), viewer, viewer)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +114,6 @@ func spaceCountsQuery() string {
 }
 
 func (s *SQLiteStore) SpaceCounts(ctx context.Context, viewer ViewerID) (sharedWith, sharedBy int, err error) {
-	err = s.db.QueryRowContext(ctx, spaceCountsQuery(), viewer, viewer, viewer).Scan(&sharedWith, &sharedBy)
+	err = s.reads.QueryRowContext(ctx, spaceCountsQuery(), viewer, viewer, viewer).Scan(&sharedWith, &sharedBy)
 	return
 }
