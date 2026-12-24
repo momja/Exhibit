@@ -699,6 +699,26 @@
     "message": "An agent can be tricked into suggesting a harmful site. A familiar name does not prove the site is safe.",
     "description": "Warning on the connection card about misleading domain names."
   },
+  "templates.agentConversation.attachmentFailureContext": {
+    "message": "This request was too large for the model’s context limit. Check for saved changes before retrying with fewer files or a shorter message.",
+    "description": "Shown on a saved Modify user message whose attachments, artifact context and request were too large for the selected model’s context window. An earlier request in the turn may already have changed the artifact, so the person is told to check saved changes before retrying."
+  },
+  "templates.agentConversation.attachmentFailureImage": {
+    "message": "The model or provider does not support attached images, so this change did not run. Remove the image and try again.",
+    "description": "Shown on a saved Modify user message whose attached images the selected model could not accept. The request never reached the provider."
+  },
+  "templates.agentConversation.attachmentFailureProjection": {
+    "message": "The attached files could not be added to the agent’s request. This change did not run. Check the files and try again.",
+    "description": "Shown on a saved Modify user message when the agent runtime could not project its attached files into a request. The request never reached the provider."
+  },
+  "templates.agentConversation.attachmentUnavailable": {
+    "message": "Unavailable",
+    "description": "Shown in place of an attached file in a saved Modify conversation whose content is no longer available."
+  },
+  "templates.agentConversation.attachments": {
+    "message": "Attached files",
+    "description": "Accessible label of the ordered list of files attached to a message in a saved Modify conversation."
+  },
   "templates.agentConversation.continue": {
     "message": "Continue this conversation",
     "description": "Button in a saved agent conversation that continues it."
@@ -719,6 +739,10 @@
     "message": "Keep the current version. The agent checks it again before making changes.",
     "description": "Explanation under 'Continue with current version'."
   },
+  "templates.agentConversation.downloadAttachment": {
+    "message": "Download {name}",
+    "description": "Accessible label of the button that downloads an attached file in a saved Modify conversation. {name} is the file's display name."
+  },
   "templates.agentConversation.history": {
     "message": "History",
     "description": "Back button to the list of past agent conversations."
@@ -727,6 +751,10 @@
     "one": "{count} image attached",
     "other": "{count} images attached",
     "description": "Shown in a saved conversation under a message that had images. {count} is the number of images."
+  },
+  "templates.agentConversation.inheritedAttachments": {
+    "message": "Using earlier files",
+    "description": "Label above the compact list of files a saved Modify message still carries from earlier in the conversation."
   },
   "templates.agentConversation.lastUsed": {
     "message": "This conversation last used {version}. The current artifact version is {head}.",
@@ -764,6 +792,14 @@
     "message": "Previous conversations",
     "description": "Accessible label of the list of past conversations."
   },
+  "templates.agentConversation.removeAttachment": {
+    "message": "Remove",
+    "description": "Visible label of the button that permanently removes an attached file from a saved Modify conversation."
+  },
+  "templates.agentConversation.removeAttachmentAria": {
+    "message": "Remove {name}",
+    "description": "Accessible label of the button that permanently removes an attached file from a saved Modify conversation. {name} is the file's display name."
+  },
   "templates.agentConversation.restoreContinue": {
     "message": "Restore v{version} and continue",
     "description": "Button that restores the tool to an earlier version and continues the conversation. {version} is a number."
@@ -779,6 +815,14 @@
   "templates.agentConversation.unavailable": {
     "message": "The agent is unavailable. You can still read past conversations.",
     "description": "Shown when the agent is off; past conversations can still be read."
+  },
+  "templates.agentConversation.useAttachmentAgain": {
+    "message": "Use again",
+    "description": "Visible label of the button that selects an attached file from a saved Modify conversation to accompany the next message."
+  },
+  "templates.agentConversation.useAttachmentAgainAria": {
+    "message": "Use {name} again",
+    "description": "Accessible label of the button that selects an attached file from a saved Modify conversation for the next message. {name} is the file's display name."
   },
   "templates.agentQuestions.addDetail": {
     "message": "Add a detail",
