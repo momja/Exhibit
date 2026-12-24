@@ -620,3 +620,201 @@ func TestAgentScopedAbortNeverAbortsDifferentSubmission(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond, "the owning submission's scoped abort reached Pi")
 	assert.Contains(t, abortsSent[0], `"type":"abort"`)
 }
+
+func TestAgentSubmissionUncertainEvictionReconcilesExactTurnProof(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, r, map[string]any{"title": "Uncertain proof", "body": "<html><body>x</body></html>"})
+	_, session, writes := newOutcomeAttachmentSession(t, r, id)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+
+	seedRequest := map[string]any{"message": "seed proof turn", "submission_id": "proof-seed", "attachment_ids": []string{}}
+	w := doJSON(t, r, "POST", path, seedRequest)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	var seed struct {
+		TurnID string `json:"turn_id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &seed))
+	require.NotEmpty(t, seed.TurnID)
+	require.Eventually(t, func() bool {
+		outcome, _ := session.AttachmentTurnSnapshot(seed.TurnID)
+		return outcome == "done"
+	}, 5*time.Second, 10*time.Millisecond, "the seed turn did not settle")
+
+	upload := &agentPromptUpload{
+		SubmissionID: "uncertain-proof",
+		Request:      agentPromptRequest{Message: "uncertain send"},
+	}
+	dispatches := 0
+	deliver := func(out http.ResponseWriter) agentPromptDelivery {
+		dispatches++
+		if dispatches > 1 {
+			writeJSON(out, http.StatusAccepted, map[string]any{"accepted": true, "turn_id": "duplicate-turn"})
+			return agentPromptDelivery{turnID: "duplicate-turn", deliveryCouldHaveOccurred: true}
+		}
+		writeJSON(out, http.StatusBadGateway, map[string]string{"error": "timed out waiting for pi response"})
+		return agentPromptDelivery{turnID: seed.TurnID, deliveryCouldHaveOccurred: true}
+	}
+	serve := func(body *agentPromptUpload) *httptest.ResponseRecorder {
+		req := withOwnerResolved(r, httptest.NewRequest(http.MethodPost, path, nil))
+		rec := httptest.NewRecorder()
+		r.serveIdempotentAgentPrompt(rec, req, session, body, deliver)
+		return rec
+	}
+
+	w = serve(upload)
+	require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
+	require.Equal(t, 1, dispatches)
+
+	scope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: session.ID, streamID: session.StreamID}
+	identity, ok := r.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+	require.True(t, ok, "a retained uncertain 5xx keeps its compact identity")
+	assert.True(t, identity.uncertain)
+	assert.Equal(t, seed.TurnID, identity.turnID)
+
+	// Evict the detailed record through the per-stream cache bound while the
+	// live stream keeps the compact uncertain identity.
+	for i := 0; i < maxAgentSubmissionsPerSession; i++ {
+		fillerID := fmt.Sprintf("evict-%d", i)
+		rec, role := r.agentSubmissions.acquire(scope, fillerID, [32]byte{byte(i), 1, 2})
+		require.Equal(t, agentSubmissionOwner, role)
+		r.agentSubmissions.complete(scope, fillerID, rec, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
+	}
+	r.agentSubmissions.mu.Lock()
+	var detailedStill bool
+	if stored := r.agentSubmissions.sessions[scope]; stored != nil {
+		_, detailedStill = stored.records[upload.SubmissionID]
+	}
+	r.agentSubmissions.mu.Unlock()
+	assert.False(t, detailedStill, "per-stream eviction removed the detailed uncertain outcome")
+	identity, ok = r.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+	require.True(t, ok, "the compact uncertain identity survives detailed eviction")
+	assert.True(t, identity.uncertain)
+
+	w = serve(upload)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	var replayed struct {
+		Accepted    bool   `json:"accepted"`
+		TurnID      string `json:"turn_id"`
+		TurnOutcome string `json:"turn_outcome"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &replayed))
+	assert.True(t, replayed.Accepted, "exact runtime turn proof reconciles the uncertain expired send")
+	assert.Equal(t, seed.TurnID, replayed.TurnID)
+	assert.Equal(t, "done", replayed.TurnOutcome)
+	assert.Equal(t, 1, dispatches, "an expired uncertain exact retry never dispatches again")
+	assert.Len(t, promptLines(t, writes), 1)
+
+	conflict := &agentPromptUpload{
+		SubmissionID: upload.SubmissionID,
+		Request:      agentPromptRequest{Message: "changed request"},
+	}
+	w = serve(conflict)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "submission_conflict")
+	assert.Equal(t, 1, dispatches, "a conflicting expired uncertain retry never dispatches")
+
+	w = doJSON(t, r, "DELETE", "/api/agent/sessions/"+session.ID+"?stream_id="+session.StreamID, nil)
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	_, ok = r.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+	assert.False(t, ok, "closing the stream removes its uncertain compact identity")
+}
+
+func TestAgentSubmissionUncertainGlobalEvictionWithoutProofReturnsSafeUnknown(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, r, map[string]any{"title": "Uncertain unknown", "body": "<html><body>x</body></html>"})
+	_, session, _ := newScriptedAttachmentSession(t, r, id, false)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+
+	upload := &agentPromptUpload{
+		SubmissionID: "uncertain-unknown",
+		Request:      agentPromptRequest{Message: "uncertain unknown send"},
+	}
+	dispatches := 0
+	deliver := func(out http.ResponseWriter) agentPromptDelivery {
+		dispatches++
+		if dispatches > 1 {
+			writeJSON(out, http.StatusAccepted, map[string]any{"accepted": true, "turn_id": "duplicate-turn"})
+			return agentPromptDelivery{turnID: "duplicate-turn", deliveryCouldHaveOccurred: true}
+		}
+		writeJSON(out, http.StatusBadGateway, map[string]string{"error": "timed out waiting for pi response"})
+		return agentPromptDelivery{turnID: "turn-unproven", deliveryCouldHaveOccurred: true}
+	}
+	serve := func(body *agentPromptUpload) *httptest.ResponseRecorder {
+		req := withOwnerResolved(r, httptest.NewRequest(http.MethodPost, path, nil))
+		rec := httptest.NewRecorder()
+		r.serveIdempotentAgentPrompt(rec, req, session, body, deliver)
+		return rec
+	}
+
+	w := serve(upload)
+	require.Equal(t, http.StatusBadGateway, w.Code, w.Body.String())
+	require.Equal(t, 1, dispatches)
+	scope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: session.ID, streamID: session.StreamID}
+	identity, ok := r.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+	require.True(t, ok)
+	assert.True(t, identity.uncertain)
+	assert.Equal(t, "turn-unproven", identity.turnID)
+
+	// Global session-cache pressure evicts the detailed record while keeping
+	// the live stream's compact uncertain identity.
+	for i := 0; i < maxAgentSubmissionSessions; i++ {
+		other := agentSubmissionScope{
+			ownerID: defaultOwnerID, sessionID: fmt.Sprintf("other-%d", i), streamID: "other-stream",
+		}
+		rec, role := r.agentSubmissions.acquire(other, "filler", [32]byte{byte(i), byte(i >> 8), 3})
+		require.Equal(t, agentSubmissionOwner, role)
+		r.agentSubmissions.complete(other, "filler", rec, bufferedAgentResponse{status: http.StatusAccepted}, "", true)
+	}
+	r.agentSubmissions.mu.Lock()
+	_, detailedStill := r.agentSubmissions.sessions[scope]
+	r.agentSubmissions.mu.Unlock()
+	assert.False(t, detailedStill, "global eviction removed the detailed uncertain outcome")
+	identity, ok = r.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+	require.True(t, ok, "the compact uncertain identity survives global eviction")
+	assert.True(t, identity.uncertain)
+
+	w = serve(upload)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Equal(t, "true", w.Header().Get("X-Exhibit-Submission-Replayed"))
+	var replayed struct {
+		Accepted    bool   `json:"accepted"`
+		TurnID      string `json:"turn_id"`
+		TurnOutcome string `json:"turn_outcome"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &replayed))
+	assert.False(t, replayed.Accepted, "unproven uncertain delivery never claims acceptance")
+	assert.Equal(t, "turn-unproven", replayed.TurnID)
+	assert.Equal(t, "unknown", replayed.TurnOutcome)
+	assert.Equal(t, 1, dispatches, "an unproven expired uncertain retry never dispatches again")
+
+	conflict := &agentPromptUpload{
+		SubmissionID: upload.SubmissionID,
+		Request:      agentPromptRequest{Message: "changed uncertain request"},
+	}
+	w = serve(conflict)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "submission_conflict")
+	assert.Equal(t, 1, dispatches)
+
+	r.forgetAgentSubmissions(session)
+	_, ok = r.agentSubmissions.acceptedSubmission(scope, upload.SubmissionID)
+	assert.False(t, ok, "forgetting the stream removes its uncertain compact identity")
+}
+
+func TestAgentSubmissionDefiniteNonDeliveryRetiresForRetry(t *testing.T) {
+	var submissions agentSubmissionStore
+	scope := agentSubmissionScope{ownerID: 1, sessionID: "s", streamID: "stream"}
+	fingerprint := [32]byte{7, 1, 2}
+	rec, role := submissions.acquire(scope, "definite-miss", fingerprint)
+	require.Equal(t, agentSubmissionOwner, role)
+	submissions.complete(scope, "definite-miss", rec, bufferedAgentResponse{status: http.StatusBadGateway}, "turn-miss", false)
+	_, ok := submissions.acceptedSubmission(scope, "definite-miss")
+	assert.False(t, ok, "a definite non-delivery retains no compact identity")
+
+	rec, role = submissions.acquire(scope, "definite-miss", fingerprint)
+	assert.Equal(t, agentSubmissionOwner, role, "a definite non-delivery can be retried")
+	require.NotNil(t, rec)
+}

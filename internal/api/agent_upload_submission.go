@@ -45,10 +45,14 @@ type agentSubmissionRecord struct {
 
 // agentSubmissionAccepted is the compact identity retained for a live stream
 // even after its detailed replay body is evicted from the bounded cache. It
-// proves an exact retry was already accepted and cannot be dispatched again.
+// proves an exact retry belongs to an earlier attempt that must never be
+// dispatched again. Accepted identities were accepted; uncertain identities
+// are retained 5xx sends whose delivery could have occurred, so they only
+// claim acceptance when the live runtime later proves the exact turn.
 type agentSubmissionAccepted struct {
 	fingerprint [32]byte
 	turnID      string
+	uncertain   bool
 }
 
 type agentSubmissionSession struct {
@@ -73,10 +77,11 @@ const (
 	agentSubmissionReplay
 	agentSubmissionWait
 	agentSubmissionConflict
-	// agentSubmissionExpired means the exact submission was accepted earlier
-	// in this stream, but its detailed response has aged out of the bounded
-	// cache. The caller can answer with an unverifiable accepted outcome but
-	// must never dispatch the submission again.
+	// agentSubmissionExpired means the exact submission has a retained
+	// compact identity earlier in this stream, but its detailed response has
+	// aged out of the bounded cache. The caller must never dispatch it again;
+	// it reconciles exact turn proof when available and otherwise answers a
+	// safe unknown without falsely claiming acceptance.
 	agentSubmissionExpired
 )
 
@@ -209,7 +214,7 @@ func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, r
 	record.body = body
 	record.turnID = turnID
 	record.complete = true
-	if retain && result.status >= http.StatusOK && result.status < http.StatusBadRequest {
+	if retain {
 		if session := s.sessions[scope]; session != nil && session.records[id] == record {
 			if s.accepted == nil {
 				s.accepted = map[agentSubmissionScope]map[string]agentSubmissionAccepted{}
@@ -219,7 +224,11 @@ func (s *agentSubmissionStore) complete(scope agentSubmissionScope, id string, r
 				accepted = map[string]agentSubmissionAccepted{}
 				s.accepted[scope] = accepted
 			}
-			accepted[id] = agentSubmissionAccepted{fingerprint: record.fingerprint, turnID: turnID}
+			accepted[id] = agentSubmissionAccepted{
+				fingerprint: record.fingerprint,
+				turnID:      turnID,
+				uncertain:   result.status >= http.StatusBadRequest,
+			}
 		}
 	}
 	close(record.ready)
@@ -360,6 +369,15 @@ func agentAttachmentTurnSnapshot(s *agent.Session, turnID string) (outcome strin
 	return outcome, runningTurnID
 }
 
+func writeAcceptedAgentSubmissionReplay(w http.ResponseWriter, turnID, outcome, runningTurnID string) {
+	header := http.Header{"Content-Type": []string{"application/json"}}
+	header.Set("X-Exhibit-Submission-Replayed", "true")
+	writeJSONBody(w, http.StatusAccepted, header, map[string]any{
+		"accepted": true, "turn_id": turnID,
+		"turn_outcome": outcome, "running_turn_id": runningTurnID,
+	})
+}
+
 // writeReplayedAgentSubmission answers a cached or waited idempotent retry.
 // An accepted reply keeps its original turn identity and reports that exact
 // turn's fresh runtime outcome; an unverifiable outcome stays "unknown".
@@ -373,12 +391,7 @@ func (ro *Router) writeReplayedAgentSubmission(w http.ResponseWriter, r *http.Re
 			// Delivery was uncertain when the original request failed, but the
 			// exact turn is now proven by the runtime. Reconcile it to the
 			// accepted outcome instead of replaying the transient fault.
-			header := http.Header{"Content-Type": []string{"application/json"}}
-			header.Set("X-Exhibit-Submission-Replayed", "true")
-			writeJSONBody(w, http.StatusAccepted, header, map[string]any{
-				"accepted": true, "turn_id": result.turnID,
-				"turn_outcome": outcome, "running_turn_id": runningTurnID,
-			})
+			writeAcceptedAgentSubmissionReplay(w, result.turnID, outcome, runningTurnID)
 			return
 		}
 	}
@@ -393,19 +406,24 @@ func (ro *Router) writeReplayedAgentSubmission(w http.ResponseWriter, r *http.Re
 	writeBufferedAgentResponse(w, response)
 }
 
-// writeExpiredAgentSubmission answers an exact retry whose accepted identity
+// writeExpiredAgentSubmission answers an exact retry whose compact identity
 // is still known for this live stream but whose detailed response aged out of
-// the bounded cache. It commits to the original acceptance (never a second
-// dispatch) while reporting an unverifiable outcome so the page holds work.
-func (ro *Router) writeExpiredAgentSubmission(w http.ResponseWriter, r *http.Request, s *agent.Session, turnID string) {
-	_, runningTurnID := agentAttachmentTurnSnapshot(s, turnID)
+// the bounded cache. It never dispatches again. An uncertain identity is
+// reconciled only by exact turn proof; without it, the safe unknown response
+// keeps the replay header the page expects but does not claim acceptance.
+func (ro *Router) writeExpiredAgentSubmission(w http.ResponseWriter, r *http.Request, s *agent.Session, identity agentSubmissionAccepted) {
+	outcome, runningTurnID := agentAttachmentTurnSnapshot(s, identity.turnID)
+	if identity.uncertain && outcome != "unknown" {
+		writeAcceptedAgentSubmissionReplay(w, identity.turnID, outcome, runningTurnID)
+		return
+	}
 	header := http.Header{"Content-Type": []string{"application/json"}}
 	header.Set("X-Exhibit-Submission-Replayed", "true")
 	body := map[string]any{
-		"accepted": true, "turn_outcome": "unknown", "running_turn_id": runningTurnID,
+		"accepted": !identity.uncertain, "turn_outcome": "unknown", "running_turn_id": runningTurnID,
 	}
-	if turnID != "" {
-		body["turn_id"] = turnID
+	if identity.turnID != "" {
+		body["turn_id"] = identity.turnID
 	}
 	writeJSONBody(w, http.StatusAccepted, header, body)
 }
@@ -514,7 +532,7 @@ func (ro *Router) serveIdempotentAgentPrompt(w http.ResponseWriter, r *http.Requ
 				messages.Text(requestLocale(r), "server.api.agentUpload.submissionConflict"), nil))
 			return
 		}
-		ro.writeExpiredAgentSubmission(w, r, s, identity.turnID)
+		ro.writeExpiredAgentSubmission(w, r, s, identity)
 		return
 	case agentSubmissionReplay:
 		ro.writeReplayedAgentSubmission(w, r, s, ro.agentSubmissions.snapshot(record))
