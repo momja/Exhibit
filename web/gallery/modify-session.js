@@ -93,6 +93,7 @@ const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
+const PROMPT_TIMEOUT_MS = 60000;
 const COVERAGE_TIMEOUT_MS = 10000;
 const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
@@ -1201,9 +1202,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
     let response = null;
+    let promptResult = null;
     let uncertain = false;
+    let transportFailed = false;
+    let failure = null;
     try {
       const zone = browserTimeZone();
+      let url = sessionPath() + '/prompt?' + query;
+      let options = { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: zone, ...expected }) };
       if (usesMultipart(entry)) {
         const FormDataCtor = typeof window !== 'undefined' && typeof window.FormData === 'function'
           ? window.FormData
@@ -1213,20 +1219,52 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         const wire = freezeSubmissionWire(entry, query, expected);
         form.append('request', wire.payload);
         for (const item of wire.files || []) form.append('files', item.file, item.name);
-        run.submission = apiFetch(sessionPath() + '/prompt?' + (wire.query || query), {
+        url = sessionPath() + '/prompt?' + (wire.query || query);
+        options = {
           method: 'POST', body: form,
           headers: { 'X-Exhibit-Submission-ID': entry.submissionId }
-        });
-      } else {
-        run.submission = apiFetch(sessionPath() + '/prompt?' + query,
-          { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: zone, ...expected }) });
+        };
       }
-      response = await run.submission;
+      const request = boundedJsonRequest(url, options, {
+        timeoutMs: PROMPT_TIMEOUT_MS,
+        registry: activePromptRequests,
+        run,
+        readErrorBody: true,
+        onResponse(headers) {
+          if (!headers?.ok || disposed || leaving || sessionId !== run.sessionId || admitted !== run) return;
+          const replayed = submissionReplayed(headers);
+          if (replayed) {
+            run.acceptedReplay = true;
+            run.reconciling = true;
+            run.replayPending = true;
+            run.stopBlocked = true;
+            renderControls();
+          }
+          rememberSession(run.sessionId);
+          if (phase === 'sending') setPhase('working');
+        }
+      });
+      run.submission = request.headers;
+      promptResult = await request.promise;
+      response = promptResult?.response || null;
+      transportFailed = Boolean(promptResult?.timedOut || promptResult?.cancelled);
+      if (!response) {
+        uncertain = true;
+      } else if (transportFailed) {
+        // A timed-out or cancelled acknowledgement may have reached the server
+        // even when a response status arrived before its body stalled. Preserve
+        // the frozen submission identity and take the uncertain path; an
+        // attachment 202 still passes through acknowledgement handling below so
+        // an accepted replay finishes as an unconfirmed replay.
+        if (!response.ok || !isAttachmentRun(run)) response = null;
+        uncertain = true;
+      } else if (!response.ok) {
+        const raw = promptResult?.bodyRead ? promptResult.data : {};
+        failure = raw && typeof raw === 'object' ? raw : {};
+      }
     } catch {
       uncertain = true;
     }
-    let failure = null;
-    if (response && !response.ok) failure = await response.json().catch(() => ({}));
     if (uncertain) {
       rememberUncertain(entry);
     } else if (response && !response.ok) {
@@ -1234,8 +1272,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       else rememberUncertain(entry);
     }
     if (disposed || leaving || sessionId !== run.sessionId) {
-      if (response?.ok) clearUncertain(entry);
-      return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
+      if (response?.ok && !transportFailed) clearUncertain(entry);
+      return response?.ok && !transportFailed ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }
     if (response?.ok) {
       const replayed = submissionReplayed(response);
@@ -1254,15 +1292,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (admitted === run && phase === 'sending') setPhase('working');
       let accepted = {};
       let acknowledgementRead = true;
-      try {
-        accepted = await response.json();
+      if (!promptResult?.bodyRead) {
+        accepted = {};
+        acknowledgementRead = false;
+      } else {
+        accepted = promptResult.data;
         if (!accepted || typeof accepted !== 'object') {
           accepted = {};
           acknowledgementRead = false;
         }
-      } catch {
-        accepted = {};
-        acknowledgementRead = false;
       }
       const unaccepted = acknowledgementRead && accepted?.accepted === false;
       const acceptedTurnId = replayTurnID(accepted?.turn_id);
@@ -1629,6 +1667,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.proofSerial = (run.proofSerial || 0) + 1;
     run.proofPending = false;
     cancelTicketRequestsForRun(run);
+    if (run.attachmentAware) cancelPromptRequestsForRun(run);
     if (pendingProofRun === run) pendingProofRun = null;
     clearRunCoverageTimer(run);
     run.coverageTargetSeq = 0;
@@ -1694,6 +1733,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let retryMs = EVENTS_RETRY_MS;
   let retryTimer = null;
   const activeTicketRequests = new Set();
+  const activePromptRequests = new Set();
   // The replay cursor (Exh-j8wc): which process the stream belongs to, the last
   // retained event this page applied, and the transcript prefix it installed
   // and has not yet seen confirmed. A reconnect asks for what came after the
@@ -1719,57 +1759,91 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return '?' + query;
   }
 
-  // A ticket fetch is bounded through its response body as well as its headers.
-  // The returned promise settles on timeout or cancellation even if the fetch
-  // implementation ignores the abort signal, so a stalled proof cannot keep a
-  // run or a submission waiter pending past its deadline.
-  function requestTicket(url, { run = null } = {}) {
+  // A bounded request covers its response body as well as its headers under
+  // one deadline. The returned promise settles on timeout or cancellation even
+  // if the fetch implementation ignores the abort signal, so a stalled proof
+  // or acknowledgement cannot keep a run or waiter pending past its deadline.
+  function boundedJsonRequest(url, options, {
+    timeoutMs, registry, run = null, readErrorBody = false, onResponse = null
+  }) {
     const controller = new AbortController();
     let settled = false;
+    let headersResolved = false;
     let resolveRequest;
+    let resolveHeaders;
     const promise = new Promise(resolve => { resolveRequest = resolve; });
+    const headers = new Promise(resolve => { resolveHeaders = resolve; });
+    const resolveHeadersOnce = value => {
+      if (headersResolved) return;
+      headersResolved = true;
+      resolveHeaders(value);
+    };
     let request = null;
+    let response = null;
     const settle = result => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (request) activeTicketRequests.delete(request);
+      if (request) registry.delete(request);
+      resolveHeadersOnce(result?.response || null);
       resolveRequest(result);
     };
     const timer = setTimeout(() => {
       controller.abort();
-      settle({ response: null, data: null, timedOut: true });
-    }, TICKET_REFRESH_TIMEOUT_MS);
+      settle({ response, data: null, timedOut: true });
+    }, timeoutMs);
     request = {
       controller, run,
       cancel() {
         controller.abort();
-        settle({ response: null, data: null, cancelled: true });
+        settle({ response, data: null, cancelled: true });
       }
     };
-    activeTicketRequests.add(request);
+    registry.add(request);
     void (async () => {
-      let response = null;
       try {
-        response = await apiFetch(url, { method: 'POST', signal: controller.signal });
+        response = await apiFetch(url, { ...options, signal: controller.signal });
       } catch {
         settle({ response: null, data: null });
         return;
       }
       if (settled) return;
-      if (!response?.ok) {
+      if (!response) {
+        settle({ response: null, data: null });
+        return;
+      }
+      resolveHeadersOnce(response);
+      if (onResponse) onResponse(response);
+      if (!response.ok && !readErrorBody) {
         settle({ response, data: null });
         return;
       }
       try {
         const data = await response.json();
         if (settled) return;
-        settle({ response, data: data && typeof data === 'object' ? data : null });
+        settle({ response, data, bodyRead: true });
       } catch {
-        if (!settled) settle({ response, data: null });
+        if (!settled) settle({ response, data: null, bodyFailed: true });
       }
     })();
-    return { promise, cancel: request.cancel };
+    return { promise, headers, cancel: request.cancel };
+  }
+
+  function requestTicket(url, { run = null } = {}) {
+    const request = boundedJsonRequest(url, { method: 'POST' }, {
+      timeoutMs: TICKET_REFRESH_TIMEOUT_MS,
+      registry: activeTicketRequests,
+      run
+    });
+    return {
+      cancel: request.cancel,
+      headers: request.headers,
+      promise: request.promise.then(result => {
+        if (!result?.response?.ok) return result;
+        const data = result.data && typeof result.data === 'object' ? result.data : null;
+        return { ...result, data };
+      })
+    };
   }
 
   function cancelTicketRequestsForRun(run) {
@@ -1777,6 +1851,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     for (const request of [...activeTicketRequests]) {
       if (request.run === run) request.cancel();
     }
+  }
+
+  function cancelPromptRequestsForRun(run) {
+    if (!run) return;
+    for (const request of [...activePromptRequests]) {
+      if (request.run === run) request.cancel();
+    }
+  }
+
+  function cancelPromptRequests() {
+    for (const request of [...activePromptRequests]) request.cancel();
   }
 
   function closeEvents() {
@@ -3754,6 +3839,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return;
     }
     leaving = true;
+    cancelPromptRequests();
     closeEvents();
     clearQuestions();
     if (slot) releaseAttachmentFiles(slot.draft?.files);

@@ -7009,3 +7009,446 @@ test("matching terminal evidence releases an uncertain retry waiter while its pr
   assert.equal(h.api.prompts().length, 2, "the held queue never advanced after completion");
   h.dispose();
 });
+
+// --- round-eleven regressions: bounded attachment prompt acknowledgements --
+
+test("a fresh attachment acknowledgement body times out, ignores a late body and preserves its frozen retry", async () => {
+  const ack = deferred();
+  const requests = [];
+  const bodies = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        bodies.push(call.body.get("request"));
+        if (prompts === 1) {
+          const response = json(202, { accepted: true, turn_id: "turn-1" });
+          return { ...response, json: () => ack.promise };
+        }
+        return json(202, { accepted: true, turn_id: "turn-1" });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "fresh-timeout.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Fresh timeout", [{
+    name: "fresh-timeout.csv", mimeType: "text/csv", file
+  }], { id: "draft-fresh-timeout" });
+  let settled = null;
+  const sending = h.session.submit(snapshot).then(result => { settled = result; return result; });
+  await h.settle();
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(settled, null);
+  assert.ok(h.ticks.pending() > 0, "the acknowledgement read is timed");
+
+  await h.ticks.advance(59_999);
+  await h.settle();
+  assert.equal(settled, null, "the acknowledgement deadline has not elapsed yet");
+  await h.ticks.advance(1);
+  await h.settle();
+  await h.settle();
+
+  const result = await sending;
+  assert.equal(result.kind, "held");
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.stopHidden(), true);
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.ok(notices(h).includes("The request may not have reached the agent. Check the conversation before sending it again."));
+  assert.equal(h.api.prompts()[0].signal.aborted, true, "the timed request is aborted too");
+  assert.equal(h.ticks.pending(), 0, "the deadline timer is gone");
+
+  const finishedBefore = h.finished.length;
+  ack.resolve({ accepted: true, turn_id: "turn-1" });
+  await h.settle();
+  await h.settle();
+  assert.equal(h.finished.length, finishedBefore, "a late acknowledgement body cannot finish the run twice");
+  assert.equal(h.lastRun().phase, "idle");
+
+  const retried = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(retried.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id,
+    "the timed-out submission keeps its frozen identity");
+  assert.equal(bodies[1], bodies[0], "the exact retry keeps its frozen wire request");
+  h.dispose();
+});
+
+test("a delayed acknowledgement body after SSE settlement and Stop still times out and keeps the draft", async () => {
+  const ack = deferred();
+  const requests = [];
+  const bodies = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        bodies.push(call.body.get("request"));
+        if (prompts === 1) {
+          const response = json(202, { accepted: true, turn_id: "turn-1" });
+          return { ...response, json: () => ack.promise };
+        }
+        return json(202, { accepted: true, turn_id: "turn-1" });
+      },
+      abort: () => json(202, { stopped: true })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["data"], "stop-timeout.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Stop after settlement", [{
+    name: "stop-timeout.csv", mimeType: "text/csv", file
+  }], { id: "draft-stop-timeout" });
+  let settled = null;
+  const sending = h.session.submit(snapshot).then(result => { settled = result; return result; });
+  await h.settle();
+
+  h.echo("Stop after settlement", 1, "turn-1");
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished.length, 0, "the settlement buffers until the acknowledgement names its turn");
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(h.stopHidden(), false);
+
+  await h.page.byId("modify-stop").click();
+  await h.settle();
+  const abort = h.api.posts("/abort")[0];
+  assert.ok(abort, "Stop reached the server");
+  assert.equal(abort.query, "stream_id=stream-1");
+  assert.equal(abort.headers["X-Exhibit-Submission-ID"], requests[0].submission_id);
+  assert.equal(h.api.prompts()[0].signal.aborted, false, "Stop does not abort the in-flight prompt request");
+  assert.equal(settled, null);
+  assert.equal(h.lastRun().phase, "working");
+
+  await h.ticks.advance(180_000);
+  await h.settle();
+  await h.settle();
+  const result = await sending;
+  assert.equal(result.kind, "held");
+  assert.equal(h.lastRun().phase, "idle", "Stopping does not remain stranded");
+  assert.equal(h.stopHidden(), true);
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, "unknown");
+  assert.equal(h.finished[0].complete, false);
+  assert.ok(notices(h).includes("The request may not have reached the agent. Check the conversation before sending it again."));
+  assert.equal(h.ticks.pending(), 0);
+  assert.equal(h.api.posts("/abort").length, 1);
+
+  ack.resolve({ accepted: true, turn_id: "turn-1" });
+  await h.settle();
+  await h.settle();
+  assert.equal(h.finished.length, 1, "the late body is ignored after the timeout");
+
+  const retried = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(retried.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id,
+    "retry keeps the frozen submission identity");
+  assert.equal(bodies[1], bodies[0], "retry keeps the frozen wire request");
+  h.dispose();
+});
+
+test("a stalled replay acknowledgement body times out as an unconfirmed replay and preserves its identity", async () => {
+  const ack = deferred();
+  const requests = [];
+  const bodies = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        bodies.push(call.body.get("request"));
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        if (prompts === 2) {
+          const response = json(202, {
+            accepted: true, turn_id: "turn-1", turn_outcome: "running", running_turn_id: "turn-1"
+          }, { "X-Exhibit-Submission-Replayed": "true" });
+          return { ...response, json: () => ack.promise };
+        }
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 0,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "replay-timeout.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Replay timeout", [{
+    name: "replay-timeout.csv", mimeType: "text/csv", file
+  }], { id: "draft-replay-timeout" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+
+  let settled = null;
+  const retrying = h.session.submit(snapshot).then(result => { settled = result; return result; });
+  await h.settle();
+  await h.settle();
+  assert.equal(settled, null);
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(h.stopHidden(), true, "a replay awaiting its acknowledgement exposes no Stop");
+  await h.ticks.advance(60_000);
+  await h.settle();
+  await h.settle();
+
+  const replay = await retrying;
+  assert.equal(replay.kind, "held");
+  assert.equal(replay.replayed, true);
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  const finishedBefore = h.finished.length;
+  ack.resolve({ accepted: true, turn_id: "turn-1", turn_outcome: "failed" });
+  await h.settle();
+  await h.settle();
+  assert.equal(h.finished.length, finishedBefore, "a late replay body cannot finish the run twice");
+
+  const third = await h.session.submit(snapshot);
+  await h.settle();
+  await h.settle();
+  assert.equal(third.kind, "accepted");
+  assert.equal(third.replayed, true);
+  assert.equal(requests.length, 3);
+  assert.equal(new Set(requests.map(request => request.submission_id)).size, 1,
+    "the unconfirmed replay keeps its original submission identity");
+  assert.equal(new Set(bodies).size, 1, "the exact retry keeps the frozen wire request");
+  h.dispose();
+});
+
+test("a queued attachment acknowledgement body times out to held with Restore and removal available", async () => {
+  const ack = deferred();
+  const requests = [];
+  const bodies = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        const body = call.body instanceof FormData ? multipartBody(call) : null;
+        if (!body) return json(202, { accepted: true, turn_id: "turn-a", turn_outcome: "done" });
+        prompts++;
+        requests.push(body.request);
+        bodies.push(call.body.get("request"));
+        if (prompts === 1) {
+          const response = json(202, { accepted: true, turn_id: "turn-b", turn_outcome: "done" });
+          return { ...response, json: () => ack.promise };
+        }
+        return json(202, { accepted: true, turn_id: "turn-b" });
+      }
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit({ ...draft("A change"), id: "draft-a" })).kind, "accepted");
+  const fileB = new File(["name,value\n1,2"], "b.csv", { type: "text/csv" });
+  const markB = {
+    id: "mb", number: 1, generation: 1, versionSeq: 7, gesture: "point",
+    rect: { x: 0, y: 0, width: 4, height: 4 }, elements: [], detached: false, note: ""
+  };
+  const snapshotB = {
+    ...fileDraft("B change", [{ name: "b.csv", mimeType: "text/csv", file: fileB }], { id: "draft-b" }),
+    marks: [markB]
+  };
+  assert.equal((await h.session.submit(snapshotB)).kind, "queued");
+
+  h.echo("A change", 1, "turn-a");
+  h.emit({ type: "agent_settled", turn_id: "turn-a", turn_outcome: "done" });
+  await h.settle();
+  await h.settle();
+  assert.equal(requests.length, 1);
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(h.queueRow.hidden(), false, "B stays reserved while its acknowledgement body is pending");
+  assert.equal(h.queueRow.prompt(), "B change");
+  assert.match(h.page.byId("modify-queue-files").textContent, /b\.csv/);
+  assert.equal(h.queueRow.restoreHidden(), true);
+  assert.equal(h.page.byId("modify-queue-remove").disabled, true);
+
+  await h.ticks.advance(60_000);
+  await h.settle();
+  await h.settle();
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.finished.at(-1)?.draftId, "draft-b");
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.equal(h.queueRow.hidden(), false, "B remains in the queue for review");
+  assert.equal(h.queueRow.prompt(), "B change");
+  assert.equal(h.queueRow.restoreHidden(), false, "Restore is available again after the timeout");
+  assert.equal(h.queueRow.sendHidden(), false, "Send is available for an intentional retry");
+  assert.equal(h.page.byId("modify-queue-remove").disabled, false, "the queued entry can be removed again");
+  assert.match(h.queueRow.status(), /may not have reached/);
+  assert.equal(h.ticks.pending(), 0);
+
+  await h.queueRow.send();
+  await h.settle();
+  await h.settle();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id,
+    "the queued retry keeps its frozen submission identity");
+  assert.equal(bodies[1], bodies[0], "the queued retry keeps its frozen wire request");
+  assert.equal(h.queueRow.hidden(), true, "the accepted retry releases the queue");
+  h.dispose();
+});
+
+for (const status of [409, 422, 502]) {
+  test(`a ${status} attachment error with a stalled body times out through uncertain recovery and preserves its identity`, async () => {
+    const pending = new Promise(() => {});
+    const requests = [];
+    const bodies = [];
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, {
+          id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+          attachments: [], attachment_revision: 0
+        }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          bodies.push(call.body.get("request"));
+          if (prompts === 1) {
+            const response = json(status, { error: "The error body never settles." });
+            return { ...response, json: () => pending };
+          }
+          return json(202, { accepted: true, turn_id: "turn-1" });
+        }
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "error-timeout.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Error timeout", [{
+      name: "error-timeout.csv", mimeType: "text/csv", file
+    }], { id: "draft-error-timeout" });
+    let settled = null;
+    const sending = h.session.submit(snapshot).then(result => { settled = result; return result; });
+    await h.settle();
+    assert.equal(settled, null);
+    await h.ticks.advance(60_000);
+    await h.settle();
+    await h.settle();
+
+    const result = await sending;
+    assert.equal(result.kind, "held");
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.finished.at(-1)?.outcome, "unknown");
+    assert.equal(h.finished.at(-1)?.complete, false);
+    assert.ok(notices(h).includes("The request may not have reached the agent. Check the conversation before sending it again."));
+    assert.equal(h.ticks.pending(), 0);
+
+    const retried = await h.session.submit(snapshot);
+    await h.settle();
+    assert.equal(retried.kind, "accepted");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].submission_id, requests[0].submission_id,
+      "a timed-out error body cannot retire the frozen submission identity");
+    assert.equal(bodies[1], bodies[0], "the retry keeps the frozen wire request");
+    h.dispose();
+  });
+}
+
+test("a stalled attachment prompt fetch times out even when fetch ignores abort", async () => {
+  const requests = [];
+  const bodies = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        bodies.push(call.body.get("request"));
+        if (prompts === 1) return new Promise(() => {});
+        return json(202, { accepted: true, turn_id: "turn-1" });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "headers-timeout.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Headers timeout", [{
+    name: "headers-timeout.csv", mimeType: "text/csv", file
+  }], { id: "draft-headers-timeout" });
+  let settled = null;
+  const sending = h.session.submit(snapshot).then(result => { settled = result; return result; });
+  await h.settle();
+  assert.equal(h.lastRun().phase, "sending");
+  assert.equal(h.stopHidden(), false);
+  assert.equal(settled, null);
+  await h.ticks.advance(59_999);
+  await h.settle();
+  assert.equal(settled, null);
+  await h.ticks.advance(1);
+  await h.settle();
+  await h.settle();
+
+  const result = await sending;
+  assert.equal(result.kind, "held");
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.stopHidden(), true);
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.equal(h.api.prompts()[0].signal.aborted, true);
+  assert.equal(h.ticks.pending(), 0);
+
+  const retried = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(retried.kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id);
+  assert.equal(bodies[1], bodies[0]);
+  h.dispose();
+});
+
+test("disposing with a pending attachment prompt clears its deadline without finishing the run", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: () => new Promise(() => {})
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "dispose-timeout.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Dispose timeout", [{
+    name: "dispose-timeout.csv", mimeType: "text/csv", file
+  }], { id: "draft-dispose-timeout" });
+  const sending = h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(h.lastRun().phase, "sending");
+  const finishedBefore = h.finished.length;
+  h.dispose();
+  const result = await sending;
+  assert.equal(result.kind, "rejected");
+  assert.equal(h.finished.length, finishedBefore, "teardown does not finish a run after disposal");
+  assert.equal(h.ticks.pending(), 0, "teardown clears the pending prompt deadline");
+});
