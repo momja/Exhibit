@@ -764,6 +764,14 @@
     "message": "The agent encountered an error. Try again.",
     "description": "Modify mode (the agent conversation on a tool's page). Generic error."
   },
+  "modify.conversation.attachmentProjectionFailed": {
+    "message": "The attached files could not be added to the agent’s request. This change did not run. Check the files and try again.",
+    "description": "Error in a Modify conversation when the agent runtime could not project the conversation’s accepted attached files into a provider request. The turn failed visibly."
+  },
+  "modify.conversation.transcriptUnsaved": {
+    "message": "This conversation could not be saved to History. Newer work is unsaved.",
+    "description": "Error in a Modify conversation when the server could not save the latest conversation transcript. Earlier History remains."
+  },
   "modify.conversation.working": {
     "message": "Working",
     "description": "Status line in the agent conversation while the agent uses a tool. Used for a tool with no specific label."
@@ -913,6 +921,10 @@
   "modify.session.missingAttachment": {
     "message": "An attached file is no longer available. Replace or remove it before sending.",
     "description": "Refusal in Modify when a request depends on an attached file the server cannot read."
+  },
+  "modify.session.attachmentSendFailed": {
+    "message": "The attached files could not be sent. Check them and try again.",
+    "description": "Refusal in Modify when the server rejects a conversation attachment request without a more specific reason."
   },
   "modify.session.anotherRequestReachedThisConversation": {
     "message": "Another request reached this conversation.",

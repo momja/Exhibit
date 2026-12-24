@@ -2772,7 +2772,7 @@ test("files and explicit selections travel as multipart with stable request meta
   h.dispose();
 });
 
-test("plain legacy sends stay JSON while active attachments are inherited", async () => {
+test("plain follow-ups with active files inherit through multipart without attachment_ids", async () => {
   const h = await harness({
     responses: {
       create: () => json(201, {
@@ -2785,11 +2785,443 @@ test("plain legacy sends stay JSON while active attachments are inherited", asyn
   await h.session.prepare();
   const result = await h.session.submit(draft("Use the same screenshot"));
   assert.equal(result.kind, "accepted");
-  const body = JSON.parse(h.api.prompts()[0].body);
-  assert.equal(body.message, "Use the same screenshot");
-  assert.equal("attachment_ids" in body, false);
-  assert.equal("submission_id" in body, false);
+  const { request, files } = multipartBody(h.api.prompts()[0]);
+  assert.equal(request.message, "Use the same screenshot");
+  assert.match(request.submission_id, /^[0-9a-f-]{36}$/);
+  assert.equal(request.attachment_revision, 2);
+  assert.equal("attachment_ids" in request, false, "omitting the selection inherits the active set");
+  assert.equal(files.length, 0);
   h.dispose();
+});
+
+test("plain text stays JSON only when no files are active and the revision is zero", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("A plain text change"))).kind, "accepted");
+  const call = h.api.prompts()[0];
+  assert.equal(typeof call.body, "string");
+  const body = JSON.parse(call.body);
+  assert.equal(body.message, "A plain text change");
+  assert.equal("submission_id" in body, false);
+  assert.equal("attachment_ids" in body, false);
+  assert.equal("attachment_revision" in body, false);
+  h.dispose();
+});
+
+test("clearing active files leaves a nonzero revision that later follow-ups inherit", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      })
+    }
+  });
+  await h.session.prepare();
+  const clear = await h.session.submit({
+    ...draft("Use none"),
+    attachmentIds: [],
+    attachmentSummaries: []
+  });
+  assert.equal(clear.kind, "accepted");
+  const first = multipartBody(h.api.prompts()[0]).request;
+  assert.equal(first.attachment_revision, 1);
+  assert.deepEqual(Array.from(first.attachment_ids), []);
+
+  h.echo("Use none");
+  h.emit({ type: "exhibit_attachments", attachment_revision: 2, attachments: [] });
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+
+  const next = await h.session.submit(draft("After clearing"));
+  assert.equal(next.kind, "accepted");
+  const second = multipartBody(h.api.prompts()[1]).request;
+  assert.equal(second.attachment_revision, 2);
+  assert.equal("attachment_ids" in second, false, "the follow-up inherits the cleared active set");
+  assert.notEqual(second.submission_id, first.submission_id);
+  h.dispose();
+});
+
+test("a queued plain follow-up keeps its inherited revision and omits attachment_ids when admitted", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("First change"))).kind, "accepted");
+  const queued = await h.session.submit({ ...draft("Second change"), id: "draft-2" });
+  assert.equal(queued.kind, "queued");
+  assert.equal(h.api.prompts().length, 1);
+
+  h.echo("First change");
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+
+  assert.equal(h.api.prompts().length, 2);
+  const second = multipartBody(h.api.prompts()[1]).request;
+  assert.equal(second.message, "Second change");
+  assert.equal(second.attachment_revision, 1);
+  assert.equal("attachment_ids" in second, false);
+  assert.match(second.submission_id, /^[0-9a-f-]{36}$/);
+  h.dispose();
+});
+
+test("a queued plain follow-up is held when files change and restores its own frozen set explicitly", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("First change"))).kind, "accepted");
+  assert.equal((await h.session.submit({ ...draft("Second change"), id: "draft-2" })).kind, "queued");
+
+  h.emit({
+    type: "exhibit_attachments", attachment_revision: 2,
+    attachments: [{ id: "att-2", name: "newer.csv", mime_type: "text/csv", size: 20 }]
+  });
+  assert.equal(h.queueRow.status(), "The attached files changed. Check them and send again.");
+  assert.equal(h.queueRow.sendHidden(), true);
+
+  h.echo("First change");
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1, "the held follow-up is not sent into files it did not review");
+
+  await h.queueRow.restore();
+  assert.equal(h.restored.length, 1);
+  assert.deepEqual(Array.from(h.restored[0].attachmentIds), ["att-1"],
+    "restoring keeps the selection the queued draft was written against");
+  assert.deepEqual(Array.from(h.restored[0].attachmentSummaries, summary => summary.name), ["shot.png"]);
+
+  const sent = await h.session.submit(h.restored[0]);
+  assert.equal(sent.kind, "accepted");
+  const second = multipartBody(h.api.prompts()[1]).request;
+  assert.equal(second.attachment_revision, 2);
+  assert.deepEqual(Array.from(second.attachment_ids), ["att-1"]);
+  assert.notEqual(second.submission_id, multipartBody(h.api.prompts()[0]).request.submission_id);
+  h.dispose();
+});
+
+test("a stale attachment revision conflict updates the set and retries with a new submission id", async () => {
+  const seen = [];
+  let prompts = 0;
+  const h = await harness({
+    onAttachments: state => seen.push(state),
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "old.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      }),
+      prompt: () => {
+        prompts++;
+        if (prompts === 1) {
+          return json(409, {
+            code: "attachment_changed", error: "Attachments changed elsewhere.",
+            attachments: [{ id: "att-2", name: "new.png", mime_type: "image/png", size: 11 }],
+            attachment_revision: 5
+          });
+        }
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  await h.session.prepare();
+  const draftSnapshot = draft("Use the files");
+  const held = await h.session.submit(draftSnapshot);
+  assert.equal(held.kind, "held");
+  assert.equal(held.review, true);
+  assert.equal(held.message, "Attachments changed elsewhere.");
+  assert.equal(seen.at(-1).attachment_revision, 5);
+  assert.equal(seen.at(-1).attachments[0].name, "new.png");
+
+  const retried = await h.session.submit(draftSnapshot);
+  assert.equal(retried.kind, "accepted");
+  const first = multipartBody(h.api.prompts()[0]).request;
+  const second = multipartBody(h.api.prompts()[1]).request;
+  assert.equal(first.attachment_revision, 1);
+  assert.equal(second.attachment_revision, 5);
+  assert.equal("attachment_ids" in first, false);
+  assert.equal("attachment_ids" in second, false);
+  assert.notEqual(first.submission_id, second.submission_id,
+    "a reviewed revision change is a new submission, not the old retry");
+  h.dispose();
+});
+
+test("a pending question holds a plain follow-up that would inherit active files", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      })
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("First change"))).kind, "accepted");
+  h.echo("First change");
+  h.questionCards.set("agent-interaction-q1", { querySelector: () => ({}) });
+  h.emit({ type: "exhibit_interaction", kind: "questions", blocking: true, requestId: "q1", pending: true });
+  await h.settle();
+
+  const asked = [];
+  h.page.document.addEventListener("exhibit:question-message", event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const held = await h.session.submit(draft("Also change this"));
+  assert.equal(held.kind, "held");
+  assert.match(held.message, /waiting for your answer/);
+  assert.equal(asked.length, 0, "the change request is not posted as an answer");
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+test("cold resume starts without unseen files, while explicit reuse sends a selection", async () => {
+  let creates = 0;
+  const h = await harness({
+    responses: {
+      create: call => {
+        creates++;
+        if (JSON.parse(call.body).resume_session_id) {
+          return json(201, { id: "session-2", sse_ticket: "ticket-2", attachments: [], attachment_revision: 0 });
+        }
+        return json(201, {
+          id: "session-1", sse_ticket: "ticket-1",
+          attachments: [{ id: "att-old", name: "old.png", mime_type: "image/png", size: 10 }],
+          attachment_revision: 3
+        });
+      }
+    }
+  });
+  await h.session.prepare();
+  assert.equal((await h.session.submit(draft("Start"))).kind, "accepted");
+  h.echo("Start");
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+  assert.equal(h.api.prompts().length, 1);
+
+  const resumed = await h.session.resume({
+    conversationId: "kept-1", historyMessages: historyBox(["Earlier words"])
+  });
+  assert.equal(resumed.kind, "continued");
+  assert.equal(creates, 2);
+
+  const plain = await h.session.submit(draft("After resume"));
+  assert.equal(plain.kind, "accepted");
+  const plainCall = h.api.prompts().at(-1);
+  assert.equal(typeof plainCall.body, "string", "a resumed session with no active files uses JSON");
+  const plainBody = JSON.parse(plainCall.body);
+  assert.equal("attachment_ids" in plainBody, false);
+  assert.equal("attachment_revision" in plainBody, false);
+  assert.equal("submission_id" in plainBody, false);
+
+  h.echo("After resume");
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+
+  const reuse = await h.session.submit({
+    ...draft("Use the saved CSV again"),
+    id: "draft-reuse",
+    attachmentIds: ["att-old"],
+    attachmentSummaries: [{ id: "att-old", name: "old.png", mime_type: "image/png", size: 10 }]
+  });
+  assert.equal(reuse.kind, "accepted");
+  const reuseRequest = multipartBody(h.api.prompts().at(-1));
+  assert.equal(reuseRequest.request.attachment_revision, 0);
+  assert.deepEqual(Array.from(reuseRequest.request.attachment_ids), ["att-old"]);
+  assert.match(reuseRequest.request.submission_id, /^[0-9a-f-]{36}$/);
+  h.dispose();
+});
+
+test("changing privacy, selection or session on review does not reuse a stale submission id", async () => {
+  // Privacy change after a refused send.
+  const privacy = privacyStub(false);
+  const privacyRequests = [];
+  let privacyFirst = true;
+  const privacyHarness = await harness({
+    privacy,
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      }),
+      prompt: call => {
+        privacyRequests.push(JSON.parse(call.body.get("request")));
+        if (privacyFirst) {
+          privacyFirst = false;
+          return json(409, { code: "privacy_changed", error: "Privacy changed.", private_state: false, privacy_revision: 0 });
+        }
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  await privacyHarness.session.prepare();
+  const heldPrivacy = await privacyHarness.session.submit(draft("Private change"));
+  assert.equal(heldPrivacy.kind, "rejected");
+  privacy.intended = true;
+  assert.equal((await privacyHarness.session.submit(draft("Private change"))).kind, "accepted");
+  assert.notEqual(privacyRequests[0].submission_id, privacyRequests[1].submission_id);
+  assert.equal(privacyRequests[0].expect_private_state, false);
+  assert.equal(privacyRequests[1].expect_private_state, true);
+  privacyHarness.dispose();
+
+  // Selection change after an uncertain send.
+  const selectionRequests = [];
+  let selectionFail = true;
+  const selectionHarness = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", sse_ticket: "ticket-1",
+        attachments: [{ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 }],
+        attachment_revision: 1
+      }),
+      prompt: call => {
+        selectionRequests.push(JSON.parse(call.body.get("request")));
+        if (selectionFail) { selectionFail = false; throw new TypeError("network down"); }
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  await selectionHarness.session.prepare();
+  const selectionDraft = draft("Pick files");
+  assert.equal((await selectionHarness.session.submit(selectionDraft)).kind, "held");
+  const changedSelection = {
+    ...selectionDraft,
+    attachmentIds: ["att-2"],
+    attachmentSummaries: [{ id: "att-2", name: "other.csv", mime_type: "text/csv", size: 12 }]
+  };
+  assert.equal((await selectionHarness.session.submit(changedSelection)).kind, "accepted");
+  assert.notEqual(selectionRequests[0].submission_id, selectionRequests[1].submission_id);
+  assert.equal("attachment_ids" in selectionRequests[0], false);
+  assert.deepEqual(Array.from(selectionRequests[1].attachment_ids), ["att-2"]);
+  selectionHarness.dispose();
+
+  // Session replacement after an uncertain file send.
+  const sessionRequests = [];
+  let sessionCreates = 0;
+  let sessionFail = true;
+  const sessionHarness = await harness({
+    responses: {
+      create: () => {
+        sessionCreates++;
+        return json(201, { id: "session-" + sessionCreates, sse_ticket: "ticket-" + sessionCreates, attachment_revision: 0 });
+      },
+      prompt: call => {
+        if (call.body instanceof FormData) sessionRequests.push(JSON.parse(call.body.get("request")));
+        if (sessionFail) { sessionFail = false; throw new TypeError("network down"); }
+        return json(202, { accepted: true });
+      }
+    }
+  });
+  const sessionDraft = fileDraft("Send a file", [{
+    name: "data.csv", mimeType: "text/csv", file: new File(["x"], "data.csv", { type: "text/csv" })
+  }], { id: "draft-session" });
+  assert.equal((await sessionHarness.session.submit(sessionDraft)).kind, "held");
+  sessionHarness.emit({ type: "exhibit_session_closed" });
+  await sessionHarness.settle();
+  assert.equal((await sessionHarness.session.submit(sessionDraft)).kind, "accepted");
+  assert.equal(sessionRequests.length, 2);
+  assert.notEqual(sessionRequests[0].submission_id, sessionRequests[1].submission_id);
+  assert.deepEqual(sessionHarness.api.prompts().map(call => call.path), [
+    "/api/agent/sessions/session-1/prompt",
+    "/api/agent/sessions/session-2/prompt"
+  ]);
+  sessionHarness.dispose();
+});
+
+test("transcript save and attachment projection failures show catalogued owner notices", async () => {
+  const h = await harness();
+  await h.session.submit(draft("Change it"));
+  h.echo("Change it");
+  h.emit({ type: "exhibit_transcript_unsaved" });
+  h.emit({ type: "extension_error", error: "attachment projection failed" });
+  h.emit({ type: "extension_error", error: "provider failed" });
+  await h.settle();
+  const errors = h.messages()
+    .filter(node => node.classList?.contains("modify-message-error"))
+    .map(node => node.textContent);
+  assert.ok(errors.includes("This conversation could not be saved to History. Newer work is unsaved."));
+  assert.ok(errors.includes("The attached files could not be added to the agent’s request. This change did not run. Check the files and try again."));
+  assert.ok(errors.includes("The agent encountered an error. Try again."));
+  h.dispose();
+});
+
+test("a queued attachment refusal keeps its reason and review in the queue row", async () => {
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
+      prompt: () => {
+        prompts++;
+        if (prompts === 1) return json(202, { accepted: true });
+        return json(409, {
+          code: "attachment_changed", error: "Files changed while waiting.",
+          attachments: [{ id: "att-2", name: "new.png", mime_type: "image/png", size: 10 }],
+          attachment_revision: 2
+        });
+      }
+    }
+  });
+  await h.session.submit(draft("First change"));
+  const queued = await h.session.submit(fileDraft("Second change", [{
+    name: "data.csv", mimeType: "text/csv", file: new File(["x"], "data.csv", { type: "text/csv" })
+  }], { id: "draft-queued-refusal" }));
+  assert.equal(queued.kind, "queued");
+  h.echo("First change");
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+  assert.equal(h.api.prompts().length, 2);
+  assert.equal(h.queueRow.status(), "Files changed while waiting.");
+  assert.equal(h.queueRow.sendHidden(), true, "the refused queued request must be reviewed");
+  assert.equal(h.queueRow.restoreHidden(), false);
+  h.dispose();
+});
+
+test("every server attachment refusal surfaces the server's actionable message", async () => {
+  const cases = [
+    [{ code: "attachment_changed", error: "Files changed elsewhere.", attachments: [], attachment_revision: 4 }, "Files changed elsewhere.", "held"],
+    [{ code: "attachment_missing", error: "gone" }, "An attached file is no longer available. Replace or remove it before sending.", "held"],
+    [{ code: "attachment_unavailable", error: "gone" }, "An attached file is no longer available. Replace or remove it before sending.", "held"],
+    [{ code: "attachment_corrupt", error: "An attachment could not be read. Choose the file again." }, "An attachment could not be read. Choose the file again.", "held"],
+    [{ code: "invalid_attachment", error: "file 1 is too large" }, "file 1 is too large", "held"],
+    [{ code: "upload_too_large", error: "This request is too large." }, "This request is too large.", "held"],
+    [{ error: "This request is too large.", limit_bytes: 24 * 1024 * 1024 }, "This request is too large.", "held"],
+    [{ code: "attachment_changed", attachments: [], attachment_revision: 4 }, "The attached files changed. Check them and send again.", "held"],
+    [{ error: "Unsupported file." }, "Unsupported file.", "rejected"]
+  ];
+  for (const [body, expected, kind] of cases) {
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", sse_ticket: "ticket-1" }),
+        prompt: () => json(409, body)
+      }
+    });
+    const result = await h.session.submit(draft("Try the change"));
+    assert.equal(result.kind, kind, JSON.stringify(body));
+    assert.equal(result.message, expected, JSON.stringify(body));
+    if (kind === "held") assert.equal(result.review, true);
+    h.dispose();
+  }
 });
 
 test("active attachments arrive from start and SSE, and stale revisions are ignored", async () => {
@@ -2824,6 +3256,8 @@ test("active attachments arrive from start and SSE, and stale revisions are igno
 
   h.emit({ type: "exhibit_attachments", attachment_revision: 2, attachments: [] });
   assert.equal(seen.at(-1).attachment_revision, 3, "an older ticket-like report cannot rewind the set");
+  h.emit({ type: "exhibit_attachments", attachment_revision: 3, attachments: [] });
+  assert.equal(seen.at(-1).attachments.length, 2, "a conflicting report for the same revision cannot replace the set");
   h.dispose();
 });
 

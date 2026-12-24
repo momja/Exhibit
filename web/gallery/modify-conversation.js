@@ -307,7 +307,12 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
         append('error', ev.message || msg("modify.conversation.agentSpendLimitReached"));
         break;
       case 'extension_error':
-        append('error', msg("modify.conversation.theAgentEncounteredAnErrorTry"));
+        append('error', ev.error === 'attachment projection failed'
+          ? msg("modify.conversation.attachmentProjectionFailed")
+          : msg("modify.conversation.theAgentEncounteredAnErrorTry"));
+        break;
+      case 'exhibit_transcript_unsaved':
+        append('error', msg("modify.conversation.transcriptUnsaved"));
         break;
       case 'auto_retry_start':
         append('notice', msg("modify.conversation.providerRetry", { attempt: ev.attempt, maxAttempts: ev.maxAttempts }));

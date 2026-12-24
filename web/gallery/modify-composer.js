@@ -276,7 +276,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     activeAttachments = next;
     const revision = Number(state?.attachment_revision);
     if (Number.isFinite(revision)) activeAttachmentRevision = revision;
-    for (const summary of next) knownAttachments.set(summary.id, summary);
+    for (const summary of next) {
+      knownAttachments.set(summary.id, summary);
+      const selected = attachmentSummaries.findIndex(item => item.id === summary.id);
+      if (selected >= 0) {
+        const merged = { ...attachmentSummaries[selected], ...summary };
+        if (!summary.unavailable) delete merged.unavailable;
+        attachmentSummaries[selected] = merged;
+      }
+    }
     renderAttachments();
     paint();
   }

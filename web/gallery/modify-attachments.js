@@ -326,21 +326,37 @@ export function createAttachmentViews({
 } = {}) {
   const urls = new Map();
   const pending = new Map();
+  const epochs = new Map();
   let disposed = false;
 
   const cacheKey = (sessionId, attachmentId) => String(sessionId || '') + '\u0000' + String(attachmentId || '');
+
+  function epochFor(key) {
+    let token = epochs.get(key);
+    if (!token) {
+      token = {};
+      epochs.set(key, token);
+    }
+    return token;
+  }
 
   function revokeKey(key) {
     const url = urls.get(key);
     if (url) revokeURL(url);
     urls.delete(key);
     pending.delete(key);
+    epochs.set(key, {});
   }
 
   function forgetAttachment(attachmentId) {
     const suffix = '\u0000' + String(attachmentId || '');
-    for (const key of [...urls.keys()]) if (key.endsWith(suffix)) revokeKey(key);
-    for (const key of [...pending.keys()]) if (key.endsWith(suffix)) pending.delete(key);
+    const keys = new Set([...urls.keys(), ...pending.keys()]);
+    for (const key of keys) if (key.endsWith(suffix)) revokeKey(key);
+  }
+
+  function clear() {
+    const keys = new Set([...urls.keys(), ...pending.keys()]);
+    for (const key of keys) revokeKey(key);
   }
 
   function missingSummary(item) {
@@ -353,17 +369,25 @@ export function createAttachmentViews({
     const key = cacheKey(sessionId, summary.id);
     if (urls.has(key)) return urls.get(key);
     if (pending.has(key)) return pending.get(key);
+    const token = epochFor(key);
     const loading = (async () => {
       const response = await fetch(attachmentURL(artifactId, sessionId, summary.id), { headers: { Accept: '*/*' } });
       if (!response?.ok) {
-        const failure = new Error(msg('modify.attachments.downloadFailed', { name: summary.name }));
+        let detail = '';
+        try {
+          const body = await response.json?.();
+          detail = body?.error || body?.message || '';
+        } catch {
+          // A non-JSON refusal falls back to the catalogued message.
+        }
+        const failure = new Error(detail || msg('modify.attachments.downloadFailed', { name: summary.name }));
         failure.status = response?.status;
         throw failure;
       }
       const blob = await response.blob();
-      if (disposed) throw new Error(msg('modify.attachments.unavailable'));
+      if (disposed || epochs.get(key) !== token) throw new Error(msg('modify.attachments.unavailable'));
       const url = createPreviewURL(blob);
-      if (url) urls.set(key, url);
+      if (url && epochs.get(key) === token && !disposed) urls.set(key, url);
       return url;
     })();
     pending.set(key, loading);
@@ -398,6 +422,11 @@ export function createAttachmentViews({
     if (preview.dataset) preview.dataset.loading = 'true';
     blobURL(sessionId, summary).then(url => {
       if (disposed || !url) return;
+      const current = summaryFromElement(item);
+      if (!current || current.id !== summary.id || current.unavailable) {
+        if (current?.unavailable) forgetAttachment(summary.id);
+        return;
+      }
       if (preview.dataset) preview.dataset.loading = 'false';
       if (preview.dataset) preview.dataset.loaded = 'true';
       const doc = documentOf(item) || documentOf(preview);
@@ -416,6 +445,7 @@ export function createAttachmentViews({
       classes(preview, 'is-loaded');
     }).catch(() => {
       if (preview.dataset) preview.dataset.loading = 'false';
+      if (summaryFromElement(item)?.unavailable) return;
       classes(preview, 'is-failed');
     });
   }
@@ -519,9 +549,8 @@ export function createAttachmentViews({
 
   function dispose() {
     disposed = true;
-    for (const key of [...urls.keys()]) revokeKey(key);
-    pending.clear();
+    clear();
   }
 
-  return { hydrate, markUnavailable, handleClick, blobURL, download, removeAttachment, forgetAttachment, dispose };
+  return { hydrate, markUnavailable, handleClick, blobURL, download, removeAttachment, forgetAttachment, clear, dispose };
 }

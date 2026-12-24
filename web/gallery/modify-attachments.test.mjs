@@ -280,6 +280,75 @@ test("a refused removal surfaces the server's reason and leaves the file readabl
   assert.equal(item.classList.contains("is-unavailable"), false);
 });
 
+test("a failed download shows the server's actionable reason", async () => {
+  const { mod } = await loadAttachments();
+  const errors = [];
+  const item = fakeAttachmentElement({ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 });
+  const root = { querySelectorAll: () => [item], matches: () => false };
+  const views = mod.createAttachmentViews({
+    artifactId: "art-1",
+    fetch: async () => ({ ok: false, status: 404, json: async () => ({ error: "This attachment is no longer available." }) }),
+    confirm: async () => true
+  });
+  const target = selector => selector === "[data-attachment-item]" ? item
+    : selector === "[data-attachment-open]" ? item.controls.open : null;
+  await views.handleClick({ target: { closest: target }, preventDefault() {} }, {
+    sessionId: "sess-1", root, onError: message => errors.push(message)
+  });
+  assert.deepEqual(errors, ["This attachment is no longer available."]);
+  views.dispose();
+});
+
+test("a preview fetch cancelled by removal or disposal never leaks its object URL", async () => {
+  const urls = makeURLStub();
+  const { mod } = await loadAttachments({ URL: urls.URL });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const item = fakeAttachmentElement({ id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 });
+  const root = { querySelectorAll: () => [item], matches: () => false };
+  const views = mod.createAttachmentViews({
+    artifactId: "art-1",
+    fetch: async () => ({
+      ok: true, status: 200,
+      blob: async () => { await gate; return new Blob(["png"], { type: "image/png" }); }
+    }),
+    confirm: async () => true
+  });
+  views.hydrate(root, "sess-1");
+  views.markUnavailable(root, "att-1");
+  release();
+  await settle();
+  assert.equal(urls.created.length, 0, "the abandoned fetch creates no preview URL");
+  assert.equal(urls.revoked.length, 0);
+  assert.equal(item.classList.contains("is-unavailable"), true);
+  assert.equal(item.controls.preview.children.length, 0);
+  views.dispose();
+});
+
+test("clearing cached previews releases every object URL once", async () => {
+  const urls = makeURLStub();
+  const { mod } = await loadAttachments({ URL: urls.URL });
+  const first = fakeAttachmentElement({ id: "att-1", name: "one.png", mime_type: "image/png", size: 10 });
+  const second = fakeAttachmentElement({ id: "att-2", name: "two.png", mime_type: "image/png", size: 10 });
+  const root = { querySelectorAll: () => [first, second], matches: () => false };
+  const views = mod.createAttachmentViews({
+    artifactId: "art-1",
+    fetch: async () => ({
+      ok: true, status: 200,
+      blob: async () => new Blob(["png"], { type: "image/png" })
+    }),
+    confirm: async () => true
+  });
+  views.hydrate(root, "sess-1");
+  await settle();
+  assert.deepEqual(urls.revoked, []);
+  views.clear();
+  assert.deepEqual(urls.revoked.sort(), ["blob:test-1", "blob:test-2"]);
+  views.clear();
+  assert.equal(urls.revoked.length, 2, "clearing again does not double revoke");
+  views.dispose();
+});
+
 // -------------------------------------------------------------------- composer
 
 test("the picker is gated by the root, and ordinary text paste is left alone", async () => {
@@ -451,6 +520,47 @@ test("Send hands the files and explicit selection to the session and revokes acc
   assert.equal(f.draft.children.length, 0);
   assert.deepEqual(f.urls.revoked, ["blob:test-1"]);
   f.composer.dispose();
+});
+
+test("removing and clearing draft files releases each preview URL once", async () => {
+  const f = await composerFixture();
+  await f.type("Compare these");
+  f.input.files = [fakeFile("one.png", "image/png", 10), fakeFile("two.png", "image/png", 10)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.draft.children.length, 2);
+  await f.draft.children[0].children.at(-1).click();
+  assert.deepEqual(f.urls.revoked, ["blob:test-1"]);
+  await f.clear.click();
+  assert.deepEqual(f.urls.revoked.sort(), ["blob:test-1", "blob:test-2"]);
+  await f.clear.click();
+  assert.equal(f.urls.revoked.length, 2, "clearing an empty draft revokes nothing more");
+  f.composer.dispose();
+  assert.equal(f.urls.revoked.length, 2);
+});
+
+test("restoring a queued draft releases files it replaces and keeps the queued preview alive until then", async () => {
+  const f = await composerFixture();
+  await f.type("Keep the file");
+  f.input.files = [fakeFile("keep.png", "image/png", 10)];
+  await f.input.dispatchEvent({ type: "change" });
+  f.setSubmit(async () => ({ kind: "queued" }));
+  await f.composer.sendDraft();
+  const queued = f.submissions[0];
+  assert.deepEqual(f.urls.revoked, [], "the queue still owns the preview");
+  await f.type("Older draft");
+  f.input.files = [fakeFile("old.png", "image/png", 10)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.deepEqual(f.urls.revoked, []);
+  // The draft is not empty, so a restore is refused and leaves both previews intact.
+  assert.equal(f.composer.restoreDraft(queued), false);
+  assert.equal(f.urls.revoked.length, 0);
+  await f.type("");
+  await f.draft.children[0].children.at(-1).click();
+  assert.deepEqual(f.urls.revoked, ["blob:test-2"], "removing the new draft file releases only its own preview");
+  assert.equal(f.composer.restoreDraft(queued), true);
+  assert.deepEqual(f.urls.revoked, ["blob:test-2"], "the restored queued preview remains alive");
+  f.composer.dispose();
+  assert.deepEqual(f.urls.revoked.sort(), ["blob:test-1", "blob:test-2"]);
 });
 
 test("a rejected or queued send keeps its files until the slot takes them, and restore brings them back", async () => {

@@ -228,6 +228,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     state.session = found.session;
     state.last = { kind: found.kind, session: found.session };
     apply();
+    attachmentViews.clear();
     hydrateAttachments(byId(VIEW_SELECTOR));
     setInert(elements.history, false);
     setFeedback('');
@@ -538,6 +539,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     selectedReuse.clear();
     // Anything still in flight no longer decides anything about this panel.
     invalidateView();
+    attachmentViews.clear();
     apply();
     // Back where it was left, or at its newest turn when it has just become a
     // different conversation.
