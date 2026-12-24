@@ -407,6 +407,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
+  let admittingEntry = null;     // the queued entry whose send is still awaiting its acknowledgement
   let stageLabel = '';
   let leaving = false;
   let disposed = false;
@@ -945,7 +946,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Send on a held row waits for the request in flight; a button that would
     // do nothing is not offered. A change held because its files moved must be
     // restored and reviewed before it can be sent, so Send is not offered on it.
-    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || slot.attachmentReview || !!admitted || observing || !!switching;
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || slot.attachmentReview || !!admitted || observing || !!switching || Boolean(admittingEntry);
   }
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
@@ -977,6 +978,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function renderSlot() {
     const held = !!slot?.held;
+    const admitting = Boolean(slot && admittingEntry);
     if (ui.queue) {
       ui.queue.hidden = !slot;
       ui.queue.dataset.held = String(held);
@@ -988,9 +990,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       ui.queueFiles.textContent = names.length ? formatList(names) : '';
     }
     if (ui.queueStatus) {
-      ui.queueStatus.textContent = !slot ? '' : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
+      ui.queueStatus.textContent = !slot ? '' : admitting ? msg("modify.sending")
+        : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
     }
-    if (ui.queueRestore) ui.queueRestore.hidden = !held;
+    if (ui.queueRestore) ui.queueRestore.hidden = !held || admitting;
+    if (ui.queueRemove) ui.queueRemove.disabled = admitting;
     renderControls();
   }
 
@@ -1018,15 +1022,28 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (typeof onAdmitted === 'function') onAdmitted(draft);
   }
 
-  // Send a request that has been waiting in the slot. It is no longer the
-  // queue's once admission starts, so the row goes first and comes back only
-  // if admission could not accept it.
+  // Send a request that has been waiting in the slot. The entry stays reserved
+  // in the slot until its acknowledgement proves acceptance: a delayed or failed
+  // response body must not leave an empty queue that another draft can fill,
+  // because the queued draft and its files would then have no way back.
   async function admitSlot(entry) {
-    releaseSlot();
-    const result = await admit(entry);
+    if (admittingEntry) return { kind: 'held', message: UNCERTAIN_STATUS };
+    admittingEntry = entry;
+    renderSlot();
+    let result;
+    try {
+      result = await admit(entry);
+    } finally {
+      if (admittingEntry === entry) admittingEntry = null;
+    }
     if (disposed || leaving) return result;
-    if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
-    else if (!slot) fillSlot(entry, { held: true, reason: result.message, review: Boolean(result.review) });
+    if (result.kind === 'accepted') {
+      if (slot) releaseSlot();
+      releaseSlotMarks(entry.draft);
+    } else {
+      fillSlot(entry, { held: true, reason: result.message, review: Boolean(result.review) });
+    }
+    renderSlot();
     publishRun();
     return result;
   }
@@ -1611,6 +1628,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.finished = true;
     run.proofSerial = (run.proofSerial || 0) + 1;
     run.proofPending = false;
+    cancelTicketRequestsForRun(run);
     if (pendingProofRun === run) pendingProofRun = null;
     clearRunCoverageTimer(run);
     run.coverageTargetSeq = 0;
@@ -1661,7 +1679,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   async function maybeAutoAdmit() {
-    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle') return;
+    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle' || admittingEntry) return;
     const refusal = admissionRefusal();
     if (refusal) {
       holdQueuedSlot(refusal);
@@ -1675,7 +1693,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let eventSource = null;
   let retryMs = EVENTS_RETRY_MS;
   let retryTimer = null;
-  let ticketController = null;
+  const activeTicketRequests = new Set();
   // The replay cursor (Exh-j8wc): which process the stream belongs to, the last
   // retained event this page applied, and the transcript prefix it installed
   // and has not yet seen confirmed. A reconnect asks for what came after the
@@ -1701,9 +1719,69 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return '?' + query;
   }
 
+  // A ticket fetch is bounded through its response body as well as its headers.
+  // The returned promise settles on timeout or cancellation even if the fetch
+  // implementation ignores the abort signal, so a stalled proof cannot keep a
+  // run or a submission waiter pending past its deadline.
+  function requestTicket(url, { run = null } = {}) {
+    const controller = new AbortController();
+    let settled = false;
+    let resolveRequest;
+    const promise = new Promise(resolve => { resolveRequest = resolve; });
+    let request = null;
+    const settle = result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (request) activeTicketRequests.delete(request);
+      resolveRequest(result);
+    };
+    const timer = setTimeout(() => {
+      controller.abort();
+      settle({ response: null, data: null, timedOut: true });
+    }, TICKET_REFRESH_TIMEOUT_MS);
+    request = {
+      controller, run,
+      cancel() {
+        controller.abort();
+        settle({ response: null, data: null, cancelled: true });
+      }
+    };
+    activeTicketRequests.add(request);
+    void (async () => {
+      let response = null;
+      try {
+        response = await apiFetch(url, { method: 'POST', signal: controller.signal });
+      } catch {
+        settle({ response: null, data: null });
+        return;
+      }
+      if (settled) return;
+      if (!response?.ok) {
+        settle({ response, data: null });
+        return;
+      }
+      try {
+        const data = await response.json();
+        if (settled) return;
+        settle({ response, data: data && typeof data === 'object' ? data : null });
+      } catch {
+        if (!settled) settle({ response, data: null });
+      }
+    })();
+    return { promise, cancel: request.cancel };
+  }
+
+  function cancelTicketRequestsForRun(run) {
+    if (!run) return;
+    for (const request of [...activeTicketRequests]) {
+      if (request.run === run) request.cancel();
+    }
+  }
+
   function closeEvents() {
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-    if (ticketController) { ticketController.abort(); ticketController = null; }
+    for (const request of [...activeTicketRequests]) request.cancel();
     if (eventSource) { eventSource.close(); eventSource = null; }
   }
 
@@ -2336,18 +2414,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const watching = sessionId;
     const process = streamId;
     const originalSource = eventSource;
-    let response = null;
-    try {
-      response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery({ turnId: run.turnId }),
-        { method: 'POST' });
-    } catch {
-      // Fall through: retry proof through the ordinary stream backoff.
-    }
-    const data = response?.ok ? await response.json().catch(() => null) : null;
+    const ticket = requestTicket(
+      sessionPath(watching) + '/ticket' + streamQuery({ turnId: run.turnId }),
+      { run });
+    const result = await ticket.promise;
+    const response = result?.response || null;
+    const data = result?.data || null;
     const current = () => !disposed && !leaving && !run.finished && admitted === run
       && sessionId === watching && streamId === process && (run.proofSerial || 0) === serial;
     if (!current()) return;
     run.proofPending = false;
+    if (response && (response.status === 404 || response.status === 409)) {
+      handleEvent({ type: 'exhibit_session_closed' });
+      return;
+    }
     if (!data?.sse_ticket) {
       pendingProofRun = run;
       reconnectEvents({ quiet: true });
@@ -2357,6 +2437,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     reportAttachments(data);
     if (requireOutcome && typeof data.turn_outcome !== 'string') {
       pendingProofRun = run;
+      reconnectEvents({ quiet: true });
       return;
     }
     applyAttachmentTicketSnapshot(run, data, serial);
@@ -2413,18 +2494,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const watching = sessionId;
     const process = streamId;
     const originalSource = eventSource;
-    let response = null;
     run.proofPending = true;
-    try {
-      response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery({ turnId: acceptedTurnId }),
-        { method: 'POST' });
-    } catch {
-      // Fall through: the replay was accepted, so keep reconciling through
-      // the ordinary stream backoff rather than stranding the run.
-    }
-    const data = response?.ok ? await response.json().catch(() => null) : null;
+    const ticket = requestTicket(sessionPath(watching) + '/ticket' + streamQuery({ turnId: acceptedTurnId }),
+      { run });
+    const result = await ticket.promise;
     run.proofPending = false;
-    if (disposed || leaving || sessionId !== watching || streamId !== process) return;
+    if (disposed || leaving || run.finished || sessionId !== watching || streamId !== process) return;
+    const response = result?.response || null;
+    const data = result?.data || null;
+    if (response && (response.status === 404 || response.status === 409)) {
+      handleEvent({ type: 'exhibit_session_closed' });
+      return;
+    }
     if (!data?.sse_ticket) {
       if (!run.finished) {
         pendingProofRun = run;
@@ -2478,19 +2559,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         proofPendingSerial = (proofTicketRun.proofSerial || 0) + 1;
         proofTicketRun.proofSerial = proofPendingSerial;
       }
-      const controller = new AbortController();
-      ticketController = controller;
-      const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
-      let response = null;
-      try {
-        response = await apiFetch(sessionPath(watching) + '/ticket' +
+      const ticket = requestTicket(
+        sessionPath(watching) + '/ticket' +
           streamQuery(proofTicketRun ? { turnId: proofTicketRun.turnId } : {}),
-          { method: 'POST', signal: controller.signal });
-      } catch { /* offline, aborted or timed out: try again with more backoff */ }
-      const data = response?.ok ? await response.json().catch(() => ({})) : null;
-      clearTimeout(timeout);
-      if (ticketController !== controller || sessionId !== watching) return;
-      ticketController = null;
+        { run: proofTicketRun });
+      const result = await ticket.promise;
+      if (result?.cancelled || sessionId !== watching || disposed || leaving) return;
+      const response = result?.response || null;
+      const data = result?.data || null;
       const clearProofPending = () => {
         if (proofTicketRun && proofPendingSerial !== null
             && (proofTicketRun.proofSerial || 0) === proofPendingSerial) {
@@ -2509,7 +2585,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         reconnectEvents();
         return;
       }
-      if (!data.sse_ticket) { clearProofPending(); reconnectEvents(); return; }
+      if (!data?.sse_ticket) { clearProofPending(); reconnectEvents(); return; }
       reportPrivacy(data);
       reportAttachments(data);
       const proofRun = pendingProofRun && admitted === pendingProofRun && !pendingProofRun.finished
@@ -3642,14 +3718,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function wireQueue() {
     listen(ui.queueRemove, 'click', () => {
-      if (!slot || observing) return;
+      if (!slot || observing || admittingEntry) return;
       const removed = slot;
       releaseSlot();
       releaseSlotMarks(removed.draft);
       publishRun();
     });
     listen(ui.queueRestore, 'click', () => {
-      if (!slot || observing) return;
+      if (!slot || observing || admittingEntry) return;
       const entry = slot;
       const restored = typeof onRestoreDraft === 'function' ? onRestoreDraft(draftForReview(entry)) : undefined;
       if (restored === false) {
@@ -3660,7 +3736,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     });
     listen(ui.queueSend, 'click', async () => {
-      if (!slot || slot.attachmentReview || admitted || observing || admissionRefusal()) return;
+      if (!slot || slot.attachmentReview || admitted || observing || admissionRefusal() || admittingEntry) return;
       // Sending it again is sending it now, under the toggle as it stands.
       slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);
