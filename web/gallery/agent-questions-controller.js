@@ -2,18 +2,25 @@ import { Controller } from '../stimulus/stimulus.js';
 import { respondToInteraction } from './agent-interactions.js';
 import { formatNumber, msg } from './messages.js';
 
-export function collectAnswers(form) {
-  return [...form.querySelectorAll('[data-question-id]')].map(fieldset => ({
-    id: fieldset.dataset.questionId,
-    selected: [...fieldset.querySelectorAll('[data-question-choice][aria-pressed="true"]')].map(button => button.value),
-    text: fieldset.querySelector('textarea').value.trim()
-  }));
+function answerTo(question) {
+  return {
+    id: question.dataset.questionId,
+    selected: [...question.querySelectorAll('[data-question-choice][aria-pressed="true"]')].map(button => button.value),
+    text: question.querySelector('textarea').value.trim()
+  };
 }
 
-export default class extends Controller {
-  static targets = ['progress', 'status', 'skipConfirmation', 'skipTrigger'];
+function isAnswered(question) {
+  const answer = answerTo(question);
+  return answer.selected.length > 0 || answer.text !== '';
+}
 
-  connect() { this.updateProgress(); }
+// One question shows at a time. Which one is kept in the markup alone, so the
+// card keeps its place when the conversation moves it.
+export default class extends Controller {
+  static targets = ['question', 'progress', 'status', 'back', 'next', 'send', 'skipConfirmation', 'skipTrigger'];
+
+  get position() { return this.questionTargets.findIndex(question => !question.hidden); }
 
   choose(event) {
     const choice = event.currentTarget;
@@ -39,41 +46,53 @@ export default class extends Controller {
 
   edited() {
     this.statusTarget.textContent = '';
-    this.element.querySelectorAll('[aria-invalid]').forEach(field => field.removeAttribute('aria-invalid'));
+    this.questionTargets.forEach(question => question.removeAttribute('aria-invalid'));
     this.keepAnswering(false);
-    this.updateProgress();
   }
 
-  updateProgress() {
-    const answers = collectAnswers(this.element);
-    const answered = answers.filter(answer => answer.selected.length || answer.text).length;
-    this.progressTarget.textContent = msg('agentQuestions.progress', {
-      answered: formatNumber(answered), total: formatNumber(answers.length),
-    });
-  }
-
-  send(event) {
+  // The primary button and its shortcut: the next question, or after the last
+  // one, the whole set.
+  advance(event) {
     event.preventDefault();
-    const answers = collectAnswers(this.element);
-    const index = answers.findIndex(answer => !answer.selected.length && !answer.text);
-    if (index !== -1) {
+    const position = this.position;
+    const question = this.questionTargets[position];
+    if (!isAnswered(question)) {
       this.statusTarget.textContent = msg('agentQuestions.unanswered');
-      const field = this.element.querySelectorAll('[data-question-id]')[index];
-      field.setAttribute('aria-invalid', 'true');
-      field.querySelector('button, textarea').focus();
+      question.setAttribute('aria-invalid', 'true');
+      question.querySelector('button, textarea').focus();
       return;
     }
-    return this.respond({ action: 'answer', answers });
+    if (position < this.questionTargets.length - 1) return this.show(position + 1);
+    return this.respond({ action: 'answer', answers: this.questionTargets.map(answerTo) });
+  }
+
+  back() { this.show(this.position - 1); }
+
+  show(position) {
+    const last = this.questionTargets.length - 1;
+    this.edited();
+    this.questionTargets.forEach((question, index) => { question.hidden = index !== position; });
+    this.backTarget.hidden = position === 0;
+    this.nextTarget.hidden = position === last;
+    this.sendTarget.hidden = position !== last;
+    this.progressTarget.textContent = msg('agentQuestions.position', {
+      position: formatNumber(position + 1), total: formatNumber(last + 1),
+    });
+    // The whole card where it fits, and the start of the question regardless.
+    const wording = this.questionTargets[position].querySelector('legend');
+    wording.focus({ preventScroll: true });
+    this.element.scrollIntoView({ block: 'nearest' });
+    wording.scrollIntoView({ block: 'nearest' });
   }
 
   keyDown(event) {
     if (event.isComposing || event.keyCode === 229) return;
-    // Plain Enter writes a newline. The explicit shortcut sends the whole set.
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return this.send(event);
+    // Plain Enter writes a newline. The explicit shortcut is the primary button.
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return this.advance(event);
   }
 
   skip() {
-    if (collectAnswers(this.element).some(answer => answer.selected.length || answer.text)) {
+    if (this.questionTargets.some(isAnswered)) {
       this.skipConfirmationTarget.hidden = false;
       this.skipTriggerTarget.hidden = true;
       this.skipConfirmationTarget.querySelector('button').focus();

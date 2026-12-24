@@ -10,16 +10,18 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
   const calls = [], swaps = [], cards = new Map(), fields = [];
   let activeElement = null;
   const status = { textContent: '' }, retry = { hidden: true }, progress = { textContent: '' };
+  const back = { hidden: true }, next = { hidden: count === 1 }, send = { hidden: count > 1 };
   const skipTrigger = { hidden: false, focus() { this.focused = true; activeElement = this; } };
   const confirmation = { hidden: true, querySelector: () => skipTrigger };
   const card = { dataset: { sessionId: 'session-1', interactionId: 'request-1', interactionKind: 'questions', pending: 'true', revision: '1' },
     setAttribute() {}, removeAttribute() {}, scrollIntoView() {}, contains: element => element === card || fields.includes(element), focus() { this.focused = true; activeElement = this; },
     querySelector: selector => selector === '.interaction-status' ? status : retry,
     querySelectorAll: () => fields };
-  const form = { dataset: {}, setAttribute() {}, closest: selector => selector === '[data-question-form]' ? form : card,
+  const form = { dataset: {}, setAttribute() {}, scrollIntoView() {}, closest: selector => selector === '[data-question-form]' ? form : card,
     querySelector: () => status, querySelectorAll: selector => selector === 'input, textarea, button' ? fields : questions };
   const questions = Array.from({ length: count }, (_, index) => {
-    const question = { dataset: { questionId: 'q' + index, multiSelect: String(multiSelect) }, closest: () => form };
+    const question = { hidden: index > 0, dataset: { questionId: 'q' + index, multiSelect: String(multiSelect) }, closest: () => form };
+    const legend = { scrollIntoView() {}, focus() { activeElement = this; } };
     const text = { value: '', tagName: 'TEXTAREA', focus() { this.focused = true; activeElement = this; },
       closest: selector => selector === '[data-question-form]' ? form : question };
     const details = { open: false };
@@ -30,9 +32,9 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
     const send = { closest: selector => selector === '[data-question-answer]' ? send : selector === '[data-question-id]' ? question : null };
     question.setAttribute = (name, value) => { question[name] = value; };
     question.removeAttribute = name => { delete question[name]; };
-    question.querySelector = selector => selector === 'textarea' ? text : selector === 'details' ? details : choices[0];
+    question.querySelector = selector => ({ textarea: text, details, legend })[selector] || choices[0];
     question.querySelectorAll = selector => selector.includes('aria-pressed') ? choices.filter(choice => choice.pressed === 'true') : choices;
-    Object.assign(question, { text, details, choices, send });
+    Object.assign(question, { text, details, choices, send, legend });
     fields.push(text, send, ...choices);
     return question;
   });
@@ -62,8 +64,7 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
   page.byId('messages').querySelectorAll = () => [card];
   const { default: QuestionsController } = await page.loadModule(script);
   const controller = new QuestionsController({ scope: { element: form } });
-  Object.assign(controller, { statusTarget: status, progressTarget: progress, skipConfirmationTarget: confirmation, skipTriggerTarget: skipTrigger });
-  controller.connect();
+  Object.assign(controller, { questionTargets: questions, statusTarget: status, progressTarget: progress, backTarget: back, nextTarget: next, sendTarget: send, skipConfirmationTarget: confirmation, skipTriggerTarget: skipTrigger });
   await page.context.document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'session-1' } });
   const event = (type, extra = {}) => page.context.document.dispatchEvent({
     type: 'exhibit:agent-event', detail: { sessionId: 'session-1', event: { type, requestId: 'request-1', ...extra } }
@@ -71,7 +72,7 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
   const click = target => controller.choose({ currentTarget: target });
   const choose = (index = 0, option = 0) => click(questions[index].choices[option]);
   const enter = (index = 0, extra = {}) => controller.keyDown({ target: questions[index].text, key: 'Enter', preventDefault() {}, ...extra });
-  const submit = () => controller.send({ preventDefault() {} });
+  const submit = () => controller.advance({ preventDefault() {} });
   const type = async (value, index = 0) => {
     questions[index].text.value = value;
     controller.edit({ target: questions[index].text });
@@ -82,25 +83,42 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
     return detail.response;
   };
   const skip = () => controller.skip();
-  return { ...page, calls, swaps, cards, fields, status, retry, questions, form, event, click, choose, enter, type, reply, skip, submit, controller, progress, confirmation, card, setFocus: element => { activeElement = element; } };
+  return { ...page, calls, swaps, cards, fields, status, retry, questions, form, event, click, choose, enter, type, reply, skip, submit, controller, progress, back, next, send, confirmation, card, setFocus: element => { activeElement = element; } };
 }
 
-test('choices stay editable and only explicit Send answers submits the batch', async () => {
-  const p = await fixture({ count: 2 });
+test('one question shows at a time and only the last one sends the set', async () => {
+  const p = await fixture({ count: 3 });
+  const shown = () => p.questions.flatMap((question, index) => question.hidden ? [] : [index]);
   await p.choose(0);
+  await p.submit();
+  assert.deepEqual(shown(), [1]);
+  assert.equal(p.document.activeElement, p.questions[1].legend);
+  assert.equal(p.progress.textContent, 'Question 2 of 3');
+  assert.deepEqual([p.back.hidden, p.next.hidden, p.send.hidden], [false, false, true]);
   await p.type('Plan meals', 1);
-  assert.equal(p.calls.length, 0);
-  assert.equal(p.progress.textContent, '2 of 2 answered');
+  await p.submit();
+  assert.deepEqual(shown(), [2]);
+  assert.deepEqual([p.back.hidden, p.next.hidden, p.send.hidden], [false, true, false]);
+  await p.type('For four', 2);
+
+  p.controller.back();
+  p.controller.back();
+  assert.deepEqual(shown(), [0]);
+  assert.deepEqual([p.back.hidden, p.next.hidden, p.send.hidden], [true, false, true]);
   await p.choose(0, 1);
   await p.submit();
+  await p.submit();
+  assert.equal(p.calls.length, 0);
+  await p.submit();
   assert.deepEqual(JSON.parse(p.calls[0].body), { revision: 1, action: 'answer', answers: [
-    { id: 'q0', selected: ['List'], text: '' }, { id: 'q1', selected: [], text: 'Plan meals' }
+    { id: 'q0', selected: ['List'], text: '' }, { id: 'q1', selected: [], text: 'Plan meals' },
+    { id: 'q2', selected: [], text: 'For four' }
   ] });
   assert.equal(p.fields.every(field => field.disabled), true);
   assert.equal(p.swaps[0].swap, 'outerHTML');
 });
 
-test('plain Enter and IME never send; Ctrl+Enter explicitly sends a complete set', async () => {
+test('plain Enter and IME never send; Ctrl+Enter is the primary button', async () => {
   const p = await fixture();
   await p.type('  A monthly calendar  ');
   await p.enter();
@@ -134,13 +152,17 @@ test('multiple selections and optional details are sent together', async () => {
   assert.deepEqual(JSON.parse(p.calls[0].body).answers[0], { id: 'q0', selected: ['Weekly', 'List'], text: 'Show both together' });
 });
 
-test('incomplete batches focus the missing question without submitting a default', async () => {
+test('a question without an answer keeps the person on it', async () => {
   const p = await fixture({ count: 2 });
-  await p.choose(0);
   await p.submit();
   assert.equal(p.calls.length, 0);
-  assert.equal(p.questions[1].choices[0].focused, true);
-  assert.match(p.status.textContent, /Answer each question/);
+  assert.equal(p.questions[0].hidden, false);
+  assert.equal(p.questions[0]['aria-invalid'], 'true');
+  assert.equal(p.questions[0].choices[0].focused, true);
+  assert.equal(p.status.textContent, 'Add an answer to continue.');
+  await p.choose(0);
+  assert.equal(p.questions[0]['aria-invalid'], undefined);
+  assert.equal(p.status.textContent, '');
 });
 
 test('skip protects drafted answers and Keep answering preserves the draft', async () => {

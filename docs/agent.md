@@ -636,15 +636,16 @@ cannot (`Exh-9sy8`). A question is therefore always a top-level turn the
 transcript records, and its reply is never something a script caused to be
 screened.
 No answer is preselected. Clicking a choice edits the draft; it never sends it.
-The progress label counts answered questions, and **Send answers** submits the
-whole set only when every question has an answer. Missing answers are identified
-and focused. Choices remain editable until submission.
+The card shows one question at a time, with its place in the set when there is
+more than one. **Next** and **Back** move between them and keep every draft.
+**Next** needs an answer to the question it leaves, and **Send answers** replaces
+it on the last one, submitting the whole set. Choices remain editable until then.
 
 “Write a different answer” opens a text field; open questions display it directly.
 A single-choice custom answer replaces the selected option, and selecting an
 option replaces the custom answer. Multiple selections may include written
-details. Plain Enter writes a newline. Ctrl+Enter or Cmd+Enter submits the whole
-set, except during IME composition.
+details. Plain Enter writes a newline. Ctrl+Enter or Cmd+Enter does what the
+primary button does (**Next** or **Send answers**), except during IME composition.
 
 **Skip questions** applies to the whole set and sends no drafted answers. If
 there is a draft, an inline confirmation offers **Keep answering** or

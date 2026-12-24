@@ -106,8 +106,9 @@
 	background:var(--color-panel);
 	overflow-wrap:anywhere;
 }
+#modify-conversation .agent-questions [hidden]{display:none}
 #modify-conversation .question-heading{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-4);font-weight:600}
-#modify-conversation .question-progress{color:var(--color-muted);font-size:var(--text-helper);font-weight:400;white-space:nowrap}
+#modify-conversation .question-progress{color:var(--color-muted);font-size:var(--text-helper);margin:0 0 var(--space-2)}
 
 /* A successful check gives way to the decision. Standalone checks and
  * failures keep their status. */
@@ -197,9 +198,9 @@
 
 #modify-conversation :is(.question-help,.question-instruction){color:var(--color-muted);font-size:var(--text-helper);margin:var(--space-2) 0 var(--space-6)}
 #modify-conversation .question-instruction{margin:0 0 var(--space-3)}
-#modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-7)}
-#modify-conversation .agent-questions fieldset:last-of-type{margin-bottom:var(--space-5)}
+#modify-conversation .agent-questions fieldset{border:0;padding:0;min-width:0;margin:0 0 var(--space-5)}
 #modify-conversation .agent-questions legend{font-weight:600;padding:0;margin-bottom:var(--space-3);white-space:pre-wrap}
+#modify-conversation .agent-questions legend:focus-visible{outline:none}
 #modify-conversation .question-options{display:grid;gap:var(--space-3)}
 #modify-conversation .question-option{
 	display:flex;align-items:center;justify-content:flex-start;gap:var(--space-4);width:100%;
@@ -229,16 +230,15 @@
 #modify-conversation .question-status{font-size:var(--text-helper);margin:var(--space-4) 0}
 #modify-conversation .question-status:empty{display:none}
 #modify-conversation .question-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)}
-#modify-conversation .question-submit{min-height:44px;gap:var(--space-3)}
+#modify-conversation :is(.question-next,.question-submit){min-height:44px;gap:var(--space-3)}
+#modify-conversation .question-skip-all{margin-inline-start:auto}
 #modify-conversation :is(.question-skip,#interaction-retry){
 	border:0;background:transparent;color:var(--color-muted);font:inherit;
 	font-size:var(--text-helper);cursor:pointer;padding:var(--space-4) var(--space-3);min-height:44px;
 }
 #modify-conversation :is(.question-skip,#interaction-retry):is(:hover,:focus-visible){color:var(--color-accent);text-decoration:underline}
 #modify-conversation .question-skip-confirmation{border-left:2px solid var(--color-border);padding:var(--space-4) 0 0 var(--space-4);margin-top:var(--space-4);font-size:var(--text-helper)}
-#modify-conversation .question-skip-confirmation[hidden]{display:none}
 #modify-conversation .question-skip-confirmation p{margin:0}
-#modify-conversation .question-chat-help{margin:var(--space-4) 0 0}
 #modify-conversation .question-completed{display:flex;align-items:center;gap:var(--space-2);color:var(--color-muted);font-size:var(--text-helper);margin-bottom:var(--space-5)}
 #modify-conversation .question-summary+.question-summary{margin-top:var(--space-6)}
 #modify-conversation .question-summary-prompt{font-weight:500;white-space:pre-wrap}

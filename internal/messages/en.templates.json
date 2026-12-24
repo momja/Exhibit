@@ -788,10 +788,6 @@
     "message": "Your answer…",
     "description": "Hint in the empty answer field."
   },
-  "templates.agentQuestions.answered": {
-    "message": "{answered} of {total} answered",
-    "description": "Progress through the agent's questions. {answered} and {total} are numbers."
-  },
   "templates.agentQuestions.answersSent": {
     "message": "Answers sent",
     "description": "Status after the answers to the agent's questions were sent."
@@ -804,6 +800,10 @@
     "message": "Questions from the agent",
     "description": "Accessible label of the agent's questions card."
   },
+  "templates.agentQuestions.back": {
+    "message": "Back",
+    "description": "Button that returns to the previous of the agent's questions."
+  },
   "templates.agentQuestions.blocked": {
     "message": "Reply not sent.",
     "description": "Status when a reply to the agent was blocked by the usage policy."
@@ -811,14 +811,6 @@
   "templates.agentQuestions.cancelled": {
     "message": "Questions skipped. No answers were sent.",
     "description": "Status when the person skipped the agent's questions."
-  },
-  "templates.agentQuestions.chatHelp": {
-    "message": "You can also reply in chat to change the request.",
-    "description": "Help on the questions card: typing in the chat box also works."
-  },
-  "templates.agentQuestions.chooseOne": {
-    "message": "Choose one.",
-    "description": "Instruction above a single-choice question."
   },
   "templates.agentQuestions.chooseOneOrMore": {
     "message": "Choose one or more.",
@@ -828,10 +820,6 @@
     "message": "Questions closed. No answers were sent.",
     "description": "Status when the agent's questions closed before they were answered."
   },
-  "templates.agentQuestions.help": {
-    "message": "Answer every question. You can edit your answers before sending.",
-    "description": "Help at the top of the agent's questions card."
-  },
   "templates.agentQuestions.historyLabel": {
     "message": "Questions from the agent",
     "description": "Accessible label of answered questions in a saved conversation."
@@ -840,9 +828,13 @@
     "message": "Keep answering",
     "description": "Button in the skip confirmation that returns to the questions."
   },
-  "templates.agentQuestions.questionsForYou": {
-    "message": "Questions for you",
-    "description": "Heading of the agent's questions card."
+  "templates.agentQuestions.next": {
+    "message": "Next",
+    "description": "Button that shows the next of the agent's questions."
+  },
+  "templates.agentQuestions.position": {
+    "message": "Question {position} of {total}",
+    "description": "Above the agent's question, its place in the set. {position} and {total} are numbers."
   },
   "templates.agentQuestions.replied": {
     "message": "Replied in chat",

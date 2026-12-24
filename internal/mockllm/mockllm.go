@@ -391,10 +391,28 @@ func questionPlan(userText string) (turnPlan, bool) {
 			"options": []map[string]string{{"label": "Quick to cook", "description": "Ready in about 30 minutes"}, {"label": "Budget friendly"}, {"label": "More variety"}},
 		})
 	}
+	if strings.Contains(userText, "mock-ask-questions-long") {
+		questions = longQuestions()
+	}
 	if strings.Contains(userText, "mock-ask-questions") {
 		questions = append(questions, map[string]any{"id": "goal", "question": "What should the plan help you with?"})
 	}
 	return turnPlan{kind: "tool", toolName: "ask_user", toolArgs: map[string]any{"questions": questions}}, true
+}
+
+// longQuestions is one question near the length ask_user allows, with an
+// unbroken address in its wording, a choice and a description, so a test can
+// check that the card contains all of it.
+func longQuestions() []map[string]any {
+	address := "https://example.com/" + strings.Repeat("weekly-meal-plan", 11)
+	return []map[string]any{{
+		"id":       "long",
+		"question": strings.Repeat("Which of these plans suits the whole family best? ", 30) + address,
+		"options": []map[string]string{
+			{"label": address, "description": address},
+			{"label": "Simple list"},
+		},
+	}}
 }
 
 var (
