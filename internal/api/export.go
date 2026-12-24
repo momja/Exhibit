@@ -17,11 +17,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/momja/Exhibit/internal/export"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/scanner"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/export"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/scanner"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // exportArtifact serves one artifact as a single self-contained document.

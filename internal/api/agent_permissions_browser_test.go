@@ -14,10 +14,10 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Drive a real Modify turn through the shipped page and Pi. The provider
@@ -63,7 +63,7 @@ func TestModifyPermissionBrowser(t *testing.T) {
 	page.run(chromedp.EmulateViewport(narrow, 640), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
 	wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
 	page.run(chromedp.Evaluate[chromedp.Void](`window.savedPermissions = [];
-		document.addEventListener('exhibit:permission-saved', event => savedPermissions.push(event.detail.permission))`))
+		document.addEventListener('jigsmith:permission-saved', event => savedPermissions.push(event.detail.permission))`))
 	send := func(prompt, kind string) {
 		t.Helper()
 		submitPermissionPrompt(page, prompt, kind)
@@ -107,8 +107,8 @@ func TestModifyPermissionBrowser(t *testing.T) {
 			page.run(chromedp.Evaluate[chromedp.Void](`(() => {
 				const card = document.querySelector('[data-interaction-id][data-pending=true]');
 				window.previousCard = card;
-				document.dispatchEvent(new CustomEvent('exhibit:agent-event', {detail:{
-					sessionId:card.dataset.sessionId, event:{type:'exhibit_interaction', requestId:card.dataset.interactionId}
+				document.dispatchEvent(new CustomEvent('jigsmith:agent-event', {detail:{
+					sessionId:card.dataset.sessionId, event:{type:'jigsmith_interaction', requestId:card.dataset.interactionId}
 				}}));
 			})()`))
 			wait(`!window.previousCard.isConnected && document.querySelector('#modify-permission-help[open] h2') === document.activeElement`)
@@ -335,7 +335,7 @@ func TestModifyPermissionAfterEditBrowser(t *testing.T) {
 		window.copies = [];
 		Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => copies.push(text)}});
 		window.originalRevision = document.querySelector('#live-artifact-frame').dataset.sourceRevision;
-		document.addEventListener('exhibit:preview-reloaded', () => {
+		document.addEventListener('jigsmith:preview-reloaded', () => {
 			window.loadedRevision = document.querySelector('#live-artifact-frame').dataset.sourceRevision;
 		});
 	})()`))

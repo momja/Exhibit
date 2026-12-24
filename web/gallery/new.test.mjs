@@ -115,7 +115,7 @@ test("blocked site data leaves the description editable and creates no artifact"
   assert.equal(page.posted.length, 0);
   assert.equal(page.description.value, DESCRIPTION);
   assert.equal(page.description.readOnly, false);
-  assert.equal(page.status.textContent, "Your browser couldn’t save the description. Allow site data for Exhibit and try again.");
+  assert.equal(page.status.textContent, "Your browser couldn’t save the description. Allow site data for Jigsmith and try again.");
 });
 
 // Created, but the browser would not store the brief: the artifact is saved and

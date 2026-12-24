@@ -65,7 +65,7 @@ struct ReviewAccess: View {
                 ForEach(review.review.access.writes, id: \.self) { rule in AccessRule(rule: rule) }
             }
             Section("On this device") {
-                Text("iOS can show widgets while locked, in StandBy and in other system views. Exhibit marks your data as private and requires authentication for changes. Hide all widget details in Settings for more privacy.")
+                Text("iOS can show widgets while locked, in StandBy and in other system views. Jigsmith marks your data as private and requires authentication for changes. Hide all widget details in Settings for more privacy.")
                 Text("Allowing this widget won’t add it to your Home Screen, run an agent or connect a service.")
             }.font(.callout)
             if let problem { Text(problem).font(.callout).accessibilityIdentifier("approval-error") }

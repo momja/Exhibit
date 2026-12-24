@@ -9,12 +9,12 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-// Artifact inference (Exh-zue3): the HTTP half of window.exhibit.ai.
+// Artifact inference (Exh-zue3): the HTTP half of window.jigsmith.ai.
 //
 // The sandboxed frame posts a call to the host page, which makes this request
 // with the page's own credential; the frame never holds an endpoint or a
@@ -86,7 +86,7 @@ func inferencePrincipalAllowed(ctx context.Context) bool {
 }
 
 // fromAppPage reports whether a request that spends or authorizes AI
-// spending came from Exhibit's own page. SameSite=Lax still sends the session
+// spending came from Jigsmith's own page. SameSite=Lax still sends the session
 // cookie on a POST from a sibling subdomain — including the render origin in a
 // deployment that puts both under one site — so a browser request must name
 // the app origin, as the relay's does. Requests with neither header are not
@@ -102,7 +102,7 @@ func (ro *Router) fromAppPage(r *http.Request) bool {
 	return false
 }
 
-const inferenceChannelHeader = "X-Exhibit-Inference-Channel"
+const inferenceChannelHeader = "X-Jigsmith-Inference-Channel"
 
 // inferenceViewerMatches binds a bridge request to the viewer who loaded the
 // artifact. The session cookie can change while that document is still open.
@@ -127,7 +127,7 @@ func (ro *Router) inferenceArtifact(w http.ResponseWriter, r *http.Request, view
 		http.Error(w, messages.Text(requestLocale(r), "server.api.status.notFound"), http.StatusNotFound)
 		return nil
 	}
-	if rev := r.Header.Get("X-Exhibit-Source-Revision"); rev != "" && rev != a.SourceRevision {
+	if rev := r.Header.Get("X-Jigsmith-Source-Revision"); rev != "" && rev != a.SourceRevision {
 		writeInferenceError(w, http.StatusConflict, inferenceErrorBody{Code: inference.CodeNotApproved,
 			Message: messages.Text(requestLocale(r), "server.api.accessReview.changed")})
 		return nil
@@ -227,7 +227,7 @@ func (ro *Router) setInferenceConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ro.fromAppPage(r) {
-		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.inference.aiConsentGivenOnlyExhibitItself"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.inference.aiConsentGivenOnlyJigsmithItself"))
 		return
 	}
 	viewer := stateViewer(r)

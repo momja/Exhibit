@@ -20,7 +20,7 @@ The default, Folio, uses warm paper, ink and restrained editorial typography, wi
 
 ## Decisions after plan review
 
-- Opt in with the exact HTML class exhibit-ui-v1. Use tokenized HTML detection and a named CSS layer with low specificity so authors can override every visual decision. Unknown versions pass through. Scope color-scheme to document roots and preserve widget canvas behavior.
+- Opt in with the exact HTML class jigsmith-ui-v1. Use tokenized HTML detection and a named CSS layer with low specificity so authors can override every visual decision. Unknown versions pass through. Scope color-scheme to document roots and preserve widget canvas behavior.
 - The visual API includes --ex-surface, --ex-surface-2, --ex-ink, --ex-muted, --ex-accent, --ex-on-accent, --ex-border, --ex-focus, --ex-space-1 through -6, --ex-font-body, --ex-font-display, --ex-font-mono and --ex-measure. Use one structural stylesheet, with theme differences expressed in variables. Aim for under 8 KB per document.
 - Store canonical lowercase theme IDs. Empty inherits. Copy the override on duplication, keep owner preferences valid in no-login mode, and include them in account deletion. Keep look changes under owner authority.
 - Cover the share widget and share snapshot, historical view, HTML export and portable bundle. Preserve first-script guarantees, CSP, and source bytes. Test owner resolution on anonymous or recipient reads.

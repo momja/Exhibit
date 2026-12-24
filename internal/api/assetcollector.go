@@ -13,8 +13,8 @@ package api
 import (
 	"sync"
 
-	"github.com/momja/Exhibit/internal/snapshot"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/snapshot"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // assetCollector mints asset URLs during a snapshot walk and accumulates the

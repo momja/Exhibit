@@ -13,7 +13,7 @@ import (
 
 // Goldens were measured by substituting serveDoc verbatim from 99452599,
 // before running this fixture, and re-measured when every render gained the
-// window.exhibit.ai stand-in and the document channels (Exh-zue3). The random
+// window.jigsmith.ai stand-in and the document channels (Exh-zue3). The random
 // public link and the channel derived from the fixture's signing key are normalized.
 // The artifact and version goldens were re-measured again when framed renders
 // gained the artifact bar script (Exh-i8q4); widget and share bytes did not move.
@@ -62,6 +62,13 @@ import (
 // Only the owner's live artifact gained preview diagnostics (Exh-nyjz).
 // Its new listener uses the same viewer channel as the existing bridge
 // and discounts only the edits before an inline failure.
+//
+// All five moved when Exhibit became Jigsmith and every render gained the
+// window.exhibit alias (Exh-i55c). The three with an icon link also got the new
+// icon, and the two with the bar script learned to accept its old names.
+// Before that shipped, all five moved once more when the alias's available()
+// began rejecting under the old error name, and the two with the bar script
+// when it began preferring its new meta name.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -77,11 +84,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "9eff22eaac1a2bd0ec3eb84e451fc0fa0451b5bb8b3a641f42db9ffdc54fe3f7",
-		"widget":                   "173f81d4e9d926bbe5146ffe1b0b1b24afce51794817f7424a097e0e7c89d9fc",
-		"share-widget":             "c7d0f348cbe0b2a71d4cf0186fdfe82118808b649cc6c6ac4776a53c6e517c34",
-		"share":                    "0bee6fa6c589ec2873baaad62e38a5f2ea014f189340218b54e7b625123ea2cc",
-		"version":                  "856a095102bcc8c08f4f6d5cb754ce5981ea746637255d5e472b84ccb4576d86",
+		"artifact-and-direct-open": "0c9324b16c247b81619ec797344d9a09ecee86bc6495b3ba4f8cf33fb69ee2d6",
+		"widget":                   "5102cbfde83056cb37ef2f9a7dedb0acd7248958e2272d533b07a926bcfe125b",
+		"share-widget":             "d4fbef4a3909a6abb7f40c158baee804dc821a0903f700c8877ffbfccc868f6e",
+		"share":                    "f5feef5cb0f7819819304cf02baf90ec9f788bcf44a22722344162ed10a12f4d",
+		"version":                  "f8808e63b19ffbeac3197313ce25069fd25e69ab52f161ab1d07c9d34f7fa3e2",
 	}
 	for name, response := range cases {
 		body := response.Body.String()

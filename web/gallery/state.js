@@ -747,7 +747,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
     try { return JSON.parse(entry.saved); } catch { return entry.saved; }
   }
 
-  document.body.addEventListener('exhibit:protected-data', event => {
+  document.body.addEventListener('jigsmith:protected-data', event => {
     if (event.detail?.protected) protectedNow = true;
     if (!loaded) { updateSummary(); return; }
     const became = stateDirty() && !strandedDraft;
@@ -1014,7 +1014,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   function api(method, path, body, signal) {
     return apiFetch(path, {
       method,
-      headers: body?.expected ? { 'X-Exhibit-State-Match': '1' } : {},
+      headers: body?.expected ? { 'X-Jigsmith-State-Match': '1' } : {},
       body: body === undefined ? undefined : JSON.stringify(body),
       ...(signal ? { signal } : {}),
     });
@@ -1027,11 +1027,11 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // this URL delete the artifact (av-hh1o).
 
   function stateURL() {
-    return window.ExhibitState.url(ID);
+    return window.JigsmithState.url(ID);
   }
 
   function stateDeleteURL(key) {
-    return window.ExhibitState.deleteURL(ID, key);
+    return window.JigsmithState.deleteURL(ID, key);
   }
 
   async function loadState() {
@@ -1277,7 +1277,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
 
   // An import replaces the inspector's client-side working copy, preserving
   // the source and widget editor buffers elsewhere on this page.
-  document.body.addEventListener('exhibit:state-imported', event => {
+  document.body.addEventListener('jigsmith:state-imported', event => {
     // Replacement has committed. Discard the old draft even if the refresh
     // fails, so a later Save cannot restore keys from before the import.
     writes.reset();
@@ -1295,7 +1295,7 @@ import { updateSettingsRow } from './settings-navigation-controller.js';
   // The settings navigation announces each showing; the dataset check
   // covers arriving on a #state-panel deep link before this script ran.
 
-  document.body.addEventListener('exhibit:section-shown', event => {
+  document.body.addEventListener('jigsmith:section-shown', event => {
     if (event.detail?.id === 'state-panel' && !loaded) loadState();
   });
   if (document.body.dataset.currentSettingsSection === 'state-panel') loadState();

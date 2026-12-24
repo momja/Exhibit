@@ -11,7 +11,7 @@ tags: [agent, mcp, state, demo]
 ---
 # Let agents change artifact data through the artifact's own actions
 
-Agents must not hand-write an artifact's saved state: the tool's own business logic decides what a change means (a run log entry has an id, a date, validated minutes). Let an artifact declare named actions with window.exhibit.actions.define(name, {description, params}, handler). The artifact's UI calls them through exhibit.actions.call, and agents invoke the very same handler through POST /api/artifacts/:id/actions/:name, which runs the artifact in the confined headless Chromium (CHROMIUM_CDP_URL) and applies only the state changes the handler made. MCP gains list_actions and call_action; the built-in Pi agent gains the same two tools. The shared agent guidance documents how to define actions when building and how to use them when changing data.
+Agents must not hand-write an artifact's saved state: the tool's own business logic decides what a change means (a run log entry has an id, a date, validated minutes). Let an artifact declare named actions with window.jigsmith.actions.define(name, {description, params}, handler). The artifact's UI calls them through jigsmith.actions.call, and agents invoke the very same handler through POST /api/artifacts/:id/actions/:name, which runs the artifact in the confined headless Chromium (CHROMIUM_CDP_URL) and applies only the state changes the handler made. MCP gains list_actions and call_action; the built-in Pi agent gains the same two tools. The shared agent guidance documents how to define actions when building and how to use them when changing data.
 
 ## Design
 

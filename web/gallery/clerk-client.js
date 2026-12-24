@@ -128,7 +128,7 @@ export function clerkClient() {
 // api.js, a classic script, renews a lapsed session through this when a request
 // is refused, and may be the first to need Clerk (Exh-3qkq). A page of an
 // instance without Clerk has no session to renew, which is not a failure.
-window.ExhibitClerk = {
+window.JigsmithClerk = {
   start: () => (document.querySelector('meta[name="clerk-publishable-key"]') ? clerkClient() : Promise.resolve(null)),
 };
 
@@ -148,6 +148,6 @@ async function loadClient() {
     afterSignOutUrl: '/auth/logout',
   });
   // The sign-in descent holds its own downloads back until Clerk is up.
-  window.dispatchEvent(new Event('exhibit:clerk-loaded'));
+  window.dispatchEvent(new Event('jigsmith:clerk-loaded'));
   return window.Clerk;
 }

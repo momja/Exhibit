@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Jigsmith/internal/blob"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -240,7 +240,7 @@ func TestDuplicateGalleryModalAndRefreshPartial(t *testing.T) {
 	ro := newTestRouter(t)
 	id := createArtifact(t, ro, map[string]any{"title": "Original", "body": "source"})
 	page := getPage(t, ro, "/search")
-	assert.Contains(t, page, `data-action-menu-event-param="exhibit:duplicate"`)
+	assert.Contains(t, page, `data-action-menu-event-param="jigsmith:duplicate"`)
 	assert.Contains(t, page, `&#34;artifactID&#34;:&#34;`+id+`&#34;`)
 	assert.Contains(t, page, `<dialog class="modal-dialog modal-sheet duplicate-dialog"`)
 	assert.Contains(t, page, `data-controller="modal"`)

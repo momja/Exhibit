@@ -42,8 +42,8 @@ under chrome we control. Nothing is granted in the artifact's document.
 ## The cost, stated honestly
 
 An artifact can already render arbitrary HTML, including a convincing fake
-Exhibit banner, so the notice does not create a forgery capability. What it
-creates is a *habit*: visitors learn that Exhibit speaks to them from inside an
+Jigsmith banner, so the notice does not create a forgery capability. What it
+creates is a *habit*: visitors learn that Jigsmith speaks to them from inside an
 artifact page, which is exactly the intuition a malicious artifact wants them
 to have. That is a real cost and it is why this is a design decision rather
 than a missing feature.

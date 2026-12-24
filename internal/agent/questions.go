@@ -12,7 +12,7 @@ import (
 
 // Pi's input dialog is a correlated, abortable RPC request. The extension
 // uses this private title to carry a questionnaire over that existing channel.
-const questionDialogTitle = "exhibit:questions:v1"
+const questionDialogTitle = "jigsmith:questions:v1"
 
 var (
 	ErrQuestionExpired = ErrInteractionExpired

@@ -1,6 +1,6 @@
 import SwiftUI
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 final class ContractTests: XCTestCase {
     private func fixture(_ name: String) throws -> Data {

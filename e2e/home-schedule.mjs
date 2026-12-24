@@ -4,7 +4,7 @@ import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect } from '@playwright/test';
 
-const source = 'https://raw.githubusercontent.com/momja/Exhibit/bfc13620b786671a0009787c8a5b9f45241fe7de/dev/samples/reading-list/state.json';
+const source = 'https://raw.githubusercontent.com/momja/Jigsmith/bfc13620b786671a0009787c8a5b9f45241fe7de/dev/samples/reading-list/state.json';
 const title = 'Shelf report';
 const key = 'shelf.v1';
 const view = `<h1>Shelf report</h1><p id="progress">Waiting for the first report</p>
@@ -53,7 +53,7 @@ async function tick(db, api, path, before) {
 }
 
 export async function report(page, api, evidence, directory, journey) {
-  expect(basename(directory)).toMatch(/^exhibit-ios-[0-9]+$/);
+  expect(basename(directory)).toMatch(/^jigsmith-ios-[0-9]+$/);
   const reports = async () => (await api('/api/artifacts/')).filter(tool => tool.title === title);
   if (journey === 'schedule-create') {
     expect(await reports()).toHaveLength(0);

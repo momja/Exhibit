@@ -7,7 +7,7 @@
 <section><h2>Recent runs</h2><ul id="entries"></ul></section>
 {{end}}
 {{define "behavior"}}
-const runs = start('exhibit.run-tracker.v1', () => ({runs:[]}), d =>
+const runs = start('jigsmith.run-tracker.v1', () => ({runs:[]}), d =>
   Array.isArray(d.runs) && d.runs.every(r => typeof r.date === 'string' && Number.isFinite(r.km) && r.km >= 0), render);
 function render(data) {
   const from = new Date();

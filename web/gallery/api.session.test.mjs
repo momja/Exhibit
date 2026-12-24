@@ -18,6 +18,7 @@ import { msg } from "./messages.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const API_JS = path.join(here, "../../internal/api/assets/gallery/api.js");
+const STATE_API_JS = path.join(here, "../../internal/api/assets/gallery/state-api.js");
 const STATE_URL = "/api/artifacts/art-1/state";
 
 const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -40,17 +41,17 @@ function network(statuses = []) {
 function hostedSession(getToken = async () => token("user_a")) {
   const renewals = [];
   const Clerk = { session: { getToken: (options) => { renewals.push(options); return getToken(); } } };
-  return { renewals, Clerk, ExhibitClerk: { start: async () => Clerk } };
+  return { renewals, Clerk, JigsmithClerk: { start: async () => Clerk } };
 }
 
 // A page the server rendered for user (clerk.tmpl's clerk-session-user), whose
 // requests go out with cookie.
 function loadPage(globals, { cookie = "__session=" + token("user_a"), user = "user_a" } = {}) {
   const pageUser = { content: user };
-  return loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals },
+  return loadPageScript([API_JS, STATE_API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals },
     {}, { cookie, querySelector: (selector) => selector === 'meta[name="clerk-session-user"]' ? pageUser : null });
 }
-const SENDER = "X-Exhibit-Session-User";
+const SENDER = "X-Jigsmith-Session-User";
 
 const write = { method: "PUT", body: JSON.stringify({ key: "water", value: "4" }) };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -58,7 +59,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 test("a request refused for an expired hosted session renews it and is sent once more", async () => {
   const net = network([401]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -73,11 +74,28 @@ test("a request refused for an expired hosted session renews it and is sent once
     "naming the page's user, so the server refuses it as anyone else");
 });
 
+test("a conditional delete names its headers both ways, for a server rolled back past the rename", async () => {
+  const net = network([401]);
+  const session = hostedSession();
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
+  const remove = { method: "DELETE", headers: { "X-Jigsmith-State-Match": "1" }, body: '{"expected":{"value":"3"}}' };
+
+  await window.JigsmithState.write(window.apiStateFetch, window.JigsmithState.deleteURL("art-1", "water"), remove, 2);
+
+  assert.equal(net.sent.length, 2, "the resend after a renewal carries them as well");
+  for (const { opts } of net.sent) {
+    for (const [name, value] of [["State-Match", "1"], ["Version", "2"], ["Session-User", "user_a"]]) {
+      assert.equal(opts.headers["X-Jigsmith-" + name], value);
+      assert.equal(opts.headers["X-Exhibit-" + name], value);
+    }
+  }
+});
+
 test("requests refused together share one renewal", async () => {
   const net = network([401, 401]);
   let renewed;
   const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   const saving = window.apiStateFetch(STATE_URL, write);
   const reading = window.apiFetch(STATE_URL);
@@ -93,7 +111,7 @@ test("requests refused together share one renewal", async () => {
 test("a request is sent again at most once", async () => {
   const net = network([401, 401]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -104,7 +122,7 @@ test("a request is sent again at most once", async () => {
 test("a request is never sent again as another user", async () => {
   const net = network([401]);
   const session = hostedSession(async () => token("user_b"));
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   const response = await window.apiFetch("/api/account", { method: "DELETE" });
 
@@ -115,13 +133,13 @@ test("a request is never sent again as another user", async () => {
 test("a session that has ended keeps its refusal", async () => {
   const net = network([401]);
   const session = hostedSession(async () => null);
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(net.sent.length, 1);
 
   const signedOut = network([401]);
-  const page = loadPage({ fetch: signedOut.fetch, ExhibitClerk: { start: async () => ({ session: null }) } });
+  const page = loadPage({ fetch: signedOut.fetch, JigsmithClerk: { start: async () => ({ session: null }) } });
   assert.equal((await page.window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(signedOut.sent.length, 1);
 });
@@ -129,7 +147,7 @@ test("a session that has ended keeps its refusal", async () => {
 test("a renewal that cannot reach Clerk fails like a dropped connection", async () => {
   const net = network([401]);
   const session = hostedSession(async () => { throw new TypeError("Load failed"); });
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   await assert.rejects(window.apiStateFetch(STATE_URL, write),
     { name: "TypeError", message: msg("gallery.session.notRenewed") },
@@ -140,7 +158,7 @@ test("a renewal that cannot reach Clerk fails like a dropped connection", async 
 test("a Clerk that stalled leaves the refusal standing, since only a reload restarts it", async () => {
   const net = network([401]);
   const stalled = Object.assign(new Error("stalled"), { stalled: true });
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: () => Promise.reject(stalled) } });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: { start: () => Promise.reject(stalled) } });
 
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(net.sent.length, 1);
@@ -150,7 +168,7 @@ test("a request refused before Clerk has started starts it and waits", async () 
   const net = network([401]);
   const session = hostedSession();
   let started;
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: () => new Promise(resolve => { started = resolve; }) } });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: { start: () => new Promise(resolve => { started = resolve; }) } });
 
   const saving = window.apiStateFetch(STATE_URL, write);
   await tick();
@@ -166,7 +184,7 @@ test("a Clerk that cannot start fails like a dropped connection, and is started 
   const session = hostedSession();
   const starts = [Promise.reject(new Error("account service did not respond")), Promise.resolve(session.Clerk)];
   starts[0].catch(() => {});
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: () => starts.shift() } });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: { start: () => starts.shift() } });
 
   await assert.rejects(window.apiStateFetch(STATE_URL, write), { name: "TypeError" });
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 200);
@@ -175,7 +193,7 @@ test("a Clerk that cannot start fails like a dropped connection, and is started 
 
 test("a page of an instance without Clerk keeps its refusal", async () => {
   const net = network([401]);
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: { start: async () => null } });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: { start: async () => null } });
 
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 401);
   assert.equal(net.sent.length, 1);
@@ -184,7 +202,7 @@ test("a page of an instance without Clerk keeps its refusal", async () => {
 test("a page without a hosted session has nothing to renew", async () => {
   const net = network([401]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk }, { cookie: "", user: "" });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk }, { cookie: "", user: "" });
 
   const response = await window.apiStateFetch(STATE_URL, write);
 
@@ -196,7 +214,7 @@ test("a request that gives up stops waiting without cancelling the renewal for o
   const net = network([401, 401]);
   let renewed;
   const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
   const giveUp = new AbortController();
 
   const abandoned = window.apiStateFetch(STATE_URL, { ...write, signal: giveUp.signal });
@@ -213,7 +231,7 @@ test("a request that gives up stops waiting without cancelling the renewal for o
 test("other refusals are not renewals", async () => {
   const net = network([403, 409]);
   const session = hostedSession();
-  const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   assert.equal((await window.apiFetch(STATE_URL)).status, 403);
   assert.equal((await window.apiStateFetch(STATE_URL, write)).status, 409);
@@ -225,7 +243,7 @@ test("other refusals are not renewals", async () => {
 // before its script has even run.
 test("a page sends nothing once the cookie names someone other than the user it was rendered for", async () => {
   const net = network();
-  const page = loadPage({ fetch: net.fetch, ExhibitClerk: hostedSession().ExhibitClerk },
+  const page = loadPage({ fetch: net.fetch, JigsmithClerk: hostedSession().JigsmithClerk },
     { cookie: "__session=" + token("user_b") });
 
   const response = await page.window.apiStateFetch(STATE_URL, write);
@@ -243,7 +261,7 @@ test("a page sends nothing once the cookie names someone other than the user it 
 test("a page whose cookie has gone renews it as the user it was rendered for", async () => {
   const net = network([401, 200, 401, 200, 401]);
   const session = hostedSession();
-  const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk }, { cookie: "" });
+  const page = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk }, { cookie: "" });
 
   assert.equal((await page.window.apiFetch(STATE_URL)).status, 200);
   assert.equal((await page.window.apiStateStream(STATE_URL + "/stream", {})).status, 200);
@@ -254,7 +272,7 @@ test("a page whose cookie has gone renews it as the user it was rendered for", a
 
 test("a page rendered for nobody resends only as the cookie's user, and pins nothing", async () => {
   const net = network([401]);
-  const page = loadPage({ fetch: net.fetch, ExhibitClerk: hostedSession().ExhibitClerk }, { user: "" });
+  const page = loadPage({ fetch: net.fetch, JigsmithClerk: hostedSession().JigsmithClerk }, { user: "" });
   assert.equal((await page.window.apiStateFetch(STATE_URL, write)).status, 200);
   assert.deepEqual(net.sent.map(({ opts }) => opts.headers[SENDER]), [undefined, "user_a"]);
 
@@ -273,7 +291,7 @@ for (const [name, asleep] of [["a phone asleep", true], ["a clock set back", fal
     class Clock extends Date { static now() { return wall; } }
     const net = network([401]);
     const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
-    const { window } = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk,
+    const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk,
       Date: Clock, performance: { now: () => monotonic } });
 
     const saving = window.apiStateFetch(STATE_URL, write);
@@ -290,7 +308,7 @@ test("a request is not resent once another user has signed in during its renewal
   const net = network([401]);
   let renewed;
   const session = hostedSession(() => new Promise(resolve => { renewed = resolve; }));
-  const page = loadPage({ fetch: net.fetch, ExhibitClerk: session.ExhibitClerk });
+  const page = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
 
   const saving = page.window.apiStateFetch(STATE_URL, write);
   await tick();

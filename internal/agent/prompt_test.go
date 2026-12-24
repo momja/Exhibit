@@ -27,7 +27,7 @@ func TestSystemPromptCarriesNoArtifactText(t *testing.T) {
 func TestSystemPromptDescribesOnlyEnabledNetworkCapabilities(t *testing.T) {
 	disabled := buildSystemPrompt("", nil, CreateOpts{})
 	assert.Contains(t, disabled, "relay is disabled")
-	assert.NotContains(t, disabled, "Exhibit relays the request")
+	assert.NotContains(t, disabled, "Jigsmith relays the request")
 	assert.NotContains(t, disabled, "list_connections()")
 	assert.Contains(t, disabled, "opaque response")
 
@@ -43,7 +43,7 @@ func TestSystemPromptDescribesOnlyEnabledNetworkCapabilities(t *testing.T) {
 	assert.Contains(t, enabled, "providers already in pending")
 	assert.Contains(t, enabled, "origins.includes(theExactApiOrigin)")
 	assert.Contains(t, enabled, "Agents never write connector recipes or grants")
-	assert.Contains(t, enabled, "await window.exhibit.connections.list()")
+	assert.Contains(t, enabled, "await window.jigsmith.connections.list()")
 	assert.Contains(t, enabled, "Only when this operator enables stand-ins")
 	assert.Contains(t, enabled, "never ask for a key, password, setup token or access URL")
 	assert.NotContains(t, enabled, "prefer zero external references")
@@ -57,8 +57,8 @@ func TestSystemPromptDescribesOnlyEnabledNetworkCapabilities(t *testing.T) {
 	assert.NotContains(t, enabled, "Read-only connections")
 
 	widget := buildSystemPrompt("", nil, CreateOpts{NetworkRelayEnabled: true, ConnectionsEnabled: true, WidgetOnly: true})
-	assert.Contains(t, widget, "Widgets cannot use Exhibit's relay or connections")
-	assert.NotContains(t, widget, "Exhibit relays the request")
+	assert.Contains(t, widget, "Widgets cannot use Jigsmith's relay or connections")
+	assert.NotContains(t, widget, "Jigsmith relays the request")
 	assert.NotContains(t, widget, "list_connections()")
 }
 
@@ -183,7 +183,7 @@ func TestWidgetOnlySessionIsScopedToTheWidget(t *testing.T) {
 
 	assert.Contains(t, prompt, "set_widget")
 	assert.Contains(t, prompt, "exactly one job")
-	assert.Contains(t, prompt, "exhibit-ui-v1")
+	assert.Contains(t, prompt, "jigsmith-ui-v1")
 	assert.Equal(t, prompt, buildSystemPrompt("", nil, CreateOpts{ArtifactID: "abc", WidgetOnly: true, HostedActions: true}))
 	for _, tool := range []string{"list_actions", "call_action", "set_state", "delete_state"} {
 		assert.NotContains(t, prompt, tool)
@@ -311,18 +311,18 @@ func TestSystemPromptAsksForLightAndDark(t *testing.T) {
 func TestSystemPromptTeachesTheBarOptIn(t *testing.T) {
 	for _, opts := range []CreateOpts{{}, {ArtifactID: "a"}} {
 		prompt := buildSystemPrompt("", nil, opts)
-		assert.Contains(t, prompt, "exhibit-bar")
-		assert.Contains(t, prompt, `<meta name="exhibit-bar" content="overlay">`)
-		assert.Contains(t, prompt, "var(--exhibit-bar, 0px)")
+		assert.Contains(t, prompt, "jigsmith-bar")
+		assert.Contains(t, prompt, `<meta name="jigsmith-bar" content="overlay">`)
+		assert.Contains(t, prompt, "var(--jigsmith-bar, 0px)")
 	}
 }
 
-// The prompt teaches only the window.exhibit.ai kinds the instance offers,
+// The prompt teaches only the window.jigsmith.ai kinds the instance offers,
 // and nothing about AI when it offers none, so the agent never writes calls
 // that cannot work (Exh-15tf). The byte-for-byte texts are the goldens.
 func TestSystemPromptDescribesOnlyOfferedInferenceKinds(t *testing.T) {
 	off := buildSystemPrompt("", nil, CreateOpts{})
-	assert.NotContains(t, off, "exhibit.ai")
+	assert.NotContains(t, off, "jigsmith.ai")
 	assert.NotContains(t, off, "AI INFERENCE")
 
 	decideOnly := buildSystemPrompt("", []string{"decide"}, CreateOpts{})
@@ -334,7 +334,7 @@ func TestSystemPromptDescribesOnlyOfferedInferenceKinds(t *testing.T) {
 	assert.NotContains(t, completeOnly, "decide({")
 
 	for name, prompt := range map[string]string{"decide": decideOnly, "complete": completeOnly} {
-		assert.Contains(t, prompt, "window.exhibit.ai.available()", name)
+		assert.Contains(t, prompt, "window.jigsmith.ai.available()", name)
 		assert.Contains(t, prompt, "unavailable", name)
 		assert.Contains(t, prompt, "exported copies (HTML or ZIP) have AI disabled", name)
 		assert.Contains(t, prompt, "show in the UI exactly what will be sent", name)
@@ -388,7 +388,7 @@ func TestWriteTimeZoneKeepsTheLastZone(t *testing.T) {
 
 func TestHostedActionsPrompt(t *testing.T) {
 	sys := buildSystemPrompt("", nil, CreateOpts{ArtifactID: "a", HostedActions: true})
-	for _, want := range []string{"list_actions", "call_action", "state_conflict", "operation_id", "exhibit-handlers", "Do not use browser or Web APIs in a handler"} {
+	for _, want := range []string{"list_actions", "call_action", "state_conflict", "operation_id", "jigsmith-handlers", "Do not use browser or Web APIs in a handler"} {
 		assert.Contains(t, sys, want)
 	}
 	assert.NotContains(t, sys, "set_state")

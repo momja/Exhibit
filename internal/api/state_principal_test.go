@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // av-q0ub, through the routes. The store tests fix the invariant; these fix

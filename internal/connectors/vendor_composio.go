@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Jigsmith/internal/egress"
 )
 
 // Composio's supported API redacts provider credentials for both managed and
@@ -101,7 +101,7 @@ func (e composioEngine) Authorize(context.Context, *http.Request, VendorConnecti
 }
 
 func (e composioEngine) Forward(ctx context.Context, req *http.Request, spec VendorConnectionSpec) (*egress.Response, error) {
-	// The common Exhibit gate runs first. Repeat the reviewed recipe check
+	// The common Jigsmith gate runs first. Repeat the reviewed recipe check
 	// here so this engine cannot become an unrestricted vendor proxy.
 	if req == nil || req.URL == nil || req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Fragment != "" || req.URL.Opaque != "" || !slices.Contains(spec.Spec.Origins, requestOrigin(req.URL)) {
 		return nil, ErrEgress

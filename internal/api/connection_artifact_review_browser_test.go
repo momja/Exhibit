@@ -14,11 +14,11 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -193,7 +193,7 @@ func TestArtifactConnectionReviewBrowser(t *testing.T) {
 	require.False(t, relay.Allowed)
 }
 
-// Direct OAuth temporarily leaves Exhibit. The return must follow the
+// Direct OAuth temporarily leaves Jigsmith. The return must follow the
 // verified flow even if the provider supplies forged navigation parameters.
 func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
 	in := newTwoOwnerInstance(t)
@@ -318,7 +318,7 @@ func TestArtifactConnectionReviewOAuthBrowser(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, grants, 1)
 	// A new provider authorization can identify a different GitHub user.
-	// The saved account and all its access must wait for an Exhibit decision.
+	// The saved account and all its access must wait for a Jigsmith decision.
 	reconnect := func() {
 		t.Helper()
 		b.run(chromedp.Navigate(app.URL + "/connections?artifact=" + id + "&reconnect=" + grants[0].ConnectionID))

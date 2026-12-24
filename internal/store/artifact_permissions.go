@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 // PermissionState contains permission metadata only. It is deliberately not a

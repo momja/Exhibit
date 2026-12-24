@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/momja/Exhibit/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/mockllm"
 )
 
 func main() {

@@ -1,4 +1,4 @@
-# Exhibit — Security
+# Jigsmith — Security
 
 Companion to `architecture.md` (§4 trust boundaries, §6 render flow) and
 `product_requirement_doc.md` (§6 security model). Those documents place the
@@ -226,7 +226,7 @@ for its own reason rather than by the rule above:
   exists. Forging it starts a login the attacker cannot finish. (On an instance
   with a local credential it renders the login page and mints no login state; it is
   declared by its worse case.)
-- `GET /auth/login` also sets `exhibit_descent_seen=1` the first time, to play
+- `GET /auth/login` also sets `jigsmith_descent_seen=1` the first time, to play
   the sign-in animation once (Exh-vsw0). It is not a credential or an identifier:
   a constant, host-only, `HttpOnly`, `SameSite=Lax`, `Secure` with `APP_ORIGIN`,
   cleared at sign-out; forging, stealing or deleting it changes only whether a
@@ -684,12 +684,12 @@ the share route's rule and adds nothing to it. A live anonymous link carries
 OpenGraph tags with the artifact's **title** (escaped) and a picture of its
 **widget**. The description is fixed copy, so no other artifact text is
 copied out. Every other id, whether a grant's, a revoked link's or one never
-issued, gets one 404 page naming Exhibit, byte-identical whichever it is. A
+issued, gets one 404 page naming Jigsmith, byte-identical whichever it is. A
 preview is therefore no oracle over which ids are live or which are grants.
 The tags appear only on the share document. The token-gated renders are never
 crawled and carry none.
 
-The picture is the one place Exhibit runs artifact code on infrastructure the
+The picture is the one place Jigsmith runs artifact code on infrastructure the
 operator controls rather than in a visitor's browser. It is drawn in the
 operator's optional headless Chromium (`CHROMIUM_CDP_URL`, reached through
 `internal/chromium`), not in anything the service image contains, and it is
@@ -1027,8 +1027,8 @@ are four families:
   (Exh-i8q4, `artifact-bar.md` §4) is the one member: it posts which way the
   frame scrolls, that it was used, and whether the document opted in to an
   overlaid bar, and it receives the bar's height as a number it writes into
-  `--exhibit-bar`. It carries no authority by construction. The host acts on
-  these messages only to resize Exhibit's own bar and the band below the
+  `--jigsmith-bar`. It carries no authority by construction. The host acts on
+  these messages only to resize Jigsmith's own bar and the band below the
   frame, so the worst a forged message does is the artifact affecting its own
   presentation. The band is host-owned space outside the frame: the artifact
   cannot draw into it, and opting in to the overlay only gives the frame the
@@ -1211,9 +1211,9 @@ is allowed; anything that produces egress or bypasses a user decision is not.**
   `Permissions-Policy: geolocation=…`. The reason is different, and it is the
   part to read before changing anything here: location is not structurally
   out of reach the way a camera is. Measured in Chromium 149 and WebKit 26.5
-  under Playwright, with a fake location pre-granted, against Exhibit's frame
+  under Playwright, with a fake location pre-granted, against Jigsmith's frame
   (`sandbox="allow-scripts allow-forms"`, opaque origin):
-  - With no `allow=` on the iframe, which is how Exhibit ships it, the frame's
+  - With no `allow=` on the iframe, which is how Jigsmith ships it, the frame's
     `getCurrentPosition` fails in both engines. Chromium reports the
     permissions policy; WebKit reports that the origin has no permission.
   - WebKit refuses the opaque origin even with `allow="geolocation"`.
@@ -1232,7 +1232,7 @@ is allowed; anything that produces egress or bypasses a user decision is not.**
   and posts the numbers in. Neither was built, for one reason. Both make the
   app origin, the one origin this design keeps clear of artifact code, the
   holder of a sensitive permission granted on an artifact's behalf. The
-  visitor would be answering a prompt that names Exhibit, about a tool they
+  visitor would be answering a prompt that names Jigsmith, about a tool they
   may have pasted in five minutes ago. The top-level render keeps the
   permission on the render origin, where the browser's own prompt and the
   per-artifact header both apply to the document that actually reads the
@@ -1261,7 +1261,7 @@ is allowed; anything that produces egress or bypasses a user decision is not.**
 
 ### 4.x AI (Exh-zue3): a bridge whose cost lands on a person
 
-`window.exhibit.ai` is a capability bridge in the download/clipboard family:
+`window.jigsmith.ai` is a capability bridge in the download/clipboard family:
 the frame posts to the host, pinned to `APP_ORIGIN`, and the host makes the
 authenticated `POST /api/artifacts/:id/inference`. The frame gets no endpoint,
 credential or `connect-src` source; the CSP and allowlist are untouched.
@@ -1350,8 +1350,8 @@ possibly including saved data, and any images the person gives the tool
 ## 5. Agents: API clients driven by untrusted text
 
 The agent surfaces (`agent.md`, architecture §3.7) execute tool calls an LLM
-emits, and the LLM's context contains text Exhibit did not author. Pi is a
-subprocess Exhibit controls, scoped to one artifact (§5.1–5.4). An external
+emits, and the LLM's context contains text Jigsmith did not author. Pi is a
+subprocess Jigsmith controls, scoped to one artifact (§5.1–5.4). An external
 agent belongs to the user and reaches their whole library (§5.5). Both use the
 ordinary HTTP API; their credentials deliberately carry different authority.
 
@@ -1535,7 +1535,7 @@ its active session file. The public transcript labels a host-prepared read
 source. Sessions without these entries remain resumable through the same path.
 
 The first prompt after a resume also carries a fixed notice, authored by
-Exhibit: the artifact may have changed since it was last read. Use the freshly
+Jigsmith: the artifact may have changed since it was last read. Use the freshly
 prepared tool result, or call `get_artifact` if preparation was unavailable.
 That is about staleness, not trust — rolling back, or an edit made in between, leaves the model holding a source that is no longer the artifact.
 
@@ -1561,7 +1561,7 @@ user opened. What that costs, and what it does not:
   person completes in Connections; `list_connections` reads provider metadata.
   Each ends in the person's decision or an already-scoped read, and the agent
   credential cannot approve on its own — a script can ask, never grant. A
-  script cannot spend either: Exhibit
+  script cannot spend either: Jigsmith
   registers the tool through Pi's factory with `models: false`, so the classifier and
   image-model bridge that `builtin:codemode` would expose does not exist inside
   a script, and a script cannot pick or invoke a model at all. That matters
@@ -1582,7 +1582,7 @@ user opened. What that costs, and what it does not:
   restorable. Default Pi sessions can write or erase unprotected saved data.
   Hosted actions restrict Pi to owner-approved operations. Neither creates a
   version of its own. Restoring is the
-  owner's: `versions` is absent from `agentSubResources`, so a session steered by text Exhibit did not author can
+  owner's: `versions` is absent from `agentSubResources`, so a session steered by text Jigsmith did not author can
   neither read the history nor change it.
 
 ### 5.4 The usage-policy guardrail is a screen, not a wall
@@ -1606,12 +1606,12 @@ blocks when the screen fails. What it is not:
 ### 5.5 External agents: the owner's signed-in device
 
 A connected agent acts for the person who connected it, across their whole
-library, as a signed-in laptop does (Exh-17a5). Exhibit's job is to authenticate
+library, as a signed-in laptop does (Exh-17a5). Jigsmith's job is to authenticate
 that connection, make it listable and revocable, and enforce the API's ordinary
 rules. Securing the agent itself — its other tools, what it is told to do, and
 where its token lives — is the user's job. Library scope is deliberate: a durable
 agent must be able to find “my water tracker” and work on it without the user
-opening an Exhibit chat for that one artifact first.
+opening a Jigsmith chat for that one artifact first.
 
 **Owner-issued, listable, revocable** (Exh-l2xj). Only a signed-in owner, or the
 operator on a no-login instance, can issue a grant. Settings → Connected agents
@@ -1673,7 +1673,7 @@ Discovery does not contact providers or issue credentials.
 
 A validated declaration is saved in the same transaction as the source.
 The owner’s app page labels agent reasons as suggestions and escapes them.
-Exhibit supplies the destinations, service identity and warnings. The page
+Jigsmith supplies the destinations, service identity and warnings. The page
 waits to start the sandbox on first review. Account choice, each site,
 server requests and AI have separate controls. Neither the private link nor
 a sign-in return parameter grants access. The server verifies the owner,
@@ -1721,7 +1721,7 @@ named after the client. There is no refresh token and no access-token expiry;
 Settings revocation is the way to end the connection. Clerk is not required.
 
 **The MCP service is a satellite, not a second authority** (Exh-uhvu, Exh-354p).
-`exhibit-mcp` serves Streamable HTTP and public protected-resource metadata;
+`jigsmith-mcp` serves Streamable HTTP and public protected-resource metadata;
 its `WWW-Authenticate` challenge points clients at that metadata, which names
 the core as authorization server. It has no database or secrets of its own. On
 every MCP request, including an existing session's continuation, it asks the
@@ -1758,7 +1758,7 @@ and origin approval remain separate human actions enforced by the relay.
 Discovery directories such as integrations.sh are untrusted hints for locating
 provider documentation and schemas. They never authorize credential destinations.
 ASCII lookalike domains still require human judgment; for unrecognized key
-formats Exhibit cannot infer the issuer. Ordinary chat and question answers are
+formats Jigsmith cannot infer the issuer. Ordinary chat and question answers are
 not private key inputs: guidance forbids requesting credentials there, but a
 user who pastes one into chat sends it to their agent. Password managers may
 still offer to save a key despite autocomplete suppression. See
@@ -1800,7 +1800,7 @@ must treat even permitted reports as untrusted data.
 Neither control is reachable by an agent:
 
 - The default is an owner-only PATCH field. An agent credential is refused it,
-  and a browser may set it only from Exhibit's own page (`fromAppPage`), like
+  and a browser may set it only from Jigsmith's own page (`fromAppPage`), like
   `network_unrestricted`.
 - The conversation's choice is set only by `PUT
   /api/agent/sessions/{id}/privacy`, under `/api/agent/sessions`, which no
@@ -1919,7 +1919,7 @@ which is enforcement rather than marking, and a separate, larger change.
 ## Experimental relay and credential custody
 
 Relay access is a separate viewer/artifact grant, never implied by an origin
-approval. It is one grant covering every method: Exhibit does not claim a
+approval. It is one grant covering every method: Jigsmith does not claim a
 read-only boundary it cannot enforce, since a GET can change data and a POST can
 only read. The provider's scope for each credential is the limit on what a
 connection may do (Exh-cxzb). The frame holds no provider credential or app-owned render-policy
@@ -1932,8 +1932,8 @@ CSP or revoke another approved API, CDN, stylesheet, font or image origin.
 Multiple connections and approved unauthenticated requests can coexist. Origin
 approval, relay consent and credential grants remain independent checks.
 
-Credential custody protects secrets while Exhibit holds them. Once response data
-is returned to artifact code, Exhibit cannot guarantee that it stays at the API:
+Credential custody protects secrets while Jigsmith holds them. Once response data
+is returned to artifact code, Jigsmith cannot guarantee that it stays at the API:
 the artifact can save it or send it to other approved origins. Removing a grant,
 revoking a credential or disabling connectors does not restrict unrelated approved
 network access or require clearing state. Connections are personal: the service
@@ -1947,7 +1947,7 @@ Legacy destination fields are inert compatibility metadata. Optional cleanup era
 without changing network approvals or grants; open pages may still hold copies.
 
 With connectors enabled, the server key must come from an external secret
-or a separate key file. Exhibit derives independent AES-GCM keys in memory
+or a separate key file. Jigsmith derives independent AES-GCM keys in memory
 for saved connections and their response cache. The versioned connection
 format authenticates the owner and connection IDs, kind, provider, managed
 engine and external account, and a digest of the typed recipe. That recipe
@@ -1958,14 +1958,14 @@ verification to fail before the credential can be used. Display name,
 usage counters and health status can change independently.
 
 A Composio connection stores the connected-account reference locally.
-Composio supplies the provider token. Exhibit uses its own project key to
+Composio supplies the provider token. Jigsmith uses its own project key to
 contact Composio. Cached responses omit credential snapshots and redact
 known echoes before storage. A separate authenticated context binds each
 entry to the owner, connection, managed account and request.
 
 This protects stored credentials after upgrade. Legacy records have no
 authenticated policy history. An operator must run `server connection upgrade`
-on a trusted database while Exhibit is stopped. A normal restart cannot
+on a trusted database while Jigsmith is stopped. A normal restart cannot
 authorize a legacy credential, even if the database marks it for upgrade.
 Only the offline upgrade with `--legacy-secret-stdin` accepts an old short
 environment secret as an input for conversion. Its destination must meet
@@ -1977,7 +1977,7 @@ protect an already compromised server process. See
 
 When saved settings cannot be verified, the owner can explicitly
 [remove the connection locally](relay-connectors.md#recovering-an-unreadable-account).
-Exhibit rechecks ownership and verification under the connection lock and
+Jigsmith rechecks ownership and verification under the connection lock and
 deletes only the unchanged row and its dependent records. It never uses
 unverified settings to contact a provider. Remote authorization may remain.
 A failed disconnect or an expired sign-in alone never triggers local removal.
@@ -2002,13 +2002,13 @@ The full security and validation contract is in
 [relay-connectors.md](relay-connectors.md).
 
 Vendor forward mode is explicitly distinct from injection. Composio's current
-API redacts managed credentials, so Exhibit passes a sanitized, approved request
+API redacts managed credentials, so Jigsmith passes a sanitized, approved request
 to its proxy. The common egress gate checks initial exact origin, operator
 policy, all public DNS answers, allowed headers, body size and deadline, then
 bounds and filters the returned response. It cannot pin the vendor's provider
 dial, inspect its redirects or scrub secrets it never held. Grant previews
 identify this mode and the vendor's payload-retention boundary; vendor bodies
-never enter trusted app DOM or Exhibit activity logs. Native/Nango injection
+never enter trusted app DOM or Jigsmith activity logs. Native/Nango injection
 continues checking and authorizing each directly dialed hop. Vendor errors are
 normalized without retaining upstream body text. Per-engine anonymous aggregate
 counters carry no request, credential, connection or account identity.

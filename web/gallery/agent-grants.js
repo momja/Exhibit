@@ -48,7 +48,7 @@ function initializeAgentGrantsPanel() {
     } catch {
       status(failureMessage);
     }
-    document.body.dispatchEvent(new CustomEvent('exhibit:agent-grants-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:agent-grants-changed'));
   }
 
   panel.addEventListener('submit', function(event) {
@@ -66,7 +66,7 @@ function initializeAgentGrantsPanel() {
       byId('agent-grant-token').value = data.token;
       if (panel.dataset.mcpUrl) {
         const authorization = 'Bearer ' + data.token;
-        byId('agent-grant-remote-command').textContent = 'claude mcp add --transport http exhibit ' +
+        byId('agent-grant-remote-command').textContent = 'claude mcp add --transport http jigsmith ' +
           shellQuote(panel.dataset.mcpUrl) + ' --header ' + shellQuote('Authorization: ' + authorization);
         byId('agent-grant-remote-config').textContent = JSON.stringify({
           type: 'http', url: panel.dataset.mcpUrl, headers: { Authorization: authorization }

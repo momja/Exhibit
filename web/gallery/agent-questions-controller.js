@@ -124,7 +124,7 @@ export default class extends Controller {
 }
 
 // Chat redirection is a question-specific action, never a generic approval.
-document.addEventListener('exhibit:question-message', event => {
+document.addEventListener('jigsmith:question-message', event => {
   const { sessionId, requestId, message, images, snippets } = event.detail;
   const card = document.getElementById('agent-interaction-' + requestId);
   if (card?.dataset.interactionKind !== 'questions') return;

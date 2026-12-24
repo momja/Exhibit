@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/momja/Exhibit/internal/actions"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/actions"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 type actionSettings struct {

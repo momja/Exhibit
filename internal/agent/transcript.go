@@ -2,11 +2,13 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // A stored conversation is Pi's session file, and that is for Pi: it holds the
@@ -101,11 +103,11 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 			continue
 		}
 		switch {
-		case entry.Type == "custom" && entry.CustomType == "exhibit_source_read":
+		case entry.Type == "custom" && (entry.CustomType == "jigsmith_source_read" || entry.CustomType == exhibitcompat.SourceReadEntry):
 			// A host-prepared read is recorded explicitly, never attributed to
 			// the model as a tool it chose to call. Snapshot bytes stay private.
 			msgs = append(msgs, piMessage{Role: "prepared_source"})
-		case entry.Type == "custom" && entry.CustomType == themeRequestEntry:
+		case entry.Type == "custom" && (entry.CustomType == themeRequestEntry || entry.CustomType == exhibitcompat.ThemeRequestEntry):
 			var data struct {
 				ToolCallID string `json:"toolCallId"`
 				Token      string `json:"token"`
@@ -247,6 +249,14 @@ func committedThemeRequest(outcome committedTheme) *ThemeRequest {
 	return &ThemeRequest{Look: outcome.Look}
 }
 
+// toolStatus is the outcome our extension puts in a tool result's details.
+type toolStatus struct {
+	Jigsmith string `json:"jigsmith"`
+	Exhibit  string `json:"exhibit"` // in conversations from before the rename
+}
+
+func (s toolStatus) value() string { return cmp.Or(s.Jigsmith, s.Exhibit) }
+
 // Only statuses and validated answers can change the row. The result text
 // and arbitrary details stay in Pi's session file.
 func (row *TranscriptMessage) projectResult(name string, m piMessage) {
@@ -264,13 +274,11 @@ func (row *TranscriptMessage) projectResult(name string, m piMessage) {
 		return
 	}
 	if name == "get_diagnostics" {
-		var status struct {
-			Exhibit string `json:"exhibit"`
-		}
+		var status toolStatus
 		_ = json.Unmarshal(m.Details, &status)
-		row.Unavailable = !m.IsError && status.Exhibit != "diagnostics_read"
+		row.Unavailable = !m.IsError && status.value() != "diagnostics_read"
 		switch {
-		case m.IsError && status.Exhibit == "state_private":
+		case m.IsError && status.value() == "state_private":
 			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsPrivate")
 		case m.IsError:
 			row.Text = messages.Text(messages.EnglishUS, "server.agent.tool.diagnosticsFailed")
@@ -285,10 +293,10 @@ func (row *TranscriptMessage) projectResult(name string, m piMessage) {
 		return
 	}
 	var result struct {
-		Exhibit string `json:"exhibit"`
+		toolStatus
 		QuestionRequest
 	}
-	if json.Unmarshal(m.Details, &result) != nil || result.Exhibit != "questions_answered" || !validQuestions(result.Questions) {
+	if json.Unmarshal(m.Details, &result) != nil || result.value() != "questions_answered" || !validQuestions(result.Questions) {
 		return
 	}
 	answer := QuestionResponse{Answers: result.Answers, Message: result.Message, Cancelled: result.Cancelled}

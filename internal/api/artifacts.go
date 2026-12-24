@@ -17,13 +17,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/logging"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/scanner"
-	"github.com/momja/Exhibit/internal/snapshot"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/logging"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/scanner"
+	"github.com/momja/Jigsmith/internal/snapshot"
+	"github.com/momja/Jigsmith/internal/store"
 	"golang.org/x/net/html"
 )
 
@@ -36,7 +37,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func writeError(w http.ResponseWriter, status int, msg string) {
 	// Marks this sentence as ours: mutation readers trust a 5xx reason
 	// only under this mark, never a proxy's bare status phrase.
-	w.Header().Set("X-Exhibit-Error", "true")
+	exhibitcompat.SetHeader(w.Header(), "X-Jigsmith-Error", "true")
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
@@ -670,14 +671,14 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// AI is the one approval that spends money — the viewer's — so it is the
-	// owner's own decision in Exhibit's chrome, never an agent's (Exh-zbwk).
+	// owner's own decision in Jigsmith's chrome, never an agent's (Exh-zbwk).
 	if _, ok := updates["inference_approved"]; ok {
 		if principalFromCtx(r.Context()).Kind == PrincipalAgentGrant {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.inferenceApprovedSetArtifactSOwner"))
 			return
 		}
 		if !ro.fromAppPage(r) {
-			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.inferenceApprovedSetOnlyExhibitItself"))
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.inferenceApprovedSetOnlyJigsmithItself"))
 			return
 		}
 		// The bridge supplies its page-load identity. The manual editor can
@@ -689,7 +690,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	// Switching the allowlist off is the widest network grant an artifact can
 	// hold (Exh-rxbp), so like inference_approved it is the owner's decision in
-	// Exhibit's own chrome: never an agent's, and never a cross-site request's.
+	// Jigsmith's own chrome: never an agent's, and never a cross-site request's.
 	if v, ok := updates["network_unrestricted"]; ok {
 		if _, isBool := v.(bool); !isBool {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.artifacts.networkUnrestrictedBoolean"))
@@ -700,12 +701,12 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !ro.fromAppPage(r) {
-			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.networkUnrestrictedSetOnlyExhibitItself"))
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.networkUnrestrictedSetOnlyJigsmithItself"))
 			return
 		}
 	}
 	// Keeping saved data from agents (Exh-uf6a) is decided by the owner in
-	// Exhibit's own page. An agent that could clear it would hand itself the
+	// Jigsmith's own page. An agent that could clear it would hand itself the
 	// data it was kept from.
 	if v, ok := updates["agent_state_private"]; ok {
 		if _, isBool := v.(bool); !isBool {
@@ -717,7 +718,7 @@ func (ro *Router) updateArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !ro.fromAppPage(r) {
-			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateSetOnlyExhibitItself"))
+			writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.artifacts.agentStatePrivateSetOnlyJigsmithItself"))
 			return
 		}
 	}

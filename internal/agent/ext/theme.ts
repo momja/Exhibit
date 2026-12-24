@@ -9,7 +9,7 @@ export function registerTheme(pi: ExtensionAPI) {
 		// Model-only keeps the choice a top-level card the person sees and the
 		// transcript can project, rather than a nested call inside a script.
 		exposure: "model-only",
-		description: "Show the Exhibit themes from Settings inline in the chat and let the person choose their library theme. " +
+		description: "Show the Jigsmith themes from Settings inline in the chat and let the person choose their library theme. " +
 			"Use when they ask to change the theme or see the available themes. The card applies the person's choice to their library theme; " +
 			"never choose a theme for them or claim one was chosen before the card confirms it. " +
 			"A cancelled card leaves their theme unchanged and is not permission to pick one.",
@@ -18,10 +18,10 @@ export function registerTheme(pi: ExtensionAPI) {
 			// Bind this dialog to the exact tool-call occurrence in Pi's session
 			// file, even when a provider reuses tool-call ids across turns.
 			const token = randomUUID();
-			pi.appendEntry("exhibit_theme_request", { toolCallId, token });
-			// input() supports AbortSignal in RPC mode; Exhibit recognizes this
+			pi.appendEntry("jigsmith_theme_request", { toolCallId, token });
+			// input() supports AbortSignal in RPC mode; Jigsmith recognizes this
 			// private title and renders the settings swatches in chat.
-			const reply = await ctx.ui.input("exhibit:theme:v1", JSON.stringify({ toolCallId, token }), { signal });
+			const reply = await ctx.ui.input("jigsmith:theme:v1", JSON.stringify({ toolCallId, token }), { signal });
 			const cancelled = reply === undefined || signal?.aborted === true;
 			const expired = cancelled && signal?.aborted === true;
 			let look = "";
@@ -46,7 +46,7 @@ export function registerTheme(pi: ExtensionAPI) {
 			return {
 				content: [{ type: "text", text }],
 				details: {
-					exhibit: "theme_chosen",
+					jigsmith: "theme_chosen",
 					status,
 					theme: look,
 					cancelled: status !== "selected",

@@ -37,7 +37,7 @@
         {{end}}
         {{if not .Protected}}<p class="form-help action-warning">{{msg "templates.actionSettings.approvalNote"}}</p>{{end}}
       {{else}}
-        <p>{{msgHTML "templates.actionSettings.checkSource" "declaration" (tag "code" "exhibit-actions") "script" (tag "code" "exhibit-handlers")}}</p>
+        <p>{{msgHTML "templates.actionSettings.checkSource" "declaration" (tag "code" "jigsmith-actions") "script" (tag "code" "jigsmith-handlers")}}</p>
       {{end}}
       <div class="btn-row">
         <span class="form-help action-pending" data-action-settings-target="pending" hidden>{{msg "templates.actionSettings.pending"}}</span>

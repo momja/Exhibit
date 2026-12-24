@@ -19,10 +19,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Jigsmith/internal/portableui"
 )
 
 func runNode(t *testing.T, app *Bundle, hook string, reuseDirectory ...string) string {
+	t.Helper()
+	return runNodeWith(t, nil, app, hook, reuseDirectory...)
+}
+
+// runNodeWith starts the runner with env added, overriding runNode's defaults.
+func runNodeWith(t *testing.T, env []string, app *Bundle, hook string, reuseDirectory ...string) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -43,7 +49,8 @@ func runNode(t *testing.T, app *Bundle, hook string, reuseDirectory ...string) s
 	}
 	command := exec.Command(node, args...)
 	command.Dir = dir
-	command.Env = append(os.Environ(), "PORT=0", "HOST=127.0.0.1", "EXHIBIT_CONNECTIONS=[]", "EXHIBIT_PUBLIC_HOST=")
+	command.Env = append(os.Environ(), "PORT=0", "HOST=127.0.0.1", "JIGSMITH_CONNECTIONS=[]", "JIGSMITH_PUBLIC_HOST=")
+	command.Env = append(command.Env, env...)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -105,7 +112,7 @@ func TestNodeRunnerLocalConnectionAndNetworkBoundary(t *testing.T) {
 				t.Errorf("Node forwarded guest %s", header)
 			}
 		}
-		if r.Header.Get("User-Agent") != "Exhibit-Relay/1" {
+		if r.Header.Get("User-Agent") != "Jigsmith-Relay/1" {
 			t.Errorf("dishonest Node UA %q", r.Header.Get("User-Agent"))
 		}
 		switch r.URL.Path {
@@ -140,7 +147,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 	base := runNode(t, app, hook, nodeDirectory)
 	authority := strings.TrimPrefix(base, "http://")
 	client := &http.Client{Timeout: 10 * time.Second}
-	response := localRequest(t, client, base, authority, "GET", "/__exhibit/connect", "", "", "")
+	response := localRequest(t, client, base, authority, "GET", "/__jigsmith/connect", "", "", "")
 	if response.Header.Get("Referrer-Policy") != "same-origin" {
 		t.Error("Node connect form must preserve its same-origin Origin header")
 	}
@@ -150,7 +157,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 		t.Fatal("Node accepted forged Host")
 	}
 	response.Body.Close()
-	response = localRequest(t, client, base, authority, "GET", "/__exhibit/render", "", "", "")
+	response = localRequest(t, client, base, authority, "GET", "/__jigsmith/render", "", "", "")
 	if !strings.Contains(response.Header.Get("Content-Security-Policy"), "sandbox allow-scripts") {
 		t.Error("Node direct render is not opaque")
 	}
@@ -162,7 +169,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 	policy := policyPattern.FindStringSubmatch(render)[1]
 	refreshPolicy := func() {
 		t.Helper()
-		response := localRequest(t, client, base, authority, "GET", "/__exhibit/render", "", "", "")
+		response := localRequest(t, client, base, authority, "GET", "/__jigsmith/render", "", "", "")
 		render := bodyText(t, response)
 		match := policyPattern.FindStringSubmatch(render)
 		if len(match) != 2 {
@@ -171,9 +178,9 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 		policy = match[1]
 	}
 	for _, origin := range []string{"null", "http://evil.example", ""} {
-		request, _ := http.NewRequest("POST", base+"/__exhibit/state", strings.NewReader(`{"op":"clear"}`))
+		request, _ := http.NewRequest("POST", base+"/__jigsmith/state", strings.NewReader(`{"op":"clear"}`))
 		request.Header.Set("Origin", origin)
-		request.Header.Set("X-Exhibit-CSRF", token)
+		request.Header.Set("X-Jigsmith-CSRF", token)
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -184,7 +191,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 		response.Body.Close()
 	}
 	form := url.Values{"csrf": {token}, "index": {"0"}, "kind": {"bearer"}, "secret": {"local-secret"}, "action": {"connect"}}
-	response = localRequest(t, client, base, authority, "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+	response = localRequest(t, client, base, authority, "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 	if response.Header.Get("Referrer-Policy") != "same-origin" {
 		t.Error("Node connect result must preserve Origin for reconnect and disconnect forms")
 	}
@@ -192,7 +199,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 		t.Error("Node connect page returned secret")
 	}
 	oldInput, _ := json.Marshal(relayRequest{URL: "https://api.example/data", Method: "GET", Policy: policy})
-	response = localRequest(t, client, base, authority, "POST", "/__exhibit/relay", string(oldInput), token, "application/json")
+	response = localRequest(t, client, base, authority, "POST", "/__jigsmith/relay", string(oldInput), token, "application/json")
 	if response.StatusCode != 409 || !strings.Contains(bodyText(t, response), `"reload":true`) {
 		t.Error("Node old frame retained authority after connection change")
 	}
@@ -201,7 +208,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 		t.Helper()
 		input := relayRequest{URL: target, Method: "GET", Policy: policy, Headers: map[string]string{"Accept": "application/json", "Cookie": "forged=yes", "Authorization": "Bearer guest", "Origin": "https://evil.example", "Referer": "https://evil.example", "X-Forwarded-For": "127.0.0.1", "User-Agent": "Browser", "X-Arbitrary": "bad"}}
 		payload, _ := json.Marshal(input)
-		response := localRequest(t, client, base, authority, "POST", "/__exhibit/relay", string(payload), token, "application/json")
+		response := localRequest(t, client, base, authority, "POST", "/__jigsmith/relay", string(payload), token, "application/json")
 		defer response.Body.Close()
 		var result relayResponse
 		_ = json.NewDecoder(response.Body).Decode(&result)
@@ -230,13 +237,13 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 	}
 	before := calls.Load()
 	form = url.Values{"csrf": {token}, "index": {"0"}, "kind": {"basic"}, "access_url": {"https://basic-user:basic-password@api.example/private/local"}, "daily_limit": {"1"}, "cache_minutes": {"60"}, "action": {"connect"}}
-	response = localRequest(t, client, base, authority, "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+	response = localRequest(t, client, base, authority, "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 	text := bodyText(t, response)
 	if !strings.Contains(text, "Connected locally") || strings.Contains(text, "basic-password") || strings.Contains(text, "/private/local") {
 		t.Fatalf("Node Basic connect failed or leaked secret: %s", text)
 	}
 	refreshPolicy()
-	response = localRequest(t, client, base, authority, "GET", "/__exhibit/render", "", "", "")
+	response = localRequest(t, client, base, authority, "GET", "/__jigsmith/render", "", "", "")
 	if !strings.Contains(response.Header.Get("Content-Security-Policy"), "second.example") {
 		t.Error("Node connection narrowed the artifact network policy")
 	}
@@ -261,7 +268,7 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 	previousOtherCalls := otherCalls.Load()
 	for _, action := range []string{"disconnect", "connect"} {
 		form = url.Values{"csrf": {token}, "index": {"0"}, "action": {action}, "kind": {"bearer"}, "secret": {"local-secret"}}
-		response = localRequest(t, client, base, authority, "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+		response = localRequest(t, client, base, authority, "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 		response.Body.Close()
 		refreshPolicy()
 		status, _ = request("https://second.example/data")
@@ -281,12 +288,12 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 	}
 	restarted := runNode(t, app, hook, nodeDirectory)
 	restartedAuthority := strings.TrimPrefix(restarted, "http://")
-	response = localRequest(t, client, restarted, restartedAuthority, "GET", "/__exhibit/connect", "", "", "")
+	response = localRequest(t, client, restarted, restartedAuthority, "GET", "/__jigsmith/connect", "", "", "")
 	restartedCSRF := csrfFromPage(t, bodyText(t, response))
-	response = localRequest(t, client, restarted, restartedAuthority, "GET", "/__exhibit/render", "", "", "")
+	response = localRequest(t, client, restarted, restartedAuthority, "GET", "/__jigsmith/render", "", "", "")
 	restartedPolicy := policyPattern.FindStringSubmatch(bodyText(t, response))[1]
 	payload, _ := json.Marshal(relayRequest{URL: "https://second.example/data", Method: "GET", Policy: restartedPolicy, Headers: map[string]string{}})
-	response = localRequest(t, client, restarted, restartedAuthority, "POST", "/__exhibit/relay", string(payload), restartedCSRF, "application/json")
+	response = localRequest(t, client, restarted, restartedAuthority, "POST", "/__jigsmith/relay", string(payload), restartedCSRF, "application/json")
 	if response.StatusCode != 200 || otherCalls.Load() != previousOtherCalls+1 {
 		t.Fatal("Node restart blocked an unrelated approved origin")
 	}
@@ -297,6 +304,44 @@ func TestNodeLocalConnectionResponseReuseAndQuotaSafety(t *testing.T) {
 	exerciseLocalConnectionSafety(t, "node")
 }
 
+// A deployment from before the rename configures the runner with EXHIBIT_*
+// names, which the new ones override unless empty, as in the Go runner
+// (Exh-i55c).
+func TestNodeRunnerAcceptsTheOldVariableNames(t *testing.T) {
+	app := New("Node example", "<!doctype html><title>x</title>", nil, []string{"https://api.example"},
+		[]ConnectionRequirement{{Name: "Provider", Kind: "bearer", Origin: "https://api.example"}})
+	old := []string{
+		`EXHIBIT_CONNECTIONS=[{"origin":"https://api.example","kind":"bearer","secret":"old-secret"}]`,
+		"EXHIBIT_PUBLIC_HOST=old.example",
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	status := func(base, host string) int {
+		response := localRequest(t, client, base, host, "GET", "/", "", "", "")
+		response.Body.Close()
+		return response.StatusCode
+	}
+	connectPage := func(base string) string {
+		return bodyText(t, localRequest(t, client, base, strings.TrimPrefix(base, "http://"), "GET", "/__jigsmith/connect", "", "", ""))
+	}
+	const disconnect = `value="disconnect"`
+
+	base := runNodeWith(t, append(old, "JIGSMITH_CONNECTIONS="), app, "")
+	if got := status(base, "old.example"); got != 200 {
+		t.Errorf("old public host answered %d", got)
+	}
+	if !strings.Contains(connectPage(base), disconnect) {
+		t.Error("old connections variable was ignored")
+	}
+
+	base = runNodeWith(t, append(old, "JIGSMITH_PUBLIC_HOST=new.example"), app, "")
+	if status(base, "new.example") != 200 || status(base, "old.example") != 403 {
+		t.Error("the new public host did not replace the old one")
+	}
+	if strings.Contains(connectPage(base), disconnect) {
+		t.Error("the new connections variable did not replace the old one")
+	}
+}
+
 // The Node runner themes its own toolbar and Connections form from the look's
 // canonical CSS baked into serve.mjs at export, so the standalone page wears
 // the bundle's look with no request off the local runner.
@@ -305,10 +350,10 @@ func TestNodeRunnerServesTheBakedLook(t *testing.T) {
 	base := runNode(t, app, "")
 	authority := strings.TrimPrefix(base, "http://")
 	client := &http.Client{Timeout: 10 * time.Second}
-	for _, path := range []string{"/", "/__exhibit/connect"} {
+	for _, path := range []string{"/", "/__jigsmith/connect"} {
 		response := localRequest(t, client, base, authority, "GET", path, "", "", "")
 		body := bodyText(t, response)
-		if !strings.Contains(body, `<html lang="en-US" class="exhibit-ui-v1">`) {
+		if !strings.Contains(body, `<html lang="en-US" class="jigsmith-ui-v1">`) {
 			t.Errorf("%s: Node runner root is missing the canonical class", path)
 		}
 		if !strings.Contains(body, portableui.LookTokens(portableui.LookKiln)) {

@@ -61,7 +61,7 @@ func (t *tools) createArtifact(ctx context.Context, _ *mcp.CallToolRequest, in c
 		return nil, nil, err
 	}
 	if _, err := artifactPath(created.Artifact.ID, ""); err != nil {
-		return nil, nil, errors.New("Exhibit returned no valid artifact id. Use search_artifacts and get_artifact before creating another artifact")
+		return nil, nil, errors.New("Jigsmith returned no valid artifact id. Use search_artifacts and get_artifact before creating another artifact")
 	}
 	defer t.lockArtifact(created.Artifact.ID)()
 	r := t.revisions(created.Artifact.ID)
@@ -69,7 +69,7 @@ func (t *tools) createArtifact(ctx context.Context, _ *mcp.CallToolRequest, in c
 	t.remember(created.Artifact.ID, r)
 	note := "Created the artifact."
 	if len(created.NetworkFootprint) != 0 {
-		note += " Network origins found in the document must be approved by the owner in Exhibit before the artifact can reach them."
+		note += " Network origins found in the document must be approved by the owner in Jigsmith before the artifact can reach them."
 	}
 	return jsonText(struct {
 		ID               string   `json:"id"`

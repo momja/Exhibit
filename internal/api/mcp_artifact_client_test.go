@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/mcpapi"
-	"github.com/momja/Exhibit/internal/mcpserver"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/mcpserver"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -27,7 +27,7 @@ func streamArtifactClient(t *testing.T, r *Router, token string, kinds ...string
 	core := httptest.NewServer(r)
 	t.Cleanup(core.Close)
 	handler, err := mcpserver.NewHTTPHandler(mcpserver.HTTPConfig{
-		BaseURL: core.URL, PublicURL: r.cfg.MCPURL, ExhibitPublicURL: r.cfg.AppOrigin,
+		BaseURL: core.URL, PublicURL: r.cfg.MCPURL, JigsmithPublicURL: r.cfg.AppOrigin,
 		AIKinds: kinds, Version: "test",
 	})
 	require.NoError(t, err)
@@ -55,10 +55,10 @@ func TestMCPArtifactClientBuildAndRevisit(t *testing.T) {
 	grant := issueAgentGrant(t, r, "Briefing builder")
 	h := streamArtifactClient(t, r, grant.Token, "complete")
 	instructions := h.session.InitializeResult().Instructions
-	assert.Contains(t, instructions, "window.exhibit.ai.available()")
+	assert.Contains(t, instructions, "window.jigsmith.ai.available()")
 	assert.Contains(t, instructions, "complete({")
 	assert.NotContains(t, instructions, "decide({")
-	assert.Contains(t, instructions, "Open in Exhibit")
+	assert.Contains(t, instructions, "Open in Jigsmith")
 
 	// Each wire response must keep personal details and transport URLs private.
 	call := func(name string, args map[string]any) string {
@@ -93,8 +93,8 @@ func TestMCPArtifactClientBuildAndRevisit(t *testing.T) {
 		"connections": []map[string]any{{"provider": "team-calendar", "reason": "Show upcoming meetings."}},
 		"ai":          map[string]any{"reason": "Summarize selected meetings.", "optional": true},
 	}
-	body := `<!doctype html><html class="exhibit-ui-v1"><body><h1>Meetings</h1><button>Refresh</button><script>async function refresh() {
-const links = await window.exhibit.connections.list()
+	body := `<!doctype html><html class="jigsmith-ui-v1"><body><h1>Meetings</h1><button>Refresh</button><script>async function refresh() {
+const links = await window.jigsmith.connections.list()
 if (links.some(c => c.provider === 'team-calendar' && c.status === 'active' && c.origins.includes('https://calendar.example.test'))) {
   return fetch('https://calendar.example.test/events')
 }
@@ -111,7 +111,7 @@ if (links.some(c => c.provider === 'team-calendar' && c.status === 'active' && c
 	checkLink := func(out string) {
 		t.Helper()
 		assert.Contains(t, out, `"artifact_url":"`+link+`"`)
-		assert.Contains(t, out, "[Open in Exhibit]("+link+")")
+		assert.Contains(t, out, "[Open in Jigsmith]("+link+")")
 		assert.Contains(t, out, `"theme_marker":true`)
 		assert.Contains(t, out, `"setup_supported":true`)
 		assert.NotContains(t, out, "theme_hint")
@@ -192,7 +192,7 @@ if (links.some(c => c.provider === 'team-calendar' && c.status === 'active' && c
 func TestMCPThemeMarkerAndPrivateLinkOnSourceChanges(t *testing.T) {
 	h := newMCPToolsHarness(t)
 	// Lookalike classes, CSS and JavaScript strings do not opt in.
-	custom := `<html class="exhibit-ui-v10"><style>.exhibit-ui-v1{color:red}</style><script>const markup = '<html class="exhibit-ui-v1">'</script><p>Custom</p></html>`
+	custom := `<html class="jigsmith-ui-v10"><style>.jigsmith-ui-v1{color:red}</style><script>const markup = '<html class="jigsmith-ui-v1">'</script><p>Custom</p></html>`
 	out, failed := h.call(t, "create_artifact", map[string]any{"title": "A title /?redirect=attacker", "body": custom})
 	require.False(t, failed, out)
 	var saved struct{ ID string }
@@ -212,14 +212,14 @@ func TestMCPThemeMarkerAndPrivateLinkOnSourceChanges(t *testing.T) {
 		return result
 	}
 	assert.NotContains(t, edit("Custom", "Custom design"), "theme_hint")
-	marked := `<section class="note exhibit-ui-v1">Custom design</section>`
+	marked := `<section class="note jigsmith-ui-v1">Custom design</section>`
 	assert.Contains(t, edit("<p>Custom design</p>", marked), `"theme_marker":true`)
 	out, failed = h.call(t, "get_artifact", nil)
 	require.False(t, failed, out)
 	assert.Contains(t, out, `"theme_marker":true`)
 	assert.Contains(t, out, marked)
 	assert.Contains(t, edit(marked, "<p>Custom</p>"), "theme_hint")
-	out, failed = h.call(t, "write_artifact", map[string]any{"body": `<html class="exhibit-ui-v1"><body style="color:red">Fixed ink</body></html>`})
+	out, failed = h.call(t, "write_artifact", map[string]any{"body": `<html class="jigsmith-ui-v1"><body style="color:red">Fixed ink</body></html>`})
 	require.False(t, failed, out)
 	assert.Contains(t, out, `"theme_marker":true`)
 	assert.NotContains(t, out, "theme_hint")
@@ -248,7 +248,7 @@ func TestMCPRecoversLostCreateWithoutDuplicatingIt(t *testing.T) {
 	assert.Contains(t, out, "search_artifacts")
 	assert.Contains(t, out, "get_artifact")
 	assert.NotContains(t, out, "private-core")
-	assert.NotContains(t, out, "Open in Exhibit")
+	assert.NotContains(t, out, "Open in Jigsmith")
 	out, failed = h.call(t, "search_artifacts", map[string]any{"query": "Lost briefing"})
 	require.False(t, failed, out)
 	var hits []struct{ ID string }
@@ -299,7 +299,7 @@ func TestMCPClientRejectsIncompleteOrUnauthorizedSetup(t *testing.T) {
 		result, failed := h.call(t, "create_artifact", create)
 		require.True(t, failed, result)
 		assert.NotContains(t, result, "artifact_url")
-		assert.NotContains(t, result, "Open in Exhibit")
+		assert.NotContains(t, result, "Open in Jigsmith")
 		assert.Contains(t, result, "Nothing was saved")
 	}
 	results, failed := h.call(t, "search_artifacts", map[string]any{"query": "Briefing"})
@@ -309,7 +309,7 @@ func TestMCPClientRejectsIncompleteOrUnauthorizedSetup(t *testing.T) {
 	result, failed := h.call(t, "create_artifact", create)
 	require.False(t, failed, result)
 	assert.Contains(t, result, `"needs_review":false`)
-	assert.Contains(t, result, "Open in Exhibit")
+	assert.Contains(t, result, "Open in Jigsmith")
 	assert.NotContains(t, result, "still needs review")
 	assert.NotContains(t, result, "Network origins")
 	require.NoError(t, r.cfg.Store.DeleteAgentGrant(t.Context(), 1, grant.Grant.ID))
@@ -358,7 +358,7 @@ func TestMCPConcurrentSetupWithUnchangedSource(t *testing.T) {
 		require.True(t, failed, out)
 		assert.Contains(t, out, "changed since you read it")
 		assert.Contains(t, out, "get_artifact")
-		assert.NotContains(t, out, "Open in Exhibit")
+		assert.NotContains(t, out, "Open in Jigsmith")
 		require.Equal(t, current, readSavedSetup(t, r, result.ID))
 	}
 	// Resubmitting the same manifest keeps the owner's choice and the

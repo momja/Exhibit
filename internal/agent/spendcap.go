@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Per-owner agent spend cap (av-99f4): refuse before the spend, not after.
@@ -337,7 +337,7 @@ func (s *Session) stopRunForCap(refusal *CapRefusal) {
 	}
 
 	ev, _ := json.Marshal(map[string]any{
-		"type":    "exhibit_spend_cap",
+		"type":    "jigsmith_spend_cap",
 		"cap":     refusal.Which,
 		"message": refusal.Message(),
 	})

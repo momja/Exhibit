@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -18,7 +18,7 @@ func TestServerErrorKeepsDiagnosticsOutOfResponses(t *testing.T) {
 		serverError(w, httptest.NewRequest(http.MethodGet, path, nil), "test failure", errors.New("internal database detail"))
 		assert.Equal(t, http.StatusInternalServerError, w.Code)
 		assert.NotContains(t, w.Body.String(), "internal database detail")
-		assert.Contains(t, w.Body.String(), "Exhibit couldn’t complete the request.")
+		assert.Contains(t, w.Body.String(), "Jigsmith couldn’t complete the request.")
 	}
 }
 

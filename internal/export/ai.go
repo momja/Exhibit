@@ -5,17 +5,17 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/inference/standin"
+	"github.com/momja/Jigsmith/internal/inference/standin"
 )
 
-// DisableAI installs the unavailable window.exhibit.ai stand-in (Exh-i902) as
+// DisableAI installs the unavailable window.jigsmith.ai stand-in (Exh-i902) as
 // the first thing inside the document's <head>, ahead of every artifact
 // script, so an exported artifact that asks for AI is told no rather than
 // throwing on undefined.
 //
 // Exports never carry AI, even when they are opened online: there is no
 // endpoint, credential or instance configuration in an exported file to reach
-// one with, and Exhibit does not rewire an artifact's calls. Nothing else in
+// one with, and Jigsmith does not rewire an artifact's calls. Nothing else in
 // the document changes, so the artifact's own AI call sites stay in its
 // source for whoever wants to wire up their own integration.
 //

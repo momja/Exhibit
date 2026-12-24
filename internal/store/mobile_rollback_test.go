@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Jigsmith/internal/blob"
 	"github.com/stretchr/testify/require"
 )
 
@@ -18,7 +18,7 @@ func TestMobileUpgradeAndColdRestore(t *testing.T) {
 	ctx := t.Context()
 	registerOriginNormalizationMigration()
 	live, snapshot, recovered := t.TempDir(), t.TempDir(), t.TempDir()
-	path := func(dir string) string { return filepath.Join(dir, "exhibit.db") }
+	path := func(dir string) string { return filepath.Join(dir, "jigsmith.db") }
 	prior := newMigratedTo(t, 58)
 	db, err := sql.Open("sqlite", prior)
 	require.NoError(t, err)

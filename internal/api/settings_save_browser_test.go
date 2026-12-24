@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -103,7 +103,7 @@ func TestSaveOrderHomeBeforeArtifactBrowser(t *testing.T) {
 		window.fetch = (url, opts = {}) => {
 			if (window.__failHome && String(url).includes('/home-widget') && (opts.method || 'GET').toUpperCase() === 'PUT') {
 				window.__failHome = false;
-				return Promise.resolve(new Response(JSON.stringify({ error: 'downstream refused' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } }));
+				return Promise.resolve(new Response(JSON.stringify({ error: 'downstream refused' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Jigsmith-Error': 'true' } }));
 			}
 			return original(url, opts);
 		};
@@ -164,7 +164,7 @@ func TestSaveOrderFirstLayoutAndCompatTickBrowser(t *testing.T) {
 	require.Equal(t, 200, patch.Code, patch.Body.String())
 	// The typed title is still unsaved: leave through the editor-exit
 	// allowance instead of hanging on its beforeunload prompt.
-	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'))`)
+	page.eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'))`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
 	page.wait(`!document.querySelector('[data-home-editor-target="compatibility"]').hidden`)
 	page.eval(`document.querySelector('[data-home-editor-target="confirm"]').click()`)
@@ -196,7 +196,7 @@ func TestFailedBlockResetStandsAloneBrowser(t *testing.T) {
 		const original = window.fetch.bind(window);
 		window.fetch = (url, opts = {}) => {
 			if (String(url).includes('/origins') && (opts.method || '').toUpperCase() === 'DELETE') {
-				return Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } }));
+				return Promise.resolve(new Response(JSON.stringify({ error: 'down' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Jigsmith-Error': 'true' } }));
 			}
 			return original(url, opts);
 		};
@@ -263,8 +263,8 @@ func TestRestoreFailureOutranksOlderSaveIssueBrowser(t *testing.T) {
 	page.eval(`document.querySelector('.app-header-back').click()`)
 	page.wait(`document.querySelector('.settings-index').checkVisibility()`)
 	page.eval(`window.__releaseGate()`)
-	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Exhibit to restore this version. Try again.")`)
-	require.Contains(t, page.text("#versions-status"), "Couldn't reach Exhibit to restore this version. Try again.", "Versions keeps its own status too")
+	page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Jigsmith to restore this version. Try again.")`)
+	require.Contains(t, page.text("#versions-status"), "Couldn't reach Jigsmith to restore this version. Try again.", "Versions keeps its own status too")
 }
 
 // Rule 4: protection arriving over a failed saved-data write

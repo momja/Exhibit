@@ -11,14 +11,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// av-utap. Once Exhibit issues its own credentials it *is* the user directory,
+// av-utap. Once Jigsmith issues its own credentials it *is* the user directory,
 // so somebody has to create accounts, reset forgotten passwords (by hand, which
 // is what keeps SMTP out of the product entirely) and switch an account off.
 //
@@ -186,7 +186,7 @@ func TestAdminRefusalDoesNotRevealWhetherTheAccountExists(t *testing.T) {
 }
 
 // The credentials that are not a person, at the one function that decides it.
-// An agent session is steered by text Exhibit did not author (av-e0yj) and a
+// An agent session is steered by text Jigsmith did not author (av-e0yj) and a
 // public visitor presented nothing at all; neither is an admin, and neither
 // becomes one by being let through some earlier gate.
 //

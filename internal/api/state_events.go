@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Each heartbeat keeps idle proxies connected and rechecks recipients' grants
@@ -37,7 +37,7 @@ var stateEventsLifetime = 5 * time.Minute
 //
 // The stream is on the app origin and authenticated like any API read. The
 // render origin is untouched: the artifact document still has no network path
-// to Exhibit, and an exported file needs none.
+// to Jigsmith, and an exported file needs none.
 //
 // A viewer follows exactly the rows they read: their own in own-data mode, the
 // owner's board in shared mode. A recipient on their own rows is never told

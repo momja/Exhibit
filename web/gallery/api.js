@@ -98,9 +98,9 @@
       var policy = root?.dataset.relayHostPolicyValue;
       if (frameId && typeof policy === 'string' && statePath[1] === encodeURIComponent(frameId)) {
         for (var name of Object.keys(opts.headers)) {
-          if (name.toLowerCase() === 'x-exhibit-relay-policy') delete opts.headers[name];
+          if (/^x-(jigsmith|exhibit)-relay-policy$/i.test(name)) delete opts.headers[name];
         }
-        opts.headers['X-Exhibit-Relay-Policy'] = policy;
+        opts.headers['X-Jigsmith-Relay-Policy'] = policy;
       }
     }
     var hasContentType = Object.keys(opts.headers).some(function(k) {
@@ -138,7 +138,7 @@
   // waiting for it when its own signal aborts.
   var RENEWAL_MS = 10000;
   var RESEND_WITHIN_MS = 30000;
-  var SESSION_USER = 'X-Exhibit-Session-User';
+  var SESSION_USER = 'X-Jigsmith-Session-User';
   var sessionRenewal = null;
   // The Clerk user the server verified when it rendered this page, or '' on a
   // page rendered for nobody or on an instance without Clerk (clerk.tmpl).
@@ -154,7 +154,7 @@
     }
     var sender = pageUser || current;
     var sent = elapsed();
-    var response = await fetch(path, opts);
+    var response = await fetchUnderBothNames(path, opts);
     if (response.status !== 401 || !sender) return response;
     var token;
     try {
@@ -170,6 +170,16 @@
     if (current && current !== sender) return sessionChanged();
     var headers = Object.assign({}, opts.headers);
     headers[SESSION_USER] = sender;
+    return fetchUnderBothNames(path, Object.assign({}, opts, { headers: headers }));
+  }
+
+  // A server rolled back to before the Jigsmith rename reads only the old
+  // header names, and skips the check a missing header asks for.
+  function fetchUnderBothNames(path, opts) {
+    var headers = Object.assign({}, opts.headers);
+    Object.keys(opts.headers).forEach(function(name) {
+      if (name.startsWith('X-Jigsmith-')) headers[name.replace('Jigsmith', 'Exhibit')] = opts.headers[name];
+    });
     return fetch(path, Object.assign({}, opts, { headers: headers }));
   }
 
@@ -191,7 +201,7 @@
   // start Clerk once they have settled (clerk-client.js), so a page just
   // brought back may be refused before Clerk is there; this starts it.
   function renewSession() {
-    var clerk = window.ExhibitClerk;
+    var clerk = window.JigsmithClerk;
     if (!clerk) return Promise.resolve(null);
     sessionRenewal = sessionRenewal || clerk.start()
       .then(function(started) {
@@ -287,7 +297,7 @@
   window.apiNavigationCheck = function(artifactId, destination, policy) {
     return send('/api/artifacts/' + encodeURIComponent(artifactId) + '/navigation-check', {
       method: 'POST',
-      headers: { 'X-Exhibit-Relay-Policy': policy },
+      headers: { 'X-Jigsmith-Relay-Policy': policy },
       body: JSON.stringify({ url: destination })
     });
   };

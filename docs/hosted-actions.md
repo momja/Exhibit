@@ -1,14 +1,14 @@
 # Hosted actions
 
 An app can define named operations that its forms and approved agents share.
-An agent can run one with every browser closed. Exhibit waits for the database
+An agent can run one with every browser closed. Jigsmith waits for the database
 commit before confirming a save. The existing data stream wakes open views.
 
 ## Enable and approve
 
 1. Set `HOSTED_ACTIONS=1` on the core server and restart it. The default is off.
    The worker is part of the server binary. No extra service or port is needed.
-2. Open the [run tracker](../dev/samples/run-tracker/artifact.html) in Exhibit,
+2. Open the [run tracker](../dev/samples/run-tracker/artifact.html) in Jigsmith,
    then open **Edit → Actions**. Review the saved app, the operations, and the
    handler code. The app's author supplies the descriptions.
 3. Optionally allow **Modify** and individual connected agents. Each starts
@@ -38,14 +38,14 @@ app and save its tile. Approving Modify never gives that job access to actions.
 
 ## Author an app
 
-Include one inline `<script type="application/json" id="exhibit-actions">`
-and one plain inline `<script id="exhibit-handlers">`. The former names one
+Include one inline `<script type="application/json" id="jigsmith-actions">`
+and one plain inline `<script id="jigsmith-handlers">`. The former names one
 storage key containing a JSON object of record arrays. The latter defines
-synchronous JS functions on `globalThis.exhibitActions`. Both travel in an
+synchronous JS functions on `globalThis.jigsmithActions`. Both travel in an
 HTML export. A minimal example follows.
 
 ```html
-<script type="application/json" id="exhibit-actions">
+<script type="application/json" id="jigsmith-actions">
 {
   "key": "tasks.v1",
   "collections": {
@@ -66,8 +66,8 @@ HTML export. A minimal example follows.
   }
 }
 </script>
-<script id="exhibit-handlers">
-globalThis.exhibitActions = {
+<script id="jigsmith-handlers">
+globalThis.jigsmithActions = {
   add_task({label}, ctx) {
     label = label.trim();
     if (!label) throw new Error("Enter a task");
@@ -94,7 +94,7 @@ exposing broad updates or removal when only app users need them. An approved
 agent can still enter a plausible but incorrect value or intentionally make
 several distinct authorized calls. A receipt does not provide undo.
 
-Handlers run in both a standalone browser export and Exhibit's restricted hosted
+Handlers run in both a standalone browser export and Jigsmith's restricted hosted
 worker (QuickJS/Wasm). Use only ordinary synchronous ECMAScript on the arguments
 and `ctx`. Do not use browser or Web APIs in a handler: no DOM (`window`,
 `document`), `fetch`/`XMLHttpRequest`, timers (`setTimeout`, `setInterval`),
@@ -104,7 +104,7 @@ or Promises. Pass dates and other context explicitly instead of relying on the
 local clock or time zone. Page code around the handler may use the DOM and
 browser APIs.
 
-In Exhibit, await `window.exhibit.actions.call(name, args)`. Redraw from
+In Jigsmith, await `window.jigsmith.actions.call(name, args)`. Redraw from
 `localStorage` on the standard `storage` event. Keep drafts on failure and
 surface the error. A refusal must never cause a fallback to direct writes.
 If a sharing change redirects a recipient to different saved data, the

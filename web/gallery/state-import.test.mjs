@@ -66,7 +66,7 @@ async function inspector(apiFetch, unprotected = false) {
   };
   await page.loadModule(fileURLToPath(new URL('state.js', assets)));
   await page.loadModule(fileURLToPath(new URL('storage-import.js', assets)));
-  await page.document.body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id: 'state-panel' } });
+  await page.document.body.dispatchEvent({ type: 'jigsmith:section-shown', detail: { id: 'state-panel' } });
   await settle();
   page.add = async key => {
     page.byId('state-add-key').value = key;
@@ -172,7 +172,7 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
       return element;
     };
     await page.loadModule(fileURLToPath(new URL('state.js', assets)));
-    await page.document.body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id: 'state-panel' } });
+    await page.document.body.dispatchEvent({ type: 'jigsmith:section-shown', detail: { id: 'state-panel' } });
     let finishOld;
     if (olderRead === 'JSON body') {
       const body = deferred();
@@ -185,7 +185,7 @@ for (const olderRead of ['response', 'JSON body', 'network error', 'HTTP error']
         else old.resolve(olderRead === 'HTTP error' ? new Response(null, { status: 500 }) : Response.json({ obsolete: 'old' }));
       };
     }
-    const refresh = page.document.body.dispatchEvent({ type: 'exhibit:state-imported' });
+    const refresh = page.document.body.dispatchEvent({ type: 'jigsmith:state-imported' });
     imported.resolve(Response.json({ imported: 'new' }));
     await refresh;
     const keys = () => page.byId('state-rows').children.map(row => row.dataset.key);

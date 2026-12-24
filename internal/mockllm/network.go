@@ -11,7 +11,7 @@ const arxivTool = `<!doctype html>
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}main{max-width:850px;margin:48px auto;padding:0 24px}h1{margin:0;font-size:2.5rem;letter-spacing:-.04em}.lede{color:var(--muted);margin:4px 0 28px}form{display:flex;gap:10px;flex-wrap:wrap}label{width:100%;font-size:13px;font-weight:600}input{min-width:0;flex:1;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}button{border:0;border-radius:8px;background:var(--accent);color:var(--on-accent);font:600 14px system-ui;padding:0 20px}button:disabled{opacity:.6}#status{color:var(--muted);min-height:26px;margin:18px 0}article{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;margin:14px 0}h2{font-size:19px;line-height:1.35;margin:0 0 6px}a{color:var(--accent)}.authors,time{color:var(--muted);font-size:13px}article p{margin:14px 0 0}
 </style></head><body><main><h1>Paper trail</h1><p class="lede">A quiet place to follow the latest research on arXiv.</p>
 <form id="search"><label for="query">Search papers</label><input id="query" value="graph neural networks" required><button id="submit" type="submit">Find papers</button></form>
-<p id="status" role="status">Search to load papers. Exhibit will ask before the API can connect.</p><section id="results" aria-label="Papers"></section>
+<p id="status" role="status">Search to load papers. Jigsmith will ask before the API can connect.</p><section id="results" aria-label="Papers"></section>
 </main><script>
 const queryInput=document.getElementById('query');
 queryInput.value=localStorage.getItem('arxiv-query')||queryInput.value;

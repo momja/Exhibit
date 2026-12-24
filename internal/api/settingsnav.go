@@ -3,7 +3,7 @@ package api
 import (
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // settingsNavView is the edit page's index: grouped links to the sections

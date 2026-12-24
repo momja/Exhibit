@@ -5,7 +5,7 @@ import (
 	"testing"
 	"text/template"
 
-	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/homewidget"
 	"github.com/stretchr/testify/require"
 )
 
@@ -59,9 +59,9 @@ func TestParseAIKinds(t *testing.T) {
 // instructions pin them in their own renderings (internal/agent,
 // internal/mcpserver).
 var barOptInNames = []string{
-	"exhibit-bar",
-	`<meta name="exhibit-bar" content="overlay">`,
-	"var(--exhibit-bar, 0px)",
+	"jigsmith-bar",
+	`<meta name="jigsmith-bar" content="overlay">`,
+	"var(--jigsmith-bar, 0px)",
 }
 
 func TestArtifactFormatTeachesTheBarOptIn(t *testing.T) {
@@ -102,7 +102,7 @@ func TestActionsGuideForbidsBrowserAPIs(t *testing.T) {
 	}
 }
 
-// Exh-1axc: Exhibit pushes saved-data changes into an open artifact as storage
+// Exh-1axc: Jigsmith pushes saved-data changes into an open artifact as storage
 // events, which only matters if the artifact the agent writes redraws on them.
 func TestArtifactFormatTeachesLiveRedraw(t *testing.T) {
 	tmpl := template.Must(template.ParseFS(FS, "artifact_format.tmpl"))

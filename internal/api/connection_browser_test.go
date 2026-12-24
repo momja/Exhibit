@@ -41,7 +41,7 @@ func (b connectionBrowser) viewport(width int64) {
 
 func (b connectionBrowser) capture(step string, width int64) {
 	b.t.Helper()
-	dir := os.Getenv("EXHIBIT_REVIEW_DIR")
+	dir := os.Getenv("JIGSMITH_REVIEW_DIR")
 	if dir == "" {
 		return
 	}

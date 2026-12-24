@@ -12,11 +12,11 @@ import (
 
 func TestLoadServerEnvironment(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("EXHIBIT_SECRET_FILE", "")
+	t.Setenv("JIGSMITH_SECRET_FILE", "")
 	for _, secret := range []string{"", "too-short", strings.Repeat(" ", 16), " 123456789012345 "} {
-		t.Setenv("EXHIBIT_SECRET", secret)
+		t.Setenv("JIGSMITH_SECRET", secret)
 		_, err := LoadServer(dir, true)
-		require.ErrorContains(t, err, "EXHIBIT_SECRET")
+		require.ErrorContains(t, err, "JIGSMITH_SECRET")
 		if secret != "" {
 			assert.NotContains(t, err.Error(), secret)
 		}
@@ -25,20 +25,20 @@ func TestLoadServerEnvironment(t *testing.T) {
 
 	// Validate length without changing existing key derivation.
 	for _, secret := range []string{"0123456789abcdef", " 0123456789abcdef  "} {
-		t.Setenv("EXHIBIT_SECRET", secret)
+		t.Setenv("JIGSMITH_SECRET", secret)
 		box, err := LoadServer(dir, true)
 		require.NoError(t, err)
 		existing, err := Load(secret, "")
 		require.NoError(t, err)
 		assert.Equal(t, existing.DeriveKey("test"), box.DeriveKey("test"))
 	}
-	t.Setenv("EXHIBIT_SECRET_FILE", filepath.Join(dir, "missing"))
+	t.Setenv("JIGSMITH_SECRET_FILE", filepath.Join(dir, "missing"))
 	_, err := LoadServer(dir, true)
-	require.ErrorContains(t, err, "EXHIBIT_SECRET_FILE")
-	assert.NotContains(t, err.Error(), os.Getenv("EXHIBIT_SECRET"))
+	require.ErrorContains(t, err, "JIGSMITH_SECRET_FILE")
+	assert.NotContains(t, err.Error(), os.Getenv("JIGSMITH_SECRET"))
 
-	t.Setenv("EXHIBIT_SECRET_FILE", "")
-	t.Setenv("EXHIBIT_SECRET", "legacy")
+	t.Setenv("JIGSMITH_SECRET_FILE", "")
+	t.Setenv("JIGSMITH_SECRET", "legacy")
 	_, err = LoadServer(dir, false)
 	require.NoError(t, err)
 	require.NoFileExists(t, filepath.Join(dir, "secret.key"))
@@ -61,21 +61,21 @@ func TestShortSecretReaderIsForOldNonemptyValuesOnly(t *testing.T) {
 func TestLoadServerMoveGeneratedKey(t *testing.T) {
 	data := t.TempDir()
 	file := filepath.Join(data, "secret.key")
-	t.Setenv("EXHIBIT_SECRET", "")
-	t.Setenv("EXHIBIT_SECRET_FILE", "")
+	t.Setenv("JIGSMITH_SECRET", "")
+	t.Setenv("JIGSMITH_SECRET_FILE", "")
 	before, err := LoadServer(data, false)
 	require.NoError(t, err)
 	plain := "synthetic value"
 	sealed, err := before.Encrypt(plain)
 	require.NoError(t, err)
 	_, err = LoadServer(data, true)
-	require.ErrorContains(t, err, "EXHIBIT_SECRET_FILE")
+	require.ErrorContains(t, err, "JIGSMITH_SECRET_FILE")
 
 	moved := filepath.Join(t.TempDir(), "moved.key")
 	raw, err := os.ReadFile(file)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(moved, raw, 0600))
-	t.Setenv("EXHIBIT_SECRET_FILE", moved)
+	t.Setenv("JIGSMITH_SECRET_FILE", moved)
 	_, err = LoadServer(data, true)
 	require.ErrorContains(t, err, "DATA_DIR")
 	require.NoError(t, os.Remove(file))
@@ -93,20 +93,20 @@ func TestLoadServerMoveGeneratedKey(t *testing.T) {
 	require.NoError(t, os.Symlink(moved, file))
 	_, err = LoadServer(data, true)
 	require.NoError(t, err)
-	t.Setenv("EXHIBIT_SECRET_FILE", "")
+	t.Setenv("JIGSMITH_SECRET_FILE", "")
 	_, err = LoadServer(data, true)
-	require.ErrorContains(t, err, "EXHIBIT_SECRET_FILE")
+	require.ErrorContains(t, err, "JIGSMITH_SECRET_FILE")
 }
 
 func TestLoadServerRequiresExistingExternalKeyFile(t *testing.T) {
 	dir := t.TempDir()
 	data := filepath.Join(dir, "data")
 	require.NoError(t, os.Mkdir(data, 0700))
-	t.Setenv("EXHIBIT_SECRET", "")
+	t.Setenv("JIGSMITH_SECRET", "")
 	outside := filepath.Join(dir, "external.key")
-	t.Setenv("EXHIBIT_SECRET_FILE", outside)
+	t.Setenv("JIGSMITH_SECRET_FILE", outside)
 	_, err := LoadServer(data, true)
-	require.ErrorContains(t, err, "EXHIBIT_SECRET_FILE")
+	require.ErrorContains(t, err, "JIGSMITH_SECRET_FILE")
 	require.NoFileExists(t, outside)
 	for _, size := range []int{31, 33} {
 		require.NoError(t, os.WriteFile(outside, make([]byte, size), 0600))
@@ -129,16 +129,16 @@ func TestLoadServerRejectsInDataDirAliases(t *testing.T) {
 	require.NoError(t, os.Mkdir(nested, 0700))
 	subdirLink := filepath.Join(dir, "linked-subdir")
 	require.NoError(t, os.Symlink(nested, subdirLink))
-	t.Setenv("EXHIBIT_SECRET", "")
+	t.Setenv("JIGSMITH_SECRET", "")
 	for _, path := range []string{key, linkedFile, filepath.Join(linkedDir, "nested.key"), subdirLink + "/../nested.key"} {
-		t.Setenv("EXHIBIT_SECRET_FILE", path)
+		t.Setenv("JIGSMITH_SECRET_FILE", path)
 		_, err := LoadServer(linkedDir, true)
 		require.ErrorContains(t, err, "DATA_DIR", path)
 	}
 
 	// PWD can name the current directory through a symlink.
 	t.Chdir(linkedDir)
-	t.Setenv("EXHIBIT_SECRET_FILE", "nested.key")
+	t.Setenv("JIGSMITH_SECRET_FILE", "nested.key")
 	_, err := LoadServer(data, true)
 	require.ErrorContains(t, err, "DATA_DIR")
 }

@@ -27,7 +27,7 @@
 {{/* Listen before parsing any widget. Its ready message is sent only once. */}}
 <script src="{{asset "gallery/components.js"}}"></script>
 </head>
-<body data-controller="unsaved-changes" data-editor-return-url="{{.Return.URL}}" data-action="click->unsaved-changes#navigate input->unsaved-changes#refresh change->unsaved-changes#refresh exhibit:editor-changed->unsaved-changes#refresh exhibit:editor-exit->unsaved-changes#allowExit pageshow@window->unsaved-changes#restore beforeunload@window->unsaved-changes#beforeUnload">
+<body data-controller="unsaved-changes" data-editor-return-url="{{.Return.URL}}" data-action="click->unsaved-changes#navigate input->unsaved-changes#refresh change->unsaved-changes#refresh jigsmith:editor-changed->unsaved-changes#refresh jigsmith:editor-exit->unsaved-changes#allowExit pageshow@window->unsaved-changes#restore beforeunload@window->unsaved-changes#beforeUnload">
 {{template "appHeader" .Header}}
 <main>
 <h1 id="edit-title" class="font-headline sr-only">{{.Title}}</h1>
@@ -52,14 +52,14 @@
   <div class="settings-sections">
 
   {{/* Tags (tags.js). Changes save immediately via the tag API, not the
-       Save button; htmx re-renders the body on exhibit:tags-changed. */}}
+       Save button; htmx re-renders the body on jigsmith:tags-changed. */}}
   <section class="settings-section" id="tags-panel" data-artifact-id="{{.ID}}" aria-labelledby="tags-panel-title">
     <h2 id="tags-panel-title" tabindex="-1">{{msg "templates.edit.tags"}}</h2>
     <div class="panel-body">
       <p id="tag-status" class="form-help tag-status" role="status" aria-live="polite" aria-atomic="true">{{msg "templates.edit.tagStatus"}}</p>
       <fieldset id="tags-body" class="tag-fields" aria-label="{{msg "templates.edit.tagControls"}}"
            hx-get="/partials/tag-panel?artifact={{.ID}}"
-           hx-trigger="exhibit:tags-changed from:body, click from:#tag-refresh"
+           hx-trigger="jigsmith:tags-changed from:body, click from:#tag-refresh"
            hx-sync="this:replace"
            hx-swap="innerHTML">{{template "tagPanelBody" .TagPanel}}</fieldset>
       <div id="tag-refresh-notice" hidden>
@@ -79,7 +79,7 @@
            from the one draft partial (hx-select picks each region's half). */}}
       <div id="origin-awaiting"{{if .NetworkUnrestricted}} hidden{{end}}
            hx-get="/partials/edit-origins?artifact={{.ID}}"
-           hx-trigger="exhibit:origin-draft-changed from:body"
+           hx-trigger="jigsmith:origin-draft-changed from:body"
            hx-select="#unapproved-block"
            hx-sync="this:replace"
            hx-swap="innerHTML">{{template "editOriginAwaiting" .}}</div>
@@ -105,7 +105,7 @@
       <div id="origin-decisions"{{if .NetworkUnrestricted}} hidden{{end}}>
       <div id="origin-lists"
            hx-get="/partials/edit-origins?artifact={{.ID}}"
-           hx-trigger="exhibit:origin-draft-changed from:body"
+           hx-trigger="jigsmith:origin-draft-changed from:body"
            hx-select="#allowed-blocked-block"
            hx-sync="this:replace"
            hx-swap="innerHTML">{{template "editOriginLists" .}}</div>
@@ -153,7 +153,7 @@
           <span class="field-label">{{msg "templates.edit.location"}}</span>
           <input type="checkbox" id="geo-select" class="feature-switch" role="switch">
         </label>
-        {{/* AI (Exh-zue3): window.exhibit.ai. Shown only where the instance
+        {{/* AI (Exh-zue3): window.jigsmith.ai. Shown only where the instance
              offers AI; "Allowed" is also the owner's consent to spend their
              own allowance. People it is shared with each agree to pay for
              their own use when they first meet it. */}}
@@ -187,8 +187,8 @@
   <section class="settings-section" id="presentation-panel" aria-labelledby="presentation-panel-title">
     <h2 id="presentation-panel-title" tabindex="-1">{{msg "templates.edit.appearance"}}</h2>
     <div class="panel-body">
-      <div data-controller="theme-update" data-action="exhibit:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">
-        <div id="theme-update-controls" hx-get="/artifacts/{{.ID}}/edit" hx-trigger="exhibit:source-changed from:body" hx-swap="innerHTML" hx-sync="this:replace"
+      <div data-controller="theme-update" data-action="jigsmith:editor-changed@document->theme-update#editorChanged:capture input@document->theme-update#editorChanged" data-theme-update-url-value="/api/artifacts/{{.ID}}">
+        <div id="theme-update-controls" hx-get="/artifacts/{{.ID}}/edit" hx-trigger="jigsmith:source-changed from:body" hx-swap="innerHTML" hx-sync="this:replace"
              data-action="htmx:before:swap->theme-update#checkRefresh htmx:after:swap->theme-update#afterRefresh htmx:error->theme-update#refreshFailed">{{template "themeUpdateControls" .ThemeControls}}</div>
         <p class="form-help" data-theme-update-target="status" role="status"></p>
       </div>
@@ -200,7 +200,7 @@
     <h2 id="actions-panel-title" tabindex="-1">{{msg "templates.actionSettings.title"}}</h2>
     {{template "helpTipButton" (helpTipButton "actions-help" (msg "templates.actionSettings.about"))}}
     <div id="actions-panel-body" data-controller="action-settings"
-      hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="exhibit:action-policy-changed from:body, exhibit:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</div>
+      hx-get="/partials/edit-actions?artifact={{.ID}}" hx-trigger="jigsmith:action-policy-changed from:body, jigsmith:artifact-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "actionSettings" .ActionSettings}}</div>
   </section>
   {{end}}
 
@@ -263,7 +263,7 @@
   <section class="settings-section" id="assets-panel" aria-labelledby="assets-panel-title">
     <h2 id="assets-panel-title" tabindex="-1">{{msg "templates.edit.storedAssets"}}</h2>
     <div class="panel-body">
-      <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, exhibit:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
+      <div id="assets-rows" hx-get="/partials/asset-panel?artifact={{.ID}}" hx-trigger="load, jigsmith:assets-changed from:body" hx-swap="innerHTML">{{template "assetPanelRows" .AssetPanel}}</div>
       <div class="assets-transfers">
         <div class="btn-row assets-transfer-buttons">
           <button type="button" class="btn btn-sm btn-sec" id="assets-export" aria-describedby="assets-export-help"><i class="ph ph-download-simple" aria-hidden="true"></i> {{msg "templates.edit.export"}}</button>
@@ -285,10 +285,10 @@
     <h2 id="source-panel-title" tabindex="-1">{{msg "templates.edit.artifactSource"}}</h2>
     <div class="panel-body">
       <div id="source-network-warnings" hx-get="/partials/network-warnings?artifact={{.ID}}"
-           hx-trigger="exhibit:network-warnings-changed from:body"
+           hx-trigger="jigsmith:network-warnings-changed from:body"
            hx-swap="innerHTML">{{template "networkWarnings" .NetworkWarnings}}</div>
       <div id="scan-result" hx-get="/partials/network-approval?artifact={{.ID}}&amp;mode=edit"
-           hx-trigger="exhibit:network-approval-changed from:body"
+           hx-trigger="jigsmith:network-approval-changed from:body"
            hx-swap="innerHTML" hx-sync="this:replace"></div>
       <textarea id="body" aria-label="{{msg "templates.edit.artifactSource"}}" data-revision="{{.SourceRevision}}">{{.Src}}</textarea>
     </div>
@@ -315,7 +315,7 @@
       <div class="widget-preview">
         <div id="widget-preview-slot"
              hx-get="/partials/card-widget?artifact={{.ID}}"
-             hx-trigger="exhibit:widget-saved from:body, exhibit:artifact-look-changed from:body"
+             hx-trigger="jigsmith:widget-saved from:body, jigsmith:artifact-look-changed from:body"
              hx-swap="innerHTML">{{template "cardWidget" .Widget}}</div>
         <p class="form-help">{{msg "templates.edit.widgetPreview"}}</p>
       </div>
@@ -357,7 +357,7 @@
            looking is how a person decides, so deciding is offered where they
            are looking. Empty until a version is viewed. */}}
       <div id="version-viewer-slot"></div>
-      <div id="versions-rows" hx-get="/partials/edit-versions?artifact={{.ID}}" hx-trigger="exhibit:artifact-saved from:body, exhibit:widget-saved from:body, exhibit:home-widget-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "editVersionRows" .}}</div>
+      <div id="versions-rows" hx-get="/partials/edit-versions?artifact={{.ID}}" hx-trigger="jigsmith:artifact-saved from:body, jigsmith:widget-saved from:body, jigsmith:home-widget-saved from:body" hx-swap="innerHTML" hx-sync="this:replace">{{template "editVersionRows" .}}</div>
       <span id="versions-status" class="text-sm muted" role="status"></span>
     </div>
   </section>

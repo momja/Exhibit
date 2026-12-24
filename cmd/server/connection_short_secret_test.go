@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
 func TestShortSecretUpgrade(t *testing.T) {
-	if os.Getenv("EXHIBIT_TEST_SHORT_UPGRADE") == "1" {
+	if os.Getenv("JIGSMITH_TEST_SHORT_UPGRADE") == "1" {
 		os.Args = []string{os.Args[0], "connection", "upgrade", "--legacy-secret-stdin"}
 		main()
 		return
@@ -71,7 +71,7 @@ func TestShortSecretUpgrade(t *testing.T) {
 		childCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(childCtx, os.Args[0], "-test.run=^TestShortSecretUpgrade$")
-		cmd.Env = []string{"EXHIBIT_TEST_SHORT_UPGRADE=1", "DATA_DIR=" + dir, "EXHIBIT_SECRET=" + key}
+		cmd.Env = []string{"JIGSMITH_TEST_SHORT_UPGRADE=1", "DATA_DIR=" + dir, "JIGSMITH_SECRET=" + key}
 		cmd.Stdin = strings.NewReader(input)
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, childCtx.Err())

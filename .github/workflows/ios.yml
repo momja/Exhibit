@@ -34,20 +34,20 @@ jobs:
           sample="$RUNNER_TEMP/Test.plist"
           xcrun swiftc -warnings-as-errors ios/Shared/Origin.swift ios/ci/ConfigureWebsite.swift -o "$configure"
           cp ios/Config/App.plist "$sample"
-          EXHIBIT_WEBSITE_URL="" "$configure" "$sample"
+          JIGSMITH_WEBSITE_URL="" "$configure" "$sample"
           for invalid in http://example.org https://user@example.org https://example.org/path https://example..org; do
-            if EXHIBIT_WEBSITE_URL="$invalid" "$configure" "$sample" >/dev/null; then
+            if JIGSMITH_WEBSITE_URL="$invalid" "$configure" "$sample" >/dev/null; then
               echo "Unexpectedly accepted a malformed website"
               exit 1
             fi
           done
           cmp ios/Config/App.plist "$sample"
-          EXHIBIT_WEBSITE_URL=https://EXAMPLE.org:443/ "$configure" "$sample"
-          test "$(plutil -extract ExhibitWebsiteURL raw "$sample")" = https://example.org
+          JIGSMITH_WEBSITE_URL=https://EXAMPLE.org:443/ "$configure" "$sample"
+          test "$(plutil -extract JigsmithWebsiteURL raw "$sample")" = https://example.org
       - name: Set the app website for manual builds
         if: github.event_name == 'workflow_dispatch'
         env:
-          EXHIBIT_WEBSITE_URL: ${{ secrets.EXHIBIT_WEBSITE_URL }}
+          JIGSMITH_WEBSITE_URL: ${{ secrets.JIGSMITH_WEBSITE_URL }}
         run: |
           "$RUNNER_TEMP/configure-website" ios/Config/App.plist
       - name: Build, test and inspect the app and extension
@@ -57,14 +57,14 @@ jobs:
       - name: Package the Simulator app
         if: inputs.simulator_app
         run: |
-          ditto -c -k --keepParent "$RUNNER_TEMP/ios-proof/DerivedData/Build/Products/Release-iphonesimulator/Exhibit.app" \
-            "$RUNNER_TEMP/Exhibit-Simulator.zip"
+          ditto -c -k --keepParent "$RUNNER_TEMP/ios-proof/DerivedData/Build/Products/Release-iphonesimulator/Jigsmith.app" \
+            "$RUNNER_TEMP/Jigsmith-Simulator.zip"
       - name: Keep the requested Simulator app
         if: inputs.simulator_app
         uses: actions/upload-artifact@v7
         with:
-          name: Exhibit-Simulator
-          path: ${{ runner.temp }}/Exhibit-Simulator.zip
+          name: Jigsmith-Simulator
+          path: ${{ runner.temp }}/Jigsmith-Simulator.zip
           if-no-files-found: error
           retention-days: 7
       - name: Keep test results and synthetic UI captures

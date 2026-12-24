@@ -110,11 +110,11 @@
    * This widget never calls setItem / removeItem — writes from a widget are
    * silently dropped by the host, so pretending to write would only create
    * state that disappears. It reads the same key the artifact writes:
-   *   exhibit.run-tracker.v1 -> { "runs":[{id,date:"YYYY-MM-DD",km,note}] }
+   *   jigsmith.run-tracker.v1 -> { "runs":[{id,date:"YYYY-MM-DD",km,note}] }
    * The host inlines that state before this script runs, so the synchronous
    * getItem below is already correct on first paint.
    * ========================================================================== */
-  var KEY = 'exhibit.run-tracker.v1';
+  var KEY = 'jigsmith.run-tracker.v1';
   var DAY = 86400000;
   // CSS variables, so the chart follows the color scheme with the text.
   var ACCENT = 'var(--accent)';

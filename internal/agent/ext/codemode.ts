@@ -10,13 +10,13 @@
  * script can reach the object by any expression (`globalThis['mod' + 'els']`),
  * so blocking on script text would not be enforcement.
  *
- * Exhibit needs the computation and not the provider calls, so this file
+ * Jigsmith needs the computation and not the provider calls, so this file
  * registers the same tool through the factory Pi exports for SDK hosts, with
  * `models: false`: the catalog, classifiers and image generation are not
  * reachable from a sandbox at all. Everything else is Pi's tool unchanged, and
  * the sandbox still has no filesystem, network, or timers.
  *
- * Loaded by the service as `-e codemode.ts` next to the exhibit extension, in
+ * Loaded by the service as `-e codemode.ts` next to the jigsmith extension, in
  * place of `builtin:codemode`. See `agent.md`.
  */
 import { createCodemodeExtension } from "@earendil-works/pi-coding-agent";

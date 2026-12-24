@@ -178,10 +178,10 @@ test('phone progress respects focus, popups, Modify, and disconnect', async () =
   page.setActive(page.document.body);
   await page.bar(drag(20));
   assert.equal(page.progress(), .5);
-  await page.document.dispatchEvent({ type: 'exhibit:modify-bar-lock', detail: { locked: true } });
+  await page.document.dispatchEvent({ type: 'jigsmith:modify-bar-lock', detail: { locked: true } });
   await page.bar(drag(15));
   assert.equal(page.progress(), 0);
-  await page.document.dispatchEvent({ type: 'exhibit:modify-bar-lock', detail: { locked: false } });
+  await page.document.dispatchEvent({ type: 'jigsmith:modify-bar-lock', detail: { locked: false } });
   await page.bar(drag(20));
   page.dispose();
   assert.equal(page.progress(), 0);
@@ -192,7 +192,7 @@ test('replacing a preview releases a held drag even when the new frame never loa
   const page = await loadControls({ phone: true });
   await page.bar(drag(25));
   assert.equal(page.progress(), 25 / 40);
-  await page.document.dispatchEvent({ type: 'exhibit:preview-replacing' });
+  await page.document.dispatchEvent({ type: 'jigsmith:preview-replacing' });
   assert.equal(page.progress(), 0);
   assert.equal(page.pill.classList.contains('pip-tracking'), false);
   await page.bar({ __avBar: 'settle' });
@@ -379,7 +379,7 @@ test('connecting asks the frame for its mode, once', async () => {
 test('a frame that reloads while Modify holds the bar still gets its height', async () => {
   const page = await loadControls();
   const reserve = page.bodyStyle['--pip-reserve'];
-  await page.document.dispatchEvent({ type: 'exhibit:modify-bar-lock', detail: { locked: true } });
+  await page.document.dispatchEvent({ type: 'jigsmith:modify-bar-lock', detail: { locked: true } });
   const told = page.heights().length;
 
   // The reloaded frame announces its own mode, as one does after load.

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Library look (mct-4egj): the owner's default presentation for artifacts
@@ -38,7 +38,7 @@ func (ro *Router) libraryLookChangeAllowed(w http.ResponseWriter, r *http.Reques
 		return false
 	}
 	if !ro.fromAppPage(r) {
-		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.libraryLook.setInExhibit"))
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.libraryLook.setInJigsmith"))
 		return false
 	}
 	return true
@@ -94,7 +94,7 @@ func (ro *Router) setLibraryLook(w http.ResponseWriter, r *http.Request) {
 // libraryLookPartial re-renders the Settings library-look choices after a
 // successful save, so the radios always show the persisted default. The
 // controller PUTs /api/library/look and then dispatches
-// exhibit:library-look-changed; the #library-look-body wrapper above
+// jigsmith:library-look-changed; the #library-look-body wrapper above
 // re-fetches this fragment via htmx. Same rule as every other partial
 // (av-6m3e): one template definition shared by the full page and the
 // fragment, no markup rebuilt in page JS, and a scoped event so unrelated

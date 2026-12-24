@@ -6,11 +6,11 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-const permissionDialogTitle = "exhibit:permission:v1"
+const permissionDialogTitle = "jigsmith:permission:v1"
 
 var ErrPermissionPending = errors.New("an artifact permission is waiting for review")
 
@@ -66,7 +66,7 @@ func (s *Session) receivePermission(line []byte) bool {
 	return true
 }
 
-// A page can end on a destination the scanner found but Exhibit cannot
+// A page can end on a destination the scanner found but Jigsmith cannot
 // approve. Keep the seek key here, never in a tool result or a request URL.
 // Recent continuations can be retried without retaining an entire inventory.
 type permissionPages struct {

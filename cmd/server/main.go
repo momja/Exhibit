@@ -10,20 +10,21 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/actionworker"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/api"
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/logging"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
 	"strconv"
+
+	"github.com/momja/Jigsmith/internal/actionworker"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/api"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/logging"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func main() {
@@ -114,7 +115,7 @@ func main() {
 		fatal("configure the request body limit", err)
 	}
 
-	slog.Info("exhibit starting",
+	slog.Info("jigsmith starting",
 		slog.String("app_origin", appOrigin),
 		slog.String("render_origin", renderOrigin),
 		slog.String("addr", addr),
@@ -261,7 +262,7 @@ func main() {
 			// The ceiling the API enforces, so a tool can refuse an oversized
 			// write before sending it rather than after (av-ombn).
 			MaxRequestBodyBytes: maxBodyBytes,
-			// The prompt teaches window.exhibit.ai only when the instance
+			// The prompt teaches window.jigsmith.ai only when the instance
 			// offers it, and only the kinds it offers (Exh-15tf).
 			InferenceKinds: inferenceGuidanceNames(inferenceService),
 		}, st)

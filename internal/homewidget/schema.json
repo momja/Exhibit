@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Exhibit Home Screen 1",
+  "title": "Jigsmith Home Screen 1",
     "type": "object",
     "required": ["schema","title","bindings","actions","components","layouts","empty"],
     "additionalProperties": false,

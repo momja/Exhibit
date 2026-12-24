@@ -4,17 +4,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
 func TestPreviewLineChange(t *testing.T) {
-	const source = `<html class="exhibit-ui-v1"><head>
+	const source = `<html class="jigsmith-ui-v1"><head>
 <script>early()</script>
 <meta charset="utf-8">
 <script>middle()</script>
-<style data-exhibit-ui="v1">
+<style data-jigsmith-ui="v1">
 /* old theme */
 </style>
 </head><body>

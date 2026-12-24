@@ -8,13 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const source = `<script id="exhibit-actions" type="application/json">{
+const source = `<script id="jigsmith-actions" type="application/json">{
 "key":"inventory","collections":{"items":{"type":"object","required":["id","count"],"properties":{"id":{"type":"string"},"count":{"type":"number","minimum":0}}}},
 "actions":{
 "add":{"description":"Add","effect":"append","collection":"items","parameters":{"type":"object","properties":{}}},
 "edit":{"description":"Edit","effect":"update","collection":"items","parameters":{"type":"object","properties":{"id":{"type":"string"}}}},
 "drop":{"description":"Drop","effect":"remove","collection":"items","parameters":{"type":"object","properties":{"id":{"type":"string"}}}}
-}}</script><script id="exhibit-handlers">throw new Error('not executed at discovery')</script>`
+}}</script><script id="jigsmith-handlers">throw new Error('not executed at discovery')</script>`
 
 func TestEffectBoundary(t *testing.T) {
 	m, err := Read(strings.NewReader(source))
@@ -55,7 +55,7 @@ func TestDiscovery(t *testing.T) {
 	m, err := Read(strings.NewReader("<p>legacy</p>"))
 	require.NoError(t, err)
 	require.Nil(t, m)
-	for _, invalid := range []string{source + source, strings.Replace(source, "append", "reset", 1), strings.Replace(source, "<script id=\"exhibit-handlers\"", "<script src='x' id=\"exhibit-handlers\"", 1), strings.Replace(source, `"key"`, `"key":"duplicate","key"`, 1)} {
+	for _, invalid := range []string{source + source, strings.Replace(source, "append", "reset", 1), strings.Replace(source, "<script id=\"jigsmith-handlers\"", "<script src='x' id=\"jigsmith-handlers\"", 1), strings.Replace(source, `"key"`, `"key":"duplicate","key"`, 1)} {
 		_, err = Read(strings.NewReader(invalid))
 		require.ErrorIs(t, err, ErrInvalid)
 	}
@@ -76,4 +76,15 @@ func TestMalformedCollectionStopsAtFirstRecord(t *testing.T) {
 	}
 	small := measure(4)
 	require.Less(t, measure(32768), small+100, "allocations should not scale with the count of unexamined records")
+}
+
+// Artifacts from before the rename declare actions with the old ids (Exh-i55c).
+func TestReadAcceptsTheOldIDs(t *testing.T) {
+	old := strings.NewReplacer("jigsmith-actions", "exhibit-actions", "jigsmith-handlers", "exhibit-handlers").Replace(source)
+	require.True(t, Declared(old))
+	want, err := Read(strings.NewReader(source))
+	require.NoError(t, err)
+	got, err := Read(strings.NewReader(old))
+	require.NoError(t, err)
+	require.Equal(t, want, got)
 }

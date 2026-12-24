@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/bundle"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/bundle"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -67,7 +67,7 @@ func TestRelayBundleRetainsIndependentOriginsWhenConnectorsAreDisabled(t *testin
 		require.NoError(t, err)
 		assert.NotContains(t, string(body), "do-not-export-99112")
 		assert.NotContains(t, string(body), connection.ID)
-		if strings.HasSuffix(file.Name, "/exhibit.json") {
+		if strings.HasSuffix(file.Name, "/jigsmith.json") {
 			require.NoError(t, json.Unmarshal(body, &manifest))
 		}
 	}
@@ -210,7 +210,7 @@ func TestBasicCredentialURLStaysOutOfMetadataAndExport(t *testing.T) {
 		for _, secret := range []string{"private-user-193", "private-password-193", "private-base-193", connection.ID} {
 			assert.NotContains(t, string(body), secret, file.Name)
 		}
-		if strings.HasSuffix(file.Name, "/exhibit.json") {
+		if strings.HasSuffix(file.Name, "/jigsmith.json") {
 			require.NoError(t, json.Unmarshal(body, &manifest))
 		}
 	}
@@ -249,7 +249,7 @@ func TestManagedProviderIDExportsAsLocalBearerRequirement(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, string(body), "ca_private_fixture")
 		assert.NotContains(t, string(body), "managed-export")
-		if strings.HasSuffix(file.Name, "/exhibit.json") {
+		if strings.HasSuffix(file.Name, "/jigsmith.json") {
 			require.NoError(t, json.Unmarshal(body, &manifest))
 		}
 	}
@@ -270,7 +270,7 @@ func getWithConnectionPolicy(t *testing.T, ro *Router, viewer int64, id, path st
 	if a != nil {
 		policy, err := ro.relayPolicy(context.Background(), viewer, a)
 		require.NoError(t, err)
-		req.Header.Set("X-Exhibit-Relay-Policy", policy)
+		req.Header.Set("X-Jigsmith-Relay-Policy", policy)
 	}
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, req)

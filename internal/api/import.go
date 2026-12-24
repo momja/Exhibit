@@ -16,10 +16,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/snapshot"
-	"github.com/momja/Exhibit/internal/store"
 	"strconv"
+
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/snapshot"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func (ro *Router) importState(w http.ResponseWriter, r *http.Request) {

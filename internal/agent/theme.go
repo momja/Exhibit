@@ -6,16 +6,16 @@ import (
 	"errors"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // The theme dialog carries no browser input: the server renders the owner's
 // settings themes, so the agent cannot offer invented options or pre-select one.
-const themeDialogTitle = "exhibit:theme:v1"
+const themeDialogTitle = "jigsmith:theme:v1"
 
 // The extension records this custom entry beside the tool call when its dialog
 // opens, binding a unique token to that specific call occurrence.
-const themeRequestEntry = "exhibit_theme_request"
+const themeRequestEntry = "jigsmith_theme_request"
 
 // A committed outcome is keyed by the dialog's unique token, not a provider
 // tool-call id that can be reused across calls.
@@ -295,7 +295,7 @@ func cloneThemeRequest(request *ThemeRequest) *ThemeRequest {
 }
 
 type themeResultDetails struct {
-	Exhibit string `json:"exhibit"`
+	toolStatus
 	Status  string `json:"status"`
 	Theme   string `json:"theme"`
 	Expired bool   `json:"expired"`
@@ -306,12 +306,12 @@ type themeResultDetails struct {
 func themeResult(details themeResultDetails) (ThemeRequest, bool) {
 	switch details.Status {
 	case "selected":
-		if details.Exhibit != "theme_chosen" || !validThemeLook(details.Theme) {
+		if details.value() != "theme_chosen" || !validThemeLook(details.Theme) {
 			return ThemeRequest{}, false
 		}
 		return ThemeRequest{Look: details.Theme}, true
 	case "cancelled":
-		if details.Exhibit != "theme_chosen" {
+		if details.value() != "theme_chosen" {
 			return ThemeRequest{}, false
 		}
 		return ThemeRequest{Cancelled: true, Expired: details.Expired}, true

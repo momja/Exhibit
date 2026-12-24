@@ -1,5 +1,5 @@
 {
-  "schema":1, "title":"Savings", "empty":"Start a fictional savings goal in Exhibit",
+  "schema":1, "title":"Savings", "empty":"Start a fictional savings goal in Jigsmith",
   "bindings":{
     "entries":{"type":"list","key":"savings.v1","path":["deposits"],"field":"label","limit":4},
     "saved":{"type":"number","key":"savings.v1","path":["deposits"],"aggregate":"sum","field":"credits"},

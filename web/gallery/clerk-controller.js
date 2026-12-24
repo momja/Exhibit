@@ -84,14 +84,14 @@ export default class extends Controller {
       const timer = setTimeout(() => finish(new Error(msg('clerk.menuTimeout'))), 15000);
       observer.observe(mount, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
       signal.addEventListener('abort', cancel, { once: true });
-      // The server enforces Exhibit-owned deletion. Refresh persisted client
+      // The server enforces Jigsmith-owned deletion. Refresh persisted client
       // permissions before mounting, within the same bounded loading state.
       Promise.resolve().then(() => clerk.user.reload()).then(() => {
         if (finished) return;
         this.userButtonMounted = true;
         clerk.mountUserButton(mount, clerkUserButtonOptions());
         // Clerk portals the menu out of the mount and closes it itself on
-        // the same pointerdown; Exhibit only consumes the click that follows.
+        // the same pointerdown; Jigsmith only consumes the click that follows.
         this.releaseOutsidePress = consumeOutsidePress({
           isOpen: () => mount.querySelector('.cl-userButtonTrigger')?.getAttribute('aria-expanded') === 'true',
           contains: target => mount.contains(target) || Boolean(target.closest?.('.cl-userButtonPopoverRootBox')),

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/mcpapi"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +35,7 @@ func submitReview(t *testing.T, ro *Router, v *accessReview, key, decision strin
 	r := httptest.NewRequest(http.MethodPut, "/api/artifacts/"+id+"/setup", bytes.NewReader(in))
 	r.Header.Set("Authorization", authHeader())
 	r.Header.Set("Origin", ro.cfg.AppOrigin)
-	r.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(id, defaultOwnerID))
+	r.Header.Set("X-Jigsmith-State-Channel", ro.tokens.ArtifactChannel(id, defaultOwnerID))
 	r.Header.Set("Content-Type", "application/json")
 	for _, fn := range alter {
 		fn(r)
@@ -276,7 +276,7 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 		func(r *http.Request) {
 			r.Header.Del("Authorization")
 			r.AddCookie(in.cookieOne)
-			r.Header.Del("X-Exhibit-State-Channel")
+			r.Header.Del("X-Jigsmith-State-Channel")
 		},
 		func(r *http.Request) {
 			r.Header.Del("Authorization")
@@ -295,7 +295,7 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodGet, "/api"+path+"/relay-grant", nil)
 	req.AddCookie(in.cookieTwo)
-	req.Header.Set("X-Exhibit-Relay-Policy", policy)
+	req.Header.Set("X-Jigsmith-Relay-Policy", policy)
 	grant := httptest.NewRecorder()
 	ro.ServeHTTP(grant, req)
 	require.Equal(t, http.StatusOK, grant.Code)
@@ -310,13 +310,13 @@ func TestReviewPrivateAcrossAccountSwitchAndSharing(t *testing.T) {
 	require.Equal(t, 404, submitReview(t, ro, v, "ai", "allow", func(r *http.Request) {
 		r.Header.Del("Authorization")
 		r.AddCookie(in.cookieTwo)
-		r.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(id, in.ownerTwo))
+		r.Header.Set("X-Jigsmith-State-Channel", ro.tokens.ArtifactChannel(id, in.ownerTwo))
 	}).Code)
 	preview := func(viewer int64, cookie *http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, "/api"+path+"/preview", nil)
 		req.AddCookie(cookie)
-		req.Header.Set("X-Exhibit-State-Channel", ro.tokens.ArtifactChannel(id, viewer))
+		req.Header.Set("X-Jigsmith-State-Channel", ro.tokens.ArtifactChannel(id, viewer))
 		w := httptest.NewRecorder()
 		ro.ServeHTTP(w, req)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Exercise the materialized extension through Pi's actual tool protocol.
@@ -95,7 +95,7 @@ data: [DONE]
 	defer provider.Close()
 	m.cfg.APIBaseURL, m.cfg.MockLLMURL = api.URL, provider.URL
 	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(t.Context(), &store.Artifact{ID: "artifact", OwnerID: 7, Title: "Tracker", SourceBlobID: "body", Tier: 1}))
-	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test", HostedActions: true})
+	s, err := m.Create(t.Context(), CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "test", HostedActions: true})
 	require.NoError(t, err)
 	require.NoError(t, s.Prompt(t.Context(), "Log five miles", nil, nil, ""))
 	select {

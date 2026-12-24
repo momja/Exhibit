@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -169,7 +169,7 @@ func TestKeepEditingDraftAfterReal409Browser(t *testing.T) {
 	id2 := createArtifact(t, r, map[string]any{"title": "Confirm 409", "body": "<html><body><p>c1</p></body></html>"})
 	putHomeWidget(t, r, id2)
 	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900)))
-	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'))`)
+	page.eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'))`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
 	page.wait(`!!document.querySelector('[data-home-editor-target="editorBody"]:not([hidden])')`)
 	patch2 := doJSON(t, r, "PATCH", "/api/artifacts/"+id2, map[string]any{"body": "<html><body><p>elsewhere2</p></body></html>"})
@@ -327,7 +327,7 @@ func TestHomeEditClearsStaleResultsBrowser(t *testing.T) {
 }
 
 // B7+B9: Stop works before the generate POST returns, and a failed
-// Home generate POST says Couldn't reach Exhibit, not Failed to fetch.
+// Home generate POST says Couldn't reach Jigsmith, not Failed to fetch.
 func TestHomeStopBeforePostReturnsAndFetchFailureWordingBrowser(t *testing.T) {
 	r, _ := newScopedTestRouter(t)
 	mgr, err := agent.New(agent.Config{WorkRoot: t.TempDir(), Credentials: agentscope.NewRegistry()}, r.cfg.Store)
@@ -365,7 +365,7 @@ func TestHomeStopBeforePostReturnsAndFetchFailureWordingBrowser(t *testing.T) {
 	// Now fail the POST outright: the shared unreachable sentence.
 	page.eval(`window.__genMode = 'fail'`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="choices"] [data-home-editor-target="generate"]`))))
-	page.wait(`document.querySelector('[data-home-editor-target="generationStatus"]').textContent.includes("Couldn't reach Exhibit. Try again.")`)
+	page.wait(`document.querySelector('[data-home-editor-target="generationStatus"]').textContent.includes("Couldn't reach Jigsmith. Try again.")`)
 	require.NotContains(t, page.text(`[data-home-editor-target="generationStatus"]`), "Failed to fetch")
 }
 

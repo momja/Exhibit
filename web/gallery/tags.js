@@ -50,7 +50,7 @@ function connectTags(panel) {
     focusStarter = starter || document.activeElement;
     needsRefresh = true;
     setPanelPending(true);
-    document.body.dispatchEvent(new CustomEvent('exhibit:tags-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:tags-changed'));
   }
 
   function setPanelPending(pending) {

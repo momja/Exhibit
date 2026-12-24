@@ -25,12 +25,12 @@ import (
 
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
+	"github.com/momja/Jigsmith/internal/blob"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // refetchV1Page carries relative markup assets and a runtime wasm fetch, so a

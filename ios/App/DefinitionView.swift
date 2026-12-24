@@ -46,7 +46,7 @@ struct DefinitionView: View {
                         Task { await model.check() }
                     }.disabled(model.text.isEmpty || model.newer != nil)
                 } footer: {
-                    Text("Drafts stay on this device. Preview sends a copy to Exhibit but does not save it. Access changes need a new review.")
+                    Text("Drafts stay on this device. Preview sends a copy to Jigsmith but does not save it. Access changes need a new review.")
                 }
                 if let value = model.preview { preview(value) }
                 if let problem = model.problem { Text(verbatim: problem).font(.callout).textSelection(.enabled) }

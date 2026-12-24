@@ -17,11 +17,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 var (
@@ -162,7 +162,7 @@ func (s *Service) Providers() []Provider {
 	}
 }
 
-// CreateRequest is accepted only by the trusted Exhibit app. There is no
+// CreateRequest is accepted only by the trusted Jigsmith app. There is no
 // arbitrary recipe field, no agent-authored injection position and no secret
 // acquisition through an artifact.
 type CreateRequest struct {
@@ -686,7 +686,7 @@ type Engine interface {
 	Authorize(context.Context, *http.Request, *store.ConnectionRecord, recipe, *credential) error
 }
 
-// VendorEngine owns only managed authentication and delivery. Exhibit checks
+// VendorEngine owns only managed authentication and delivery. Jigsmith checks
 // the matching grant, independent origin approvals, limits and cache before calling it.
 // Inject engines add credentials after each checked hop; forward engines send
 // only a sanitized request whose target the common gate preflighted.

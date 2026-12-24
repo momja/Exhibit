@@ -13,10 +13,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/mcpapi"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // The enclosing object has already been parsed. Avoid decoding every
@@ -171,7 +171,7 @@ func (ro *Router) parseArtifactSetup(raw json.RawMessage) (*store.ArtifactSetup,
 			return nil, err
 		}
 		if !ro.cfg.Inference.Enabled() {
-			return nil, errors.New("built-in AI is unavailable on this Exhibit instance. Omit setup.ai")
+			return nil, errors.New("built-in AI is unavailable on this Jigsmith instance. Omit setup.ai")
 		}
 		setup.AI = &item
 	}

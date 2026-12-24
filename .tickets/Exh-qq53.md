@@ -10,7 +10,7 @@ assignee: Max Omdal
 parent: Exh-ivro
 tags: [bazarre]
 ---
-# Track publications and publish new versions in Exhibit
+# Track publications and publish new versions in Jigsmith
 
 Minimal Published page plus per-artifact publish workflow and creator proof settings; feed link/version/status and withdrawal controls.
 

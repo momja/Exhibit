@@ -95,7 +95,7 @@ test('an existing links approval cannot bypass current connection destinations',
   assert.deepEqual(page.opened, []);
   assert.equal(page.byId('link-modal').open, false);
   assert.match(page.byId('al-status').textContent, /destinations changed/);
-  assert.equal(page.calls[0].options.headers['X-Exhibit-Relay-Policy'], 'current-host-policy');
+  assert.equal(page.calls[0].options.headers['X-Jigsmith-Relay-Policy'], 'current-host-policy');
   assert.equal(page.calls[0].options.headers.Authorization, 'Bearer viewer-token');
 });
 
@@ -176,14 +176,14 @@ test('all current-artifact state methods receive the app-owned policy header', a
   const page = await loadNavigation();
   for (const [method, suffix] of [['GET', ''], ['PUT', ''], ['DELETE', '?key=balance'], ['POST', '/import']]) {
     await page.window.apiStateFetch('/api/artifacts/app-1/state' + suffix, {
-      method, headers: { 'x-exhibit-relay-policy': 'guest-choice' }, body: method === 'GET' ? undefined : '{}'
+      method, headers: { 'x-jigsmith-relay-policy': 'guest-choice' }, body: method === 'GET' ? undefined : '{}'
     });
     const headers = page.calls.at(-1).options.headers;
-    assert.equal(headers['X-Exhibit-Relay-Policy'], 'current-host-policy');
-    assert.equal(headers['x-exhibit-relay-policy'], undefined);
+    assert.equal(headers['X-Jigsmith-Relay-Policy'], 'current-host-policy');
+    assert.equal(headers['x-jigsmith-relay-policy'], undefined);
   }
   await page.detail.apiFetch('/api/artifacts/app-1/state', { method: 'PUT', body: '{}' });
-  assert.equal(page.calls.at(-1).options.headers['X-Exhibit-Relay-Policy'], 'current-host-policy');
+  assert.equal(page.calls.at(-1).options.headers['X-Jigsmith-Relay-Policy'], 'current-host-policy');
 });
 
 test('agent state writes use the active preview policy and do not send it to another artifact', async () => {
@@ -192,9 +192,9 @@ test('agent state writes use the active preview policy and do not send it to ano
   page.document.querySelector = selector => selector === '[data-relay-host-artifact-id-value]'
     ? { dataset: { relayHostArtifactIdValue: 'app-1', relayHostPolicyValue: 'active-preview-policy' } } : query(selector);
   await page.window.apiStateFetch('/api/artifacts/app-1/state', { method: 'PUT', body: '{}' });
-  assert.equal(page.calls.at(-1).options.headers['X-Exhibit-Relay-Policy'], 'active-preview-policy');
+  assert.equal(page.calls.at(-1).options.headers['X-Jigsmith-Relay-Policy'], 'active-preview-policy');
   await page.window.apiFetch('/api/artifacts/other/state');
-  assert.equal(page.calls.at(-1).options.headers['X-Exhibit-Relay-Policy'], undefined);
+  assert.equal(page.calls.at(-1).options.headers['X-Jigsmith-Relay-Policy'], undefined);
 });
 
 test('link messages received during approval are dropped before checking policy', async () => {

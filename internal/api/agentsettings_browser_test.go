@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 
 	"github.com/chromedp/chromedp"
 )

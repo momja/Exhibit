@@ -15,7 +15,7 @@ test("private connector tool returns only safe outcome and handles decline, abor
  for (const status of ["approved","denied","disconnected"]) {
   const tool=toolFor({state:"pending",id:"proposal-1"});
   const result=await tool.execute("call-1",spec,new AbortController().signal,null,{ui:{input:async (title,payload) => {
-   assert.equal(title,"exhibit:api-connector:v1");assert.deepEqual(JSON.parse(payload),{toolCallId:"call-1",proposalId:"proposal-1"});
+   assert.equal(title,"jigsmith:api-connector:v1");assert.deepEqual(JSON.parse(payload),{toolCallId:"call-1",proposalId:"proposal-1"});
    return JSON.stringify({status,secret:"reply-field-never-in-context"});
   }}});
   assert.equal(result.details.status,status);

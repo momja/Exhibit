@@ -44,7 +44,7 @@ async function loadDetail({ readOnly = false, responses = [], headline = "", pro
     geolocationApproved: false,
     apiFetch: api.apiFetch,
     apiStateFetch: api.apiStateFetch,
-    // The runtime prompt fires exhibit:capabilities-changed on Allow so htmx
+    // The runtime prompt fires jigsmith:capabilities-changed on Allow so htmx
     // re-fetches the badge (av-mf1x); the harness's CustomEvent is the same
     // constructor the page's listener contract is asserted against below.
     CustomEvent
@@ -63,7 +63,7 @@ async function loadDetail({ readOnly = false, responses = [], headline = "", pro
   });
   // htmx is not in the harness, so the refresh contract is the event itself:
   // the listener the #capability-cluster target stands in for here.
-  page.document.body.addEventListener("exhibit:capabilities-changed",
+  page.document.body.addEventListener("jigsmith:capabilities-changed",
     (e) => capabilitiesChanged.push(e.type));
   permissionDialog(page, 'net-modal');
   permissionDialog(page, 'dl-modal');
@@ -144,7 +144,7 @@ test("an interrupted review releases queued sites once the page is visible", asy
   assert.equal(byId("net-modal").open, false);
   document.visibilityState = "hidden";
   delete review.dataset.opening;
-  await review.dispatchEvent(new CustomEvent("exhibit:review-cancelled"));
+  await review.dispatchEvent(new CustomEvent("jigsmith:review-cancelled"));
   assert.equal(byId("net-modal").open, false);
   document.visibilityState = "visible";
   await document.dispatchEvent(new CustomEvent("visibilitychange"));
@@ -162,7 +162,7 @@ test("queued sites wait for the dialog that interrupted a review and keep their 
   delete review.dataset.opening;
   const query = document.querySelector;
   document.querySelector = selector => selector === "dialog[open]" ? byId("other-dialog") : query(selector);
-  await review.dispatchEvent(new CustomEvent("exhibit:review-cancelled"));
+  await review.dispatchEvent(new CustomEvent("jigsmith:review-cancelled"));
   await postFromFrame(report("https://second.example.test"));
   assert.equal(byId("net-modal").open, false);
   document.querySelector = query;
@@ -193,7 +193,7 @@ test("replacing the preview forgets site reports waiting behind access review", 
   const review = byId("access-review");
   review.open = true;
   await postFromFrame(report("https://stale.example.test"));
-  await document.dispatchEvent(new CustomEvent("exhibit:preview-replacing"));
+  await document.dispatchEvent(new CustomEvent("jigsmith:preview-replacing"));
   review.open = false;
   await review.dispatchEvent(new CustomEvent("modal:closed"));
   assert.equal(byId("net-modal").open, false);
@@ -220,7 +220,7 @@ test("Allow records an allow decision and reloads the frame under the new CSP", 
   // av-mf1x: the approval widens the allowlist the toolbar badge describes,
   // so the prompt fires the event the #capability-cluster htmx target
   // re-fetches on — alongside the frame reload, not instead of it.
-  assert.deepEqual(capabilitiesChanged, ["exhibit:capabilities-changed"]);
+  assert.deepEqual(capabilitiesChanged, ["jigsmith:capabilities-changed"]);
 
   assert.notEqual(frame.src, before, "the frame must refetch, or the widened CSP never applies");
   assert.equal(frame.src, preview.url);
@@ -479,7 +479,7 @@ for (const source of ["Modify", "first use"]) {
     const page = await loadDetail({ responses });
     page.frame.dataset.sourceRevision = "same";
     page.frame.isConnected = true;
-    const saved = permission => page.document.dispatchEvent(new CustomEvent("exhibit:permission-saved", {
+    const saved = permission => page.document.dispatchEvent(new CustomEvent("jigsmith:permission-saved", {
       detail: { permission, approved: true }
     }));
     const earlier = saved("downloads");
@@ -515,10 +515,10 @@ test("the owner’s browser permissions change only when the matching preview re
   };
   const refresh = async () => {
     const request = { kind: "source" };
-    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: request });
+    await document.dispatchEvent({ type: "jigsmith:modify-preview-request", detail: request });
     return request.response;
   };
-  await document.dispatchEvent(new CustomEvent("exhibit:permission-saved", { detail: { permission: "clipboard" } }));
+  await document.dispatchEvent(new CustomEvent("jigsmith:permission-saved", { detail: { permission: "clipboard" } }));
   check(false);
   preview.approvals = approvals;
   const url = preview.url;
@@ -538,7 +538,7 @@ test("Modify leaves the live preview intact after consent, reconciliation and wi
   const original = page.frame.contentWindow;
   for (const permission of ['site', 'relay', 'ai']) {
     for (const approved of [true, false]) {
-      await page.document.dispatchEvent(new CustomEvent('exhibit:permission-saved', {
+      await page.document.dispatchEvent(new CustomEvent('jigsmith:permission-saved', {
         detail: { permission, approved }
       }));
       assert.equal(page.frame.contentWindow, original);

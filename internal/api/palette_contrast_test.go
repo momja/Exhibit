@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/tile"
+	"github.com/momja/Jigsmith/internal/tile"
 	"github.com/stretchr/testify/require"
 )
 

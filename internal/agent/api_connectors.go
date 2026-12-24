@@ -9,7 +9,7 @@ import (
 
 var ErrConnectorPending = errors.New("connection approval is waiting")
 
-const apiConnectorDialogTitle = "exhibit:api-connector:v1"
+const apiConnectorDialogTitle = "jigsmith:api-connector:v1"
 
 // The session retains only a pointer to the durable, immutable proposal. Key
 // acquisition and validation happen in the owner-authenticated HTTP handler.

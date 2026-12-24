@@ -8,8 +8,8 @@ import (
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +49,7 @@ func TestSharedGalleryRecipientBrowser(t *testing.T) {
 		chromedp.WaitVisible(chromedp.CSS(`.empty`)),
 		chromedp.Poll[chromedp.Void](`document.querySelectorAll('.card').length === 0 && document.body.textContent.includes('Nothing shared yet')`),
 		chromedp.Navigate(app.URL+"/artifacts/"+in.granted),
-		chromedp.WaitVisible(chromedp.CSS(`.exhibit-404`)),
+		chromedp.WaitVisible(chromedp.CSS(`.jigsmith-404`)),
 		chromedp.Poll[chromedp.Void](`!document.querySelector('iframe') && !document.body.textContent.includes('`+ownerOneTitle+`')`),
 	))
 }

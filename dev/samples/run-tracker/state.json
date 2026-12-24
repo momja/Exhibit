@@ -1,5 +1,5 @@
 {
-  "exhibit.run-tracker.v1": {
+  "jigsmith.run-tracker.v1": {
     "runs": [
       { "id": "s1", "date": "{{date:-46}}", "km": 6.4, "note": "Easy loop" },
       { "id": "s2", "date": "{{date:-42}}", "km": 10.1, "note": "" },

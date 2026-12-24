@@ -260,7 +260,7 @@ export function connectModifyMarks({ root, frame, onChange }) {
 
   function notifyFull() {
     if (typeof CustomEvent !== 'function') return;
-    doc.dispatchEvent(new CustomEvent('exhibit:modify-marks-full', { detail: { limit: MAX_MARKS } }));
+    doc.dispatchEvent(new CustomEvent('jigsmith:modify-marks-full', { detail: { limit: MAX_MARKS } }));
   }
 
   // ------------------------------------------------------- replies (untrusted)

@@ -18,7 +18,8 @@ import (
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 //go:embed migrations/*.sql
@@ -1594,6 +1595,8 @@ func (s *SQLiteStore) GetAgentKey(ctx context.Context, ownerID int64) (*AgentKey
 		return nil, err
 	}
 	k.UpdatedAt, _ = time.Parse("2006-01-02 15:04:05", updated)
+	// A key saved before the rename may name the mock provider's old IDs.
+	k.Provider, k.Model = exhibitcompat.ModelID(k.Provider), exhibitcompat.ModelID(k.Model)
 	return k, nil
 }
 

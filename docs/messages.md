@@ -16,7 +16,7 @@ by who renders the message, because each reader loads its catalog differently.
 |------|--------|---------------|---------|
 | `internal/messages/en.templates.json` | `templates.` | Server-rendered page copy: headings, labels, buttons, dialogs, accessibility text | Go `html/template` pages and partials, through `msg`/`msgHTML` |
 | `internal/messages/en.server.json` | `server.` | Text Go code produces at request time: API errors, notices, page titles, values a template shows | Go handlers and packages, through `messages.Text`/`HTML` |
-| `internal/messages/en.runtime.json` | `runtime.` | Text in JavaScript the server writes into documents it serves: the render preamble inside an artifact (permission and storage errors an artifact's code sees), the portable runner and its README, export instructions | The server, which replaces `__EXHIBIT_MESSAGE__("key")` with the message when it embeds the script |
+| `internal/messages/en.runtime.json` | `runtime.` | Text in JavaScript the server writes into documents it serves: the render preamble inside an artifact (permission and storage errors an artifact's code sees), the portable runner and its README, export instructions | The server, which replaces `__JIGSMITH_MESSAGE__("key")` with the message when it embeds the script |
 | `internal/messages/en.cli.json` | `cmd.` | Operator command output | `cmd/server` subcommands |
 | `web/gallery/messages-en.json` | the page area | Copy that page scripts set after load: statuses, confirmations, errors | Gallery and editor page scripts, through `msg` in `web/gallery/messages.js`, which imports the file as a JSON module |
 
@@ -58,12 +58,12 @@ defined here:
 | Home Screen widget | An artifact’s widget on an iPhone or iPad Home Screen. Use “widget” when the platform is clear. |
 | saved data | What an artifact stores for itself (its `localStorage`), kept on the server. |
 | action, app action | A named change to an artifact's saved data that runs on the server once the owner approves it. |
-| device | A phone or tablet paired with an Exhibit server through the Exhibit app. |
+| device | A phone or tablet paired with a Jigsmith server through the Jigsmith app. |
 | Modify | The built-in agent chat on an artifact's page. A feature name that is also its button label. |
 | share, public link | Access given to named accounts, or to anyone holding one link. |
-| connection, connector | A person's account at another service that Exhibit can use for an artifact. |
-| relay | Exhibit making an approved web request on an artifact’s behalf. |
-| Exhibit | The product name. Not translated. |
+| connection, connector | A person's account at another service that Jigsmith can use for an artifact. |
+| relay | Jigsmith making an approved web request on an artifact’s behalf. |
+| Jigsmith | The product name. Not translated. |
 
 ## Writing a message
 

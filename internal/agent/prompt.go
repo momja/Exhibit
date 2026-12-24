@@ -7,7 +7,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/momja/Exhibit/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/agentguidance"
 )
 
 // Every model-facing prompt lives in prompts/*.tmpl, one file per prompt, so
@@ -20,7 +20,7 @@ var promptFS embed.FS
 
 // The shared guidance (agentguidance) is parsed into the same set, so a
 // prompt here includes it by file name: what an artifact is says the same
-// thing to Pi as to an agent reaching Exhibit over MCP.
+// thing to Pi as to an agent reaching Jigsmith over MCP.
 var promptTemplates = template.Must(template.Must(template.New("").Option("missingkey=error").
 	ParseFS(promptFS, "prompts/*.tmpl")).ParseFS(agentguidance.FS, "*.tmpl"))
 
@@ -45,8 +45,8 @@ var GenerateHomePrompt = renderPrompt("generate_home", nil)
 
 var UpdateThemesPrompt = renderPrompt("update_themes", nil)
 
-// This file assembles a session's context: what Exhibit says (the system
-// prompt), and how it tells the model to treat everything Exhibit did *not*
+// This file assembles a session's context: what Jigsmith says (the system
+// prompt), and how it tells the model to treat everything Jigsmith did *not*
 // author. That material — an artifact's source, its title, its stored state, an
 // element the user picked — reaches the model only as tool results, never as
 // text in a system or user message. A tool result is its own message role, so
@@ -115,7 +115,7 @@ func networkGuidance(opts CreateOpts) string {
 	return guidance
 }
 
-// inferenceGuidance teaches window.exhibit.ai for the kinds the instance
+// inferenceGuidance teaches window.jigsmith.ai for the kinds the instance
 // offers (Config.InferenceKinds). With none it is empty, so an instance with
 // inference off says nothing about AI and its prompt is unchanged. A widget
 // never calls AI, so a widget-only session gets none either.

@@ -75,7 +75,7 @@ test("a request only reads, then waits on the exact typed suggestion and project
 		assert.ok(!JSON.stringify(result).includes(sentinel));
 		assert.ok(!JSON.stringify(result).includes(source));
 		assert.equal(paths.length, 1);
-		assert.deepEqual(calls, [{ title: "exhibit:permission:v1", aborted: false, payload: {
+		assert.deepEqual(calls, [{ title: "jigsmith:permission:v1", aborted: false, payload: {
 			toolCallId: "call", permission: "site", origin, reason, sourceRevision: source, version: 3,
 		} }]);
 	}

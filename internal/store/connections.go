@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 var ErrConnectionLimit = errors.New("connection limit reached")

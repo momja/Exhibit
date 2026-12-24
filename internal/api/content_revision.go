@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Legacy owner/API clients may omit a token; the handler still protects its

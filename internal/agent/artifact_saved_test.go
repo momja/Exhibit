@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -73,11 +73,11 @@ func TestSaveWithArtifactIDBroadcastsTheSavedEvent(t *testing.T) {
 	s := newDetachedSession(t, "art-1")
 
 	events := feed(t, s, `{"type":"tool_execution_end","toolName":"write_artifact","isError":false,`+
-		`"result":{"details":{"exhibit":"artifact_saved","action":"updated","artifactId":"art-1",`+
+		`"result":{"details":{"jigsmith":"artifact_saved","action":"updated","artifactId":"art-1",`+
 		`"title":"Charty"}}}`)
 
-	saved := find(events, "exhibit_artifact_saved")
-	require.NotNil(t, saved, "a save on a bound session must broadcast exhibit_artifact_saved")
+	saved := find(events, "jigsmith_artifact_saved")
+	require.NotNil(t, saved, "a save on a bound session must broadcast jigsmith_artifact_saved")
 	assert.Equal(t, "art-1", saved["artifactId"])
 	assert.Equal(t, "updated", saved["action"])
 	assert.Equal(t, "Charty", saved["title"])
@@ -92,9 +92,9 @@ func TestSaveWithoutArtifactIDBroadcastsNothingSynthetic(t *testing.T) {
 	s := newDetachedSession(t, "")
 
 	events := feed(t, s, `{"type":"tool_execution_end","toolName":"write_artifact","isError":false,`+
-		`"result":{"details":{"exhibit":"artifact_saved","action":"updated"}}}`)
+		`"result":{"details":{"jigsmith":"artifact_saved","action":"updated"}}}`)
 
-	assert.Nil(t, find(events, "exhibit_artifact_saved"),
+	assert.Nil(t, find(events, "jigsmith_artifact_saved"),
 		"an unbound session must not produce a saved event — this is why the update path went unreported")
 	assert.Len(t, events, 1, "only the raw pi line is forwarded")
 	assert.Empty(t, s.ArtifactID())
@@ -102,8 +102,8 @@ func TestSaveWithoutArtifactIDBroadcastsNothingSynthetic(t *testing.T) {
 
 func TestConnectionRequestEventUsesTheBoundArtifact(t *testing.T) {
 	s := newDetachedSession(t, "art-1")
-	events := feed(t, s, `{"type":"tool_execution_end","toolName":"request_connection","isError":false,"result":{"details":{"exhibit":"connection_requested","artifactId":"other-artifact","provider":"basic","requestId":"request-1"}}}`)
-	event := find(events, "exhibit_connection_requested")
+	events := feed(t, s, `{"type":"tool_execution_end","toolName":"request_connection","isError":false,"result":{"details":{"jigsmith":"connection_requested","artifactId":"other-artifact","provider":"basic","requestId":"request-1"}}}`)
+	event := find(events, "jigsmith_connection_requested")
 	require.NotNil(t, event)
 	assert.Equal(t, "art-1", event["artifactId"])
 	assert.Equal(t, "basic", event["provider"])

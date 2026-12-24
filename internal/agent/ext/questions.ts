@@ -40,8 +40,8 @@ export function registerQuestions(pi: ExtensionAPI) {
 				throw new Error("Give each question a unique id, non-empty question, and distinct, non-empty option labels.");
 			}
 			// input() supports AbortSignal in RPC mode; custom terminal UI does
-			// not. Exhibit recognizes this private title and renders the batch.
-			const reply = await ctx.ui.input("exhibit:questions:v1", JSON.stringify({ toolCallId, questions: params.questions }), { signal });
+			// not. Jigsmith recognizes this private title and renders the batch.
+			const reply = await ctx.ui.input("jigsmith:questions:v1", JSON.stringify({ toolCallId, questions: params.questions }), { signal });
 			let cancelled = reply === undefined || signal?.aborted === true;
 			const response = cancelled ? {} : JSON.parse(reply);
 			let answers = response.answers || [];
@@ -68,7 +68,7 @@ export function registerQuestions(pi: ExtensionAPI) {
 			}
 			return {
 				content,
-				details: { exhibit: "questions_answered", expired: cancelled && !blocked && signal?.aborted === true, requestId: response.requestId, questions: params.questions, answers, message, cancelled, blocked },
+				details: { jigsmith: "questions_answered", expired: cancelled && !blocked && signal?.aborted === true, requestId: response.requestId, questions: params.questions, answers, message, cancelled, blocked },
 			};
 		},
 	});

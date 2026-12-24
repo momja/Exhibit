@@ -54,7 +54,7 @@ export default class extends Controller {
       isDirty: () => this.dirty(), save: origin => this.save(origin), discard: () => this.discardNow(),
       idle: () => this.readback || this.currentOperation || null,
     });
-    document.body.addEventListener('exhibit:artifact-saved', () => {
+    document.body.addEventListener('jigsmith:artifact-saved', () => {
       // This page's own save changed the source under the widget: re-read
       // the widget once as part of that save (the shared session waits on
       // idle() before reporting), whether or not this section was ever
@@ -66,7 +66,7 @@ export default class extends Controller {
     // The settings navigation shows this section and announces it; that
     // announcement (or the dataset it sets first) is the refresh trigger,
     // in any script load order.
-    document.body.addEventListener('exhibit:section-shown', event => {
+    document.body.addEventListener('jigsmith:section-shown', event => {
       if (event.detail?.id === this.element.id) this.open();
     }, { signal: this.lifetime.signal });
     if (document.body.dataset.currentSettingsSection === this.element.id) this.open();
@@ -957,7 +957,7 @@ export default class extends Controller {
   }
 
   published() {
-    document.body.dispatchEvent(new CustomEvent('exhibit:home-widget-saved', { detail: { artifactId: this.idValue } }));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:home-widget-saved', { detail: { artifactId: this.idValue } }));
   }
 
   askRemove(event) {

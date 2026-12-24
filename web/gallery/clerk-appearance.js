@@ -12,7 +12,7 @@ function phosphorIcon(name) {
   };
 }
 
-// Map Clerk's supported appearance API to Exhibit tokens. CSS variables keep
+// Map Clerk's supported appearance API to Jigsmith tokens. CSS variables keep
 // open account dialogs in sync when the system changes light/dark mode.
 export const clerkAppearance = {
   variables: {

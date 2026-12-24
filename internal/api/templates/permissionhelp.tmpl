@@ -55,7 +55,7 @@
       {{template "permissionArtifact"}}
       {{if or (eq .Kind "ai" "relay") (and (eq .Kind "site") .AnySite)}}
         {{template "permissionArrow" true}}
-        <span><i class="ph ph-hard-drives"></i>{{msg "templates.agentPermission.exhibit"}}</span>
+        <span><i class="ph ph-hard-drives"></i>{{msg "templates.agentPermission.jigsmith"}}</span>
       {{end}}
       {{template "permissionArrow" (eq .Kind "site" "ai" "relay" "clipboard")}}
       {{if eq .Kind "downloads"}}<span><i class="ph ph-file-arrow-down"></i>{{msg "templates.agentPermission.files"}}</span>

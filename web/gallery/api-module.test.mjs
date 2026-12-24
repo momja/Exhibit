@@ -19,7 +19,7 @@ function response({ status, statusText = '', body = null, marked = false, badJso
     ok: status >= 200 && status < 300,
     status,
     statusText,
-    headers: { get: name => (marked && name.toLowerCase() === 'x-exhibit-error' ? 'true' : null) },
+    headers: { get: name => (marked && name.toLowerCase() === 'x-jigsmith-error' ? 'true' : null) },
     json: async () => { if (badJson) throw new SyntaxError('Unexpected end'); return body; },
   };
 }
@@ -29,6 +29,13 @@ test('a marked 5xx with a JSON error sentence carries that reason', async () => 
   const result = await read(response({ status: 503, statusText: 'Service Unavailable', body: { error: 'The store is down.' }, marked: true }));
   assert.equal(result.kind, 'unsettled');
   assert.equal(result.reason, 'The store is down.');
+});
+
+test('a server rolled back to Exhibit can still mark its own error', async () => {
+  const read = await loadReader();
+  const reply = response({ status: 503, body: { error: 'Try again.' } });
+  reply.headers.get = name => name === 'x-exhibit-error' ? 'true' : null;
+  assert.equal((await read(reply)).reason, 'Try again.');
 });
 
 test('an unmarked 5xx never carries a reason, whatever its body or status phrase', async () => {

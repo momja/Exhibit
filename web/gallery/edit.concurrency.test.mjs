@@ -51,7 +51,7 @@ test('the page Save persists both documents and stays in the editor', async()=>{
  p.byId('title').value='Edited title';
  p.byId('widget-src').value='<b>edited tile</b>';
  let refreshed=0;
- p.document.body.addEventListener('exhibit:widget-saved',()=>refreshed++);
+ p.document.body.addEventListener('jigsmith:widget-saved',()=>refreshed++);
  const saving=p.context.save();
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(p.api.calls.length,2);
@@ -159,7 +159,7 @@ test('a failed widget save preserves edits and does not navigate', async()=>{
  p.byId('title').value='Edited title';
  p.byId('widget-src').value='<b>edited tile</b>';
  const outcome=await p.context.save();
- assert.match(outcome.message,/Couldn't reach Exhibit/);
+ assert.match(outcome.message,/Couldn't reach Jigsmith/);
  assert.doesNotMatch(outcome.message,/Storage unavailable/, 'a raw transport phrase is never the reason');
  assert.equal(p.byId('widget-status').textContent,'','the local glance line stays empty under the shared save');
  assert.notEqual(outcome,true);
@@ -176,7 +176,7 @@ test('retrying a failed widget save retains the source network approval gate', a
  const widgetUnchanged = {ok:true,status:200,json:async()=>({body:'<b>my tile</b>',widget_revision:'widget-v1'})};
  const p=await load([sourceWithNewOrigin,conflict,widgetUnchanged,widgetSaved]);
  let reviews=0;
- p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
+ p.document.body.addEventListener('jigsmith:network-approval-changed',()=>reviews++);
  p.byId('body').value='<p>edited source</p>';
  p.byId('widget-src').value='<b>edited tile</b>';
  await p.context.save();
@@ -193,8 +193,8 @@ test('new network warnings require review even when the origin footprint is unch
   network_warnings:[{code:'no_cors',message:'Opaque response'}]
  })}],'');
  let warnings=0,reviews=0;
- p.document.body.addEventListener('exhibit:network-warnings-changed',()=>warnings++);
- p.document.body.addEventListener('exhibit:network-approval-changed',()=>reviews++);
+ p.document.body.addEventListener('jigsmith:network-warnings-changed',()=>warnings++);
+ p.document.body.addEventListener('jigsmith:network-approval-changed',()=>reviews++);
  // A body edit: only a save that concerned the source adopts the
  // warnings its answer carries (a title-only save answers with
  // none and must not clear a review already waiting).
@@ -331,7 +331,7 @@ test('a lost source answer that landed is adopted from the next read, not a fals
   p.byId('body').value = '<p>edited</p>';
   const first = await p.context.save();
   assert.notEqual(first, true);
-  assert.match(first.message, /Couldn't reach Exhibit to save the source/);
+  assert.match(first.message, /Couldn't reach Jigsmith to save the source/);
   const second = await p.context.save();
   assert.equal(second, true, 'the landed write is confirmed by the read');
   assert.equal(p.api.calls.filter(call => call.method === 'PATCH').length, 1, 'no second PATCH is sent');
@@ -357,7 +357,7 @@ test('a failed reconcile read stops with unreachable and keeps the unknown state
   assert.notEqual(await p.context.save(), true);
   const stopped = await p.context.save();
   assert.notEqual(stopped, true, 'a failed read must not fall through to a blind PATCH');
-  assert.match(stopped.message, /Couldn't reach Exhibit to save the source/);
+  assert.match(stopped.message, /Couldn't reach Jigsmith to save the source/);
   assert.deepEqual(p.api.calls.map(call => call.method), ['PATCH', 'GET'], 'no second PATCH was sent');
   // The unknown state survived: the next read can still settle it.
   assert.equal(await p.context.save(), true);
@@ -383,7 +383,7 @@ test('a landed source with a new site goes through the shared success path into 
   p.byId('body').value = siteBody;
   assert.notEqual(await p.context.save(), true);
   let savedEvents = 0;
-  p.document.body.addEventListener('exhibit:artifact-saved', () => savedEvents++);
+  p.document.body.addEventListener('jigsmith:artifact-saved', () => savedEvents++);
   const second = await p.context.save();
   assert.equal(second.pending, true, 'the landed new site is offered for review, not silently saved');
   assert.equal(second.kind, 'review');
@@ -396,7 +396,7 @@ test('a truncated successful source answer is unsettled, not adopted from the dr
   p.byId('body').value = '<p>edited</p>';
   const first = await p.context.save();
   assert.notEqual(first, true, 'a success naming no revision confirms nothing');
-  assert.match(first.message, /Couldn't reach Exhibit to save the source/);
+  assert.match(first.message, /Couldn't reach Jigsmith to save the source/);
   assert.equal(p.byId('body').dataset.revision, 'source-v1', 'the last known revision stays');
   assert.equal(p.context.artifactDirty(), true);
   assert.equal(await p.context.save(), true, 'the next read decides it');
@@ -525,7 +525,7 @@ test('a permission answer naming no artifact is unreadable, then decided by the 
   await p.byId('cam-select').dispatchEvent({ type: 'change', target: { checked: true } });
   const first = await p.context.save();
   assert.notEqual(first, true, 'a 200 naming no artifact confirms nothing');
-  assert.match(first.message, /Couldn't reach Exhibit to save permissions/);
+  assert.match(first.message, /Couldn't reach Jigsmith to save permissions/);
   assert.equal(JSON.parse(p.api.calls[0].body).expected_source_revision, 'source-v1');
   assert.equal(p.context.artifactDirty(), true);
   assert.equal(await p.context.save(), true, 'the read confirms the landed grant though the source revision moved');
@@ -560,14 +560,14 @@ test('an unmarked 504 glance answer never shows the proxy phrase', async () => {
   const p = await load([{ ok: false, status: 504, statusText: 'Gateway Timeout', json: async () => ({ error: 'proxy wording' }) }]);
   p.byId('widget-src').value = '<b>edited tile</b>';
   const outcome = await p.context.save();
-  assert.match(outcome.message, /Couldn't reach Exhibit\. Try again\./);
+  assert.match(outcome.message, /Couldn't reach Jigsmith\. Try again\./);
   assert.doesNotMatch(outcome.message, /Gateway Timeout|proxy wording/);
   assert.equal(p.context.artifactDirty(), true, 'the write is unsettled, kept for the next read');
 });
 
 test('a marked 503 glance answer carries the server sentence', async () => {
   const marked = { ok: false, status: 503, statusText: 'Service Unavailable',
-    headers: { get: name => name.toLowerCase() === 'x-exhibit-error' ? 'true' : null },
+    headers: { get: name => name.toLowerCase() === 'x-jigsmith-error' ? 'true' : null },
     json: async () => ({ error: 'The store is down.' }) };
   const p = await load([marked]);
   p.byId('widget-src').value = '<b>edited tile</b>';
@@ -581,7 +581,7 @@ test('a landed lost Restore default never republishes the discarded glance draft
   const p = await load([lostAnswer(), sourceSaved, widgetGone]);
   p.byId('widget-src').value = '<b>discarded draft</b>';
   let changed = 0;
-  p.document.body.addEventListener('exhibit:editor-changed', () => { changed++; });
+  p.document.body.addEventListener('jigsmith:editor-changed', () => { changed++; });
   await p.byId('widget-remove').click();
   assert.ok(changed >= 1, 'the unresolved removal is announced to the editor session');
   p.byId('title').value = 'Edited title';
@@ -628,9 +628,9 @@ test('an unmarked 503 Restore default answer reads as unreachable, never the pro
   const down = { ok: false, status: 503, statusText: 'Service Unavailable', json: async () => ({ error: 'proxy wording' }) };
   const p = await load([down]);
   let changed = 0;
-  p.document.body.addEventListener('exhibit:editor-changed', () => { changed++; });
+  p.document.body.addEventListener('jigsmith:editor-changed', () => { changed++; });
   await p.byId('widget-remove').click();
-  assert.equal(p.byId('widget-status').textContent, "Couldn't reach Exhibit. Try again.");
+  assert.equal(p.byId('widget-status').textContent, "Couldn't reach Jigsmith. Try again.");
   assert.ok(changed >= 1, 'the unresolved removal is announced to the editor session');
 });
 

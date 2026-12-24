@@ -21,12 +21,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // RelayConfig is opt-in even on private instances. An operator flag enables
@@ -78,7 +78,7 @@ func RelayFromEnv() (RelayConfig, error) {
 }
 
 func (c RelayConfig) Gate(allowed []string, appOrigin string, before ...func(*url.URL) error) (*egress.Gate, error) {
-	l := egress.Limits{UserAgent: "Exhibit-Relay/1 (+" + appOrigin + ")", OperatorAllowOrigins: c.OperatorAllowOrigins, OperatorDenyOrigins: c.OperatorDenyOrigins}
+	l := egress.Limits{UserAgent: "Jigsmith-Relay/1 (+" + appOrigin + ")", OperatorAllowOrigins: c.OperatorAllowOrigins, OperatorDenyOrigins: c.OperatorDenyOrigins}
 	if len(before) > 0 {
 		l.BeforeRequest = before[0]
 	}
@@ -97,7 +97,7 @@ func (ro *Router) relayHumanRequest(w http.ResponseWriter, r *http.Request) bool
 		return false
 	}
 	if o := r.Header.Get("Origin"); o != "" && o != ro.cfg.AppOrigin {
-		writeError(w, 403, messages.Text(requestLocale(r), "server.api.relay.useExhibitConfigureConnectionsRelayAccess"))
+		writeError(w, 403, messages.Text(requestLocale(r), "server.api.relay.useJigsmithConfigureConnectionsRelayAccess"))
 		return false
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
@@ -152,7 +152,7 @@ func (ro *Router) getRelayGrant(w http.ResponseWriter, r *http.Request) {
 		store.RelayGrant
 		ReviewRequired bool `json:"review_required,omitempty"`
 	}{RelayGrant: grant}
-	if !grant.Allowed && r.Header.Get("X-Exhibit-Relay-Policy") != "" {
+	if !grant.Allowed && r.Header.Get("X-Jigsmith-Relay-Policy") != "" {
 		if !ro.requireRelayPolicy(w, r, a) || !ro.bindRuntimePrompt(w, r, a.ID, "relay") {
 			return
 		}
@@ -177,14 +177,14 @@ func (ro *Router) setRelayGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	// A runtime prompt carries the policy of the exact document that
 	// raised it. Independent permission settings have no live frame.
-	if r.Header.Get("X-Exhibit-Relay-Policy") != "" && !ro.requireRelayPolicy(w, r, a) {
+	if r.Header.Get("X-Jigsmith-Relay-Policy") != "" && !ro.requireRelayPolicy(w, r, a) {
 		return
 	}
 	var g store.RelayGrant
 	if !decodeJSON(w, r, &g) {
 		return
 	}
-	if g.Allowed && r.Header.Get("X-Exhibit-Relay-Policy") != "" {
+	if g.Allowed && r.Header.Get("X-Jigsmith-Relay-Policy") != "" {
 		if !ro.approveRuntimePrompt(w, r, a.ID, "relay") {
 			return
 		}
@@ -516,7 +516,7 @@ func (ro *Router) requireRelayPolicy(w http.ResponseWriter, r *http.Request, a *
 		writeError(w, 503, messages.Text(requestLocale(r), "server.api.status.connectionPolicyUnavailable"))
 		return false
 	}
-	if !hmac.Equal([]byte(policy), []byte(r.Header.Get("X-Exhibit-Relay-Policy"))) {
+	if !hmac.Equal([]byte(policy), []byte(r.Header.Get("X-Jigsmith-Relay-Policy"))) {
 		writeJSON(w, 409, map[string]any{"code": "relay_policy_changed", "error": messages.Text(requestLocale(r), "server.api.relay.accessChanged"), "committed": false})
 		return false
 	}

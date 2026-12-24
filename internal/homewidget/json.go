@@ -1,4 +1,4 @@
-// Package homewidget implements Exhibit's data-only Home Screen language.
+// Package homewidget implements Jigsmith's data-only Home Screen language.
 // Definitions have no access to a database, network, clock or identity.
 package homewidget
 
@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 const (

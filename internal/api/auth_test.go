@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -470,7 +470,7 @@ func TestCookiesFollowTheAppOriginScheme(t *testing.T) {
 	// able to log in; a Secure cookie there is silently dropped.
 	ro := NewRouter(Config{AppOrigin: "http://localhost:8080"})
 	assert.False(t, ro.cookieSecure())
-	ro = NewRouter(Config{AppOrigin: "https://exhibit.example.com"})
+	ro = NewRouter(Config{AppOrigin: "https://jigsmith.example.com"})
 	assert.True(t, ro.cookieSecure())
 }
 
@@ -537,7 +537,7 @@ func TestOIDCLoginHonoursNextButOnlyOnThisOrigin(t *testing.T) {
 			cb := httptest.NewRequest("GET", "/auth/callback?code=abc&state="+url.QueryEscape(state), nil)
 			cb.AddCookie(flow[stateCookieName])
 			cb.AddCookie(flow[verifierCookieName])
-			cb.AddCookie(&http.Cookie{Name: "exhibit_auth_next", Value: tc.next})
+			cb.AddCookie(&http.Cookie{Name: "jigsmith_auth_next", Value: tc.next})
 			cw := httptest.NewRecorder()
 			ro.ServeHTTP(cw, cb)
 			require.Equal(t, http.StatusFound, cw.Code)

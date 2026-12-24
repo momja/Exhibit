@@ -13,13 +13,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/bundle"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/bundle"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-const portableMarkedExportBody = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.author{color:blue}</style></head><body><article class="exhibit-ui-v1"><h1>Field notes</h1></article></body></html>`
+const portableMarkedExportBody = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>.author{color:blue}</style></head><body><article class="jigsmith-ui-v1"><h1>Field notes</h1></article></body></html>`
 
 func postMarkedArtifact(t *testing.T, r *Router) string {
 	t.Helper()
@@ -41,11 +41,11 @@ func TestPortableExportEmbedsResolvedLook(t *testing.T) {
 	w := exportGet(t, r, id)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	doc := w.Body.String()
-	assert.Contains(t, doc, `data-exhibit-ui="v1"`)
+	assert.Contains(t, doc, `data-jigsmith-ui="v1"`)
 	assert.Contains(t, doc, `data-look="studio"`)
 	assert.Contains(t, doc, ".author{color:blue}", "author styles survive the export")
 	firstScript := strings.Index(doc, "<script")
-	styleAt := strings.Index(doc, "data-exhibit-ui")
+	styleAt := strings.Index(doc, "data-jigsmith-ui")
 	assert.GreaterOrEqual(t, firstScript, 0)
 	assert.Greater(t, styleAt, firstScript, "the stand-in stays the first script")
 	assertSelfContained(t, doc, id)
@@ -97,7 +97,7 @@ func TestPortableExportLeavesUnmarkedBodiesAlone(t *testing.T) {
 	require.NoError(t, r.cfg.Store.SetLibraryLook(ctx, store.OwnerID(1), "studio"))
 
 	doc := exportGet(t, r, resp.Artifact.ID).Body.String()
-	assert.NotContains(t, doc, "data-exhibit-ui")
+	assert.NotContains(t, doc, "data-jigsmith-ui")
 }
 
 // The bundle's page is the export with the look embedded: the local runner
@@ -112,7 +112,7 @@ func TestPortableBundleEmbedsResolvedLook(t *testing.T) {
 	files := zipFiles(t, doJSON(t, r, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil))
 	page, ok := files["index.html"]
 	require.True(t, ok, "bundle has a page")
-	assert.Contains(t, page, `data-exhibit-ui="v1"`)
+	assert.Contains(t, page, `data-jigsmith-ui="v1"`)
 	assert.Contains(t, page, `data-look="studio"`)
 	assert.Contains(t, page, ".author{color:blue}", "author styles survive the bundle")
 }
@@ -126,9 +126,9 @@ func TestPortableBundleLeavesUnmarkedBodiesAlone(t *testing.T) {
 	require.NoError(t, r.cfg.Store.UpdateArtifact(t.Context(), 1, id, map[string]any{"look": "iris"}))
 
 	files := zipFiles(t, doJSON(t, r, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil))
-	assert.NotContains(t, files["index.html"], "data-exhibit-ui")
+	assert.NotContains(t, files["index.html"], "data-jigsmith-ui")
 	var manifest bundle.Manifest
-	require.NoError(t, json.Unmarshal([]byte(files["exhibit.json"]), &manifest))
+	require.NoError(t, json.Unmarshal([]byte(files["jigsmith.json"]), &manifest))
 	assert.Equal(t, "grove", manifest.Look)
 }
 
@@ -145,7 +145,7 @@ func TestPortableBundleRecordsTheResolvedLook(t *testing.T) {
 		t.Helper()
 		files := zipFiles(t, doJSON(t, r, http.MethodGet, "/api/artifacts/"+id+"/relay-bundle", nil))
 		var manifest bundle.Manifest
-		require.NoError(t, json.Unmarshal([]byte(files["exhibit.json"]), &manifest))
+		require.NoError(t, json.Unmarshal([]byte(files["jigsmith.json"]), &manifest))
 		assert.Contains(t, files["index.html"], `data-look="`+manifest.Look+`"`, "the page and the runner agree on the look")
 		return manifest.Look
 	}

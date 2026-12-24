@@ -1,14 +1,17 @@
-# Exhibit
+# Jigsmith
 
 <p align="center">
-  <img src="internal/api/logo.svg" width="128" alt="Exhibit logo">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/jigsmith-logo-dark.svg">
+    <img src="docs/brand/jigsmith-logo.svg" alt="Jigsmith" width="360">
+  </picture>
 </p>
 
 > [!WARNING]
 > This is in very early development and there will be future breaking changes.
 > If you want to start using now, beware there are risks. Do not trust it to persist your data.
 
-Exhibit is a personal gallery for your self-contained web tools. The little HTML micro-apps that can make your life a little better.
+Jigsmith is a personal gallery for your self-contained web tools. The little HTML micro-apps that can make your life a little better.
 
 Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs in a sandboxed iframe on an isolated origin with a per-artifact Content Security Policy. State written to `localStorage` syncs through the server, so simple 'serverless' tools share one data state across all your devices (`sessionStorage` stays ephemeral, as it should be).
 
@@ -19,12 +22,12 @@ Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs
 
 <p>
   <img src="docs/screenshots/readme/artifact-detail.webp" width="49%" alt="An artifact running in its sandboxed frame, with the artifact toolbar below it">
-  <img src="docs/screenshots/readme/public-share.webp" width="49%" alt="A public share of an artifact, with the made with exhibit bar above it">
+  <img src="docs/screenshots/readme/public-share.webp" width="49%" alt="A public share of an artifact, with the made with Jigsmith bar above it">
 </p>
 
 ## iPhone and iPad
 
-[Exhibit for iOS](ios/README.md) connects to an HTTPS Exhibit server.
+[Jigsmith for iOS](ios/README.md) connects to an HTTPS Jigsmith server.
 Start with a template or ask the agent for a tool. Review what its native
 Home Screen widget can read and change before allowing it on each device.
 A tap uses the same saved data as the full tool in the browser. The
@@ -37,11 +40,11 @@ A tap uses the same saved data as the full tool in the browser. The
 Copy this into a coding agent with terminal access:
 
 ```text
-Clone https://github.com/momja/Exhibit.git (or reuse an existing checkout), read
+Clone https://github.com/momja/Jigsmith.git (or reuse an existing checkout), read
 README.md and docs/deployment.md, then ask me how and where I want to deploy:
 Docker Compose or running from source. Wait for my choice before
 installing dependencies or deploying. Then follow the relevant instructions,
-carry out the setup, verify it works, and show me how to open Exhibit and start
+carry out the setup, verify it works, and show me how to open Jigsmith and start
 using it.
 
 Use docs/deployment.md as the reference for environment variables. Explain which
@@ -53,7 +56,7 @@ out of Git and preserve any existing configuration and data.
 
 ### Set up manually
 
-The fastest way to run Exhibit is Docker Compose. Read **[docs/deployment.md](./docs/deployment.md)**.
+The fastest way to run Jigsmith is Docker Compose. Read **[docs/deployment.md](./docs/deployment.md)**.
 
 The rest of this section is for building and running **from source** for
 development.
@@ -103,7 +106,7 @@ and a ready-to-run Claude Code command before you issue any token. Copy the
 command, or replace `<MCP_URL>` below with the address shown there:
 
 ```bash
-claude mcp add --transport http exhibit <MCP_URL>
+claude mcp add --transport http jigsmith <MCP_URL>
 ```
 
 Then run `/mcp` in Claude Code, choose **Authenticate**, and approve the connection
@@ -177,10 +180,10 @@ events. Logs are structured text via `log/slog` to stdout.
 ```
 cmd/
   server/        main entry point
-  exhibit-mcp/   Optional remote MCP service
+  jigsmith-mcp/  Optional remote MCP service
   mockllm/       serves internal/mockllm as a standalone process
 internal/
-  agent/         Pi sidecar session manager + exhibit tools extension (ext/exhibit.ts)
+  agent/         Pi sidecar session manager + jigsmith tools extension (ext/jigsmith.ts)
   agentguidance/ Artifact and widget instructions shared by Pi and MCP
   agentscope/    Pi session credentials and persisted library-grant token helpers
   api/           HTTP handlers, router, middleware, gallery + agent chat pages

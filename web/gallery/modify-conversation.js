@@ -12,7 +12,7 @@ import { msg } from './messages.js';
  * render, or the test harness — falls back to a bare div carrying the same
  * stable classes.
  *
- * Assistant text is only ever the authenticated server's `exhibitMessageHTML`,
+ * Assistant text is only ever the authenticated server's `jigsmithMessageHTML`,
  * handed to htmx, so the server's renderer is the only one. Every
  * other string here — prompts, tool labels, notices — reaches the DOM through
  * textContent, so neither model output nor artifact data can become markup.
@@ -65,12 +65,12 @@ export function toolStatusLabel(toolName, args = {}) {
 // because a fragment of HTML is not text. A page without htmx (the transcript
 // is then not interactive anyway) keeps the streamed plain text it already has.
 function swapAssistantHTML(bubble, ev) {
-  if (typeof ev.exhibitMessageHTML === 'string' && typeof window.htmx?.swap === 'function') {
+  if (typeof ev.jigsmithMessageHTML === 'string' && typeof window.htmx?.swap === 'function') {
     window.htmx.swap({ sourceElement: bubble.node, target: bubble.content,
-      text: ev.exhibitMessageHTML, swap: 'innerHTML settle:0' });
+      text: ev.jigsmithMessageHTML, swap: 'innerHTML settle:0' });
     return;
   }
-  if (typeof ev.exhibitMessageText === 'string') bubble.content.textContent = ev.exhibitMessageText;
+  if (typeof ev.jigsmithMessageText === 'string') bubble.content.textContent = ev.jigsmithMessageText;
 }
 
 // The plain text of one Pi message: `content` is a string, or parts of which
@@ -169,10 +169,10 @@ export function createTranscript({ messages }) {
 
   function renderAssistantUpdate(ev) {
     const update = ev.assistantMessageEvent;
-    if (!update || ev.exhibitMessagePending) return;
+    if (!update || ev.jigsmithMessagePending) return;
     // A decorated event already carries the whole rendered message, so the
     // delta has been applied above; appending it twice would double the text.
-    const decorated = typeof ev.exhibitMessageHTML === 'string' || typeof ev.exhibitMessageText === 'string';
+    const decorated = typeof ev.jigsmithMessageHTML === 'string' || typeof ev.jigsmithMessageText === 'string';
     if (update.type === 'text_delta') {
       if (decorated) return;
       const bubble = assistantBubble();
@@ -199,7 +199,7 @@ export function createTranscript({ messages }) {
     const row = toolRows.get(ev.toolCallId);
     if (!row || row.done) return;
     row.done = true;
-    if (ev.result?.details?.exhibit === 'diagnostics_unavailable') {
+    if (ev.result?.details?.jigsmith === 'diagnostics_unavailable') {
       row.content.textContent = msg('modify.conversation.diagnosticsUnavailable');
       anchor = row.id;
       return;
@@ -210,7 +210,7 @@ export function createTranscript({ messages }) {
     if (!ev.isError) return;
     // Private saved data (Exh-uf6a) is the person's own choice, said in their
     // words rather than as the model-facing refusal.
-    if (ev.result?.details?.exhibit === 'state_private') {
+    if (ev.result?.details?.jigsmith === 'state_private') {
       append('notice', ev.toolName === 'get_diagnostics'
         ? msg('modify.conversation.diagnosticsPrivate') : msg('modify.conversation.savedDataPrivate'));
       return;
@@ -228,7 +228,7 @@ export function createTranscript({ messages }) {
   }
 
   function renderEvent(ev, options = {}) {
-    if (typeof ev.exhibitMessageHTML === 'string' || typeof ev.exhibitMessageText === 'string') {
+    if (typeof ev.jigsmithMessageHTML === 'string' || typeof ev.jigsmithMessageText === 'string') {
       const bubble = assistantBubble();
       swapAssistantHTML(bubble, ev);
       anchor = bubble.id;
@@ -257,22 +257,22 @@ export function createTranscript({ messages }) {
       case 'agent_end':
         agentEndNotice(ev);
         break;
-      case 'exhibit_artifact_saved':
+      case 'jigsmith_artifact_saved':
         append('notice', ev.action === 'created' ? msg("modify.conversation.createdTheArtifact") : msg("modify.conversation.savedAChangeToTheArtifact"));
         break;
-      case 'exhibit_widget_saved':
+      case 'jigsmith_widget_saved':
         append('notice', msg("modify.conversation.savedTheCardWidget"));
         break;
-      case 'exhibit_home_widget_saved':
+      case 'jigsmith_home_widget_saved':
         append('notice', msg('modify.conversation.savedHomeWidget'));
         break;
-      case 'exhibit_state_changed':
+      case 'jigsmith_state_changed':
         append('notice', msg("modify.conversation.changedTheArtifactSSavedData"));
         break;
-      case 'exhibit_guard_blocked':
+      case 'jigsmith_guard_blocked':
         if (ev.message) append('notice', String(ev.message));
         break;
-      case 'exhibit_spend_cap':
+      case 'jigsmith_spend_cap':
         append('error', ev.message || msg("modify.conversation.agentSpendLimitReached"));
         break;
       case 'extension_error':

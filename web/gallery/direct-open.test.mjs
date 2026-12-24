@@ -97,7 +97,7 @@ test('dismissal during an approval closes the placeholder and never opens or rem
   let approve;
   let result;
   const approval = new Promise((resolve) => { approve = resolve; });
-  page.document.dispatchEvent(new CustomEvent('exhibit:open-directly', {
+  page.document.dispatchEvent(new CustomEvent('jigsmith:open-directly', {
     detail: { approve: () => approval, resolve: (opened) => { result = opened; } }
   }));
   page.checkbox.checked = true;
@@ -274,7 +274,7 @@ test('protected detail controls and capability events cannot spend a remembered 
   await page.trigger.click();
   let result;
   let approvals = 0;
-  await page.document.dispatchEvent(new CustomEvent('exhibit:open-directly', {
+  await page.document.dispatchEvent(new CustomEvent('jigsmith:open-directly', {
     detail: { approve: () => { approvals++; return true; }, resolve: opened => { result = opened; } }
   }));
   assert.equal(result, false);
@@ -309,6 +309,6 @@ for (const [kind, request, resultFlag] of [
     assert.deepEqual(page.api.calls, []);
     const answer = page.frame.contentWindow.posted.find(message => message[resultFlag]);
     assert.equal(answer.banner, false);
-    assert.match(answer.error, /Connected data must stay inside Exhibit/);
+    assert.match(answer.error, /Connected data must stay inside Jigsmith/);
   });
 }

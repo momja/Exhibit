@@ -44,7 +44,7 @@ auto-discovered by `scripts/build-assets.sh` — no Dockerfile/Makefile edits.
   - **On load (runs first in `<head>`, before artifact scripts):**
     `const errorMonitor = createErrorMonitor();` so console errors are buffered for any
     later snap. Read the host origin from a global the render prelude sets:
-    `const APP_ORIGIN = window.__EXHIBIT_APP_ORIGIN;`. If `window.parent === window`
+    `const APP_ORIGIN = window.__JIGSMITH_APP_ORIGIN;`. If `window.parent === window`
     (no host frame) do nothing further — inert on direct/share renders.
   - **Message listener:** ignore anything with `e.origin !== APP_ORIGIN` or without
     `e.data.__exSnippet`; handle `'activate'`/`'deactivate'`.
@@ -102,7 +102,7 @@ that already embeds assets:
   `injectShim` (new `snippetBundle string` param; `serveArtifactDoc` passes
   `rd.cfg.SnippetBundle`).
 - `internal/render/snippet.go`: `snippetScript(appOrigin, bundle string)` returns a
-  small **origin prelude** `<script>window.__EXHIBIT_APP_ORIGIN=%q</script>` (origin
+  small **origin prelude** `<script>window.__JIGSMITH_APP_ORIGIN=%q</script>` (origin
   `%q`-quoted — the one dynamic value) followed by `<script>` + `bundle` + `</script>`.
   Delete the giant `snippetTemplate` constant and its picker/rasterizer body; keep the
   doc comment explaining the inert-until-activated, origin-pinned contract.
@@ -112,7 +112,7 @@ that already embeds assets:
 - Update existing `injectShim(...)` call sites in `internal/render/render_test.go` for
   the new param; pass a small stub bundle (e.g. `"/*snip*/"`). They assert shim content,
   not snippet content, so they keep passing without the Node build.
-- Add a focused test that `snippetScript` emits the `__EXHIBIT_APP_ORIGIN` origin prelude
+- Add a focused test that `snippetScript` emits the `__JIGSMITH_APP_ORIGIN` origin prelude
   (`%q`-quoted, escaped safe for the `<script>` context) followed by the injected bundle.
 
 ### 5. Docs (this PR)

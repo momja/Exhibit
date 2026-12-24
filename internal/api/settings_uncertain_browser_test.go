@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -54,7 +54,7 @@ func TestLostAnswerOutcomesBrowser(t *testing.T) {
 				page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><body>after landed</body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
 				installDropAfterCommit(page, "/api/artifacts/", "PATCH")
 				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
-				page.wait(`window.__dropped === 1 && document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Exhibit to save the source")`)
+				page.wait(`window.__dropped === 1 && document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Jigsmith to save the source")`)
 				require.Contains(t, getArtifactBody(t, r, id), "after landed")
 				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
 				page.wait(`document.querySelector('[data-unsaved-changes-target="status"]').textContent === 'Saved'`)
@@ -69,7 +69,7 @@ func TestLostAnswerOutcomesBrowser(t *testing.T) {
 				page.eval(`(() => { const t = document.getElementById('body'); t.value = '<html><body>after resend</body></html>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
 				installGate(page, "/api/artifacts/", "PATCH", "nowAbort")
 				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
-				page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Exhibit to save the source")`)
+				page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Jigsmith to save the source")`)
 				require.Contains(t, getArtifactBody(t, r, id), "before")
 				page.eval(`window.__gateSub = '__never__'`)
 				require.NoError(t, chromedp.Do(page.page, chromedp.Click(chromedp.CSS("#save-button"))))
@@ -393,7 +393,7 @@ func TestLostAnswerThreeRulesBrowser(t *testing.T) {
 				installFailOnce(page, "/api/artifacts/", "PATCH", 503, `{"error":"Gateway Timeout"}`)
 				pressSave(t, page)
 				if landed {
-					page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Exhibit to save permissions")`)
+					page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Jigsmith to save permissions")`)
 					require.NotContains(t, headerMessage(page), "Gateway Timeout")
 					require.NotEqual(t, "Saved", headerStatus(page))
 					require.Equal(t, true, getArtifactMetadata(t, r, id)["downloads_approved"], "the landed value is installed before the failed retry")

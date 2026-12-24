@@ -7,7 +7,7 @@ import (
 	"testing"
 	"text/template"
 
-	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Jigsmith/internal/portableui"
 )
 
 // The portable-UI authoring reference must stay in agreement with the

@@ -13,7 +13,7 @@ import (
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 //go:embed schema.json
@@ -252,7 +252,7 @@ func (d *Definition) check() error {
 			}
 		case "append":
 			if b.Type != "list" || a.Entry["id"] != nil || a.Entry["at"] != nil || a.Entry["date"] != nil {
-				return fmt.Errorf("actions.%s: append to a list and leave id, date and at to Exhibit", name)
+				return fmt.Errorf("actions.%s: append to a list and leave id, date and at to Jigsmith", name)
 			}
 			if _, ok := a.Entry[b.Field].(string); !ok {
 				return fmt.Errorf("actions.%s.entry: supply the list's text field", name)

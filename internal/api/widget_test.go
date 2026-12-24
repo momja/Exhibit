@@ -319,7 +319,7 @@ func TestEditScriptMountsBothEditorsLazily(t *testing.T) {
 	// Mounting is gated on the section being shown, announced by the
 	// settings navigation, and re-checked from the URL at load.
 	assert.Contains(t, src, `if (editors[textareaID]) return;`)
-	assert.Contains(t, src, `'exhibit:section-shown'`)
+	assert.Contains(t, src, `'jigsmith:section-shown'`)
 	// Clearing the widget goes through setSource so the mounted editor's
 	// document is replaced too — a bare textarea.value assignment would leave
 	// the visible document stale (the sync only runs editor -> textarea).
@@ -415,7 +415,7 @@ func TestWidgetGenerateTakesNoCallerPrompt(t *testing.T) {
 	// authenticates the stream.
 	assert.Contains(t, src, "apiEventSource(")
 	assert.Contains(t, src, "started.sse_ticket")
-	assert.Contains(t, src, "'exhibit_widget_saved'")
+	assert.Contains(t, src, "'jigsmith_widget_saved'")
 	// A one-shot session is closed once it has done its job.
 	assert.Contains(t, src, "artifactJobURLs(started)")
 	assert.Contains(t, src, "apiFetch(job.close, { method: 'DELETE' })")

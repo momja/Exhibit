@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Store no credentials or viewer handles. Each provider credential echo becomes

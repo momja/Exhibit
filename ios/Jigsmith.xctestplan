@@ -1,0 +1,35 @@
+{
+  "configurations": [
+    {
+      "id": "CD26CD67-E435-4A7C-B75D-0116988290F2",
+      "name": "Simulator",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "targetForVariableExpansion": {
+      "containerPath": "container:Jigsmith.xcodeproj",
+      "identifier": "178007150D2CD69C519E8A76",
+      "name": "Jigsmith"
+    }
+  },
+  "testTargets": [
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:Jigsmith.xcodeproj",
+        "identifier": "B2E2589FB6C1F0B2590DB9E5",
+        "name": "JigsmithTests"
+      }
+    },
+    {
+      "parallelizable": false,
+      "target": {
+        "containerPath": "container:Jigsmith.xcodeproj",
+        "identifier": "E75A05FB8C5372AC86F1E101",
+        "name": "JigsmithUITests"
+      }
+    }
+  ],
+  "version": 1
+}

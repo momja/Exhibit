@@ -8,9 +8,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func (ro *Router) connectionService(w http.ResponseWriter, r *http.Request) *connectors.Service {
@@ -363,14 +363,14 @@ func (ro *Router) connectionStandin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, token)
 }
 
-const connectionFlowCookie = "exhibit_connection_oauth"
-const connectionVendorFlowCookie = "exhibit_connection_vendor"
+const connectionFlowCookie = "jigsmith_connection_oauth"
+const connectionVendorFlowCookie = "jigsmith_connection_vendor"
 
 func (ro *Router) connectionOAuthBinding(r *http.Request, flowCookie string) string {
 	if ro.cfg.Clerk != nil {
 		// Clerk rotates session-token bytes during the provider round trip.
 		// Its verified subject plus the private flow cookie pins the account
-		// and browser without depending on Exhibit's self-hosted cookie.
+		// and browser without depending on Jigsmith's self-hosted cookie.
 		subject := ro.cfg.Clerk.Subject(r)
 		if subject == "" {
 			return ""

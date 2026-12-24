@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/store"
 	"golang.org/x/net/html"
 )
 
@@ -67,7 +67,7 @@ func sourceSupportsThemes(ctx context.Context, blobs blob.Store, id string) (boo
 			}
 			return false, z.Err()
 		case html.StartTagToken, html.SelfClosingTagToken:
-			if markedElement(z.Token()) {
+			if marked, _ := markedElement(z.Token()); marked {
 				return true, nil
 			}
 		}

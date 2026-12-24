@@ -1,5 +1,5 @@
 // Command iosserver runs a disposable, loopback-only pair of TLS front ends
-// over the production Exhibit binary. It never inherits deployment settings.
+// over the production Jigsmith binary. It never inherits deployment settings.
 package main
 
 import (
@@ -29,7 +29,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/momja/Exhibit/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/mockllm"
 )
 
 type features struct {
@@ -57,7 +57,7 @@ func run(port int, udid string, use features) (err error) {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	dir, err := os.MkdirTemp("", "exhibit-ios-")
+	dir, err := os.MkdirTemp("", "jigsmith-ios-")
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ exec pi "$@"
 	if use.legacyPairing {
 		// The real operator must still issue a code. Never include one in logs.
 		users = nil
-		settings = append(settings, "EXHIBIT_LEGACY_NO_LOGIN=1", "MOBILE_LEGACY_PAIRING=1")
+		settings = append(settings, "JIGSMITH_LEGACY_NO_LOGIN=1", "MOBILE_LEGACY_PAIRING=1")
 	} else if use.mockModel {
 		mock, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -115,7 +115,7 @@ exec pi "$@"
 		defer func() { _ = mock.Close() }()
 		go serve(mock, mockllm.Handler(), cancel)
 		settings = append(settings, "MOCK_LLM_URL=http://"+mock.Addr().String(),
-			"AGENT_PROVIDER=exhibit-mock", "AGENT_MODEL=exhibit-mock-1", "AGENT_API_KEY="+rand.Text(),
+			"AGENT_PROVIDER=jigsmith-mock", "AGENT_MODEL=jigsmith-mock-1", "AGENT_API_KEY="+rand.Text(),
 			"AGENT_SPEND_CAP_OWNER_CENTS=500")
 	}
 	backend, err := proxy(port, cert, dir, cancel)
@@ -256,7 +256,7 @@ func certificate(path string) (tls.Certificate, error) {
 		return tls.Certificate{}, err
 	}
 	now := time.Now()
-	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Exhibit disposable Simulator CA"},
+	root := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Jigsmith disposable Simulator CA"},
 		NotBefore: now.Add(-time.Hour), NotAfter: now.Add(24 * time.Hour), KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true}
 	der, err := x509.CreateCertificate(rand.Reader, root, root, &key.PublicKey, key)
 	if err != nil {

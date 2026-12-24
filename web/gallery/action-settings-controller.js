@@ -34,8 +34,8 @@ export default class extends Controller {
       }
     };
     this.onEditorChanged = () => this.clearUnsavedEditsNotice();
-    document.body.addEventListener('exhibit:editor-changed', this.onEditorChanged);
-    document.body.addEventListener('exhibit:section-shown', this.onSectionShown);
+    document.body.addEventListener('jigsmith:editor-changed', this.onEditorChanged);
+    document.body.addEventListener('jigsmith:section-shown', this.onSectionShown);
     // Unapplied choices are unsaved work, but header Save must not
     // apply them silently: it opens this section instead.
     this.unregister = registerEditorSection('actions-panel', {
@@ -97,8 +97,8 @@ export default class extends Controller {
 
   disconnect() {
     this.listenAbort?.abort();
-    if (this.onSectionShown) document.body.removeEventListener('exhibit:section-shown', this.onSectionShown);
-    if (this.onEditorChanged) document.body.removeEventListener('exhibit:editor-changed', this.onEditorChanged);
+    if (this.onSectionShown) document.body.removeEventListener('jigsmith:section-shown', this.onSectionShown);
+    if (this.onEditorChanged) document.body.removeEventListener('jigsmith:editor-changed', this.onEditorChanged);
     const record = this.refresh;
     if (record) {
       try { record.abort?.(); } catch { /* already gone */ }
@@ -243,7 +243,7 @@ export default class extends Controller {
     this.starter = this.snapshotStarter(event?.currentTarget || document.activeElement);
     this.refreshDismiss?.();
     this.startRefresh();
-    document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'));
   }
 
   // An accepted submission is already true on the server: stop
@@ -438,7 +438,7 @@ export default class extends Controller {
     }
     else if (this.status?.kind !== 'confirmation') this.status = null;
     if (summary.dataset.approval) {
-      document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:protected-data', { detail: { protected: true } }));
     }
     if (dropped.length) {
       this.announceDropped(codeDropped.length ? msg('actionSettings.codeChangedChoicesDropped')
@@ -573,7 +573,7 @@ export default class extends Controller {
           this.unresolved = { controls: new Set(submittedPending), suspend, accepted: false };
           this.setStatus(msg('actionSettings.accessChangedElsewhere'), 'stale');
           this.startRefresh();
-          document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
+          document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'));
         } else if (response.status >= 500) {
           // A 5xx may have committed: unresolved exactly like a lost
           // answer, never a definite refusal the page then calls clean.
@@ -603,9 +603,9 @@ export default class extends Controller {
         : wasStatus === 'approved' ? msg('actionSettings.accessSaved') : msg('actionSettings.approved'), 'confirmation');
       this.showAcceptedStatus(suspend ? 'paused' : 'approved');
       this.applyPending();
-      if (!suspend) document.body.dispatchEvent(new CustomEvent('exhibit:protected-data', { detail: { protected: true } }));
+      if (!suspend) document.body.dispatchEvent(new CustomEvent('jigsmith:protected-data', { detail: { protected: true } }));
       this.startRefresh(this.confirmationContext);
-      document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'));
     } catch {
       if (!summary.isConnected) return;
       failed = true;

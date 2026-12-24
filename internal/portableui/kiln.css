@@ -1,7 +1,7 @@
-@layer exhibit-ui{
+@layer jigsmith-ui{
 /* Kiln: terracotta accents, editorial serif display.
    Sun-baked clay by day, ember tones after dark. */
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#faf3ea;--ex-surface-2:#fffaf2;
 --ex-ink:#352115;--ex-muted:#7d6353;
 --ex-accent:#b0512c;--ex-on-accent:#fff6ec;
@@ -10,7 +10,7 @@
 --ex-font-display:Didot,"Bodoni MT",Baskerville,Georgia,serif;
 --ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 @media (prefers-color-scheme:dark){
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#221310;--ex-surface-2:#2f1a12;
 --ex-ink:#f4e6d5;--ex-muted:#b79c85;
 --ex-accent:#e8935f;--ex-on-accent:#2b130a;

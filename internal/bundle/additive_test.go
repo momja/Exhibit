@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Jigsmith/internal/egress"
 )
 
 type localProviderRequest struct {
@@ -82,7 +82,7 @@ func TestPortableConnectionsAddAuthenticationWithoutNarrowingNetwork(t *testing.
 			policyPattern := regexp.MustCompile(`const policy = "([A-Za-z0-9_-]+)"`)
 			refreshFrame := func() {
 				t.Helper()
-				response := localRequest(t, client, base, authority, "GET", "/__exhibit/render", "", "", "")
+				response := localRequest(t, client, base, authority, "GET", "/__jigsmith/render", "", "", "")
 				for _, allowed := range allowlist {
 					if !strings.Contains(response.Header.Get("Content-Security-Policy"), allowed) {
 						t.Errorf("connection narrowed CSP for %s", allowed)
@@ -117,7 +117,7 @@ func TestPortableConnectionsAddAuthenticationWithoutNarrowingNetwork(t *testing.
 					t.Cleanup(fixture.Close)
 					base, authority = fixture.URL, "runner.example"
 				}
-				response := localRequest(t, client, base, authority, "GET", "/__exhibit/connect", "", "", "")
+				response := localRequest(t, client, base, authority, "GET", "/__jigsmith/connect", "", "", "")
 				page := bodyText(t, response)
 				if strings.Contains(page, `name="data_origins"`) || strings.Contains(page, "Data may go to") {
 					t.Error("local connection page still configures a destination ceiling")
@@ -128,7 +128,7 @@ func TestPortableConnectionsAddAuthenticationWithoutNarrowingNetwork(t *testing.
 			connect := func(index int, kind, secret, action string) {
 				t.Helper()
 				form := url.Values{"csrf": {token}, "index": {strconv.Itoa(index)}, "kind": {kind}, "secret": {secret}, "header": {"X-API-Key"}, "daily_limit": {"3"}, "cache_minutes": {"1"}, "action": {action}, "data_origins": {origins["unapproved"]}}
-				response := localRequest(t, client, base, authority, "POST", "/__exhibit/connect", form.Encode(), "", "application/x-www-form-urlencoded")
+				response := localRequest(t, client, base, authority, "POST", "/__jigsmith/connect", form.Encode(), "", "application/x-www-form-urlencoded")
 				page := bodyText(t, response)
 				if response.StatusCode != 200 || action == "connect" && !strings.Contains(page, "Connected locally") || secret != "" && strings.Contains(page, secret) {
 					t.Fatalf("connection change failed or exposed its secret: %d %s", response.StatusCode, page)
@@ -141,7 +141,7 @@ func TestPortableConnectionsAddAuthenticationWithoutNarrowingNetwork(t *testing.
 				before := len(received)
 				mu.Unlock()
 				input, _ := json.Marshal(relayRequest{URL: origins[service] + path, Method: "GET", Policy: framePolicy, Headers: map[string]string{"Authorization": "Bearer forged-guest", "X-API-Key": "forged-guest", "Cookie": "forged=yes"}})
-				response := localRequest(t, client, base, authority, "POST", "/__exhibit/relay", string(input), token, "application/json")
+				response := localRequest(t, client, base, authority, "POST", "/__jigsmith/relay", string(input), token, "application/json")
 				var result relayResponse
 				_ = json.NewDecoder(response.Body).Decode(&result)
 				response.Body.Close()

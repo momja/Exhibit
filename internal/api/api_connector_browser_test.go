@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/connectors"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/connectors"
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -55,7 +55,7 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 		run(chromedp.SendKeys(chromedp.CSS(`.connector-key input`), "browser-private-key"), chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)))
 		check(`document.querySelector('[data-interaction-id]').dataset.pending === 'true'`)
 		check(`document.documentElement.scrollWidth <= innerWidth`)
-		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
+		if dir := os.Getenv("JIGSMITH_REVIEW_DIR"); dir != "" {
 			require.NoError(t, os.MkdirAll(dir, 0755))
 			run(chromedp.Evaluate[chromedp.Void](`document.querySelector('[data-interaction-id]').scrollIntoView({block:'start'})`))
 			shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
@@ -118,7 +118,7 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 		chromedp.EmulateViewport(1280, 1000),
 		chromedp.Navigate(app.URL+"/artifacts/"+artifact+"?modify=1&live="+session),
 		chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-action="submit->agent-api-connector#resume"]') && !document.querySelector('.connector-key')`)))
-	if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
+	if dir := os.Getenv("JIGSMITH_REVIEW_DIR"); dir != "" {
 		require.NoError(t, os.MkdirAll(dir, 0755))
 		shot, err := chromedp.Run(browserCtx, chromedp.CaptureScreenshot())
 		require.NoError(t, err)

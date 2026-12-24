@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,7 +20,7 @@ import (
 // That makes the two pages easy to confuse and the confusion expensive: the
 // difference between them is *which controls exist*, and a control that exists
 // and 404s is worse than one that never appeared — it teaches the visitor that
-// Exhibit is flaky rather than that the artifact is not theirs.
+// Jigsmith is flaky rather than that the artifact is not theirs.
 //
 // The client half of that claim (no prompt is raised, no decision is written)
 // is web/gallery/detail.recipient.test.mjs, driven by running the page script.

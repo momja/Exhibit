@@ -1,6 +1,6 @@
 import SwiftUI
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 @MainActor
 final class PresentationTests: XCTestCase {
@@ -65,7 +65,7 @@ final class PresentationTests: XCTestCase {
         }
 
         let fallback = try render([HomeItem(kind: .symbol, symbol: "circle.fill")])
-        XCTAssertEqual(try render([HomeItem(kind: .symbol, symbol: "exhibit.missing.glyph")]), fallback)
+        XCTAssertEqual(try render([HomeItem(kind: .symbol, symbol: "jigsmith.missing.glyph")]), fallback)
         XCTAssertNotEqual(try render([HomeItem(kind: .symbol, symbol: "drop.fill")]), fallback)
         XCTAssertNotEqual(try render([HomeItem(kind: .space)]), fallback)
     }

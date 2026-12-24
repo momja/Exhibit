@@ -12,7 +12,7 @@ export function apiFetch(path, options) {
 // required), unreadable (ok status, no usable representation — the
 // write may have landed), signed-out, unsettled (409/5xx: may have
 // landed), refused (a definite answer). A 5xx reason is trusted only
-// when our server marked it (writeError's X-Exhibit-Error header);
+// when our server marked it (writeError's X-Jigsmith-Error header);
 // a proxy's bare status phrase is never shown raw, and no English
 // word list decides that.
 export async function readMutationResponse(response, validate) {
@@ -21,7 +21,8 @@ export async function readMutationResponse(response, validate) {
     return !validate || validate(data) ? { kind: 'ok', data: data ?? {} } : { kind: 'unreadable', data };
   }
   const serverError = typeof data?.error === 'string' && data.error ? data.error : null;
-  const marked = typeof response.headers?.get === 'function' && response.headers.get('x-exhibit-error');
+  const marked = typeof response.headers?.get === 'function' &&
+    (response.headers.get('x-jigsmith-error') || response.headers.get('x-exhibit-error'));
   const reason = response.status >= 500
     ? (marked && serverError ? serverError : null)
     : serverError || response.statusText || null;
@@ -67,5 +68,9 @@ export function viewerFetch(path, options = {}) {
   headers.set('Accept', 'application/json');
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   if (typeof TOKEN === 'string' && TOKEN) headers.set('Authorization', 'Bearer ' + TOKEN);
+  // Old names too, for a server rolled back to before the rename (see api.js).
+  for (const [name, value] of [...headers]) {
+    if (name.startsWith('x-jigsmith-')) headers.set(name.replace('jigsmith', 'exhibit'), value);
+  }
   return fetch(path, { ...options, headers, credentials: 'same-origin' });
 }

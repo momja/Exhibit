@@ -2,7 +2,7 @@ import AuthenticationServices
 import CryptoKit
 
 struct AuthorizationRequest: Sendable {
-    static let callback = "com.momja.exhibit:/authorize"
+    static let callback = "com.momja.jigsmith:/authorize"
     let api: MobileAPI
     let device: String
     let state = Self.secret()
@@ -92,10 +92,10 @@ final class Authentication: NSObject, ASWebAuthenticationPresentationContextProv
             }
             let auth: ASWebAuthenticationSession
             if #available(iOS 17.4, *) {
-                auth = ASWebAuthenticationSession(url: url, callback: .customScheme("com.momja.exhibit"),
+                auth = ASWebAuthenticationSession(url: url, callback: .customScheme("com.momja.jigsmith"),
                                                   completionHandler: completion)
             } else {
-                auth = ASWebAuthenticationSession(url: url, callbackURLScheme: "com.momja.exhibit",
+                auth = ASWebAuthenticationSession(url: url, callbackURLScheme: "com.momja.jigsmith",
                                                   completionHandler: completion)
             }
             auth.prefersEphemeralWebBrowserSession = privately

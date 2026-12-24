@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/homewidget"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 

@@ -1,9 +1,9 @@
-# Exhibit architecture
+# Jigsmith architecture
 
 ## 1. Architectural principles
 
 An artifact is a portable file. Its code runs in the visitor's browser.
-Exhibit stores untrusted bytes and adds policy and state when serving them.
+Jigsmith stores untrusted bytes and adds policy and state when serving them.
 Keep app markup out of the artifact's document. HTML export folds stored
 assets back into the file.
 
@@ -68,7 +68,7 @@ Store the [theme](designs/portable-ui.md) separately from source and version his
 An artifact override takes precedence over its owner's library default, then
 Folio. Shared views resolve the owner's theme. Only owners can change these
 settings. The renderer and exports embed the resolved CSS for documents
-that opt in with the HTML class `exhibit-ui-v1`.
+that opt in with the HTML class `jigsmith-ui-v1`.
 
 #### 3.3a Blob lifetime
 
@@ -135,7 +135,7 @@ use session cookies or short-lived, single-use tickets. Keep bearer tokens out o
 
 ### 3.8 Login
 
-Hosted Clerk and self-hosted local or OIDC login resolve to Exhibit user IDs.
+Hosted Clerk and self-hosted local or OIDC login resolve to Jigsmith user IDs.
 Without login, the operator uses the default owner. Keep account administration
 behind `adminOnly`. See [login configuration](deployment.md#3-logging-in-optional).
 **Sign-in descent** uses `playsDescent` in `internal/api/auth.go` to mark the

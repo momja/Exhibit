@@ -53,7 +53,7 @@ func TestParseS3EndpointRejectsNonsense(t *testing.T) {
 		// so it must be refused rather than dropped, or an operator's requests
 		// go somewhere they did not write and nothing says so.
 		"https://gateway.example.com/s3",
-		"http://localhost:9000/exhibit",
+		"http://localhost:9000/jigsmith",
 	} {
 		_, _, err := parseS3Endpoint(in)
 		assert.Error(t, err, "endpoint %q", in)
@@ -72,8 +72,8 @@ func TestNormalizeS3Prefix(t *testing.T) {
 }
 
 func TestS3StoreKeyIsPrefixPlusID(t *testing.T) {
-	s := &S3Store{prefix: normalizeS3Prefix("exhibit")}
-	assert.Equal(t, "exhibit/abc", s.key("abc"))
+	s := &S3Store{prefix: normalizeS3Prefix("jigsmith")}
+	assert.Equal(t, "jigsmith/abc", s.key("abc"))
 
 	unprefixed := &S3Store{}
 	assert.Equal(t, "abc", unprefixed.key("abc"))

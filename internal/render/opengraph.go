@@ -14,9 +14,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/ogsnap"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/ogsnap"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Link previews for shares (av-rclm).
@@ -27,7 +27,7 @@ import (
 // as everything else on the share route: the anonymous link row is the whole
 // authorization. A live link gets the artifact's title and a picture of its
 // widget; anything else — a grant's id, a revoked link, an id never issued —
-// gets Exhibit's name and logo and nothing that came from an artifact, and
+// gets Jigsmith's name and logo and nothing that came from an artifact, and
 // gets the same bytes in all three cases, so a preview is no oracle over ids.
 //
 // The picture is of the *widget*, through the shared widget document, never of
@@ -66,7 +66,7 @@ func (rd *Renderer) previewTags(a *store.Artifact, shareID string) string {
 	shareURL := rd.cfg.RenderOrigin + "/s/" + shareID
 	return metaTags([][2]string{
 		{"og:type", "website"},
-		{"og:site_name", "Exhibit"},
+		{"og:site_name", "Jigsmith"},
 		{"og:title", title},
 		{"og:description", previewDescription},
 		{"og:url", shareURL},
@@ -84,8 +84,8 @@ func (rd *Renderer) previewTags(a *store.Artifact, shareID string) string {
 func (rd *Renderer) genericTags() string {
 	tags := [][2]string{
 		{"og:type", "website"},
-		{"og:site_name", "Exhibit"},
-		{"og:title", "Exhibit"},
+		{"og:site_name", "Jigsmith"},
+		{"og:title", "Jigsmith"},
 		{"og:description", genericDescription},
 	}
 	if len(rd.cfg.PreviewImagePNG) > 0 {
@@ -118,14 +118,14 @@ func metaTags(tags [][2]string) string {
 
 // serveShareNotFound answers /s/:id for every id that is not a live link. It
 // is a 404, as it always was, and identical for every such id; what changed is
-// that its <head> names Exhibit, so a preview of a revoked link shows the
+// that its <head> names Jigsmith, so a preview of a revoked link shows the
 // product rather than a blank card.
 func (rd *Renderer) serveShareNotFound(w http.ResponseWriter) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusNotFound)
-	_, _ = w.Write([]byte("<!doctype html>\n<html lang=\"" + string(messages.EnglishUS) + "\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\">\n<title>Exhibit</title>\n" +
+	_, _ = w.Write([]byte("<!doctype html>\n<html lang=\"" + string(messages.EnglishUS) + "\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\">\n<title>Jigsmith</title>\n" +
 		rd.genericTags() +
 		"</head><body><p>" + html.EscapeString(messages.Text(messages.EnglishUS, "runtime.render.shareUnavailable")) + "</p></body></html>\n"))
 }
@@ -165,7 +165,7 @@ func (rd *Renderer) ServeSharePreviewImage(w http.ResponseWriter, r *http.Reques
 	_, _ = w.Write(png)
 }
 
-// ServePreviewImage serves the generic card at /og.png: Exhibit's logo, the
+// ServePreviewImage serves the generic card at /og.png: Jigsmith's logo, the
 // same for every visitor and every link, so cacheable like the favicon.
 func (rd *Renderer) ServePreviewImage(w http.ResponseWriter, r *http.Request) {
 	if len(rd.cfg.PreviewImagePNG) == 0 {

@@ -2,9 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDisplayName</key><string>Exhibit</string>
-    <key>ExhibitAppGroup</key><string>$(EXHIBIT_APP_GROUP)</string>
-    <key>ExhibitWidgetKeychain</key><string>$(EXHIBIT_WIDGET_KEYCHAIN)</string>
+    <key>CFBundleDisplayName</key><string>Jigsmith</string>
+    <key>JigsmithAppGroup</key><string>$(JIGSMITH_APP_GROUP)</string>
+    <key>JigsmithWidgetKeychain</key><string>$(JIGSMITH_WIDGET_KEYCHAIN)</string>
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key><string>com.apple.widgetkit-extension</string>

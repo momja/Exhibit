@@ -63,7 +63,7 @@ function fakeHtmx(page, { fail = false, hold = false } = {}) {
       const transcript = url.includes('/agent-transcript?');
       view.dataset.historyView = transcript ? 'transcript' : 'list';
       view.dataset.historyArtifact = state.artifact || ARTIFACT;
-      if (transcript) view.dataset.historySession = new URL(url, 'http://exhibit.test').searchParams.get('session');
+      if (transcript) view.dataset.historySession = new URL(url, 'http://jigsmith.test').searchParams.get('session');
       const tasks = [{ type: 'main', target: options.target, fragment: { querySelector: () => view } }];
       if (await htmxEvent(page.document, 'htmx:before:swap', { ctx, tasks })) displayedView = view;
     }

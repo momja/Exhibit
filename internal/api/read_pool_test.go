@@ -12,12 +12,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/api"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/api"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // An open page refreshes saved data with its policy token, which makes the
@@ -55,10 +55,10 @@ func TestSavedDataRefreshDoesNotWaitForWriter(t *testing.T) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-		r.AddCookie(&http.Cookie{Name: "exhibit_session", Value: "cookie"})
-		r.Header.Set("X-Exhibit-State-Channel", tokens.ArtifactChannel("tool", owner.ID))
+		r.AddCookie(&http.Cookie{Name: "jigsmith_session", Value: "cookie"})
+		r.Header.Set("X-Jigsmith-State-Channel", tokens.ArtifactChannel("tool", owner.ID))
 		if policy != "" {
-			r.Header.Set("X-Exhibit-Relay-Policy", policy)
+			r.Header.Set("X-Jigsmith-Relay-Policy", policy)
 		}
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)

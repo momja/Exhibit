@@ -1,4 +1,4 @@
-{{/* Artifact AI (Exh-zue3): the host chrome for window.exhibit.ai.
+{{/* Artifact AI (Exh-zue3): the host chrome for window.jigsmith.ai.
 
      One dialog serves both consents. web/gallery/inference-host.js shows it
      with data-ai-mode set to "owner" (this tool may use AI at all, and it
@@ -50,7 +50,7 @@
 
 {{/* Settings → AI in artifacts (Exh-zue3). Rendered only where the instance
      offers AI. The permission list is the region htmx refreshes after a
-     revoke (exhibit:ai-permissions-changed); the rest is read once per load. */}}
+     revoke (jigsmith:ai-permissions-changed); the rest is read once per load. */}}
 {{define "aiSettingsPanel"}}<section class="card" id="ai-panel" aria-labelledby="ai-heading">
   <h3 class="settings-h3" id="ai-heading"><i class="ph ph-sparkle" aria-hidden="true"></i> {{msg "templates.inference.settingsHeading"}}</h3>
   {{if eq .Reason "no_key"}}
@@ -90,7 +90,7 @@
 
   <h4 class="settings-h4">{{msg "templates.inference.allowedTools"}}</h4>
   <div id="ai-permissions-body" hx-get="/partials/ai-permissions" hx-headers="{{.Permissions.RefreshHeaders}}"
-       hx-trigger="exhibit:ai-permissions-changed from:body" hx-swap="innerHTML">{{template "aiPermissionsBody" .Permissions}}</div>
+       hx-trigger="jigsmith:ai-permissions-changed from:body" hx-swap="innerHTML">{{template "aiPermissionsBody" .Permissions}}</div>
   <p class="settings-status" id="ai-permissions-status" role="status" aria-live="polite" hidden></p>
 </section>{{end}}
 

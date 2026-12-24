@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 // ScanDoc returns the unique origins referenced by HTML attributes and

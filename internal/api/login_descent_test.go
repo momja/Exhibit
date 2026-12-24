@@ -71,7 +71,7 @@ func TestLoginDescentPlaysOncePerSignOut(t *testing.T) {
 // The Secure attribute follows APP_ORIGIN like the session cookie's.
 func TestLoginDescentCookieSecureFollowsOrigin(t *testing.T) {
 	ro, _ := newLocalLoginRouter(t)
-	ro.cfg.AppOrigin = "https://exhibit.example"
+	ro.cfg.AppOrigin = "https://jigsmith.example"
 	c := cookiesFrom(getLogin(ro))[descentCookieName]
 	require.NotNil(t, c)
 	assert.True(t, c.Secure)
@@ -112,6 +112,9 @@ func TestHostedDescentCookieOnlyTouchesTheMarker(t *testing.T) {
 	require.Equal(t, 200, out.Code)
 	assert.NotContains(t, out.Body.String(), "login-descend")
 	cookies := cookiesFrom(out)
-	require.Len(t, cookies, 1, "hosted sign-out clears the marker and nothing else")
-	assert.Less(t, cookies[descentCookieName].MaxAge, 0)
+	require.Len(t, cookies, 2, "hosted sign-out clears the marker, under both its names, and nothing else")
+	for _, name := range []string{descentCookieName, "exhibit_descent_seen"} {
+		require.NotNil(t, cookies[name], name)
+		assert.Less(t, cookies[name].MaxAge, 0, name)
+	}
 }

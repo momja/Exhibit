@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,7 +29,7 @@ func TestPermissionRequestPresentation(t *testing.T) {
 		{"site", "", true, "They stay off for you"},
 		{"relay", "", false, "change or delete data"},
 		{"ai", "own_key", false, "billed to your own key"},
-		{"ai", "", false, "your Exhibit allowance"},
+		{"ai", "", false, "your Jigsmith allowance"},
 		{"sharing", "", false, "Make any changes in Share"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {

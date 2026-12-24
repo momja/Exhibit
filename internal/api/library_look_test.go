@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -113,7 +113,7 @@ func TestLibraryLookSettingsPageWiresScopedRefresh(t *testing.T) {
 	assert.Contains(t, page, "Applies to the gallery and artifacts that support themes.")
 	assert.Contains(t, page, `id="library-look-body"`)
 	assert.Contains(t, page, `hx-get="/partials/library-look"`)
-	assert.Contains(t, page, `hx-trigger="exhibit:library-look-changed from:body"`)
+	assert.Contains(t, page, `hx-trigger="jigsmith:library-look-changed from:body"`)
 }
 
 // A look save rides the artifact PATCH, and the widget document carries the
@@ -125,7 +125,7 @@ func TestWidgetPreviewRefreshesOnArtifactSave(t *testing.T) {
 	id := createTestArtifact(t, ro, "Look preview")
 	page := getPage(t, ro, "/artifacts/"+id+"/edit")
 	assert.Contains(t, page, `id="widget-preview-slot"`)
-	assert.Contains(t, page, `hx-trigger="exhibit:widget-saved from:body, exhibit:artifact-look-changed from:body"`)
+	assert.Contains(t, page, `hx-trigger="jigsmith:widget-saved from:body, jigsmith:artifact-look-changed from:body"`)
 }
 
 func TestLibraryLookReadsSessionOwner(t *testing.T) {

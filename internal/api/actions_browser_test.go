@@ -15,11 +15,11 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/actionworker"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/actionworker"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func TestHostedActionsBrowser(t *testing.T) {
@@ -69,7 +69,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 		ok, err := chromedp.Run(editor, chromedp.Evaluate[bool](`document.documentElement.scrollWidth <= innerWidth`))
 		require.NoError(t, err)
 		require.True(t, ok)
-		if dir := os.Getenv("EXHIBIT_REVIEW_DIR"); dir != "" {
+		if dir := os.Getenv("JIGSMITH_REVIEW_DIR"); dir != "" {
 			require.NoError(t, os.MkdirAll(dir, 0755))
 			shot, err := chromedp.Run(editor, chromedp.CaptureScreenshot())
 			require.NoError(t, err)
@@ -96,7 +96,7 @@ func TestHostedActionsBrowser(t *testing.T) {
 		t.Helper()
 		require.NoError(t, chromedp.Do(tab, chromedp.Poll[chromedp.Void](js, chromedp.WithPollingInFrame(frame), chromedp.WithPollingTimeout(12*time.Second))))
 	}
-	poll(`!!window.exhibit?.actions?.call`)
+	poll(`!!window.jigsmith?.actions?.call`)
 	require.NoError(t, chromedp.Do(tab, chromedp.SendKeys(chromedp.CSS("#note"), "my draft", inFrame)))
 	path := "/api/artifacts/" + id + "/actions"
 	args := logRunRequest(t, doWithToken(t, r, "GET", path, pi.Token(), nil).Body.String())
@@ -156,7 +156,7 @@ func TestHostedActionRecipientDraftBrowser(t *testing.T) {
 		frame := trackerFrame(t, tab)
 		inFrame := chromedp.FromNode(frame)
 		require.NoError(t, chromedp.Do(tab,
-			chromedp.Poll[chromedp.Void](`!!window.exhibit?.actions?.call`, chromedp.WithPollingInFrame(frame)),
+			chromedp.Poll[chromedp.Void](`!!window.jigsmith?.actions?.call`, chromedp.WithPollingInFrame(frame)),
 			chromedp.SetValue(chromedp.CSS("#km"), "3", inFrame),
 			chromedp.SetValue(chromedp.CSS("#note"), note, inFrame)))
 		return tab, frame
@@ -232,7 +232,7 @@ func TestHeaderSaveSavesOtherSectionsBeforeActionsBrowser(t *testing.T) {
 		chromedp.Click(chromedp.CSS(`[data-settings-row="actions-panel"]`)),
 		chromedp.Click(chromedp.CSS("#actions-panel input[name=modify]"))))
 	eval(`(() => { const el = document.getElementById('title'); el.value = 'Saved before actions'; el.dispatchEvent(new Event('input', { bubbles: true })); })()`)
-	eval(`document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: 'state-panel' } }))`)
+	eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:show-section', { detail: { id: 'state-panel' } }))`)
 	wait(`document.querySelector('#state-add-btn:not([disabled])')`)
 	require.NoError(t, chromedp.Do(editor, chromedp.Click(chromedp.CSS("#state-add-details summary")),
 		chromedp.SetValue(chromedp.CSS("#state-add-key"), "browserkey"),

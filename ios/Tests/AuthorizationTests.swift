@@ -1,5 +1,5 @@
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 final class AuthorizationTests: XCTestCase {
     @MainActor
@@ -105,7 +105,7 @@ final class AuthorizationTests: XCTestCase {
                 XCTAssertEqual(session.client?.enrollment, account)
                 XCTAssertEqual(session.accountServer, custom ? original.address : nil)
                 let chat = ChatModel(ChatStart(), client: client, library: session)
-                XCTAssertEqual(chat.serviceName, custom ? original.address : "Exhibit")
+                XCTAssertEqual(chat.serviceName, custom ? original.address : "Jigsmith")
                 session.handleExpiration(MobileError.expired, from: client)
                 XCTAssertNil(session.client)
                 XCTAssertEqual(session.customAddress, custom ? original.address : nil)
@@ -152,7 +152,7 @@ final class AuthorizationTests: XCTestCase {
         XCTAssertEqual(url.path, "/mobile/authorize")
         let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
         XCTAssertTrue(items.contains(URLQueryItem(name: "code_challenge_method", value: "S256")))
-        let callback = "com.momja.exhibit:/authorize?state=\(request.state)&iss=\(origin.address)&code=" + String(repeating: "a", count: 43)
+        let callback = "com.momja.jigsmith:/authorize?state=\(request.state)&iss=\(origin.address)&code=" + String(repeating: "a", count: 43)
         let valid = try request.exchange(XCTUnwrap(URL(string: callback)))
         XCTAssertEqual(valid["resource"], origin.address + "/api/mobile/v1")
         XCTAssertEqual(valid["code_verifier"]?.count, 43)

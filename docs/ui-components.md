@@ -31,9 +31,9 @@ mutation, page JS dispatches an event. Keep markup in Go templates and
 let htmx swap the rendered region.
 Load `{{asset "htmx/htmx.min.js"}}` from the app origin.
 
-- For [`hx-trigger="exhibit:tags-changed from:body"`](../internal/api/templates/edit.tmpl),
+- For [`hx-trigger="jigsmith:tags-changed from:body"`](../internal/api/templates/edit.tmpl),
   dispatch on `document.body`.
-- For gallery cards, bubble `exhibit:artifacts-changed` from
+- For gallery cards, bubble `jigsmith:artifacts-changed` from
   [inside the gallery](../web/gallery/artifact-stars-controller.js) to reuse
   the current search and filter refresh.
 
@@ -62,7 +62,7 @@ gallery navigation.
   rows are real `#fragment` links grouped around a value, and the
   `settings-navigation` controller (the only place that knows the
   breakpoint, history and focus) shows the target `<section>` and
-  announces it with a bubbling `exhibit:section-shown` event that
+  announces it with a bubbling `jigsmith:section-shown` event that
   editors and cold data listen for instead of details toggles.
   The event's `detail.changed` says whether the effective section
   really changed (a re-show withdraws nothing), and `detail.fallback`
@@ -81,7 +81,7 @@ gallery navigation.
   decides; Discard reads and resets, and never writes. Mutation
   answers are classified once by `readMutationResponse` in
   [api-module.js](../web/gallery/api-module.js); a 5xx sentence is
-  shown only under the server's `X-Exhibit-Error` mark, never a bare
+  shown only under the server's `X-Jigsmith-Error` mark, never a bare
   proxy status phrase.
 
 - Focus after an operation settles goes through

@@ -23,7 +23,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // cspKeywords are source expressions the CSP builder owns. The no-egress

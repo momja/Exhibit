@@ -9,7 +9,7 @@ priority: 2
 assignee: Max Omdal
 tags: [agent, evals]
 ---
-# Evolve artifact agent system prompts with exhibit-eval
+# Evolve artifact agent system prompts with jigsmith-eval
 
 Use the eval harness to iteratively generate, score and select role prompts. Keep the production prompt unchanged until reviewed.
 

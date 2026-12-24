@@ -1,4 +1,4 @@
-# Connecting Exhibit for iOS
+# Connecting Jigsmith for iOS
 
 Use an HTTPS app origin. Serve the render origin on a different host so the
 browser never sends an app cookie there. The server address must match the
@@ -26,8 +26,8 @@ The confirmation page shows the account, device and permissions. Expand
 account before consenting. The browser that opens a full tool may still
 be signed in to a different account.
 `GET /mobile/authorize` requires a real session and a query containing
-`response_type=code`, `client_id=com.momja.Exhibit`,
-`redirect_uri=com.momja.exhibit:/authorize`, issuer, resource, device
+`response_type=code`, `client_id=com.momja.Jigsmith`,
+`redirect_uri=com.momja.jigsmith:/authorize`, issuer, resource, device
 (iPhone or iPad), state, code_challenge and code_challenge_method=S256.
 State and challenge are base64url encodings of 32 bytes. The same-origin
 POST binds the exact displayed request to the account with a five-minute
@@ -76,7 +76,7 @@ removes these headings and title matches from search. The code identifies
 a placement choice for the user. Only the full identifier resolves to a
 binding. Server authorization is still required.
 
-The local `com.momja.exhibit` links accept only `setup`, `tool/<placement>`
+The local `com.momja.jigsmith` links accept only `setup`, `tool/<placement>`
 and `widget/<placement>`. The placement is a canonical local UUID. No
 query, fragment, credentials, server or action is allowed. The app reloads
 the library and bindings, then opens the native tool. For an active, healthy
@@ -95,7 +95,7 @@ bodies or authorization queries.
 
 Normal deployments bootstrap a local account. Keep that protection unless
 operating a legacy single-user instance with a trusted authenticating proxy.
-With **no users or other login configured**, `EXHIBIT_LEGACY_NO_LOGIN=1`
+With **no users or other login configured**, `JIGSMITH_LEGACY_NO_LOGIN=1`
 skips default administrator creation. This gives every visitor to the app
 origin owner access. Configure a private `AUTH_TOKEN` and secure the origin
 before enabling this mode. Do not expose it directly. Native API clients
@@ -123,7 +123,7 @@ without installing the app.
    [matching blobs](deployment.md#6-backups-optional) and the server
    configuration. For S3, retain a restorable copy or version of every
    referenced object. Try opening the snapshot in isolation.
-2. Protect and keep the same `EXHIBIT_SECRET` or generated
+2. Protect and keep the same `JIGSMITH_SECRET` or generated
    `DATA_DIR/secret.key`. The server derives the key for review tokens and
    action references from it. Losing the secret also makes saved provider
    keys unreadable. An embedded test router with no secret box uses a

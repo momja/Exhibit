@@ -8,9 +8,9 @@
  *
  * By default the frame ends above the bar (a reserved band, body.pip-inset)
  * and follows it as it changes size, so the bar never covers the artifact. An
- * artifact that opts in with <meta name="exhibit-bar" content="overlay"> gets
+ * artifact that opts in with <meta name="jigsmith-bar" content="overlay"> gets
  * the whole window instead, and is told the bar's height, which it reads as
- * var(--exhibit-bar).
+ * var(--jigsmith-bar).
  *
  * Scrolling happens inside the sandboxed frame, which this page cannot see.
  * The render preamble's bar script posts {__avBar: 'scroll' | 'settle' | 'use' | 'mode'}.
@@ -92,7 +92,7 @@ export function connectFloatingHeader(root) {
   // moment the mode ends.
   let barLocked = false;
   let modifyCover = null;
-  listen(document, 'exhibit:modify-bar-cover', function (e) {
+  listen(document, 'jigsmith:modify-bar-cover', function (e) {
     const height = e.detail?.height;
     modifyCover = Number.isFinite(height) ? height : null;
     tellFrame();
@@ -195,7 +195,7 @@ export function connectFloatingHeader(root) {
   function cancelDrag() {
     if (compactOnRelease !== null) expand();
   }
-  listen(document, 'exhibit:preview-replacing', cancelDrag);
+  listen(document, 'jigsmith:preview-replacing', cancelDrag);
   listen(phoneMotion, 'change', () => {
     cancelDrag();
     applyBar();
@@ -203,7 +203,7 @@ export function connectFloatingHeader(root) {
 
   // Modify's shell holds and releases the bar through this one event (design
   // §5, browser event contracts): nothing inside the artifact changes layout.
-  listen(document, 'exhibit:modify-bar-lock', function (e) {
+  listen(document, 'jigsmith:modify-bar-lock', function (e) {
     const locked = e.detail?.locked === true;
     if (locked === barLocked) return;
     if (locked) {

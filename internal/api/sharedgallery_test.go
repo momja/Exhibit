@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func TestSharedGalleryRecipientCardsAndRevocation(t *testing.T) {
@@ -26,7 +26,7 @@ func TestSharedGalleryRecipientCardsAndRevocation(t *testing.T) {
 		assert.Equal(t, []string{in.granted}, ids)
 		assert.Contains(t, page.Body.String(), `class="card-by"`)
 		assert.Contains(t, page.Body.String(), `one@example.test`)
-		for _, forbidden := range []string{`data-capability-trigger`, `ph-link-simple`, `exhibit:duplicate`, `/edit"`} {
+		for _, forbidden := range []string{`data-capability-trigger`, `ph-link-simple`, `jigsmith:duplicate`, `/edit"`} {
 			assert.NotContains(t, page.Body.String(), forbidden)
 		}
 		creds := renderCredentialsIn(page.Body.String())

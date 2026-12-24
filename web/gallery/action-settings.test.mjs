@@ -469,9 +469,9 @@ test(`a drop during a Save from ${startedIn || 'the index'} that opens the netwo
   controller.syncPending();
   const show = id => {
     body.dataset.currentSettingsSection = id;
-    body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id, changed: true } });
+    body.dispatchEvent({ type: 'jigsmith:section-shown', detail: { id, changed: true } });
   };
-  body.addEventListener('exhibit:show-section', event => show(event.detail.id));
+  body.addEventListener('jigsmith:show-section', event => show(event.detail.id));
   page.byId('source-panel');
   let reviewing = true;
   session.registerEditorSection('artifact', {

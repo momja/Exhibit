@@ -35,7 +35,7 @@ Administration of *other* users. The identity provider is the user directory (de
 
 SCOPE BOUNDARY MOVED (2026-08-09) — administration now belongs to av-sz4e
 
-This epic excludes 'administration of other users' on the grounds that the identity provider is the user directory. That holds while there *is* a provider. av-sz4e ships a built-in user backend, so on those instances Exhibit is the directory and somebody has to create accounts and reset forgotten passwords.
+This epic excludes 'administration of other users' on the grounds that the identity provider is the user directory. That holds while there *is* a provider. av-sz4e ships a built-in user backend, so on those instances Jigsmith is the directory and somebody has to create accounts and reset forgotten passwords.
 
 The division, so the two epics do not collide:
 - **av-g2dx (this one): a person acting on their own account.** Their settings page, their password change, their deletion, their sessions, their export.

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func pendingVendorConnection(flow vendorFlow) store.PendingVendorConnection {

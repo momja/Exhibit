@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Owner-issued library credentials are managed only by a signed-in owner, or
@@ -41,7 +41,7 @@ type listAgentGrantsResponse struct {
 // route. On an instance with a login the static token is the operator's CLI
 // credential, and issuing a standing credential over somebody's artifact is
 // that person's call, so it is refused. An agent never may: a session steered
-// by text Exhibit did not author must not be able to extend its own reach in
+// by text Jigsmith did not author must not be able to extend its own reach in
 // time. (agentScopeAllows already refuses it; this says so again here.)
 func (ro *Router) mayManageAgentGrants(r *http.Request) bool {
 	p := principalFromCtx(r.Context())

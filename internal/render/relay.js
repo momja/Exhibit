@@ -1,9 +1,9 @@
 // Installed only on current, authenticated artifact documents. The bridge is
-// dormant outside Exhibit's frame, and holds no API or connector credentials.
+// dormant outside Jigsmith's frame, and holds no API or connector credentials.
 (function () {
   'use strict';
   if (window.parent === window) return;
-  var config = __EXHIBIT_RELAY_CONFIG__;
+  var config = __JIGSMITH_RELAY_CONFIG__;
   var nativeFetch = window.fetch;
   var pending = new Map();
   var sequence = 0;
@@ -21,32 +21,32 @@
 
   channel.port1.onmessage = function (event) {
     var data = event.data;
-    if (!data || data.__exhibitRelayResponse !== true || !pending.has(data.id)) return;
+    if (!data || data.__jigsmithRelayResponse !== true || !pending.has(data.id)) return;
     pending.get(data.id)(data);
   };
   // Created before guest scripts. The port belongs to this document and dies
   // when it navigates; a replacement document cannot inherit the WindowProxy's
   // authority. The host listens before it starts loading this frame.
-  window.parent.postMessage({ __exhibitRelayChannel: true }, config.app_origin, [channel.port2]);
+  window.parent.postMessage({ __jigsmithRelayChannel: true }, config.app_origin, [channel.port2]);
 
   function connectionRequest(action, connectionId) {
-    if (pending.size >= 16) return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.tooManyPendingExhibitRequests")));
+    if (pending.size >= 16) return Promise.reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.tooManyPendingJigsmithRequests")));
     var id = session + '-connection-' + (++sequence);
     return new Promise(function (resolve, reject) {
-      var timer = setTimeout(function () { pending.delete(id); reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.exhibitConnectionRequestTimedOut"))); }, 15000);
+      var timer = setTimeout(function () { pending.delete(id); reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.jigsmithConnectionRequestTimedOut"))); }, 15000);
       pending.set(id, function (data) {
         clearTimeout(timer); pending.delete(id);
         if (data.error) reject(new TypeError(data.error)); else resolve(data.connection);
       });
-      post({ __exhibitConnection: true, id: id, action: action, connection_id: connectionId });
+      post({ __jigsmithConnection: true, id: id, action: action, connection_id: connectionId });
     });
   }
-  var exhibit = window.exhibit || {};
-  exhibit.connections = Object.freeze({
+  var jigsmith = window.jigsmith || {};
+  jigsmith.connections = Object.freeze({
     list: function () { return connectionRequest('list'); },
     get: function (connectionId) { return connectionRequest('standin', String(connectionId)); }
   });
-  window.exhibit = exhibit;
+  window.jigsmith = jigsmith;
 
   window.fetch = function (input, init) {
     var request;
@@ -58,13 +58,13 @@
           target.protocol !== 'https:' || config.origins.indexOf(target.origin) < 0) {
         return nativeFetch.call(window, input, init);
       }
-      if (mode === 'same-origin') return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.aSameOriginRequestCannotReach")));
+      if (mode === 'same-origin') return Promise.reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.aSameOriginRequestCannotReach")));
       request = new Request(input, init);
     } catch (error) {
       return Promise.reject(error);
     }
-    if (request.signal.aborted) return Promise.reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.relay.theOperationWasAborted"), 'AbortError'));
-    if (pending.size >= 16) return Promise.reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.tooManyPendingExhibitRelayRequests")));
+    if (request.signal.aborted) return Promise.reject(new DOMException(__JIGSMITH_MESSAGE__("runtime.relay.theOperationWasAborted"), 'AbortError'));
+    if (pending.size >= 16) return Promise.reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.tooManyPendingJigsmithRelayRequests")));
     var id = session + '-' + (++sequence);
     return new Promise(function (resolve, reject) {
       var timer;
@@ -75,8 +75,8 @@
       }
       function abort() {
         cleanup();
-        post({ __exhibitRelayAbort: true, id: id });
-        reject(new DOMException(__EXHIBIT_MESSAGE__("runtime.relay.theOperationWasAborted"), 'AbortError'));
+        post({ __jigsmithRelayAbort: true, id: id });
+        reject(new DOMException(__JIGSMITH_MESSAGE__("runtime.relay.theOperationWasAborted"), 'AbortError'));
       }
       pending.set(id, function (data) {
         cleanup();
@@ -90,24 +90,24 @@
           Object.defineProperty(response, 'url', { value: result.url });
           Object.defineProperty(response, 'redirected', { value: result.url !== request.url });
           resolve(response);
-        } catch (error) { reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.invalidExhibitRelayResponse"))); }
+        } catch (error) { reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.invalidJigsmithRelayResponse"))); }
       });
       request.signal.addEventListener('abort', abort, { once: true });
       // Human consent can take time. The actual HTTP exchange has its own
       // fifteen-second deadline, separate from this bridge deadline.
       timer = setTimeout(function () {
         cleanup();
-        post({ __exhibitRelayAbort: true, id: id });
-        reject(new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.exhibitRelayPermissionOrRequestTimed")));
+        post({ __jigsmithRelayAbort: true, id: id });
+        reject(new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.jigsmithRelayPermissionOrRequestTimed")));
       }, 180000);
       var bodyPromise = request.body ? request.arrayBuffer() : Promise.resolve(new ArrayBuffer(0));
       bodyPromise.then(function (buffer) {
         if (!pending.has(id)) return;
-        if (buffer.byteLength > 1048576) throw new TypeError(__EXHIBIT_MESSAGE__("runtime.relay.exhibitRelayRequestsAreLimitedTo"));
+        if (buffer.byteLength > 1048576) throw new TypeError(__JIGSMITH_MESSAGE__("runtime.relay.jigsmithRelayRequestsAreLimitedTo"));
         var headers = {};
         request.headers.forEach(function (value, key) { headers[key] = value; });
         post({
-          __exhibitRelay: true, id: id,
+          __jigsmithRelay: true, id: id,
           request: { url: request.url, method: request.method, headers: headers, body_base64: encode(new Uint8Array(buffer)), cache: request.cache }
         });
       }).catch(function (error) { cleanup(); reject(error); });

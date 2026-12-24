@@ -9,7 +9,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// OIDCConfig is what an operator supplies to point Exhibit at their identity
+// OIDCConfig is what an operator supplies to point Jigsmith at their identity
 // provider. Issuer is the only endpoint they name: everything else —
 // authorization URL, token URL, signing keys — comes from that issuer's
 // /.well-known/openid-configuration document. Discovery is what makes "any

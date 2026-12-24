@@ -46,7 +46,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 const envMaxRequestBodyBytes = "MAX_REQUEST_BODY_BYTES"

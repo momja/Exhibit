@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-var scriptMessage = regexp.MustCompile(`__EXHIBIT_MESSAGE__\("([a-zA-Z0-9._-]+)"\)`)
+var scriptMessage = regexp.MustCompile(`__JIGSMITH_MESSAGE__\("([a-zA-Z0-9._-]+)"\)`)
 
 // scriptLocale is replaced with the locale's tag, for a script that writes a
 // page of its own and must say which language it is in (`<html lang>`).
-const scriptLocale = "__EXHIBIT_LANG__"
+const scriptLocale = "__JIGSMITH_LANG__"
 
 // ExpandScript replaces message references in embedded JavaScript with JSON
 // string literals in the given locale. JSON escaping also makes them safe in

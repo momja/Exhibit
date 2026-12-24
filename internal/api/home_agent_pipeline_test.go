@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/homewidget"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,7 +39,7 @@ func homeAgentTurn(t *testing.T, h *piHarness, session, message string) (string,
 				continue
 			}
 			switch body.Type {
-			case "exhibit_home_widget_saved":
+			case "jigsmith_home_widget_saved":
 				saved = append(saved, body.ArtifactID)
 			case "agent_settled":
 				id := s.ArtifactID()
@@ -104,7 +104,7 @@ func TestPiHomeOneShotReadingAndFollowUp(t *testing.T) {
 	path := "/api/artifacts/" + id
 	before := artifactBody(t, r, id)
 	saved := `{"books":[{"id":"b1","read":142,"pages":190,"title":"Novel","current":true,"status":"reading"}]}`
-	putState(t, r, id, "exhibit.reading-list.v1", saved)
+	putState(t, r, id, "jigsmith.reading-list.v1", saved)
 	response := doJSON(t, r, "POST", path+"/home-widget/generate", map[string]string{"prompt": "change the source"})
 	job := homeJSON[struct {
 		ID string `json:"session_id"`
@@ -112,7 +112,7 @@ func TestPiHomeOneShotReadingAndFollowUp(t *testing.T) {
 	defer r.cfg.Agent.Close(defaultOwnerID, job.ID)
 	gotID, doc := homeAgentTurn(t, h, job.ID, "")
 	require.Equal(t, id, gotID)
-	require.Contains(t, doc.Body, "exhibit.reading-list.v1")
+	require.Contains(t, doc.Body, "jigsmith.reading-list.v1")
 	for _, tools := range h.llm.declaredToolSets() {
 		for _, name := range tools {
 			require.Contains(t, []string{"get_artifact", "get_state", "get_home_widget", "set_home_widget", "get_current_time"}, name)
@@ -123,7 +123,7 @@ func TestPiHomeOneShotReadingAndFollowUp(t *testing.T) {
 	require.NotEqual(t, doc.HomeRevision, next.HomeRevision)
 	require.Contains(t, next.Body, `"style": "ring"`)
 	require.Equal(t, before, artifactBody(t, r, id))
-	require.Equal(t, saved, getState(t, r, id)["exhibit.reading-list.v1"])
+	require.Equal(t, saved, getState(t, r, id)["jigsmith.reading-list.v1"])
 }
 
 func TestPiHomeOutsideTemplates(t *testing.T) {

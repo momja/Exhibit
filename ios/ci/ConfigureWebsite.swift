@@ -9,9 +9,9 @@ struct ConfigureWebsite {
             print("Usage: configure-website <app Info.plist>")
             exit(1)
         }
-        guard let value = ProcessInfo.processInfo.environment["EXHIBIT_WEBSITE_URL"], !value.isEmpty else { return }
+        guard let value = ProcessInfo.processInfo.environment["JIGSMITH_WEBSITE_URL"], !value.isEmpty else { return }
         guard let website = Origin(value), validHost(website) else {
-            print("EXHIBIT_WEBSITE_URL must be an HTTPS origin without credentials, a path, query or fragment.")
+            print("JIGSMITH_WEBSITE_URL must be an HTTPS origin without credentials, a path, query or fragment.")
             exit(1)
         }
         let path = URL(filePath: CommandLine.arguments[1])
@@ -20,7 +20,7 @@ struct ConfigureWebsite {
             print("Expected a property list dictionary.")
             exit(1)
         }
-        plist["ExhibitWebsiteURL"] = website.address
+        plist["JigsmithWebsiteURL"] = website.address
         try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
             .write(to: path, options: .atomic)
     }

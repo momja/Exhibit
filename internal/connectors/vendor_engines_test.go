@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,11 +45,11 @@ func TestNangoFlowAndConnectionKeepPinnedEngineWhenProviderConfigurationChanges(
 				Tags map[string]string `json:"tags"`
 			}
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-			flowID = body.Tags["exhibit_flow"]
+			flowID = body.Tags["jigsmith_flow"]
 			fmt.Fprint(w, `{"data":{"token":"session-token","connect_link":"https://connect.nango.dev/?session_token=session-token"}}`)
 		case "/connections":
-			assert.Equal(t, flowID, r.URL.Query().Get("tags[exhibit_flow]"))
-			fmt.Fprintf(w, `{"connections":[{"connection_id":"pinned-nango","provider_config_key":"notes","tags":{"exhibit_flow":%q,"exhibit_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"}}]}`, flowID)
+			assert.Equal(t, flowID, cmp.Or(r.URL.Query().Get("tags[jigsmith_flow]"), r.URL.Query().Get("tags[exhibit_flow]")))
+			fmt.Fprintf(w, `{"connections":[{"connection_id":"pinned-nango","provider_config_key":"notes","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1","end_user_id":"tenant:exhibit:1"}}]}`, flowID)
 		case "/connections/pinned-nango":
 			assert.Equal(t, "notes", r.URL.Query().Get("provider_config_key"))
 			if r.Method == http.MethodDelete {
@@ -56,7 +57,7 @@ func TestNangoFlowAndConnectionKeepPinnedEngineWhenProviderConfigurationChanges(
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
-			fmt.Fprintf(w, `{"connection_id":"pinned-nango","provider_config_key":"notes","tags":{"exhibit_flow":%q,"exhibit_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"pinned-nango-access-1837","refresh_token":"pinned-nango-refresh-3492"}}`, flowID)
+			fmt.Fprintf(w, `{"connection_id":"pinned-nango","provider_config_key":"notes","tags":{"jigsmith_flow":%q,"jigsmith_owner":"tenant:exhibit:1"},"end_user":{"id":"tenant:exhibit:1"},"credentials":{"type":"OAUTH2","access_token":"pinned-nango-access-1837","refresh_token":"pinned-nango-refresh-3492"}}`, flowID)
 		case "/api/v3.1/connected_accounts/link":
 			composioStarts.Add(1)
 			assert.Equal(t, "composio-operator-key", r.Header.Get("x-api-key"))
@@ -93,7 +94,7 @@ func TestNangoFlowAndConnectionKeepPinnedEngineWhenProviderConfigurationChanges(
 	raw, err := json.Marshal(connection)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "pinned-nango")
-	assert.NotContains(t, string(raw), "tenant:exhibit")
+	assert.NotContains(t, string(raw), "tenant:jigsmith")
 	_, err = s.Grant(ctx, 1, "app", GrantRequest{ConnectionID: connection.ID})
 	require.NoError(t, err)
 	response, err := doRequest(t, s, 1, testGate(t, provider.URL), provider.URL+"/data")
@@ -120,7 +121,7 @@ func TestNangoFlowAndConnectionKeepPinnedEngineWhenProviderConfigurationChanges(
 		byEngine[counter.Engine] = counter
 	}
 	assert.Equal(t, int64(1), byEngine["nango"].InjectCalls)
-	assert.Equal(t, int64(6), byEngine["nango"].ManagementCalls)
+	assert.Equal(t, int64(7), byEngine["nango"].ManagementCalls)
 	assert.Zero(t, byEngine["nango"].StoredConnections)
 	assert.Equal(t, int64(1), byEngine["composio"].ManagementCalls)
 	assert.Zero(t, byEngine["composio"].ForwardCalls)
@@ -174,4 +175,13 @@ func TestVendorRefusesUnsafeRemoteReferencesBeforeManagementIO(t *testing.T) {
 		_, err := engine.connection(context.Background(), VendorConnectionSpec{Provider: "notes", OwnerTag: "tenant:exhibit:1", ExternalRef: ref})
 		assert.Equal(t, VendorRefused, ErrorCode(err))
 	}
+}
+
+// Connections made before the rename keep their old tags in Nango (Exh-i55c).
+func TestNangoReadsTheOldTags(t *testing.T) {
+	old := nangoConnection{Tags: map[string]string{"exhibit_owner": "tenant:exhibit:1"}}
+	assert.Equal(t, "tenant:exhibit:1", old.tag("owner"))
+	assert.Empty(t, old.tag("flow"))
+	old.Tags["jigsmith_owner"] = "tenant:exhibit:2"
+	assert.Equal(t, "tenant:exhibit:2", old.tag("owner"))
 }

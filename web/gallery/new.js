@@ -84,7 +84,7 @@ function setMode(mode) {
 // tab, and the artifact page removes the record before it submits, so a reload
 // cannot send the same brief twice.
 const BUILD_URL_FLAGS = '?modify=1&build=1';
-const BUILD_STORAGE_PROBE_KEY = 'exhibit:modify-build-probe';
+const BUILD_STORAGE_PROBE_KEY = 'jigsmith:modify-build-probe';
 
 // The artifact a build starts from. It is deliberately fixed and
 // self-contained: it carries no part of the brief, it says plainly what it is
@@ -514,7 +514,7 @@ function showApproval(id) {
   window.pendingIngestArtifactId = id;
   scanDiv.style.display = 'block';
   document.getElementById('snapshot-report').innerHTML = snapshotReportHTML;
-  document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:network-approval-changed'));
 }
 
 // approveOrigins writes the user-selected origins to the artifact's allowlist.

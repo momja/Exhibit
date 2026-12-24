@@ -12,7 +12,7 @@ import (
 
 // The painted front door (Exh-90b2): both colour modes and the phone crop are
 // offered through <picture>, AVIF before WebP, with explicit dimensions, and
-// only art that is served; the flat mark and the headline are present on first
+// only art that is served; the logo and the headline are present on first
 // paint, in the markup rather than behind a script.
 func TestLoginPageIsPainted(t *testing.T) {
 	ro, _ := newLocalLoginRouter(t)
@@ -28,7 +28,7 @@ func TestLoginPageIsPainted(t *testing.T) {
 	assert.Contains(t, page, `<span>tools</span><span>apps</span><span>art</span><span>games</span><span>tools</span>`)
 	assert.NotContains(t, page, `class="login-tagline"`)
 	assert.Contains(t, page, `action="/auth/local" aria-label="Sign in"`)
-	assert.Contains(t, page, `class="login-wordmark"`)
+	assert.Contains(t, page, `class="logo logo-lockup"`)
 	assert.Contains(t, page, `<picture class="login-scene-composite">`)
 	assert.Regexp(t, `<img class="login-scene-image"[^>]* width="2560" height="1440"`, page)
 	// The layer art is inert inside a <template> (fetched only by the descent

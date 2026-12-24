@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/rendertoken"
 )
 
 // av-wmp6, at the render surface. Public mode publishes a library to visitors

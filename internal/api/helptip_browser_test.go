@@ -10,7 +10,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 )
 
 // Help tips on their real pages (Exh-esty): the markup, the icon and the
@@ -126,7 +126,7 @@ func TestEditHelpTipsBrowser(t *testing.T) {
 			info := `document.querySelector('#actions-panel .help-tip-btn')`
 			b.eval(info + `.focus(); ` + info + `.click();
 				window.oldBody = document.querySelector('#actions-panel-body .panel-body');
-				document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
+				document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
 			b.wait(`!oldBody.isConnected && !!document.querySelector('#actions-panel-body .panel-body')`)
 			b.check(`document.getElementById('actions-help').open`)
 			b.run(chromedp.KeyEvent(kb.Escape))
@@ -151,7 +151,7 @@ func checkHelpTipFits(b modalBrowser, id string) {
 
 func captureHelpTip(b modalBrowser, name string, width int64) {
 	b.t.Helper()
-	dir := os.Getenv("EXHIBIT_REVIEW_DIR")
+	dir := os.Getenv("JIGSMITH_REVIEW_DIR")
 	if dir == "" {
 		return
 	}

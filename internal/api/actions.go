@@ -15,10 +15,10 @@ import (
 
 	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/actions"
-	"github.com/momja/Exhibit/internal/actionworker"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/actions"
+	"github.com/momja/Jigsmith/internal/actionworker"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // ActionRunner is synchronous. Only Core has authority to persist a change.
@@ -100,8 +100,8 @@ func (ro *Router) actionDocument(w http.ResponseWriter, r *http.Request) (*actio
 		actionError(w, r, err)
 		return nil, t, false
 	}
-	if channel := r.Header.Get("X-Exhibit-State-Channel"); channel != "" {
-		if !ro.artifactChannelMatches(r, a.ID, channel) || r.Header.Get("X-Exhibit-Version") != strconv.Itoa(a.VersionSeq) {
+	if channel := r.Header.Get("X-Jigsmith-State-Channel"); channel != "" {
+		if !ro.artifactChannelMatches(r, a.ID, channel) || r.Header.Get("X-Jigsmith-Version") != strconv.Itoa(a.VersionSeq) {
 			actionError(w, r, store.ErrVersionChanged)
 			return nil, t, false
 		}

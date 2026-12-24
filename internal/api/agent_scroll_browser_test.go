@@ -11,10 +11,10 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,7 +33,7 @@ echo '{"type":"agent_start"}'
 echo '{"type":"message_end","message":{"role":"user","content":"Update the reading list"}}'
 for i in 1 2 3 4 5 6 7 8 9 10; do
 	echo '{"type":"tool_execution_start","toolName":"edit_artifact","toolCallId":"edit-'$i'"}'
-	echo '{"type":"tool_execution_end","toolName":"edit_artifact","toolCallId":"edit-'$i'","result":{"details":{"exhibit":"artifact_saved","action":"updated"}}}'
+	echo '{"type":"tool_execution_end","toolName":"edit_artifact","toolCallId":"edit-'$i'","result":{"details":{"jigsmith":"artifact_saved","action":"updated"}}}'
 done
 echo '{"type":"message_update","assistantMessageEvent":{"type":"text_end","content":"Update complete"}}'
 echo '{"type":"agent_settled"}'

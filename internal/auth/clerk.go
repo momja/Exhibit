@@ -16,11 +16,11 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2/session"
 	"github.com/clerk/clerk-sdk-go/v2/user"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Clerk verifies hosted browser sessions. Self-hosted OIDC and password logins
-// continue to use Exhibit's opaque sessions; Clerk never issues one of those.
+// continue to use Jigsmith's opaque sessions; Clerk never issues one of those.
 type Clerk struct {
 	PublishableKey string
 	FrontendAPI    string
@@ -105,9 +105,9 @@ func newClerk(publishableKey, appOrigin string, config *clerk.ClientConfig) (*Cl
 // it sends again after renewing a session that lapsed while the page was put
 // away (Exh-3qkq). If the session belongs to someone else, or to no one, the
 // request is refused before any handler runs.
-const SessionUserHeader = "X-Exhibit-Session-User"
+const SessionUserHeader = "X-Jigsmith-Session-User"
 
-// Middleware leaves unauthenticated requests to Exhibit's existing route gates.
+// Middleware leaves unauthenticated requests to Jigsmith's existing route gates.
 // Invalid/expired cookies follow the same path: a page's gate offers them the
 // handshake first (HandshakeRedirect), and otherwise the login page, which
 // loads ClerkJS and renews a session instead of trapping the browser behind a
@@ -206,7 +206,7 @@ func (c *Clerk) Identity(r *http.Request) (HostedIdentity, error) {
 		return HostedIdentity{}, errors.New("Clerk account is unavailable")
 	}
 	// Provider-side enforcement, not CSS hiding: users must erase their library
-	// through Exhibit so cleanup and the last-administrator guard cannot be skipped.
+	// through Jigsmith so cleanup and the last-administrator guard cannot be skipped.
 	if u.DeleteSelfEnabled {
 		u, err = c.users.Update(ctx, u.ID, &user.UpdateParams{DeleteSelfEnabled: clerk.Bool(false)})
 		if err != nil {
@@ -236,7 +236,7 @@ func primaryVerifiedEmail(u *clerk.User) string {
 }
 
 // ResolveEmail consults current verified primary addresses at grant time rather
-// than trusting a historical display address in Exhibit's users table.
+// than trusting a historical display address in Jigsmith's users table.
 func (c *Clerk) ResolveEmail(ctx context.Context, email string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -293,7 +293,7 @@ func (c *Clerk) RevokeSessions(ctx context.Context, externalID string) (int64, e
 	return cutoff, nil
 }
 
-// DeleteUser uses the backend SDK so Exhibit can enforce cleanup and the last
+// DeleteUser uses the backend SDK so Jigsmith can enforce cleanup and the last
 // administrator guard before removing the provider identity. A missing user is
 // success: retries may follow a crash after Clerk accepted the first delete.
 func (c *Clerk) DeleteUser(ctx context.Context, externalID string) error {

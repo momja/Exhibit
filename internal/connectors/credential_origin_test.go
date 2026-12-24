@@ -37,7 +37,7 @@ func TestRecognizedCredentialNamesItsIssuer(t *testing.T) {
 	}
 	// An opaque token is not guessed at: an unknown format must never produce a
 	// warning, or the warning becomes noise people learn to dismiss.
-	for _, secret := range []string{"", "exhibit-native-super-secret", "Secret123", "gh_", "sk", "XAIza"} {
+	for _, secret := range []string{"", "jigsmith-native-super-secret", "Secret123", "gh_", "sk", "XAIza"} {
 		_, _, _, ok := RecognizedCredential(secret)
 		assert.False(t, ok, secret)
 	}

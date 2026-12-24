@@ -44,7 +44,7 @@ struct Origin: Hashable, Sendable {
     }
 }
 
-enum ExhibitRoute: Equatable {
+enum JigsmithRoute: Equatable {
     enum Destination: String {
         case browser = "widget"
         case tool
@@ -53,7 +53,7 @@ enum ExhibitRoute: Equatable {
     case setup
 
     init?(url: URL) {
-        if url.absoluteString == "com.momja.exhibit://setup" {
+        if url.absoluteString == "com.momja.jigsmith://setup" {
             self = .setup
             return
         }
@@ -67,10 +67,10 @@ enum ExhibitRoute: Equatable {
 
     var url: URL? {
         switch self {
-        case .setup: return URL(string: "com.momja.exhibit://setup")
+        case .setup: return URL(string: "com.momja.jigsmith://setup")
         case .binding(let id, let destination):
             guard UUID(uuidString: id)?.uuidString.lowercased() == id else { return nil }
-            return URL(string: "com.momja.exhibit://" + destination.rawValue + "/" + id)
+            return URL(string: "com.momja.jigsmith://" + destination.rawValue + "/" + id)
         }
     }
 }

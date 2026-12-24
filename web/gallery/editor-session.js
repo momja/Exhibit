@@ -20,7 +20,7 @@ function addReport(report) {
 }
 
 const dismissFor = report => () => {
-  if (withdrawReport(report)) document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  if (withdrawReport(report)) document.body.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
 };
 
 function withdrawReport(report) {
@@ -54,7 +54,7 @@ export function bindNoticeWithdrawal() {
     const notice = noticeReport();
     const seen = !saving && notice === reports[reports.length - 1];
     if (freezeLocks === 0 && notice && seen && withdrawReport(notice)) {
-      document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
     }
   };
   const onSectionShown = event => {
@@ -62,10 +62,10 @@ export function bindNoticeWithdrawal() {
     withdrawNotice();
   };
   document.body.addEventListener('input', withdrawNotice, true);
-  document.body.addEventListener('exhibit:section-shown', onSectionShown);
+  document.body.addEventListener('jigsmith:section-shown', onSectionShown);
   return () => {
     document.body.removeEventListener('input', withdrawNotice, true);
-    document.body.removeEventListener('exhibit:section-shown', onSectionShown);
+    document.body.removeEventListener('jigsmith:section-shown', onSectionShown);
   };
 }
 
@@ -74,7 +74,7 @@ export function bindNoticeWithdrawal() {
 export function announceEditorNotice(message, focusTarget, starter) {
   const report = { kind: 'notice', message, focusTarget: focusTarget || null };
   addReport(report);
-  document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
   if (report.focusTarget && typeof queueMicrotask === 'function') {
     // A microtask, not a frame: it runs after the swap/navigation
     // cascade settles and cannot be starved by a backgrounded page.
@@ -129,7 +129,7 @@ export function clearSaveIssue(name) {
   if (!issue) return;
   if (name ? issue.name === name : issue.pending) {
     withdrawReport(issue);
-    document.body?.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+    document.body?.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
   }
 }
 
@@ -139,14 +139,14 @@ export function announceEditorIssue({ name, message, area, focus }) {
   const report = { kind: 'issue', name, pending: false, message, focus: focus || null, area,
     sectionId: sectionOf(area, name), deferredSection: true, sticky: true };
   addReport(report);
-  document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
   return dismissFor(report);
 }
 
 export function editorChanged() {
   const issue = issueReport();
   if (issue && !issue.sticky && !sections.get(issue.name)?.isDirty()) withdrawReport(issue);
-  document.body.dispatchEvent(new CustomEvent('exhibit:editor-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:editor-changed'));
 }
 
 export function registerEditorSection(name, section) {
@@ -236,8 +236,8 @@ export function showEditorIssue() {
   if (!issue || issue.kind !== 'issue') return;
   const sectionId = issue.sectionId;
   issue.deferredSection = false;
-  if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
-  else if (issue.area === 'title') document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: null } }));
+  if (sectionId) document.body.dispatchEvent(new CustomEvent('jigsmith:show-section', { detail: { id: sectionId } }));
+  else if (issue.area === 'title') document.body.dispatchEvent(new CustomEvent('jigsmith:show-section', { detail: { id: null } }));
   focusIssue(issue);
   editorChanged();
 }
@@ -317,8 +317,8 @@ export function saveEditorChanges(pressedButton) {
       addReport({ ...report, kind: 'issue', message: compose(report, savedLabels, savedAreas), deferredSection: moved });
       if (!moved) {
         const sectionId = sectionOf(report.area, report.name);
-        if (sectionId) document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: sectionId } }));
-        else if (report.area === 'title') document.body.dispatchEvent(new CustomEvent('exhibit:show-section', { detail: { id: null } }));
+        if (sectionId) document.body.dispatchEvent(new CustomEvent('jigsmith:show-section', { detail: { id: sectionId } }));
+        else if (report.area === 'title') document.body.dispatchEvent(new CustomEvent('jigsmith:show-section', { detail: { id: null } }));
         // Focus deferred to the finally: measuring now would use the
         // header height before the report shows at its final height.
         deferredFocus = true;

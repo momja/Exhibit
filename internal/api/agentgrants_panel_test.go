@@ -36,7 +36,7 @@ func agentGrantRefreshRequest(t *testing.T, page string) *http.Request {
 	}
 	visit(doc)
 	require.NotNil(t, attributes, "settings must render the refresh region")
-	require.Equal(t, "exhibit:agent-grants-changed from:body", attributes["hx-trigger"])
+	require.Equal(t, "jigsmith:agent-grants-changed from:body", attributes["hx-trigger"])
 	req := httptest.NewRequest(http.MethodGet, attributes["hx-get"], nil)
 	req.Header.Set("HX-Request", "true")
 	var headers map[string]string
@@ -144,7 +144,7 @@ func TestAgentGrantsBrowserConnectionInstructionsBeforeIssuing(t *testing.T) {
 				}
 				visit(doc, false)
 				assert.Equal(t, endpoint, fields["agent-mcp-url"])
-				assert.Equal(t, "claude mcp add --transport http exhibit '"+strings.ReplaceAll(endpoint, "'", "'\\''")+"'", fields["agent-mcp-command"])
+				assert.Equal(t, "claude mcp add --transport http jigsmith '"+strings.ReplaceAll(endpoint, "'", "'\\''")+"'", fields["agent-mcp-command"])
 				for _, text := range []string{
 					`aria-label="Copy URL"`, `aria-label="Copy command"`, `data-controller="copy-field"`,
 					"Then run /mcp in Claude Code, choose Authenticate, and approve the connection in your browser.",

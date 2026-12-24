@@ -55,7 +55,7 @@ func TestHostileGuestHeadersNeverLeaveRelay(t *testing.T) {
 		if r.Host == "attacker.example" {
 			t.Error("forwarded forged Host")
 		}
-		if r.Header.Get("User-Agent") != "Exhibit-Relay/1 (+https://exhibit.example)" {
+		if r.Header.Get("User-Agent") != "Jigsmith-Relay/1 (+https://jigsmith.example)" {
 			t.Errorf("incorrect UA %q", r.Header.Get("User-Agent"))
 		}
 		if r.Header.Get("Accept") != "application/json" {
@@ -69,7 +69,7 @@ func TestHostileGuestHeadersNeverLeaveRelay(t *testing.T) {
 		_, _ = io.WriteString(w, `{ "ok": true }`)
 	}))
 	defer srv.Close()
-	g := testGate(t, []string{srv.URL}, Limits{UserAgent: "Exhibit-Relay/1 (+https://exhibit.example)"})
+	g := testGate(t, []string{srv.URL}, Limits{UserAgent: "Jigsmith-Relay/1 (+https://jigsmith.example)"})
 	req, _ := http.NewRequest("GET", srv.URL, nil)
 	req.Host = "attacker.example"
 	req.Header = http.Header{"Accept": {"application/json"}, "Cookie": {"session=bad"}, "authorization": {"Bearer bad"}, "Host": {"attacker.example"}, "Origin": {"https://evil.example"}, "Referer": {"https://evil.example"}, "X-Forwarded-For": {"127.0.0.1"}, "X-Api-Key": {"bad"}, "Proxy-Authorization": {"bad"}, "User-Agent": {"browser"}}

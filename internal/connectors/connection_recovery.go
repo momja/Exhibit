@@ -5,8 +5,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Revoke disconnects a verified account, including any provider authorization.

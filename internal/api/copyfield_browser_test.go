@@ -16,8 +16,8 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 )
 
 func TestCopyFieldBrowser(t *testing.T) {
@@ -29,7 +29,7 @@ func TestCopyFieldBrowser(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
 	ro := newTestRouter(t)
-	ro.cfg.MCPURL = "https://exhibit-mcp.fly.dev/mcp?literal='\"<&"
+	ro.cfg.MCPURL = "https://jigsmith-mcp.fly.dev/mcp?literal='\"<&"
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", assetsHandler())
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -85,7 +85,7 @@ func TestCopyFieldBrowser(t *testing.T) {
 	}
 	run(chromedp.Navigate(srv.URL), chromedp.Poll[chromedp.Void](`window.application?.controllers.length === 3`))
 	run(chromedp.Evaluate[chromedp.Void](`window.copied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>copied.push(text)}})`))
-	check(`document.querySelector('#agent-mcp-url').value === "https://exhibit-mcp.fly.dev/mcp?literal='\"<&"`)
+	check(`document.querySelector('#agent-mcp-url').value === "https://jigsmith-mcp.fly.dev/mcp?literal='\"<&"`)
 	// The feedback line is reserved, so a message must never move the content
 	// below the field.
 	run(chromedp.Evaluate[chromedp.Void](`window.feedback={field:document.querySelector('.copy-field').getBoundingClientRect().height,probe:document.getElementById('copy-field-probe').getBoundingClientRect().top}`))
@@ -138,7 +138,7 @@ func TestCopyFieldBrowser(t *testing.T) {
 				resetScroll()
 				swipe()
 				run(chromedp.Poll[chromedp.Void](`document.getElementById('agent-mcp-url').scrollLeft > 0`, chromedp.WithPollingTimeout(3*time.Second)))
-				check(`document.getElementById('agent-mcp-url').value === "https://exhibit-mcp.fly.dev/mcp?literal='\"<&"`)
+				check(`document.getElementById('agent-mcp-url').value === "https://jigsmith-mcp.fly.dev/mcp?literal='\"<&"`)
 				run(chromedp.Click(chromedp.CSS(`#agent-mcp-url-copy i`)), chromedp.Poll[chromedp.Void](`copied.length === 4`))
 				check(`copied[3] === document.getElementById('agent-mcp-url').value`)
 				eval(`copied.length=3`)

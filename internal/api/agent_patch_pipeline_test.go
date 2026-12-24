@@ -37,7 +37,7 @@ func TestAgentSuccessivePatchesReuseTheReadSource(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(delta map[string]any, finish any) {
 			chunk, err := json.Marshal(map[string]any{
-				"id": "patch-test", "object": "chat.completion.chunk", "created": 0, "model": "exhibit-mock-1",
+				"id": "patch-test", "object": "chat.completion.chunk", "created": 0, "model": "jigsmith-mock-1",
 				"choices": []map[string]any{{"index": 0, "delta": delta, "finish_reason": finish}},
 			})
 			if err != nil {

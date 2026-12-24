@@ -1,14 +1,14 @@
 // Package agent manages Pi sidecar processes (Exh-m4ym, av-q3wo). Each chat
 // session spawns one `pi --mode rpc` subprocess — Mario Zechner's agent
 // harness speaking strict JSONL over stdin/stdout — loaded with only the
-// exhibit tools extension, so everything the model saves flows through the
-// exhibit HTTP API (the single write path). The user's decrypted provider key
+// jigsmith tools extension, so everything the model saves flows through the
+// jigsmith HTTP API (the single write path). The user's decrypted provider key
 // is handed to the subprocess through its environment and never appears in
 // argv, page JS, or the datastore.
 //
 // A session is a mixture of two kinds of text and keeps them apart on purpose
 // (av-e0yj). Instructions — the system prompt and the user's own messages —
-// are authored by Exhibit and by the person at the keyboard. Everything else
+// are authored by Jigsmith and by the person at the keyboard. Everything else
 // (artifact sources, artifact titles, stored state, picked page elements) is
 // untrusted: URL ingest stores remote pages verbatim, so a hostile page can end
 // up writing it. Untrusted text never occupies the system or user role and
@@ -39,23 +39,23 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-//go:embed ext/exhibit.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
+//go:embed ext/jigsmith.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
 type Config struct {
 	PiBin      string // pi executable, e.g. "pi"
 	WorkRoot   string // scratch root; per-session cwd + the materialized extension
-	APIBaseURL string // exhibit app origin the extension calls back into
+	APIBaseURL string // jigsmith app origin the extension calls back into
 	// Credentials mints each session's scoped API token. Required: the
 	// sidecar authenticates with a per-session grant, never the operator's
 	// service token (av-e0yj).
 	Credentials  *agentscope.Registry
-	MockLLMURL   string // when set, sessions may use the "exhibit-mock" provider
+	MockLLMURL   string // when set, sessions may use the "jigsmith-mock" provider
 	IdleTimeout  time.Duration
 	SystemPrompt string // optional override of the role prompt; empty uses the default
 	// ThinkingLevel is the instance baseline for new and resumed sessions.
@@ -73,14 +73,14 @@ type Config struct {
 	// Caps are the operator's spend ceilings (av-99f4), enforced for
 	// platform-paid sessions only. The zero value enforces nothing.
 	Caps SpendCaps
-	// MaxRequestBodyBytes is the largest request body the exhibit API
-	// accepts (av-ombn), handed to the extension as EXHIBIT_MAX_BODY_BYTES so
+	// MaxRequestBodyBytes is the largest request body the jigsmith API
+	// accepts (av-ombn), handed to the extension as JIGSMITH_MAX_BODY_BYTES so
 	// a tool refuses an oversized write before sending it, with a message the
 	// model can act on. The API's 413 stays the enforcement; this only makes
 	// the failure legible. Zero passes nothing, and the extension then learns
 	// of the limit from the 413 alone.
 	MaxRequestBodyBytes int64
-	// InferenceKinds names the window.exhibit.ai kinds this instance offers
+	// InferenceKinds names the window.jigsmith.ai kinds this instance offers
 	// artifacts ("complete", "decide"; agentguidance.KindComplete/KindDecide),
 	// so the system prompt teaches exactly those (Exh-15tf). Empty says nothing
 	// about AI. Any other value is a programming error and panics at session
@@ -90,12 +90,12 @@ type Config struct {
 
 // providerEnv maps a provider name to the env var pi reads its key from.
 var providerEnv = map[string]string{
-	"anthropic":    "ANTHROPIC_API_KEY",
-	"openai":       "OPENAI_API_KEY",
-	"google":       "GEMINI_API_KEY",
-	"openrouter":   "OPENROUTER_API_KEY",
-	"opencode-go":  "OPENCODE_API_KEY",
-	"exhibit-mock": "EXHIBIT_MOCK_API_KEY",
+	"anthropic":     "ANTHROPIC_API_KEY",
+	"openai":        "OPENAI_API_KEY",
+	"google":        "GEMINI_API_KEY",
+	"openrouter":    "OPENROUTER_API_KEY",
+	"opencode-go":   "OPENCODE_API_KEY",
+	"jigsmith-mock": "JIGSMITH_MOCK_API_KEY",
 }
 
 // KnownProvider reports whether the manager can route a key to provider.
@@ -163,13 +163,13 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	if err := os.MkdirAll(cfg.WorkRoot, 0o755); err != nil {
 		return nil, fmt.Errorf("create agent work root: %w", err)
 	}
-	src, err := extFS.ReadFile("ext/exhibit.ts")
+	src, err := extFS.ReadFile("ext/jigsmith.ts")
 	if err != nil {
 		return nil, err
 	}
-	extPath := filepath.Join(cfg.WorkRoot, "exhibit.ts")
+	extPath := filepath.Join(cfg.WorkRoot, "jigsmith.ts")
 	if err := os.WriteFile(extPath, src, 0o644); err != nil {
-		return nil, fmt.Errorf("materialize exhibit extension: %w", err)
+		return nil, fmt.Errorf("materialize jigsmith extension: %w", err)
 	}
 	// Relative imports must sit beside the extension for Pi's loader.
 	for _, name := range []string{"edit.ts", "questions.ts", "api-connectors.ts", "permissions.ts", "theme.ts", "clock.ts"} {
@@ -178,7 +178,7 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 			return nil, err
 		}
 		if err := os.WriteFile(filepath.Join(cfg.WorkRoot, name), source, 0o644); err != nil {
-			return nil, fmt.Errorf("materialize exhibit %s: %w", name, err)
+			return nil, fmt.Errorf("materialize jigsmith %s: %w", name, err)
 		}
 	}
 	sourceContext, err := extFS.ReadFile("ext/source-context.ts")
@@ -316,7 +316,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if !ok {
 		return nil, fmt.Errorf("unsupported provider %q", opts.Provider)
 	}
-	if opts.Provider == "exhibit-mock" && m.cfg.MockLLMURL == "" {
+	if opts.Provider == "jigsmith-mock" && m.cfg.MockLLMURL == "" {
 		return nil, fmt.Errorf("mock provider is not enabled on this server")
 	}
 	var resume *store.Transcript
@@ -477,7 +477,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	// resumed long after. The session has no use for a working directory of its
 	// own anyway: it has no built-in tools and loads no context files.
 	cmd.Dir = sessionCwd
-	// Minimal environment: enough for node + jiti, the exhibit callback
+	// Minimal environment: enough for node + jiti, the jigsmith callback
 	// contract, and exactly one provider key. Deliberately NOT os.Environ():
 	// the server's own env must not leak other credentials into a session.
 	// HOME is pinned to the session workdir so pi cannot read the operator's
@@ -488,40 +488,40 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		"HOME=" + workDir,
 		"LANG=" + os.Getenv("LANG"),
 		"TMPDIR=" + tmpDir,
-		"EXHIBIT_API_URL=" + m.cfg.APIBaseURL,
+		"JIGSMITH_API_URL=" + m.cfg.APIBaseURL,
 		// Scoped to this session's artifact, not the service token.
-		"EXHIBIT_TOKEN=" + grant.Token(),
+		"JIGSMITH_TOKEN=" + grant.Token(),
 		// The tools' target, so none of them needs an id parameter.
-		"EXHIBIT_ARTIFACT_ID=" + opts.ArtifactID,
-		"EXHIBIT_SESSION_ID=" + id,
+		"JIGSMITH_ARTIFACT_ID=" + opts.ArtifactID,
+		"JIGSMITH_SESSION_ID=" + id,
 		// Where get_selection finds the elements the user picked (Prompt writes
 		// it): one definition of the path, so the two sides cannot disagree.
-		"EXHIBIT_SELECTION_FILE=" + filepath.Join(workDir, selectionFile),
+		"JIGSMITH_SELECTION_FILE=" + filepath.Join(workDir, selectionFile),
 		// Where get_current_time finds the person's time zone (Prompt writes it).
-		"EXHIBIT_TIME_ZONE_FILE=" + filepath.Join(workDir, timeZoneFile),
+		"JIGSMITH_TIME_ZONE_FILE=" + filepath.Join(workDir, timeZoneFile),
 		envKey + "=" + opts.APIKey,
 	}
 	if m.cfg.MockLLMURL != "" {
-		cmd.Env = append(cmd.Env, "EXHIBIT_MOCK_LLM_URL="+m.cfg.MockLLMURL)
+		cmd.Env = append(cmd.Env, "JIGSMITH_MOCK_LLM_URL="+m.cfg.MockLLMURL)
 	}
 	if grant.Scope().Modify {
-		cmd.Env = append(cmd.Env, "EXHIBIT_MODIFY=1")
+		cmd.Env = append(cmd.Env, "JIGSMITH_MODIFY=1")
 	}
 	if opts.MobileDeviceID != "" {
-		cmd.Env = append(cmd.Env, "EXHIBIT_MOBILE=1")
+		cmd.Env = append(cmd.Env, "JIGSMITH_MOBILE=1")
 	}
 	if widget {
-		cmd.Env = append(cmd.Env, "EXHIBIT_WIDGET_ONLY=1", "EXHIBIT_WIDGET_DOCUMENT="+document)
+		cmd.Env = append(cmd.Env, "JIGSMITH_WIDGET_ONLY=1", "JIGSMITH_WIDGET_DOCUMENT="+document)
 	} else if opts.ThemeUpdate {
-		cmd.Env = append(cmd.Env, "EXHIBIT_THEME_UPDATE=1")
+		cmd.Env = append(cmd.Env, "JIGSMITH_THEME_UPDATE=1")
 	} else if opts.HostedActions {
-		cmd.Env = append(cmd.Env, "EXHIBIT_HOSTED_ACTIONS=1")
+		cmd.Env = append(cmd.Env, "JIGSMITH_HOSTED_ACTIONS=1")
 	}
 	if opts.ConnectionsEnabled && opts.NetworkRelayEnabled && document == "" {
-		cmd.Env = append(cmd.Env, "EXHIBIT_CONNECTIONS_ENABLED=1")
+		cmd.Env = append(cmd.Env, "JIGSMITH_CONNECTIONS_ENABLED=1")
 	}
 	if m.cfg.MaxRequestBodyBytes > 0 {
-		cmd.Env = append(cmd.Env, "EXHIBIT_MAX_BODY_BYTES="+strconv.FormatInt(m.cfg.MaxRequestBodyBytes, 10))
+		cmd.Env = append(cmd.Env, "JIGSMITH_MAX_BODY_BYTES="+strconv.FormatInt(m.cfg.MaxRequestBodyBytes, 10))
 	}
 	if m.cfg.Guardrail != nil {
 		cmd.Env = append(cmd.Env, m.cfg.Guardrail.env()...)
@@ -1122,7 +1122,7 @@ func (s *Session) artifactStatePrivateChanged(artifactDefault func() (bool, erro
 // PrivacyEvent is the stream line that tells a page what the conversation is
 // held to; a page shows the one with the highest revision.
 func PrivacyEvent(private bool, revision uint64) []byte {
-	event, _ := json.Marshal(map[string]any{"type": "exhibit_privacy", "private_state": private, "privacy_revision": revision})
+	event, _ := json.Marshal(map[string]any{"type": "jigsmith_privacy", "private_state": private, "privacy_revision": revision})
 	return event
 }
 
@@ -1270,7 +1270,7 @@ func (s *Session) SubscribeFrom(since uint64, attached bool) (events <-chan Stre
 
 // selectionFile is the file, in the session's work directory, that carries the
 // elements the user selected to the subprocess. The extension's get_selection
-// tool is told its path through EXHIBIT_SELECTION_FILE.
+// tool is told its path through JIGSMITH_SELECTION_FILE.
 const selectionFile = "selection.json"
 
 // sessionFileName is Pi's session file in the work directory.
@@ -1511,7 +1511,7 @@ func (s *Session) claimPreparationLocked() {
 
 // timeZoneFile is the file, in the session's work directory, holding the IANA
 // time zone the person's browser last reported. get_current_time reads it
-// (EXHIBIT_TIME_ZONE_FILE); the instant comes from the subprocess's own clock.
+// (JIGSMITH_TIME_ZONE_FILE); the instant comes from the subprocess's own clock.
 const timeZoneFile = "timezone"
 
 // ianaTimeZone admits the shape of an IANA zone name and nothing else, so the
@@ -1694,15 +1694,15 @@ func (s *Session) handleLine(line []byte) {
 	if probe.Type == "extension_ui_request" {
 		var message string
 		if json.Unmarshal(probe.Message, &message) == nil {
-			if size, ok := strings.CutPrefix(message, "exhibit_transcript_size:"); ok {
+			if size, ok := strings.CutPrefix(message, "jigsmith_transcript_size:"); ok {
 				s.settledFileSize = 0
 				if n, err := strconv.ParseInt(size, 10, 64); err == nil && n > 0 {
 					s.settledFileSize = n
 				}
 				return
 			}
-			if message == "exhibit_source:prepared" {
-				s.broadcast([]byte(`{"type":"exhibit_source_prepared"}`))
+			if message == "jigsmith_source:prepared" {
+				s.broadcast([]byte(`{"type":"jigsmith_source_prepared"}`))
 				return
 			}
 		}
@@ -1799,7 +1799,7 @@ func (s *Session) handleLine(line []byte) {
 			Details map[string]any `json:"details"`
 		}
 		if !probe.IsError && json.Unmarshal(probe.Result, &res) == nil {
-			switch res.Details["exhibit"] {
+			switch res.Details["jigsmith"] {
 			case "questions_answered":
 				if res.Details["blocked"] == true {
 					requestID, _ := res.Details["requestId"].(string)
@@ -1813,7 +1813,7 @@ func (s *Session) handleLine(line []byte) {
 				s.noteWidgetSaved(res.Details)
 			case "home_widget_saved":
 				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
-					event, _ := json.Marshal(map[string]any{"type": "exhibit_home_widget_saved", "artifactId": id})
+					event, _ := json.Marshal(map[string]any{"type": "jigsmith_home_widget_saved", "artifactId": id})
 					s.broadcast(event)
 				}
 			case "connection_requested":
@@ -1864,7 +1864,7 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 		return
 	}
 	ev, _ := json.Marshal(map[string]any{
-		"type":       "exhibit_artifact_saved",
+		"type":       "jigsmith_artifact_saved",
 		"artifactId": artifactID,
 		"action":     details["action"],
 		"title":      details["title"],
@@ -1883,7 +1883,7 @@ func (s *Session) noteStateChanged(details map[string]any) {
 		return
 	}
 	ev, _ := json.Marshal(map[string]any{
-		"type":       "exhibit_state_changed",
+		"type":       "jigsmith_state_changed",
 		"artifactId": artifactID,
 		"action":     details["action"],
 		"key":        details["key"],
@@ -1892,7 +1892,7 @@ func (s *Session) noteStateChanged(details map[string]any) {
 }
 
 // noteWidgetSaved is the set_widget counterpart (av-fafu). It stays a distinct
-// event rather than reusing exhibit_artifact_saved because the two mean
+// event rather than reusing jigsmith_artifact_saved because the two mean
 // different things to the chat UI — the artifact's live preview did not change,
 // only the tile beside it — and because a widget save carries its own warning:
 // origins the artifact's allowlist does not cover, which the browser will block.
@@ -1902,7 +1902,7 @@ func (s *Session) noteWidgetSaved(details map[string]any) {
 		return
 	}
 	ev, _ := json.Marshal(map[string]any{
-		"type":       "exhibit_widget_saved",
+		"type":       "jigsmith_widget_saved",
 		"artifactId": artifactID,
 		"widgetUrl":  details["widgetUrl"],
 		"unapproved": details["unapproved"],
@@ -1916,7 +1916,7 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 		return
 	}
 	ev, _ := json.Marshal(map[string]any{
-		"type": "exhibit_connection_requested", "artifactId": artifactID,
+		"type": "jigsmith_connection_requested", "artifactId": artifactID,
 		"provider": details["provider"], "requestId": details["requestId"],
 	})
 	s.broadcast(ev)
@@ -2090,7 +2090,7 @@ func (s *Session) finish() {
 	s.expireInteractions("")
 	// The credential dies with the process that held it.
 	s.mgr.cfg.Credentials.Revoke(s.grant)
-	ev, _ := json.Marshal(map[string]string{"type": "exhibit_session_closed"})
+	ev, _ := json.Marshal(map[string]string{"type": "jigsmith_session_closed"})
 	s.broadcast(ev)
 	close(s.done)
 	go s.removeScratch()

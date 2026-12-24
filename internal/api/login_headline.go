@@ -4,7 +4,7 @@ import (
 	"html/template"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // loginHeadlineView is the sign-in headline as its carousel draws it. Each

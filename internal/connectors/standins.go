@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"golang.org/x/oauth2"
 )
 
@@ -99,7 +99,7 @@ func (s *Service) Standin(ctx context.Context, viewerID int64, artifactID, id st
 	s.mu.Unlock()
 	result := &Standin{ConnectionID: id, Value: token, ExpiresAt: expires}
 	if access != nil {
-		access.User = url.UserPassword("exhibit", token)
+		access.User = url.UserPassword("jigsmith", token)
 		result.AccessURL = access.String()
 	}
 	return result, nil
@@ -160,7 +160,7 @@ func (s *Service) checkStandinMisuse(viewerID int64, artifactID string, req *htt
 			}
 			// Match the complete reviewed position, rather than replacing substrings
 			// in echoed arbitrary fields. Every other occurrence is an exfil signal.
-			allowed := strings.EqualFold(header, r.Header) && (value == token || value == r.Scheme+token || r.Scheme == "Basic " && decoded == "exhibit:"+token)
+			allowed := strings.EqualFold(header, r.Header) && (value == token || value == r.Scheme+token || r.Scheme == "Basic " && decoded == "jigsmith:"+token)
 			if !allowed {
 				return s.standinAlert(viewerID, binding.connectionID, target)
 			}

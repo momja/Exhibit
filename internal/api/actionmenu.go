@@ -3,7 +3,7 @@ package api
 import (
 	"encoding/json"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // actionMenuView is the actionMenu partial's complete input. A feature supplies
@@ -44,7 +44,7 @@ func galleryCardActions(id, title string) actionMenuView {
 		Class: "card-actions", TriggerClass: "card-actions-trigger", PanelClass: "card-actions-menu",
 		Items: []actionMenuItem{
 			menuLink(messages.Text(messages.EnglishUS, "server.api.actionmenu.edit"), "ph-pencil-simple", "/artifacts/"+id+"/edit"),
-			menuEvent(messages.Text(messages.EnglishUS, "server.api.actionmenu.duplicate"), "ph-copy", "exhibit:duplicate", map[string]string{"artifactID": id, "title": title}),
+			menuEvent(messages.Text(messages.EnglishUS, "server.api.actionmenu.duplicate"), "ph-copy", "jigsmith:duplicate", map[string]string{"artifactID": id, "title": title}),
 		},
 	}
 }

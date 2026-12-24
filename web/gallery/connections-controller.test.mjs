@@ -28,7 +28,7 @@ async function setup(responses = []) {
     confirm: message => { confirmations.push(message); return confirm; },
   });
   const { default: Connections } = await page.loadModule(script);
-  page.document.body.addEventListener('exhibit:connections-changed', () => changes.push('connections-changed'));
+  page.document.body.addEventListener('jigsmith:connections-changed', () => changes.push('connections-changed'));
   const controller = Object.create(Connections.prototype);
   controller.connect();
   controller.artifactIdValue = 'connected-app';
@@ -343,13 +343,13 @@ test('a suggestion handoff follows account setup and grant but is absent in the 
   assert.equal(new URL(page.window.location.href).searchParams.has('handoff'), false);
 });
 
-test('a blocked provider window asks for popup permission on Exhibit', async () => {
+test('a blocked provider window asks for popup permission on Jigsmith', async () => {
   const page = await setupCreate();
   page.window.open = () => null;
   page.provider.value = 'vendor:calendar';
   page.elements.name.value = 'Work';
   await page.create();
-  assert.equal(page.controller.createErrorTarget.textContent, 'Allow popups for Exhibit, then try again.');
+  assert.equal(page.controller.createErrorTarget.textContent, 'Allow popups for Jigsmith, then try again.');
   assert.equal(page.calls.length, 0);
 });
 

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/artifacticon"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/artifacticon"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,14 +25,14 @@ func TestArtifactViewerFaviconUsesTags(t *testing.T) {
 	require.Contains(t, w.Body.String(), strings.ReplaceAll(artifacticon.DataURI(tags), "+", "&#43;"))
 }
 
-// Static pages and automatic favicon probes retain the full brand mark.
-// Artifact viewers use the Mondrian mosaic and current tag colors (Exh-qvmf).
+// Static pages and automatic favicon probes keep the brand favicon.
+// Artifact viewers use the mark in the current tag colors (Exh-qvmf).
 
-// escapedFaviconURI is exhibitLogoDataURI as html/template emits it inside an
+// escapedFaviconURI is jigsmithLogoDataURI as html/template emits it inside an
 // href: the data: scheme survives because the value is typed template.URL,
 // and the '+' in the MIME type is entity-escaped (the notfound test pins the
 // same encoding for the hero image).
-var escapedFaviconURI = strings.ReplaceAll(string(exhibitLogoDataURI), "+", "&#43;")
+var escapedFaviconURI = strings.ReplaceAll(faviconDataURI, "+", "&#43;")
 
 // TestAppOriginPagesCarryTheSameFavicon checks the static brand icon on app
 // pages and the artifact-specific icon on the viewer.
@@ -59,7 +59,7 @@ func TestAppOriginPagesCarryTheSameFavicon(t *testing.T) {
 
 // TestFaviconRouteServesTheBrandMark is the file twin of the inline link:
 // GET /favicon.ico answers the browser's automatic probe (and bookmarks,
-// restored tabs) with the same compiled-in logo the pages inline.
+// restored tabs) with the same compiled-in favicon the pages link.
 func TestFaviconRouteServesTheBrandMark(t *testing.T) {
 	r := newTestRouter(t)
 
@@ -69,7 +69,7 @@ func TestFaviconRouteServesTheBrandMark(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "image/svg+xml", w.Header().Get("Content-Type"))
-	assert.Equal(t, exhibitLogoSVG, w.Body.String(),
+	assert.Equal(t, faviconSVG, w.Body.String(),
 		"the file route must serve the same artwork the pages inline")
 }
 
@@ -82,6 +82,6 @@ func TestRenderFaviconServesTheBrandMark(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "image/svg+xml", w.Header().Get("Content-Type"))
-	assert.Equal(t, exhibitLogoSVG, w.Body.String(),
+	assert.Equal(t, faviconSVG, w.Body.String(),
 		"both origins must serve one artwork, not two marks that can drift")
 }

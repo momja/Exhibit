@@ -84,7 +84,7 @@ enum WidgetNotice: String, Codable, Sendable {
         case .throttled: "Try again later"
         case .paused: "Writes paused"
         case .offline: "Offline"
-        case .update: "Update Exhibit"
+        case .update: "Update Jigsmith"
         case .locked: "Unlock to refresh"
         }
     }

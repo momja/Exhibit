@@ -6,8 +6,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 var activityGallery = galleryDefinition{

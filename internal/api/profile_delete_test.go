@@ -12,10 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,7 +25,7 @@ import (
 // Two things are being pinned here and they are not the same thing. One is
 // that the erasure is complete — rows *and* bytes, which is why av-7jcq had to
 // land first. The other is that the page says what deletion actually means:
-// Exhibit cannot remove anyone from their identity provider, so the same
+// Jigsmith cannot remove anyone from their identity provider, so the same
 // person signing in again gets a fresh row and an empty library. Someone who
 // deletes, finds their login still works, and concludes nothing happened is
 // worse off than someone who never had the button.

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -51,13 +51,13 @@ func sidecarEnv(t *testing.T, cfg Config) []string {
 // from (av-ombn).
 func TestTheSidecarIsToldTheRequestBodyLimit(t *testing.T) {
 	env := sidecarEnv(t, Config{MaxRequestBodyBytes: 32 << 20})
-	assert.Contains(t, env, "EXHIBIT_MAX_BODY_BYTES=33554432")
+	assert.Contains(t, env, "JIGSMITH_MAX_BODY_BYTES=33554432")
 }
 
 // Zero passes nothing rather than a limit of zero, which the extension would
 // read as "every write is too large".
 func TestAnUnsetLimitIsNotPassedToTheSidecar(t *testing.T) {
 	for _, kv := range sidecarEnv(t, Config{}) {
-		assert.False(t, strings.HasPrefix(kv, "EXHIBIT_MAX_BODY_BYTES="), kv)
+		assert.False(t, strings.HasPrefix(kv, "JIGSMITH_MAX_BODY_BYTES="), kv)
 	}
 }

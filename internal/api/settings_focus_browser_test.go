@@ -11,11 +11,11 @@ import (
 
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -140,7 +140,7 @@ func TestGenerationDoesNotFreezePageBrowser(t *testing.T) {
 	page.eval(`(() => { const t = document.getElementById('title'); t.focus(); document.execCommand('insertText', false, 'TYPED'); })()`)
 	page.eval(`document.querySelector('[data-settings-row="widget-panel"]').click()`)
 	page.eval(`(() => { const t = document.getElementById('widget-src'); t.value = '<p>typed during generation</p>'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`)
-	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'exhibit_widget_saved' }) })`)
+	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'jigsmith_widget_saved' }) })`)
 	page.wait(`document.getElementById('widget-status').textContent.includes('generated')`)
 	page.wait(`!document.getElementById('save-button').disabled && !document.querySelector('main').inert`)
 	title, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('title').value`))
@@ -155,7 +155,7 @@ func TestGenerationDoesNotFreezePageBrowser(t *testing.T) {
 	id2 := createArtifact(t, r, map[string]any{"title": "Gen home", "body": "<html><body>hi</body></html>"})
 	// The typed title is still unsaved: leave through the editor-exit
 	// allowance instead of hanging on its beforeunload prompt.
-	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'))`)
+	page.eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'))`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
 	page.wait(`!!document.querySelector('[data-action="home-editor#chooseLayout"]') &&
 		!document.querySelector('[data-home-editor-target="generate"]').disabled`)
@@ -167,7 +167,7 @@ func TestGenerationDoesNotFreezePageBrowser(t *testing.T) {
 	page.eval(`document.querySelector('.app-header-back').click()`)
 	page.wait(`document.querySelector('.settings-index').checkVisibility()`)
 	page.eval(`(() => { const t = document.getElementById('title'); t.focus(); document.execCommand('insertText', false, 'TYPED'); })()`)
-	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'exhibit_home_widget_saved', artifactId: ` + jsQuote(id2) + ` }), lastEventId: '1' })`)
+	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'jigsmith_home_widget_saved', artifactId: ` + jsQuote(id2) + ` }), lastEventId: '1' })`)
 	page.wait(`document.querySelector('[data-home-editor-target="cancel"]').hidden && !document.querySelector('main').inert`)
 	title, err = chromedp.Run(tab, chromedp.Evaluate[string](`document.getElementById('title').value`))
 	require.NoError(t, err)
@@ -214,7 +214,7 @@ func TestGenerationFinishDoesNotStealFocusBrowser(t *testing.T) {
 	page.wait(`window.__fakeSources.length >= 1`)
 	// Type in the title through the end of the run.
 	page.eval(`(() => { const t = document.getElementById('title'); t.focus(); document.execCommand('insertText', false, 'TYPED'); })()`)
-	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'exhibit_widget_saved' }) })`)
+	page.eval(`window.__fakeSources[0].onmessage({ data: JSON.stringify({ type: 'jigsmith_widget_saved' }) })`)
 	page.wait(`document.getElementById('widget-status').textContent.includes('generated')`)
 	focused, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.id || ''`))
 	require.NoError(t, err)
@@ -230,7 +230,7 @@ func TestGenerationFinishDoesNotStealFocusBrowser(t *testing.T) {
 	id2 := createArtifact(t, r, map[string]any{"title": "Check focus", "body": "<html><body>hi</body></html>"})
 	putHomeWidget(t, r, id2)
 	require.NoError(t, chromedp.Do(tab, chromedp.EmulateViewport(390, 900)))
-	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'))`)
+	page.eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'))`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Navigate(appURL+"/artifacts/"+id2+"/edit#home-screen")))
 	page.wait(`!!document.querySelector('[data-home-editor-target="editorBody"]:not([hidden])')`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-home-editor-target="preview"]`))))
@@ -272,7 +272,7 @@ func TestStateExportMalformedAndFocusBrowser(t *testing.T) {
 	require.Equal(t, "state-export", focused, "the failed export returns focus to its button")
 	page.eval(`window.__exportMode = 'fail'`)
 	require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS("#state-export"))))
-	page.wait(`document.getElementById('state-export-status').textContent === "Couldn't reach Exhibit to export saved data. Try again."`)
+	page.wait(`document.getElementById('state-export-status').textContent === "Couldn't reach Jigsmith to export saved data. Try again."`)
 	focused2, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.id || ''`))
 	require.NoError(t, err)
 	require.Equal(t, "state-export", focused2)
@@ -343,7 +343,7 @@ func TestFailedImportReturnsFocusBrowser(t *testing.T) {
 		input.files = dt.files;
 		input.dispatchEvent(new Event('change', { bubbles: true }));
 	`)
-	page.wait(`document.getElementById('state-import-status').textContent === "Couldn't reach Exhibit to import saved data. Try again."`)
+	page.wait(`document.getElementById('state-import-status').textContent === "Couldn't reach Jigsmith to import saved data. Try again."`)
 	focused, err := chromedp.Run(tab, chromedp.Evaluate[string](`document.activeElement?.id || ''`))
 	require.NoError(t, err)
 	require.Equal(t, "state-import", focused, "the failed import returns focus to its button")
@@ -559,7 +559,7 @@ func TestCompletionKeepsFocusAndSectionBrowser(t *testing.T) {
 		require.NoError(t, chromedp.Do(tab, chromedp.Click(chromedp.CSS(`[data-action="restore"]`))))
 		page.wait(`window.__gated === true`)
 		page.eval(`window.__releaseGate()`)
-		page.wait(`document.querySelector('.versions-restore-failure:not([hidden])')?.textContent.includes("Couldn't reach Exhibit to restore this version. Try again.")`)
+		page.wait(`document.querySelector('.versions-restore-failure:not([hidden])')?.textContent.includes("Couldn't reach Jigsmith to restore this version. Try again.")`)
 		require.Contains(t, titleValue(page), "Restore held Draft")
 		require.Equal(t, "versions-panel", currentSection(page))
 		require.Equal(t, "restore", activeID(page), "focus recovered to the Restore button that started it")

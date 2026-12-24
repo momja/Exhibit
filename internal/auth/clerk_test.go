@@ -19,7 +19,7 @@ import (
 func TestClerkVerifiesBrowserSession(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
-	jwk := jose.JSONWebKey{Key: &key.PublicKey, KeyID: "exhibit-clerk-test", Algorithm: "RS256", Use: "sig"}
+	jwk := jose.JSONWebKey{Key: &key.PublicKey, KeyID: "jigsmith-clerk-test", Algorithm: "RS256", Use: "sig"}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "Bearer sk_test_example", r.Header.Get("Authorization"))
 		require.Equal(t, "/jwks", r.URL.Path)

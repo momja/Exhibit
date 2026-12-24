@@ -13,9 +13,9 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -145,7 +145,7 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 				visit("/shared")
 			}
 			check(`document===original.document && document.querySelector('header')===original.header && document.querySelector('[data-controller="clerk"]')===original.clerk && document.querySelector('[data-clerk-target="mount"] button')===original.button && JSON.stringify(clerkCalls)==='{"load":1,"reload":1,"mount":1,"unmount":0}'`)
-			check(`document.title==='Shared · Exhibit' && document.querySelector('main h1').textContent==='Shared' && document.querySelector('.card-owner-name') && document.querySelector('[data-duplicate-dialog]')`)
+			check(`document.title==='Shared · Jigsmith' && document.querySelector('main h1').textContent==='Shared' && document.querySelector('.card-owner-name') && document.querySelector('[data-duplicate-dialog]')`)
 			run(`document.querySelector('[data-gallery-query]').value='chart';document.querySelector('[data-gallery-query]').dispatchEvent(new Event('input',{bubbles:true}))`)
 			poll(`location.search==='?q=chart' && document.querySelectorAll('.card').length>=24`)
 			run(`document.querySelector('[data-gallery-page]')?.click()`)
@@ -158,7 +158,7 @@ func TestGallerySpaceNavigationBrowser(t *testing.T) {
 			visit("/search")
 			run(`document.querySelector('.gallery-rail-filters [data-gallery-filter]').click()`)
 			poll(`location.search==='?tag=Work' && document.querySelectorAll('.card').length===1`)
-			run(`document.querySelector('.card-actions-trigger').click();document.querySelector('[data-action-menu-event-param="exhibit:duplicate"]').click()`)
+			run(`document.querySelector('.card-actions-trigger').click();document.querySelector('[data-action-menu-event-param="jigsmith:duplicate"]').click()`)
 			poll(`document.querySelector('[data-duplicate-dialog]').open`)
 			run(`document.querySelector('[data-duplicate-dialog] form').requestSubmit()`)
 			poll(`!document.querySelector('[data-duplicate-dialog]').open`)
@@ -247,7 +247,7 @@ func TestGallerySpaceNavigationRacesBrowser(t *testing.T) {
 	visit("/search")
 	run(`release();window.fetch=nativeFetch`)
 	poll(`released`)
-	check(`location.pathname === '/search' && document.title === 'Search · Exhibit' && document.querySelector('[data-duplicate-dialog]') && document.querySelector('.card-owner-name')`)
+	check(`location.pathname === '/search' && document.title === 'Search · Jigsmith' && document.querySelector('[data-duplicate-dialog]') && document.querySelector('.card-owner-name')`)
 	// Pagination from an incoming space may not append into the owner space.
 	visit("/shared")
 	run(`hold(url=>url.includes('/partials/gallery-grid/shared?offset='),'headers');document.querySelector('[data-gallery-page]')?.click()`)

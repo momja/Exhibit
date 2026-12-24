@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // A private widget still renders its saved data, but cannot navigate its

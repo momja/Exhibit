@@ -1,11 +1,11 @@
-# AI in artifacts (`window.exhibit.ai`)
+# AI in artifacts (`window.jigsmith.ai`)
 
 Experimental, off by default. Epic [Exh-zue3](../.tickets/Exh-zue3.md).
 
 An artifact can ask an AI model for prose or for a typed judgment from ordinary
 JavaScript, and can show `complete()` images to read
 ([Exh-v81w](../.tickets/Exh-v81w.md)). The person using it needs no key, provider account or API
-knowledge. Exhibit makes the call on the server and charges it to **the person
+knowledge. Jigsmith makes the call on the server and charges it to **the person
 viewing the artifact**.
 
 This is a capability bridge (PRD §6.3), not a connector and not network access:
@@ -16,7 +16,7 @@ single write path. The artifact's CSP and origin allowlist are untouched.
 ## For artifact authors
 
 ```js
-const ai = window.exhibit.ai;            // always defined
+const ai = window.jigsmith.ai;            // always defined
 const { complete, decide, images } = await ai.available();
 
 // Prose, or JSON validated against a schema.
@@ -95,7 +95,7 @@ room. decide: at most 8 questions, 2–16 choices, 2–11 score levels, state
 ≤ 16 KB. decide never falls back to a chat model: without a classifier it is
 unavailable, because a probability that means nothing is worse than none.
 
-**Errors** reject with `err.name === 'ExhibitAIError'` and a stable `err.code`;
+**Errors** reject with `err.name === 'JigsmithAIError'` and a stable `err.code`;
 the message is safe to show.
 
 | Code | Meaning |
@@ -145,7 +145,7 @@ Both implementations are held to one corpus of files and payloads
 (`internal/inference/testdata/imagemeta`). Drawing onto a canvas and sending
 `canvas.toDataURL()` also cuts bytes and cost, which is why the agent guidance
 still teaches it. The consent prompt says images leave the device and that
-Exhibit removes location and camera details first.
+Jigsmith removes location and camera details first.
 
 **Write tools that degrade.** Check `available()` first. AI is unavailable on a
 public link, in a widget, in a tab opened directly, and in every export — HTML
@@ -176,7 +176,7 @@ A version preview keeps AI, unlike devices and location, which it is denied:
 only the owner can open one, they open it on purpose, and it spends their own
 allowance on code that was the live, approved artifact when it was current.
 
-Two consents, one prompt each, both in Exhibit's own chrome and never in the
+Two consents, one prompt each, both in Jigsmith's own chrome and never in the
 artifact's DOM:
 
 - **The owner's approval** (`inference_approved`, one of
@@ -231,12 +231,12 @@ for themselves, and the AI bridge remains disabled in exports.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `INFERENCE_ENABLED` | `false` | Turns `window.exhibit.ai` on |
+| `INFERENCE_ENABLED` | `false` | Turns `window.jigsmith.ai` on |
 | `INFERENCE_MODEL` | *(unset)* | Chat model for `complete()`, a Pi catalog id for `AGENT_PROVIDER` (e.g. `openai/gpt-4.1-nano` on OpenRouter). **Required in platform mode**. Artifact AI is disabled if missing. An unrecognized model makes `complete()` unavailable |
 | `INFERENCE_DECISION_MODEL` | *(unset)* | Classifier model for `decide()` (e.g. `typesafe/jev-1.14` on OpenRouter). Optional. `decide()` is available when the configured model resolves to a classifier |
 | `INFERENCE_MOCK_URL` | *(unset)* | Tests and demos only: send every provider request to this mock server (`cmd/mockllm`) |
 
-Exhibit starts the inference worker and checks the model catalog when an artifact
+Jigsmith starts the inference worker and checks the model catalog when an artifact
 first calls `available()`, `complete()` or `decide()`. A worker or catalog failure
 is reported through the artifact AI API. Settings displays cached capabilities
 after their first lookup.
@@ -250,7 +250,7 @@ calls and agent calls share the same spend totals. The configured
 `AGENT_SPEND_CAP_INSTANCE_CENTS` bounds the instance total. Account-specific
 cap overrides are deferred. Platform mode requires at least one of these caps to offer artifact AI.
 User-paid calls are outside the operator's caps. With `GUARDRAIL_*` set,
-Exhibit screens the full input before each platform-paid call, including
+Jigsmith screens the full input before each platform-paid call, including
 schema repairs. Each screen makes one provider request. A refusal, invalid
 verdict, or failed usage write prevents the next paid step in that request.
 The screen reads text only, so platform-paid calls on an instance with
@@ -265,7 +265,7 @@ larger image calls before the inference handler; the artifact then sees
 `invalid_request` saying the request is too large.
 
 The optional MCP service learns what to teach connected agents from
-`EXHIBIT_AI_KINDS`. Add `images` beside `complete` (`complete,images`) when the
+`JIGSMITH_AI_KINDS`. Add `images` beside `complete` (`complete,images`) when the
 core offers images; `images` without `complete` is refused at startup. The
 built-in agent teaches artifacts to check `available().images` before accepting image input.
 

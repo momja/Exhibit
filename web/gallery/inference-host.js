@@ -4,7 +4,7 @@ import { prepareCompletePayload, UNREADABLE } from './complete-payload.js';
 import { msg } from './messages.js';
 import { currentPermission, reviewBlocks, reviewCovers } from './reviewed-access.js';
 
-/* Host half of window.exhibit.ai (Exh-zue3).
+/* Host half of window.jigsmith.ai (Exh-zue3).
  *
  * The artifact frame cannot reach the API: its preamble posts each AI call
  * here, pinned to the app origin. This module answers it with the page's own
@@ -50,12 +50,12 @@ export function connectInferenceHost({ artifactId, title }) {
   function stateFor(id, sender, headers, fresh = false) {
     // A preview can reuse the channel. A live edit can also reuse the
     // iframe element, with a new window or a different source revision.
-    const channel = headers['X-Exhibit-Inference-Channel'];
-    const source = headers['X-Exhibit-Source-Revision'];
+    const channel = headers['X-Jigsmith-Inference-Channel'];
+    const source = headers['X-Jigsmith-Source-Revision'];
     const cached = states.get(sender);
     if (fresh || !cached || cached.channel !== channel || cached.source !== source) {
       const pending = viewerFetch('/api/artifacts/' + encodeURIComponent(id) + '/inference', { headers })
-        .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Exhibit-Prompt-Revision') } : {})
+        .then(async r => r.ok ? { ...await r.json(), promptRevision: r.headers.get('X-Jigsmith-Prompt-Revision') } : {})
         .catch(() => ({}))
         .then(state => {
           // The first request can hit a worker that failed to start. Let the
@@ -136,8 +136,8 @@ export function connectInferenceHost({ artifactId, title }) {
         const path = '/api/artifacts/' + encodeURIComponent(id);
         const res = await (st.owner
           ? apiFetch(path, { method: 'PATCH',
-              headers: { ...headers, 'X-Exhibit-Prompt-Revision': st.promptRevision || '' },
-              body: JSON.stringify({ inference_approved: true, expected_source_revision: headers['X-Exhibit-Source-Revision'] }) })
+              headers: { ...headers, 'X-Jigsmith-Prompt-Revision': st.promptRevision || '' },
+              body: JSON.stringify({ inference_approved: true, expected_source_revision: headers['X-Jigsmith-Source-Revision'] }) })
           : viewerFetch(path + '/inference/consent', { method: 'PUT', headers })).catch(() => null);
         if (!res || !res.ok) {
           status.textContent = res?.status === 409 ? msg('accessReview.stalePrompt') : msg('inference.saveChoiceFailed');
@@ -148,7 +148,7 @@ export function connectInferenceHost({ artifactId, title }) {
         st.consented = true;
         finish(true);
         modal.close();
-        if (st.owner) document.body.dispatchEvent(new CustomEvent('exhibit:capabilities-changed', { bubbles: true }));
+        if (st.owner) document.body.dispatchEvent(new CustomEvent('jigsmith:capabilities-changed', { bubbles: true }));
       };
       dialog.addEventListener('modal:closed', onClosed);
       allow.addEventListener('click', onAllow);
@@ -164,8 +164,8 @@ export function connectInferenceHost({ artifactId, title }) {
     // since switched accounts and now sends a different session cookie.
     const sender = frame.contentWindow;
     const source = frame.dataset.sourceRevision;
-    const headers = { 'X-Exhibit-Inference-Channel': channel };
-    if (source) headers['X-Exhibit-Source-Revision'] = source;
+    const headers = { 'X-Jigsmith-Inference-Channel': channel };
+    if (source) headers['X-Jigsmith-Source-Revision'] = source;
     // Skip the lookup for a declined or deferred request. Otherwise check
     // consent before suppressing a prompt: the review may open mid-lookup.
     const st = reviewCovers(frame, 'ai') ? null : await currentPermission(() => stateFor(id, sender, headers));
@@ -183,7 +183,7 @@ export function connectInferenceHost({ artifactId, title }) {
     const OWNER_NOTE = msg('inference.ownerNote');
     if (d.op === 'available') {
       // A tool that checks first never calls, so this is where a recipient
-      // learns why its AI controls are off — in Exhibit's chrome, once.
+      // learns why its AI controls are off — in Jigsmith's chrome, once.
       if (notAllowed && (st.complete || st.decide || st.reason === 'no_key')) showBanner('owner', OWNER_NOTE);
       reply({ ok: true, value: {
         complete: Boolean(usable && st.complete),
@@ -287,13 +287,13 @@ export function connectInferenceHost({ artifactId, title }) {
   // Recheck it just like a permission change made on another page.
   const refresh = () => { states = new WeakMap(); };
   document.addEventListener('visibilitychange', refresh);
-  document.addEventListener('exhibit:setup-changed', refresh);
-  document.body.addEventListener('exhibit:capabilities-changed', refresh);
+  document.addEventListener('jigsmith:setup-changed', refresh);
+  document.body.addEventListener('jigsmith:capabilities-changed', refresh);
   return () => {
     window.removeEventListener('message', onMessage);
     document.removeEventListener('load', onFrameLoad, true);
     document.removeEventListener('visibilitychange', refresh);
-    document.removeEventListener('exhibit:setup-changed', refresh);
-    document.body.removeEventListener('exhibit:capabilities-changed', refresh);
+    document.removeEventListener('jigsmith:setup-changed', refresh);
+    document.body.removeEventListener('jigsmith:capabilities-changed', refresh);
   };
 }

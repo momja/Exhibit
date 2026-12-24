@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/homewidget"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func (ro *Router) homeTemplates(w http.ResponseWriter, r *http.Request) {

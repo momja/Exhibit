@@ -28,14 +28,14 @@
  * Fail closed: once a guardrail is configured, a screen that errors, times
  * out, or answers anything unparseable blocks the message.
  *
- * Deliberately self-contained (no import from exhibit.ts) so it could leave
+ * Deliberately self-contained (no import from jigsmith.ts) so it could leave
  * this repository as a Pi package without untangling anything. Everything
  * host-specific arrives through the environment:
  *
- *   EXHIBIT_GUARD_PROVIDER   Pi provider id of the screening model
- *   EXHIBIT_GUARD_MODEL      model id within that provider
- *   EXHIBIT_GUARD_API_KEY    key for that provider
- *   EXHIBIT_GUARD_DATA_FENCE optional: a line prefix after which the message
+ *   JIGSMITH_GUARD_PROVIDER   Pi provider id of the screening model
+ *   JIGSMITH_GUARD_MODEL      model id within that provider
+ *   JIGSMITH_GUARD_API_KEY    key for that provider
+ *   JIGSMITH_GUARD_DATA_FENCE optional: a line prefix after which the message
  *                            is host-attached data, not the user's words
  */
 import { readFileSync } from "node:fs";
@@ -56,7 +56,7 @@ function renderPolicyPrompt(name: string, policy: string): string {
 }
 
 /** Prefix of the notify message the host watches for. */
-export const GUARD_SIGNAL = "exhibit_guard:";
+export const GUARD_SIGNAL = "jigsmith_guard:";
 
 /** Probability at or above which a classifier's "violates" answer blocks. */
 export const CLASSIFIER_BLOCK_THRESHOLD = 0.5;
@@ -89,11 +89,11 @@ export interface Verdict {
 
 /** Reads the guardrail configuration; null means no guardrail. */
 export function configFromEnv(env: Record<string, string | undefined> = process.env): GuardConfig | null {
-	const provider = (env.EXHIBIT_GUARD_PROVIDER ?? "").trim();
-	const model = (env.EXHIBIT_GUARD_MODEL ?? "").trim();
-	const apiKey = (env.EXHIBIT_GUARD_API_KEY ?? "").trim();
+	const provider = (env.JIGSMITH_GUARD_PROVIDER ?? "").trim();
+	const model = (env.JIGSMITH_GUARD_MODEL ?? "").trim();
+	const apiKey = (env.JIGSMITH_GUARD_API_KEY ?? "").trim();
 	if (!provider && !model && !apiKey) return null;
-	return { provider, model, apiKey, dataFence: env.EXHIBIT_GUARD_DATA_FENCE ?? "", policy: DEFAULT_POLICY };
+	return { provider, model, apiKey, dataFence: env.JIGSMITH_GUARD_DATA_FENCE ?? "", policy: DEFAULT_POLICY };
 }
 
 /**

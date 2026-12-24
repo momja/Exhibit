@@ -171,9 +171,9 @@
     "message": "Enter whole numbers for request and response reuse limits.",
     "description": "Error on the connection form when the request limit or reuse minutes are not whole numbers."
   },
-  "runtime.bundle.go.exhibitConnectionsMustBeAJsonArray": {
-    "message": "EXHIBIT_CONNECTIONS must be a JSON array",
-    "description": "Startup error when the EXHIBIT_CONNECTIONS environment variable is not a JSON array. Keep the variable name as is."
+  "runtime.bundle.go.jigsmithConnectionsMustBeAJsonArray": {
+    "message": "JIGSMITH_CONNECTIONS must be a JSON array",
+    "description": "Startup error when the JIGSMITH_CONNECTIONS environment variable is not a JSON array. Keep the variable name as is."
   },
   "runtime.bundle.go.invalidApiKeyHeader": {
     "message": "invalid API key header",
@@ -275,9 +275,9 @@
     "message": "unsafe bundle archive path",
     "description": "Error when an app bundle (ZIP) contains a file path that would write outside its folder."
   },
-  "runtime.bundle.go.unsupportedExhibitRelayBundleFormat": {
-    "message": "unsupported Exhibit relay bundle format",
-    "description": "Error when an app bundle was made by a version of Exhibit this runner does not support."
+  "runtime.bundle.go.unsupportedJigsmithRelayBundleFormat": {
+    "message": "unsupported Jigsmith relay bundle format",
+    "description": "Error when an app bundle was made by a version of Jigsmith this runner does not support."
   },
   "runtime.bundle.go.unsupportedLocalConnectionKindExportAgainAndReconnect": {
     "message": "unsupported local connection kind; export again and reconnect using a generic connection",
@@ -320,11 +320,11 @@
     "description": "Browser tab title of the local runner's Connections page. {title} is the app's title."
   },
   "runtime.bundle.readme": {
-    "message": "# {title}\n\nRun this browser app with Node 18 or newer, Bun, or Deno (with network and file\npermissions):\n\n    node serve.mjs\n\nOpen the address printed by the runner. PORT changes the default port, 8787.\nOr run the same folder or ZIP with the Go runner:\n\n    exhibit-run .\n\nUse Connections in the local page to enter credentials again. They stay in the\nrunner's memory until it stops; they never reach the app frame or state.json.\nEXHIBIT_CONNECTIONS can optionally hold JSON entries with origin, kind, header,\nsecret, username, password, access_url, daily_limit and cache_minutes fields\ninstead of using the form. A Basic connection can accept an HTTPS URL\nwith embedded credentials; its private base path stays in the runner. Do not put that\nenvironment variable or a secret file in a shared bundle.\n\nThe app can use every approved origin, with or without a connection. Each\nconnection adds authentication only for its own origin; it does not change the\nnetwork allowlist. Credentials are never forwarded to another origin during\nredirects. Legacy data_origins metadata and saved policy files are ignored.\nRequest limits and response reuse apply while this runner is running; reconnect\nafter restarting.\nOlder unsupported connector requirements must be exported again and reconnected\nusing a generic connection. No setup token is redeemed by the runner.\n\nAllowed relay origins: {origins}. Both runners require HTTPS, check each redirect and\nblock private, loopback, metadata and other reserved addresses. Existing browser\nassets may still load from these origins. The page runs in an opaque sandbox;\nconnections and saved data are handled by the local runner. No artifact code\nruns on the server. Saved data persists in state.json; the ZIP runner writes a\nseparate .state.json file beside its ZIP. Stop the runner to stop local access.\n\nAI features (window.exhibit.ai) are turned off in exported copies, even when\nonline: available() reports nothing available and complete() and decide()\nreject with code \"unavailable\". This bundle has no AI route and needs no AI\nruntime. index.html keeps the artifact's AI calls unchanged, so you can wire up\nyour own AI integration in that source if you want to; Exhibit does not.\n",
+    "message": "# {title}\n\nRun this browser app with Node 18 or newer, Bun, or Deno (with network and file\npermissions):\n\n    node serve.mjs\n\nOpen the address printed by the runner. PORT changes the default port, 8787.\nOr run the same folder or ZIP with the Go runner:\n\n    jigsmith-run .\n\nUse Connections in the local page to enter credentials again. They stay in the\nrunner's memory until it stops; they never reach the app frame or state.json.\nJIGSMITH_CONNECTIONS can optionally hold JSON entries with origin, kind, header,\nsecret, username, password, access_url, daily_limit and cache_minutes fields\ninstead of using the form. A Basic connection can accept an HTTPS URL\nwith embedded credentials; its private base path stays in the runner. Do not put that\nenvironment variable or a secret file in a shared bundle.\n\nThe app can use every approved origin, with or without a connection. Each\nconnection adds authentication only for its own origin; it does not change the\nnetwork allowlist. Credentials are never forwarded to another origin during\nredirects. Legacy data_origins metadata and saved policy files are ignored.\nRequest limits and response reuse apply while this runner is running; reconnect\nafter restarting.\nOlder unsupported connector requirements must be exported again and reconnected\nusing a generic connection. No setup token is redeemed by the runner.\n\nAllowed relay origins: {origins}. Both runners require HTTPS, check each redirect and\nblock private, loopback, metadata and other reserved addresses. Existing browser\nassets may still load from these origins. The page runs in an opaque sandbox;\nconnections and saved data are handled by the local runner. No artifact code\nruns on the server. Saved data persists in state.json; the ZIP runner writes a\nseparate .state.json file beside its ZIP. Stop the runner to stop local access.\n\nAI features (window.jigsmith.ai) are turned off in exported copies, even when\nonline: available() reports nothing available and complete() and decide()\nreject with code \"unavailable\". This bundle has no AI route and needs no AI\nruntime. index.html keeps the artifact's AI calls unchanged, so you can wire up\nyour own AI integration in that source if you want to; Jigsmith does not.\n",
     "description": "README.md file written into an exported app bundle. Markdown; keep the commands, file names and indentation of code blocks. {title} is the app's title. {origins} is the list of web addresses the app may reach through the runner, or a note that there are none."
   },
   "runtime.bundle.runnerLabel": {
-    "message": "Exhibit · local relay",
+    "message": "Jigsmith · local relay",
     "description": "Small label in the local runner's page header naming the runner."
   },
   "runtime.bundle.runnerStarted": {
@@ -483,8 +483,8 @@
     "message": "Unsupported content encoding.",
     "description": "Error when an API response is compressed in a format the local runner cannot decode."
   },
-  "runtime.bundle.serve.unsupportedExhibitRelayBundle": {
-    "message": "Unsupported Exhibit relay bundle.",
+  "runtime.bundle.serve.unsupportedJigsmithRelayBundle": {
+    "message": "Unsupported Jigsmith relay bundle.",
     "description": "Startup error when the app bundle was made in a format this runner does not support."
   },
   "runtime.bundle.serve.unsupportedLocalConnectionRequirementExportAgain": {
@@ -559,53 +559,53 @@
     "message": "A same-origin request cannot reach another origin.",
     "description": "TypeError a tool's code receives when a request marked same-origin targets another site."
   },
-  "runtime.relay.exhibitConnectionRequestTimedOut": {
-    "message": "Exhibit connection request timed out.",
+  "runtime.relay.jigsmithConnectionRequestTimedOut": {
+    "message": "Jigsmith connection request timed out.",
     "description": "TypeError a tool's code receives when a request through a connected account took too long."
   },
-  "runtime.relay.exhibitRelayPermissionOrRequestTimed": {
-    "message": "Exhibit relay permission or request timed out.",
+  "runtime.relay.jigsmithRelayPermissionOrRequestTimed": {
+    "message": "Jigsmith relay permission or request timed out.",
     "description": "TypeError a tool's code receives when the person did not answer the relay permission prompt in time, or the request took too long."
   },
-  "runtime.relay.exhibitRelayRequestsAreLimitedTo": {
-    "message": "Exhibit relay requests are limited to 1 MiB.",
-    "description": "TypeError a tool's code receives when a request body sent through Exhibit is over 1 MiB."
+  "runtime.relay.jigsmithRelayRequestsAreLimitedTo": {
+    "message": "Jigsmith relay requests are limited to 1 MiB.",
+    "description": "TypeError a tool's code receives when a request body sent through Jigsmith is over 1 MiB."
   },
-  "runtime.relay.invalidExhibitRelayResponse": {
-    "message": "Invalid Exhibit relay response.",
-    "description": "TypeError a tool's code receives when Exhibit's reply to a relayed request cannot be read."
+  "runtime.relay.invalidJigsmithRelayResponse": {
+    "message": "Invalid Jigsmith relay response.",
+    "description": "TypeError a tool's code receives when Jigsmith's reply to a relayed request cannot be read."
   },
   "runtime.relay.theOperationWasAborted": {
     "message": "The operation was aborted.",
     "description": "Error a tool's code receives when it cancelled a relayed request. Mirrors the browser's standard AbortError message."
   },
-  "runtime.relay.tooManyPendingExhibitRelayRequests": {
-    "message": "Too many pending Exhibit relay requests.",
+  "runtime.relay.tooManyPendingJigsmithRelayRequests": {
+    "message": "Too many pending Jigsmith relay requests.",
     "description": "TypeError a tool's code receives when too many relayed requests are waiting at once."
   },
-  "runtime.relay.tooManyPendingExhibitRequests": {
-    "message": "Too many pending Exhibit requests.",
+  "runtime.relay.tooManyPendingJigsmithRequests": {
+    "message": "Too many pending Jigsmith requests.",
     "description": "TypeError a tool's code receives when too many requests through connected accounts are waiting at once."
   },
-  "runtime.render.artifactAccessChangedReopenItThroughExhibit": {
-    "message": "Artifact access has changed. Open it again in Exhibit.",
-    "description": "Plain-text error page when a tool's access link expired or its permissions changed; the person should open it again from Exhibit."
+  "runtime.render.artifactAccessChangedReopenItThroughJigsmith": {
+    "message": "Artifact access has changed. Open it again in Jigsmith.",
+    "description": "Plain-text error page when a tool's access link expired or its permissions changed; the person should open it again from Jigsmith."
   },
   "runtime.render.artifactBodyNotFound": {
     "message": "artifact file not found",
     "description": "Plain-text error page (HTTP 404) when the tool's stored file is missing."
   },
   "runtime.render.attribution.label": {
-    "message": "Exhibit attribution",
-    "description": "Accessible label for the 'made with Exhibit' badge shown on a publicly shared tool."
+    "message": "Jigsmith attribution",
+    "description": "Accessible label for the 'made with Jigsmith' badge shown on a publicly shared tool."
   },
   "runtime.render.attribution.madeWith": {
-    "message": "made with exhibit",
-    "description": "Text of the small badge shown on a publicly shared tool. Written in lowercase on purpose; 'exhibit' is the product name."
+    "message": "made with Jigsmith",
+    "description": "Text of the small badge shown on a publicly shared tool. Written in lowercase on purpose; 'jigsmith' is the product name."
   },
   "runtime.render.attribution.openShare": {
-    "message": "Exhibit attribution — open the share directly to visit Exhibit",
-    "description": "Accessible label for the attribution badge when the shared tool is embedded in another site: open the share directly to visit Exhibit."
+    "message": "Jigsmith attribution — open the share directly to visit Jigsmith",
+    "description": "Accessible label for the attribution badge when the shared tool is embedded in another site: open the share directly to visit Jigsmith."
   },
   "runtime.render.connectionPolicyIsUnavailable": {
     "message": "connection policy is unavailable",
@@ -632,35 +632,35 @@
     "description": "Alt text of the link-preview image shown when a shared tool's link is pasted into a chat. {title} is the tool's title."
   },
   "runtime.render.preview.description": {
-    "message": "An interactive artifact shared from Exhibit.",
+    "message": "An interactive artifact shared from Jigsmith.",
     "description": "Description in the link preview when someone shares an artifact in a chat."
   },
   "runtime.render.preview.genericDescription": {
     "message": "A library of self-contained web apps.",
-    "description": "Description shown in the link preview for Exhibit itself, or for a link that no longer works."
+    "description": "Description shown in the link preview for Jigsmith itself, or for a link that no longer works."
   },
   "runtime.render.preview.logoAlt": {
-    "message": "Exhibit logo",
-    "description": "Alt text of the Exhibit logo image in a link preview."
+    "message": "Jigsmith logo",
+    "description": "Alt text of the Jigsmith logo image in a link preview."
   },
   "runtime.render.preview.untitled": {
     "message": "Untitled artifact",
-    "description": "Title used in a link preview when the shared tool has no title. 'Artifact' is Exhibit's name for a saved tool."
+    "description": "Title used in a link preview when the shared tool has no title. 'Artifact' is Jigsmith's name for a saved tool."
   },
   "runtime.render.private.heading": {
-    "message": "Open this artifact in Exhibit",
-    "description": "Heading of the page shown when a tool that uses private data is opened directly; it must be opened inside Exhibit."
+    "message": "Open this artifact in Jigsmith",
+    "description": "Heading of the page shown when a tool that uses private data is opened directly; it must be opened inside Jigsmith."
   },
   "runtime.render.private.open": {
-    "message": "Open in Exhibit",
-    "description": "Button on that page that opens the tool inside Exhibit."
+    "message": "Open in Jigsmith",
+    "description": "Button on that page that opens the tool inside Jigsmith."
   },
   "runtime.render.private.privatePreview": {
-    "message": "Connected accounts and private saved data are available in the Exhibit preview.",
-    "description": "Explanation on that page: connected accounts and private saved data work only in Exhibit's preview."
+    "message": "Connected accounts and private saved data are available in the Jigsmith preview.",
+    "description": "Explanation on that page: connected accounts and private saved data work only in Jigsmith's preview."
   },
   "runtime.render.private.title": {
-    "message": "Open in Exhibit",
+    "message": "Open in Jigsmith",
     "description": "Browser tab title of that page."
   },
   "runtime.render.shareUnavailable": {

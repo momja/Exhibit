@@ -181,11 +181,11 @@ test('a form uses the refreshed preview policy for discovery and submission', as
   const page = await loadDetail({ readOnly: true, globals: {
     Date: { now: () => 0 },
     apiFetch(path, options) {
-      calls.push([path, options.method || 'GET', options.headers['X-Exhibit-Relay-Policy']]);
+      calls.push([path, options.method || 'GET', options.headers['X-Jigsmith-Relay-Policy']]);
       return stateResponse({ status: 'ready', version: 'v8', revision: 1, operation_id: 'one' });
     },
     apiStateFetch(path, options) {
-      calls.push([path, options.method, options.headers['X-Exhibit-Relay-Policy']]);
+      calls.push([path, options.method, options.headers['X-Jigsmith-Relay-Policy']]);
       return stateResponse({ committed: true });
     }
   } });
@@ -198,7 +198,7 @@ test('a form uses the refreshed preview policy for discovery and submission', as
   assert.equal(page.port.replies[0].committed, true);
 });
 
-for (const event of ['load', 'exhibit:preview-replacing']) {
+for (const event of ['load', 'jigsmith:preview-replacing']) {
   test(event + ' immediately refuses pending action discovery', async () => {
     let finish, signal;
     const page = await loadDetail({ globals: {
@@ -238,7 +238,7 @@ test('preview replacement leaves a submitted action to report its actual result'
   } });
   const request = page.postFromFrame(formRequest, undefined, [page.port]);
   await settle();
-  await page.dispatchOnDocument('exhibit:preview-replacing');
+  await page.dispatchOnDocument('jigsmith:preview-replacing');
   assert.equal(signal.aborted, false);
   assert.deepEqual(page.port.replies, []);
   finish(stateResponse({ committed: true }));
@@ -497,7 +497,7 @@ test("changes during a slow read share one follow-up across triggers", async () 
     stream.send("state");
     await advance(150);
   }
-  await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: { kind: "state" } });
+  await document.dispatchEvent({ type: "jigsmith:modify-preview-request", detail: { kind: "state" } });
   assert.equal(stateReads(api), 1, "a pending response body still owns the only read");
   body.resolve({ first: "yes" });
   await advance(5000);
@@ -754,7 +754,7 @@ test("a conflicting write during a preview fetch preserves the frame until the v
   };
 
   const refresh = { kind: "source" };
-  await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+  await document.dispatchEvent({ type: "jigsmith:modify-preview-request", detail: refresh });
   await postFromFrame({ ...stateWrite("water", "4"), version: 3, expected: { value: "3" } });
   await settle();
   pending.resolve();
@@ -793,7 +793,7 @@ for (const [name, shown, answers, expected, held] of [
     };
 
     const refresh = { kind: "source" };
-    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+    await document.dispatchEvent({ type: "jigsmith:modify-preview-request", detail: refresh });
     if (answers) await answerCheck();
     pending.resolve();
     assert.equal(await refresh.response, expected);
@@ -819,7 +819,7 @@ for (const when of ["before", "after"]) {
     await settle();
 
     const refresh = { kind: "source" };
-    await document.dispatchEvent({ type: "exhibit:modify-preview-request", detail: refresh });
+    await document.dispatchEvent({ type: "jigsmith:modify-preview-request", detail: refresh });
     assert.equal(await refresh.response, "failed");
     assert.equal(frame.contentWindow, original);
     await answerCheck();
@@ -1630,7 +1630,7 @@ test("a hold for a session that ended reloads the page, since the frame cannot",
   assert.equal(reloads, 1);
   assert.equal(frame.src, src);
 
-  await page.document.dispatchEvent({ type: "exhibit:preview-replacing" });
+  await page.document.dispatchEvent({ type: "jigsmith:preview-replacing" });
   assert.equal(page.byId("state-changed-reload-label").textContent, "", "a later hold's button reloads the artifact again");
 });
 
@@ -1640,7 +1640,7 @@ test("a reload replaces the held document, and its late refusals hold nothing", 
   await postFromFrame(counted("4", "3"));
   await settle();
   assert.equal(byId("state-changed-banner").hidden, false);
-  await document.dispatchEvent({ type: "exhibit:preview-replacing" });
+  await document.dispatchEvent({ type: "jigsmith:preview-replacing" });
   assert.equal(byId("state-changed-banner").hidden, true);
   await postFromFrame(counted("5", "4"));
   await settle();

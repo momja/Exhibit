@@ -26,8 +26,8 @@ func TestMCPReviewWithoutConnectionsBrowser(t *testing.T) {
 	app := serveInferenceBrowser(t, ro, 0)
 	token := libraryGrantForSave(t, ro)
 	const body = `<p>Available offline</p><script>
-	window.exhibit.ai.available().then(a=>document.body.dataset.available=a.complete)
-	window.exhibit.ai.complete({prompt:"Hello"}).catch(e=>document.body.dataset.code=e.code)
+	window.jigsmith.ai.available().then(a=>document.body.dataset.available=a.complete)
+	window.jigsmith.ai.complete({prompt:"Hello"}).catch(e=>document.body.dataset.code=e.code)
 	</script><img src="https://images.example.test/cover" alt="">`
 	saved := readLibrarySave(t, doWithToken(t, ro, http.MethodPost, "/api/artifacts", token, map[string]any{
 		"title": "Offline notes", "body": body, "setup": map[string]any{"ai": map[string]string{"reason": "Suggest a title."}},
@@ -365,7 +365,7 @@ func TestMCPCustomDesignAndOptInBrowser(t *testing.T) {
 		out := call("edit_artifact", map[string]any{"edits": []map[string]string{{"oldText": before, "newText": after}}})
 		require.Contains(t, out, `"theme_marker":true`)
 	}
-	edit("<html>", `<html class="exhibit-ui-v1">`)
+	edit("<html>", `<html class="jigsmith-ui-v1">`)
 	open("1")
 	const customInk = `getComputedStyle(document.body).color==='rgb(250, 250, 250)'`
 	waitInArtifactFrame(t, b.ctx, customInk)

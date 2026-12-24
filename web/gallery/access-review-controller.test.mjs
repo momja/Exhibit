@@ -147,7 +147,7 @@ test('a reconnect refreshes a pending lookup once, even if the stream keeps chan
   for (const changes of [0, 1, 2]) {
     let reads = 0;
     const result = await currentPermission(async () => {
-      if (++reads <= changes) await document.dispatchEvent({ type: 'exhibit:setup-changed' });
+      if (++reads <= changes) await document.dispatchEvent({ type: 'jigsmith:setup-changed' });
       return reads;
     });
     assert.equal(reads, changes ? 2 : 1);

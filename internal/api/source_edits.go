@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // sourceEdit is an exact replacement in a versioned source snapshot. The agent

@@ -1,8 +1,8 @@
-@layer exhibit-ui{
+@layer jigsmith-ui{
 /* Folio: warm paper, ink, restrained editorial type (serif display).
    Paper by day, the app's navy dusk with a gold accent after dark.
    The default look; also the fallback for an empty or unknown choice. */
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#faf5e9;--ex-surface-2:#fffdf6;
 --ex-ink:#2b2417;--ex-muted:#6d6250;
 --ex-accent:#7a4d0d;--ex-on-accent:#fff8ea;
@@ -11,7 +11,7 @@
 --ex-font-display:"Iowan Old Style",Charter,Georgia,"Times New Roman",serif;
 --ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 @media (prefers-color-scheme:dark){
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#14182e;--ex-surface-2:#1d2240;
 --ex-ink:#efe8d6;--ex-muted:#a09b8d;
 --ex-accent:#e6b34c;--ex-on-accent:#241a08;

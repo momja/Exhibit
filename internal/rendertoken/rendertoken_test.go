@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/secrets"
+	"github.com/momja/Jigsmith/internal/secrets"
 )
 
 func TestMintedTokenVerifiesAndCarriesTheOwner(t *testing.T) {

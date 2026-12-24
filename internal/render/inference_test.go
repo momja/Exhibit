@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	aiStandIn = "exhibit.ai = {"
-	aiBridge  = "window.exhibit.ai.complete = function(request) { return callAI('complete', request); };"
+	aiStandIn = "jigsmith.ai = {"
+	aiBridge  = "window.jigsmith.ai.complete = function(request) { return callAI('complete', request); };"
 )
 
 // Every render installs the unavailable stand-in before artifact code, and

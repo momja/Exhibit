@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -130,7 +130,7 @@ func TestApprovalLocksPageAndProtectionArrivalBrowser(t *testing.T) {
 		"suspend": false, "modify": true, "grants": []string{},
 	})
 	require.Equal(t, 204, put.Code, put.Body.String())
-	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
+	page.eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
 	page.wait(`!!document.querySelector('#action-protected')`)
 	// Round 6 (B3): the stranded draft stays visible as read-only text
 	// labelled not saved, below the confirmed server value.
@@ -370,7 +370,7 @@ func TestVanishedGrantNoticeBesideHeadingBrowser(t *testing.T) {
 	page.eval(`document.querySelector('#actions-panel input[name="grant"][value="` + gone.Grant.ID + `"]').click()`)
 	page.wait(`document.querySelector('[data-settings-row="actions-panel"]').dataset.pending === '1'`)
 	require.NoError(t, r.cfg.Store.DeleteAgentGrant(t.Context(), defaultOwnerID, gone.Grant.ID))
-	page.eval(`document.body.dispatchEvent(new CustomEvent('exhibit:action-policy-changed'))`)
+	page.eval(`document.body.dispatchEvent(new CustomEvent('jigsmith:action-policy-changed'))`)
 	page.wait(`(() => { const d = document.querySelector('[data-action-settings-target="dropped"]');
 		return d && !d.hidden && d.textContent.includes('An agent is no longer available. Its access choice was removed.'); })()`)
 	// Beside the heading, not at the foot of the panel.

@@ -44,7 +44,7 @@ export default class SettingsNavigationController extends Controller {
     this.backLink?.addEventListener('click', event => this.backClick(event), { signal });
     window.addEventListener('popstate', () => this.syncFromURL(true), { signal });
     window.addEventListener('hashchange', () => this.syncFromURL(true), { signal });
-    document.body.addEventListener('exhibit:show-section', event => {
+    document.body.addEventListener('jigsmith:show-section', event => {
       const id = event.detail?.id;
       // A failed Title save belongs to the index narrow (the field
       // lives there); wide, the index already sits beside the section.
@@ -54,7 +54,7 @@ export default class SettingsNavigationController extends Controller {
       }
       if (this.available.has(id)) this.openSection(id, true);
     }, { signal });
-    document.body.addEventListener('exhibit:editor-changed', () => this.markUnsaved(), { signal });
+    document.body.addEventListener('jigsmith:editor-changed', () => this.markUnsaved(), { signal });
     // Typing in an editor (source, glance) or the title fires input long
     // before any control's editorChanged(): the index markers must follow
     // keystrokes, not wait for a change elsewhere.
@@ -76,7 +76,7 @@ export default class SettingsNavigationController extends Controller {
     // Record the validated return destination so reloads keep it.
     const entryURL = new URL(location.href);
     if (document.body.dataset.editorReturnUrl) entryURL.searchParams.set('return_to', document.body.dataset.editorReturnUrl);
-    history.replaceState({ exhibitSection: this.current, exhibitBehindIndex: false }, '', entryURL);
+    history.replaceState({ jigsmithSection: this.current, jigsmithBehindIndex: false }, '', entryURL);
     this.apply();
     if (this.current) this.alignSection();
     this.markUnsaved();
@@ -132,14 +132,14 @@ export default class SettingsNavigationController extends Controller {
     }
     const url = new URL(location.href);
     url.hash = id;
-    history.pushState({ exhibitSection: id, exhibitBehindIndex: this.atIndexEntry }, '', url);
+    history.pushState({ jigsmithSection: id, jigsmithBehindIndex: this.atIndexEntry }, '', url);
     this.show(id, { focus });
   }
 
   showIndex() {
     const url = new URL(location.href);
     url.hash = '';
-    history.replaceState({ exhibitSection: null, exhibitBehindIndex: false }, '', url);
+    history.replaceState({ jigsmithSection: null, jigsmithBehindIndex: false }, '', url);
     this.show(null, {});
   }
 
@@ -147,7 +147,7 @@ export default class SettingsNavigationController extends Controller {
     if (this.wide.matches || !this.current || event.defaultPrevented ||
         event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (history.state?.exhibitBehindIndex) {
+    if (history.state?.jigsmithBehindIndex) {
       // The index entry is right behind this section's; going back to it
       // keeps Forward able to reopen the section.
       history.back();
@@ -157,7 +157,7 @@ export default class SettingsNavigationController extends Controller {
     // Settings never leaves the page.
     const url = new URL(location.href);
     url.hash = '';
-    history.replaceState({ exhibitSection: null, exhibitBehindIndex: false }, '', url);
+    history.replaceState({ jigsmithSection: null, jigsmithBehindIndex: false }, '', url);
     this.show(null, { focusRow: this.current });
   }
 
@@ -210,14 +210,14 @@ export default class SettingsNavigationController extends Controller {
       if (location.hash && location.hash !== (effective ? '#' + effective : '')) {
         const url = new URL(location.href);
         url.hash = effective || '';
-        history.replaceState({ exhibitSection: effective, exhibitBehindIndex: this.atIndexEntry }, '', url);
+        history.replaceState({ jigsmithSection: effective, jigsmithBehindIndex: this.atIndexEntry }, '', url);
       }
     }
     for (const section of this.sections) section.hidden = section.id !== shown;
     const index = this.indexTarget;
     if (index) index.hidden = !this.wide.matches && !!shown;
     // scrollHeight lies while the index hides: announce each reveal.
-    if (index && !index.hidden) index.dispatchEvent(new CustomEvent('exhibit:settings-index-shown', { bubbles: true }));
+    if (index && !index.hidden) index.dispatchEvent(new CustomEvent('jigsmith:settings-index-shown', { bubbles: true }));
     for (const link of this.element.querySelectorAll('[data-settings-section]')) {
       if (link.dataset.settingsSection === shown) link.setAttribute('aria-current', 'true');
       else link.removeAttribute('aria-current');
@@ -231,7 +231,7 @@ export default class SettingsNavigationController extends Controller {
       // CodeMirror measures on mount; force the layout the new visibility
       // implies before listeners mount into the revealed section.
       void section.offsetHeight;
-      section.dispatchEvent(new CustomEvent('exhibit:section-shown', { bubbles: true, detail: { id: shown, changed, fallback: this.effective(null) } }));
+      section.dispatchEvent(new CustomEvent('jigsmith:section-shown', { bubbles: true, detail: { id: shown, changed, fallback: this.effective(null) } }));
     }
   }
 

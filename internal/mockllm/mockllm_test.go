@@ -55,7 +55,7 @@ func TestMarkedPreviewEditUsesOnlyColorWordsAndKeepsTheElement(t *testing.T) {
 }
 
 func TestArxivFixtureUsesTheDirectAPI(t *testing.T) {
-	plan := decide([]chatMessage{msg("system", "You are Exhibit."), msg("user", "Build an arXiv paper search app")})
+	plan := decide([]chatMessage{msg("system", "You are Jigsmith."), msg("user", "Build an arXiv paper search app")})
 	assert.Equal(t, "create_artifact", plan.toolName)
 	body, ok := plan.toolArgs["body"].(string)
 	assert.True(t, ok)
@@ -68,7 +68,7 @@ func TestArxivFixtureUsesTheDirectAPI(t *testing.T) {
 // A session with an artifact never starts by writing: nothing about the
 // artifact is in the conversation until the model reads it.
 func TestDecideReadsBeforeItChanges(t *testing.T) {
-	system := msg("system", "You are Exhibit.\n\nThis session is editing an artifact that already exists.")
+	system := msg("system", "You are Jigsmith.\n\nThis session is editing an artifact that already exists.")
 
 	plan := decide([]chatMessage{system, msg("user", "make the button green")})
 	assert.Equal(t, "tool", plan.kind)
@@ -86,7 +86,7 @@ func TestDecideReadsBeforeItChanges(t *testing.T) {
 // A session that has only just made its artifact has one too: the next prompt
 // reads it rather than creating a second.
 func TestDecideAfterACreateReadsTheArtifact(t *testing.T) {
-	system := msg("system", "You are Exhibit.")
+	system := msg("system", "You are Jigsmith.")
 	history := []chatMessage{
 		system,
 		msg("user", "a counter"),
@@ -102,7 +102,7 @@ func TestDecideAfterACreateReadsTheArtifact(t *testing.T) {
 // tile whatever it holds.
 func TestDecideCreateAndWidget(t *testing.T) {
 	assert.Equal(t, "create_artifact",
-		decide([]chatMessage{msg("system", "You are Exhibit."), msg("user", "a counter")}).toolName)
+		decide([]chatMessage{msg("system", "You are Jigsmith."), msg("user", "a counter")}).toolName)
 
 	widget := msg("system", "This session has exactly one job: build the gallery widget for its artifact.")
 	assert.Equal(t, "set_widget", decide([]chatMessage{widget, msg("user", "Build the gallery widget.")}).toolName)

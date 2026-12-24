@@ -8,9 +8,9 @@ type: feature
 priority: 1
 assignee: Max Omdal
 ---
-# Function-based serverless backend, Exhibit Reader, and benchmarks
+# Function-based serverless backend, Jigsmith Reader, and benchmarks
 
-Implement function-based serverless artifact backend (WinterCG fetch handler in Wasm/QuickJS sandbox with network allowlist + SSRF guard + connector support), single-file HTML export with embedded worker manifest, Exhibit Reader standalone runner, interactive demo artifact, and performance benchmarks.
+Implement function-based serverless artifact backend (WinterCG fetch handler in Wasm/QuickJS sandbox with network allowlist + SSRF guard + connector support), single-file HTML export with embedded worker manifest, Jigsmith Reader standalone runner, interactive demo artifact, and performance benchmarks.
 
 
 ## Notes

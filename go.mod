@@ -1,4 +1,4 @@
-module github.com/momja/Exhibit
+module github.com/momja/Jigsmith
 
 go 1.25.7
 

@@ -7,7 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // The usage-policy guardrail (av-gust).
@@ -35,7 +36,7 @@ var GuardrailBlockedReply = messages.Text(messages.EnglishUS, "server.agent.guar
 // GUARD_SIGNAL there. The word after it says what the signal is: "blocked" and
 // "error" mean the extension handled the prompt instead of running it; "usage"
 // reports what one screen spent and says nothing about the verdict.
-const guardSignal = "exhibit_guard:"
+const guardSignal = "jigsmith_guard:"
 
 // Guardrail is the screening model's configuration. A nil *Guardrail means no
 // guardrail, which is every instance that does not set GUARDRAIL_*.
@@ -59,8 +60,8 @@ type Guardrail struct {
 // booting without it is the failure nobody notices.
 func GuardrailFromEnv() (*Guardrail, error) {
 	g := &Guardrail{
-		Provider: strings.TrimSpace(os.Getenv("GUARDRAIL_PROVIDER")),
-		Model:    strings.TrimSpace(os.Getenv("GUARDRAIL_MODEL")),
+		Provider: exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("GUARDRAIL_PROVIDER"))),
+		Model:    exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("GUARDRAIL_MODEL"))),
 		APIKey:   strings.TrimSpace(os.Getenv("GUARDRAIL_API_KEY")),
 	}
 	if *g == (Guardrail{}) {
@@ -86,12 +87,12 @@ func GuardrailFromEnv() (*Guardrail, error) {
 // carries the user's own words and nothing else (stored content reaches the
 // model only as tool results, av-5s7g), so the whole message is what the user
 // typed and the screen and the agent see the same words. The extension's
-// optional EXHIBIT_GUARD_DATA_FENCE stays unset.
+// optional JIGSMITH_GUARD_DATA_FENCE stays unset.
 func (g *Guardrail) env() []string {
 	return []string{
-		"EXHIBIT_GUARD_PROVIDER=" + g.Provider,
-		"EXHIBIT_GUARD_MODEL=" + g.Model,
-		"EXHIBIT_GUARD_API_KEY=" + g.APIKey,
+		"JIGSMITH_GUARD_PROVIDER=" + g.Provider,
+		"JIGSMITH_GUARD_MODEL=" + g.Model,
+		"JIGSMITH_GUARD_API_KEY=" + g.APIKey,
 	}
 }
 
@@ -171,7 +172,7 @@ func (s *Session) noteGuardBlocked(detail string) {
 		slog.Int64("owner_id", s.OwnerID),
 		slog.String("detail", detail))
 	ev, _ := json.Marshal(map[string]any{
-		"type":    "exhibit_guard_blocked",
+		"type":    "jigsmith_guard_blocked",
 		"message": GuardrailBlockedReply,
 	})
 	s.broadcast(ev)

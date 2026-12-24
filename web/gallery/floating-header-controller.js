@@ -7,7 +7,7 @@ export default class extends Controller {
   connect() {
     this.dispose = connectFloatingHeader(this.element);
     this.events = new AbortController();
-    document.body.addEventListener('exhibit:home-widget-saved', () => {
+    document.body.addEventListener('jigsmith:home-widget-saved', () => {
       const status = this.element.querySelector('[data-home-status]');
       if (!status) return;
       status.textContent = msg('header.homeAvailable');

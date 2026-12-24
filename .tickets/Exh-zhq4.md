@@ -30,7 +30,7 @@ Root cause: the bar's band is the frame's viewport, so every compact/full change
 
 **2026-12-10T02:38:47Z**
 
-PR: https://github.com/momja/Exhibit/pull/341 — node regression test (TestBarScriptIgnoresReclampAfterFrameResize) fails on the old reporter and passes on the new; render goldens for the artifact and version documents re-measured; pip.test.mjs (23) and TestFloatingAppHeaderBrowser pass.
+PR: https://github.com/momja/Jigsmith/pull/341 — node regression test (TestBarScriptIgnoresReclampAfterFrameResize) fails on the old reporter and passes on the new; render goldens for the artifact and version documents re-measured; pip.test.mjs (23) and TestFloatingAppHeaderBrowser pass.
 
 **2026-12-10T04:51:29Z**
 

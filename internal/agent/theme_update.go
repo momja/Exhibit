@@ -3,7 +3,7 @@ package agent
 import (
 	"errors"
 
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agentscope"
 )
 
 // ErrThemeUpdateRunning is Create refusing a second theme update of an

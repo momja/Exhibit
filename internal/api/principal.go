@@ -19,8 +19,8 @@ package api
 import (
 	"context"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // PrincipalKind names which credential, if any, resolved a request.

@@ -12,8 +12,8 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 SIM = ["xcrun", "simctl"]
-XCODE = ["xcodebuild", "-project", "ios/Exhibit.xcodeproj", "-scheme", "Exhibit"]
-QA = "Exhibit QA "
+XCODE = ["xcodebuild", "-project", "ios/Jigsmith.xcodeproj", "-scheme", "Jigsmith"]
+QA = "Jigsmith QA "
 
 
 def run(*args):
@@ -46,7 +46,7 @@ def destination(udid, family, version):
         if udid:
             for device in inventory["devices"].get(identifier, []):
                 if device["udid"] == udid and device["isAvailable"]:
-                    check(device["name"].startswith(QA), "Refusing a device outside the Exhibit QA namespace")
+                    check(device["name"].startswith(QA), "Refusing a device outside the Jigsmith QA namespace")
                     return udid
         else:
             # A device-specific runtime can lack support for the chosen type.
@@ -107,9 +107,9 @@ def simulator_entitlements(executable):
 
 
 def inspect(app, simulator):
-    extension = app / "PlugIns/ExhibitWidgets.appex"
+    extension = app / "PlugIns/JigsmithWidgets.appex"
     foreground, widget = product(app), product(extension)
-    website = "ExhibitWebsiteURL"
+    website = "JigsmithWebsiteURL"
     source = plistlib.loads((ROOT / "ios/Config/App.plist").read_bytes())
     check(foreground.get(website) == source.get(website) and website not in widget,
           "The sign-in website must match the build configuration and belong only to the app")
@@ -117,7 +117,7 @@ def inspect(app, simulator):
     check(widget["CFBundleIdentifier"] == bundle_id + ".Widgets", "Unexpected extension ID")
     check(widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension",
           "Expected an embedded WidgetKit extension")
-    for key in ["ExhibitAppGroup", "ExhibitWidgetKeychain"]:
+    for key in ["JigsmithAppGroup", "JigsmithWidgetKeychain"]:
         check(foreground[key] and foreground[key] == widget[key], "Sharing settings differ for " + key)
     # The widget inherits the app's Local Network permission. A local
     # server is valid even though Simulator does not enforce this prompt.
@@ -129,9 +129,9 @@ def inspect(app, simulator):
         # Simulator uses Mach-O entitlements. Its ad hoc signature can be empty.
         for bundle, info in [(app, foreground), (extension, widget)]:
             for arch, entitlements in simulator_entitlements(bundle / info["CFBundleExecutable"]):
-                check(entitlements["com.apple.security.application-groups"] == [info["ExhibitAppGroup"]],
+                check(entitlements["com.apple.security.application-groups"] == [info["JigsmithAppGroup"]],
                       f"Unexpected App Group in {bundle.name} ({arch})")
-                groups = [info["ExhibitWidgetKeychain"]]
+                groups = [info["JigsmithWidgetKeychain"]]
                 if bundle == app:
                     groups.insert(0, entitlements["application-identifier"])
                 check(entitlements["keychain-access-groups"] == groups,
@@ -149,20 +149,20 @@ def verify(args, udid, evidence):
     run(*build, "build")
     run(*build, "test", "-resultBundlePath", evidence / "Tests.xcresult")
     products = evidence / "DerivedData/Build/Products"
-    app = products / "Debug-iphonesimulator/Exhibit.app"
+    app = products / "Debug-iphonesimulator/Jigsmith.app"
     bundle = inspect(app, simulator=True)
     if args.release_simulator:
         run(*build, "-configuration", "Release", "build")
-        app = products / "Release-iphonesimulator/Exhibit.app"
+        app = products / "Release-iphonesimulator/Jigsmith.app"
         check(inspect(app, simulator=True) == bundle, "Bundle ID changed in Release")
         check(not list(app.rglob("*.xctest")), "Release contains a test bundle")
     run(*SIM, "install", udid, app)
     if args.archive:
-        archive = evidence / "Exhibit.xcarchive"
+        archive = evidence / "Jigsmith.xcarchive"
         run(*XCODE, "-configuration", "Release", "-destination", "generic/platform=iOS",
             "-derivedDataPath", evidence / "DerivedData", "-archivePath", archive,
             "CODE_SIGNING_ALLOWED=NO", "SWIFT_TREAT_WARNINGS_AS_ERRORS=YES", "archive")
-        inspect(archive / "Products/Applications/Exhibit.app", simulator=False)
+        inspect(archive / "Products/Applications/Jigsmith.app", simulator=False)
     if args.driver:
         run(args.driver, "open", bundle, "--relaunch")
         input("Complete the installed journey and return to the Home Screen, then press Return. ")
@@ -173,7 +173,7 @@ def verify(args, udid, evidence):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     choice = parser.add_mutually_exclusive_group(required=True)
-    choice.add_argument("--udid", help="UDID of an existing device named Exhibit QA …")
+    choice.add_argument("--udid", help="UDID of an existing device named Jigsmith QA …")
     choice.add_argument("--create", choices=["iPhone", "iPad"], help="Create a fresh dedicated simulator")
     parser.add_argument("--runtime", help="Require an installed iOS version, for example 26.0")
     parser.add_argument("--temporary", action="store_true", help="Delete only the simulator created by this run")
@@ -191,10 +191,10 @@ def main():
         check(ROOT not in evidence.parents and ROOT != evidence, "Choose an external evidence directory")
         evidence.mkdir(parents=True, exist_ok=False)
     else:
-        evidence = Path(tempfile.mkdtemp(prefix="exhibit-ios-proof-"))
+        evidence = Path(tempfile.mkdtemp(prefix="jigsmith-ios-proof-"))
     print("Evidence", evidence, flush=True)
     run("xcodebuild", "-version")
-    run("xcodebuild", "-list", "-project", "ios/Exhibit.xcodeproj")
+    run("xcodebuild", "-list", "-project", "ios/Jigsmith.xcodeproj")
     udid = destination(args.udid, args.create, args.runtime)
     try:
         verify(args, udid, evidence)

@@ -18,7 +18,7 @@ struct ToolView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
-    private var useAppControls: Bool { voiceOver || ExhibitHome.useAppControls }
+    private var useAppControls: Bool { voiceOver || JigsmithHome.useAppControls }
     private var binding: HomeBinding? { home.binding(for: tool.id) }
     private var live: Tool { session.tools.first { $0.id == tool.id } ?? tool }
 
@@ -118,7 +118,7 @@ struct ToolView: View {
                     }
                     Button("Remove device access", role: .destructive) { removing = true }
                 } footer: {
-                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your artifact and saved data stay in Exhibit.")
+                    Text("Pausing keeps the selection for a later review. Removing access disconnects every copy on this device. Your artifact and saved data stay in Jigsmith.")
                 }
                 .confirmationDialog("Remove access for all copies on this device?", isPresented: $removing) {
                     Button("Remove access", role: .destructive) {
@@ -173,7 +173,7 @@ struct ToolView: View {
             if let status = home.statuses[binding.id] {
                 Label { Text(status.text) } icon: { Image(systemName: "exclamationmark.circle") }
                 if status == .pending {
-                    Text("Exhibit has not confirmed your last request yet. Refresh to check the result before tapping again.")
+                    Text("Jigsmith has not confirmed your last request yet. Refresh to check the result before tapping again.")
                         .font(.callout)
                 } else if status == .unknown {
                     Text("Check the latest saved data in the artifact before making another change.")

@@ -8,16 +8,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
 // Run the server with only synthetic credentials. Omitting the single listener
 // origins deliberately stops a normal boot after connector setup, before serving.
 func TestOnlyOperatorUpgradeCanImportLegacyConnections(t *testing.T) {
-	if mode := os.Getenv("EXHIBIT_TEST_CONNECTION_BOOT"); mode != "" {
+	if mode := os.Getenv("JIGSMITH_TEST_CONNECTION_BOOT"); mode != "" {
 		os.Args = os.Args[:1]
 		if mode == "upgrade" {
 			os.Args = append(os.Args, "connection", "upgrade")
@@ -47,8 +47,8 @@ func TestOnlyOperatorUpgradeCanImportLegacyConnections(t *testing.T) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestOnlyOperatorUpgradeCanImportLegacyConnections$")
-		cmd.Env = []string{"EXHIBIT_TEST_CONNECTION_BOOT=" + mode, "DATA_DIR=" + data,
-			"EXHIBIT_SECRET=" + secret, "LOG_LEVEL=error", "RELAY_ENABLED=true",
+		cmd.Env = []string{"JIGSMITH_TEST_CONNECTION_BOOT=" + mode, "DATA_DIR=" + data,
+			"JIGSMITH_SECRET=" + secret, "LOG_LEVEL=error", "RELAY_ENABLED=true",
 			"CONNECTORS_ENABLED=true", "SINGLE_LISTENER=true"}
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, ctx.Err())

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -184,8 +185,8 @@ func TestHandshakeRedirectSendsLapsedSessionToFrontendAPI(t *testing.T) {
 	assert.GreaterOrEqual(t, len(state), 43, "the state is 256 random bits")
 
 	cookies := setCookies(w)
-	require.Contains(t, cookies, "__Host-exhibit_clerk_hs")
-	stateCookie := cookies["__Host-exhibit_clerk_hs"]
+	require.Contains(t, cookies, "__Host-jigsmith_clerk_hs")
+	stateCookie := cookies["__Host-jigsmith_clerk_hs"]
 	assert.Equal(t, state, stateCookie.Value)
 	assert.True(t, stateCookie.HttpOnly)
 	assert.True(t, stateCookie.Secure)
@@ -194,7 +195,7 @@ func TestHandshakeRedirectSendsLapsedSessionToFrontendAPI(t *testing.T) {
 	assert.Equal(t, "1", cookies[handshakeCountCookie].Value)
 
 	_, again := f.start(t, "/")
-	assert.NotEqual(t, state, again["__Host-exhibit_clerk_hs"], "every handshake gets its own state")
+	assert.NotEqual(t, state, again["__Host-jigsmith_clerk_hs"], "every handshake gets its own state")
 }
 
 func TestHandshakeRedirectDeclinesWhatItCannotRenew(t *testing.T) {
@@ -270,7 +271,7 @@ func TestHandshakeReturnSetsCookiesAndCleansURL(t *testing.T) {
 	for _, d := range f.directives {
 		assert.Contains(t, set, d)
 	}
-	spent := setCookies(w)["__Host-exhibit_clerk_hs"]
+	spent := setCookies(w)["__Host-jigsmith_clerk_hs"]
 	require.NotNil(t, spent, "the state is spent")
 	assert.Negative(t, spent.MaxAge)
 }
@@ -296,7 +297,7 @@ func TestHandshakeReturnIsBoundToTheFlowThatStartedIt(t *testing.T) {
 		// return.
 		"another flow's state": {&forged, jar},
 		// A sibling domain can plant a cookie without the __Host- prefix.
-		"a planted cookie": {&forged, map[string]string{"exhibit_clerk_hs": "guessed"}},
+		"a planted cookie": {&forged, map[string]string{"jigsmith_clerk_hs": "guessed"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := f.finish(tc.back, withNonce, tc.jar)
@@ -309,9 +310,29 @@ func TestHandshakeReturnIsBoundToTheFlowThatStartedIt(t *testing.T) {
 	// A genuine return is completed once: replaying it is refused.
 	assert.True(t, sessionSet(f.finish(back, withNonce, jar)))
 	assert.Equal(t, 1, f.nonceCalls)
-	jar["__Host-exhibit_clerk_hs"] = "" // what the browser holds after the spend
+	jar["__Host-jigsmith_clerk_hs"] = "" // what the browser holds after the spend
 	assert.False(t, sessionSet(f.finish(back, withNonce, jar)))
 	assert.Equal(t, 1, f.nonceCalls)
+}
+
+// A return from a handshake started before the rename is not completed. Its
+// parameters leave the address at once, whether or not the browser could start
+// another handshake, and one already under way is not spent (Exh-i55c).
+func TestHandshakeDropsAReturnFromBeforeTheRename(t *testing.T) {
+	f := newHandshakeFixture(t)
+	renewed, retriesSpent := f.lapsed(t), f.lapsed(t)
+	renewed["__session"] = f.session(t, "user_one", false)
+	retriesSpent[handshakeCountCookie] = strconv.Itoa(maxHandshakeRedirects)
+	for name, cookies := range map[string]map[string]string{"lapsed": f.lapsed(t), "renewed in another tab": renewed, "retries spent": retriesSpent} {
+		t.Run(name, func(t *testing.T) {
+			w := f.finish(&url.URL{Path: "/", RawQuery: "q=charts"}, url.Values{"__exhibit_hs": {"old"}, handshakeNonceParam: {"n"}}, cookies)
+			assert.Equal(t, http.StatusFound, w.Code)
+			assert.Equal(t, "https://app.test/?q=charts", w.Header().Get("Location"))
+			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			assert.Empty(t, setCookies(w))
+		})
+	}
+	assert.Zero(t, f.nonceCalls)
 }
 
 // Review of Exh-8409, round two: the state proves the return is this
@@ -401,7 +422,7 @@ func TestHandshakeFailureFallsBackWithoutCookies(t *testing.T) {
 			assert.NotContains(t, cookies, "__session")
 			// The state is spent and the count exhausted, so the page goes
 			// straight to the login page rather than failing twice more.
-			assert.Negative(t, cookies["__Host-exhibit_clerk_hs"].MaxAge)
+			assert.Negative(t, cookies["__Host-jigsmith_clerk_hs"].MaxAge)
 			assert.Equal(t, "3", cookies[handshakeCountCookie].Value)
 		})
 	}

@@ -51,7 +51,7 @@ async function setup({ saved = SAVED, responses = [], confirm = true } = {}) {
   // options, so the label the browser would read is supplied here.
   const labels = {
     anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google Gemini',
-    openrouter: 'OpenRouter', 'opencode-go': 'OpenCode Go', 'exhibit-mock': 'Exhibit Mock',
+    openrouter: 'OpenRouter', 'opencode-go': 'OpenCode Go', 'jigsmith-mock': 'Jigsmith Mock',
   };
   provider.querySelector = selector => {
     const value = selector.match(/option\[value="(.+)"\]/)?.[1];
@@ -184,9 +184,9 @@ test('provider suggestions follow the select', async () => {
   await page.controller.load();
   assert.deepEqual(page.controller.suggestionsTarget.children.map(option => option.value),
     ['claude-sonnet-4-5', 'claude-opus-4-8', 'claude-haiku-4-5']);
-  page.provider.value = 'exhibit-mock';
+  page.provider.value = 'jigsmith-mock';
   page.controller.providerChanged({ type: 'change' });
-  assert.deepEqual(page.controller.suggestionsTarget.children.map(option => option.value), ['exhibit-mock-1']);
+  assert.deepEqual(page.controller.suggestionsTarget.children.map(option => option.value), ['jigsmith-mock-1']);
 });
 
 test('the masked key cannot be edited in place, only cleared', async () => {

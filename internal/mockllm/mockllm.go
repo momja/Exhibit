@@ -1,7 +1,7 @@
 // Package mockllm serves deterministic OpenAI-compatible chat-completions
 // and System One classification responses for agent/inference tests without provider
-// credentials. `cmd/mockllm` serves it as a standalone process (the exhibit
-// extension registers it as the "exhibit-mock" pi provider when MOCK_LLM_URL
+// credentials. `cmd/mockllm` serves it as a standalone process (the jigsmith
+// extension registers it as the "jigsmith-mock" pi provider when MOCK_LLM_URL
 // is set); Go tests mount Handler() on an httptest server instead.
 //
 // It plays a scripted artifact-builder:
@@ -213,7 +213,7 @@ func decide(messages []chatMessage) turnPlan {
 			return turnPlan{kind: "tool", toolName: "get_artifact", toolArgs: map[string]any{}}
 		}
 		if toolNameFor(messages, last.ToolCallID) == "get_artifact" && strings.Contains(bodyFromSourceResult(currentSource), "<body>") {
-			return turnPlan{kind: "tool", toolName: "edit_artifact", toolArgs: map[string]any{"edits": []map[string]string{{"oldText": "<body>", "newText": `<body class="exhibit-ui-v1">`}}}}
+			return turnPlan{kind: "tool", toolName: "edit_artifact", toolArgs: map[string]any{"edits": []map[string]string{{"oldText": "<body>", "newText": `<body class="jigsmith-ui-v1">`}}}}
 		}
 		return turnPlan{kind: "text", text: "Finished checking theme support."}
 	}
@@ -230,7 +230,7 @@ func decide(messages []chatMessage) turnPlan {
 			}
 			return turnPlan{kind: "text", text: "I checked this artifact’s permissions."}
 		case "request_permission":
-			if strings.Contains(result, "Exhibit confirmed this permission") {
+			if strings.Contains(result, "Jigsmith confirmed this permission") {
 				return turnPlan{kind: "text", text: "Permission saved. You can change it in the artifact’s settings."}
 			}
 			return turnPlan{kind: "text", text: "I’ll leave that feature off."}
@@ -496,7 +496,7 @@ func toolNameFor(messages []chatMessage, toolCallID string) string {
 }
 
 // bodyFromSourceResult pulls the artifact source out of a get_artifact result,
-// which is plain text in three parts joined by blank lines: Exhibit's label,
+// which is plain text in three parts joined by blank lines: Jigsmith's label,
 // the metadata (id, title, allowlist, assets — none of which contains a blank
 // line, the title being flattened to one), and the source, which is everything
 // after the second blank line and may itself contain any number of them.
@@ -548,7 +548,7 @@ func transform(body, userText string) (string, string) {
 		}
 	}
 	// Fallback: stamp a comment so an update always changes something.
-	return body + "\n<!-- updated by exhibit mock agent -->", "no recognized instruction; stamped a comment"
+	return body + "\n<!-- updated by jigsmith mock agent -->", "no recognized instruction; stamped a comment"
 }
 
 func titleFrom(prompt string) string {
@@ -612,7 +612,7 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 			"id":      "chatcmpl-mock",
 			"object":  "chat.completion.chunk",
 			"created": 0,
-			"model":   "exhibit-mock-1",
+			"model":   "jigsmith-mock-1",
 			"choices": []map[string]any{{
 				"index":         0,
 				"delta":         delta,
@@ -643,7 +643,7 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 		send(map[string]any{}, "stop")
 		if plan.usage != nil {
 			b, _ := json.Marshal(map[string]any{
-				"id": "chatcmpl-mock", "object": "chat.completion.chunk", "model": "exhibit-mock-1",
+				"id": "chatcmpl-mock", "object": "chat.completion.chunk", "model": "jigsmith-mock-1",
 				"choices": []any{}, "usage": plan.usage,
 			})
 			fmt.Fprintf(w, "data: %s\n\n", b)
@@ -679,7 +679,7 @@ func streamPlan(w http.ResponseWriter, plan turnPlan) {
 const codemodeSpillScript = `text('spill '.repeat(12000))`
 
 // codemodeModelsScript reports whether the sandbox can reach Pi's model
-// catalog. Exhibit registers codemode with the bridge off (Exh-9sy8), so the
+// catalog. Jigsmith registers codemode with the bridge off (Exh-9sy8), so the
 // global does not exist and `typeof` says so instead of throwing.
 const codemodeModelsScript = `text(JSON.stringify({models: typeof models}))`
 

@@ -24,7 +24,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // pageCredentials is what a server-rendered page's bootstrap <script> tells the

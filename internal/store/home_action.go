@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/homewidget"
 )
 
 // interact runs after device, grant, version and scope checks, in the same

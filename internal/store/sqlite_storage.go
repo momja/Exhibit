@@ -70,7 +70,7 @@ type OwnerStorage struct {
 const ownerBlobs = `SELECT DISTINCT blob_id FROM blob_references WHERE owner_id = ?`
 
 // LockStorage uses the same bounded, reference-counted locking as blob writes,
-// in a separate namespace. Like blob locking, it covers this process: Exhibit
+// in a separate namespace. Like blob locking, it covers this process: Jigsmith
 // runs one server against its SQLite database.
 func (s *SQLiteStore) LockStorage(ownerID int64) func() {
 	id := strconv.FormatInt(ownerID, 10)

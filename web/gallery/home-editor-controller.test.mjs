@@ -295,8 +295,8 @@ test('a failed local save reports the unreachable sentence beside Save, never as
   controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
   const outcome = await controller.save({});
   assert.notEqual(outcome, true);
-  assert.equal(outcome.message, "Couldn't reach Exhibit to save the Home Screen widget. Try again.", 'the plain reason is returned to the caller, never the raw status');
-  assert.equal(targets.saveStatusTarget.textContent, "Couldn't reach Exhibit to save the Home Screen widget. Try again.");
+  assert.equal(outcome.message, "Couldn't reach Jigsmith to save the Home Screen widget. Try again.", 'the plain reason is returned to the caller, never the raw status');
+  assert.equal(targets.saveStatusTarget.textContent, "Couldn't reach Jigsmith to save the Home Screen widget. Try again.");
   assert.equal(targets.saveStatusTarget.hidden, false);
   assert.equal(targets.statusTarget.textContent, '', 'a failed save clears "Preview ready."');
   assert.equal(controller.suppressNextOpen, true, 'opening the section to show this error must not refresh it away');
@@ -339,7 +339,7 @@ test('a failed shared (header) save leaves the local line empty and returns only
   targets.saveStatusTarget.textContent = 'Saving…';
   controller.request = async () => { const e = new Error('Service Unavailable'); e.status = 503; throw e; };
   const outcome = await controller.save({ shared: true });
-  assert.equal(outcome.message, "Couldn't reach Exhibit to save the Home Screen widget. Try again.");
+  assert.equal(outcome.message, "Couldn't reach Jigsmith to save the Home Screen widget. Try again.");
   assert.equal(targets.saveStatusTarget.textContent, '', 'the header carries the one report; the local line stays empty');
   assert.equal(targets.statusTarget.textContent, '', '"Preview ready." does not survive a failed save');
 });
@@ -435,7 +435,7 @@ test('a lost save answer that landed is adopted on the next read, not shown as n
   controller.clearPreview = () => {};
   controller.preview = async () => {};
   targets.sourceTarget.value = '{"title":"Juice"}';
-  const lost = new Error("Couldn't reach Exhibit. Try again.");
+  const lost = new Error("Couldn't reach Jigsmith. Try again.");
   lost.network = true;
   controller.request = async () => { throw lost; };
   const outcome = await controller.save({});
@@ -484,7 +484,7 @@ test('a Home conflict after reverting to the old text stays outstanding until th
   controller.clearPreview = () => {};
   controller.preview = async () => {};
   targets.sourceTarget.value = '{"title":"Juice"}';
-  const lost = new Error("Couldn't reach Exhibit. Try again.");
+  const lost = new Error("Couldn't reach Jigsmith. Try again.");
   lost.network = true;
   controller.request = async () => { throw lost; };
   assert.notEqual(await controller.save({}), true, 'the lost answer is a failure');
@@ -503,7 +503,7 @@ test('opening the comparison clears the stale local unreachable line', async () 
   const { controller, targets } = await setup();
   controller.base = { body: '{"title":"Water"}', source_revision: 'r1', home_widget_revision: 'w1', head_seq: 3, compatible: true };
   controller.clearPreview = () => {};
-  controller.setSaveStatus("Couldn't reach Exhibit to save the Home Screen widget. Try again.");
+  controller.setSaveStatus("Couldn't reach Jigsmith to save the Home Screen widget. Try again.");
   assert.equal(targets.saveStatusTarget.hidden, false);
   controller.compareNewer({ body: '{"title":"Coffee"}', source_revision: 'r1', home_widget_revision: 'w2', head_seq: 4, compatible: true });
   assert.ok(controller.newer, 'the comparison is open');
@@ -555,7 +555,7 @@ test('a Home success without a widget definition is unsettled, then decided by t
   controller.request = async () => ({}); // a successful status naming no definition
   const first = await controller.save({});
   assert.notEqual(first, true, 'an empty success confirms nothing');
-  assert.equal(first.message, "Couldn't reach Exhibit to save the Home Screen widget. Try again.");
+  assert.equal(first.message, "Couldn't reach Jigsmith to save the Home Screen widget. Try again.");
   assert.equal(controller.base.home_widget_revision, 'w1', 'the base was not replaced by an empty answer');
   assert.equal(controller.dirty(), true);
   // The next read finds the submitted widget on the server: landed.

@@ -1,10 +1,10 @@
-// Package mcpapi describes the setup data shared by Exhibit and the MCP
+// Package mcpapi describes the setup data shared by Jigsmith and the MCP
 // server. These fields can reach a model. Keep account records, sign-in
 // links, fingerprints and the owner's private decisions out of this package.
 package mcpapi
 
 type Manifest struct {
-	Connections []ConnectionRequest `json:"connections,omitempty" jsonschema:"Up to eight providers from list_connections, one request per provider. The owner chooses the account in Exhibit."`
+	Connections []ConnectionRequest `json:"connections,omitempty" jsonschema:"Up to eight providers from list_connections, one request per provider. The owner chooses the account in Jigsmith."`
 	AI          *RequestDetails     `json:"ai,omitempty" jsonschema:"This MCP service advertises no AI methods. Omit this for new tools. Preserve a still-needed declaration on edits."`
 }
 
@@ -18,7 +18,7 @@ type RequestDetails struct {
 	Optional bool   `json:"optional,omitempty" jsonschema:"True if this enhances an optional feature. The owner can skip any request."`
 }
 
-// These are the only fields of the owner's review that leave Exhibit. Keep
+// These are the only fields of the owner's review that leave Jigsmith. Keep
 // display text, sign-in destinations, payment and decision history private.
 type AccessItem struct {
 	Kind     string `json:"kind"`

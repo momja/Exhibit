@@ -1,5 +1,5 @@
 // Package bundle exports browser-only apps with a local relay. Bundles contain
-// connection requirements, never Exhibit connection IDs, credentials or server
+// connection requirements, never Jigsmith connection IDs, credentials or server
 // scripts. Both runners enforce the same origin and public-address boundary.
 package bundle
 
@@ -17,10 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/inference/standin"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/inference/standin"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/portableui"
 )
 
 // themeCSSMarker is the one build-time placeholder in files/serve.mjs. Write
@@ -28,7 +29,7 @@ import (
 // string, so the Node runner themes its own chrome from files it already has.
 // A runner file copied without an export keeps the placeholder, which CSS
 // parsing drops at the end of the stylesheet: the neutral default remains.
-const themeCSSMarker = "__EXHIBIT_THEME_CSS__"
+const themeCSSMarker = "__JIGSMITH_THEME_CSS__"
 
 //go:embed files/serve.mjs
 var serveSource string
@@ -38,10 +39,10 @@ var serveMJS = []byte(messages.ExpandScript(messages.EnglishUS, serveSource))
 //go:embed files/shim.js
 var shimSource string
 
-// shimJS runs before the page's own scripts, and replaces window.exhibit with a
+// shimJS runs before the page's own scripts, and replaces window.jigsmith with a
 // frozen object. It therefore installs the unavailable AI stand-in first and
-// keeps its window.exhibit.ai, or the page's own stand-in (Exh-i902) would find
-// window.exhibit frozen without one.
+// keeps its window.jigsmith.ai, or the page's own stand-in (Exh-i902) would find
+// window.jigsmith frozen without one.
 var shimJS = standin.Script + messages.ExpandScript(messages.EnglishUS, shimSource)
 
 //go:embed files/host.js
@@ -56,7 +57,7 @@ const FormatVersion = 1
 const maxBundleFile = 64 << 20
 
 // ConnectionRequirement is intentionally incapable of representing a secret or
-// a reference to an Exhibit's user's connection. Local credentials are acquired
+// a reference to a Jigsmith's user's connection. Local credentials are acquired
 // again by the runner, outside the artifact frame.
 type ConnectionRequirement struct {
 	Name         string `json:"name"`
@@ -103,12 +104,12 @@ func New(title, page string, state map[string]string, origins []string, requirem
 	if requirements == nil {
 		requirements = []ConnectionRequirement{}
 	}
-	return &Bundle{Manifest: Manifest{Format: "exhibit-relay", FormatVersion: FormatVersion, Title: title, ExportedAt: time.Now().UTC().Truncate(time.Second), Files: Files{Page: "index.html", State: "state.json"}, NetworkAllowlist: origins, Connections: requirements}, Page: page, State: state}
+	return &Bundle{Manifest: Manifest{Format: "jigsmith-relay", FormatVersion: FormatVersion, Title: title, ExportedAt: time.Now().UTC().Truncate(time.Second), Files: Files{Page: "index.html", State: "state.json"}, NetworkAllowlist: origins, Connections: requirements}, Page: page, State: state}
 }
 
 func (b *Bundle) validate() error {
-	if b.Manifest.Format != "exhibit-relay" || b.Manifest.FormatVersion != FormatVersion {
-		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedExhibitRelayBundleFormat"))
+	if (b.Manifest.Format != "jigsmith-relay" && b.Manifest.Format != exhibitcompat.BundleFormat) || b.Manifest.FormatVersion != FormatVersion {
+		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.unsupportedJigsmithRelayBundleFormat"))
 	}
 	if b.Manifest.Files != (Files{Page: "index.html", State: "state.json"}) {
 		return errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.bundleMustUseTheStandardPageAndState"))
@@ -176,7 +177,7 @@ func (b *Bundle) Write(w io.Writer, dirName string) error {
 		data []byte
 		mode os.FileMode
 	}{
-		{"exhibit.json", manifest, 0644}, {"index.html", []byte(b.Page), 0644}, {"state.json", state, 0600},
+		{"jigsmith.json", manifest, 0644}, {"index.html", []byte(b.Page), 0644}, {"state.json", state, 0600},
 		{"serve.mjs", []byte(serve), 0755}, {"shim.js", []byte(shimJS), 0644}, {"host.js", []byte(hostJS), 0644}, {"connect.js", []byte(connectJS), 0644}, {"README.md", []byte(b.readme()), 0644},
 	} {
 		header := &zip.FileHeader{Name: dirName + "/" + entry.name, Method: zip.Deflate, Modified: b.Manifest.ExportedAt}
@@ -268,13 +269,19 @@ func Read(filename string) (*Bundle, error) {
 			return readBounded(r, maxBundleFile)
 		}
 	}
-	raw, err := read("exhibit.json")
+	raw, err := read("jigsmith.json")
+	if err != nil {
+		// Bundles exported before the rename.
+		if old, oldErr := read(exhibitcompat.BundleManifest); oldErr == nil {
+			raw, err = old, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	b := &Bundle{}
 	if err = json.Unmarshal(raw, &b.Manifest); err != nil {
-		return nil, fmt.Errorf("exhibit.json: %w", err)
+		return nil, fmt.Errorf("jigsmith.json: %w", err)
 	}
 	// A newer exporter can add a look without changing the bundle format.
 	// This runner uses its local fallback for any palette it doesn't ship.

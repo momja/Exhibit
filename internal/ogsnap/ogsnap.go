@@ -25,7 +25,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium"
 )
 
 // The viewport is the gallery card's tile: 132px tall, as in

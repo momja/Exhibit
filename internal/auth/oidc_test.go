@@ -48,7 +48,7 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
-	idp := &fakeIDP{key: key, clientID: "exhibit-test", subject: "user-abc", email: "person@example.test"}
+	idp := &fakeIDP{key: key, clientID: "jigsmith-test", subject: "user-abc", email: "person@example.test"}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {

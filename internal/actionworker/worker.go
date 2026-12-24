@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 const (
@@ -66,10 +66,10 @@ func (e *engine) invoke(in Invocation) response {
 		return response{Error: messages.Text(messages.EnglishUS, "server.actions.invalidInput")}
 	}
 	literal, _ := json.Marshal(string(payload))
-	if _, err = r.eval(program, "exhibit-handlers.js"); err == nil {
+	if _, err = r.eval(program, "jigsmith-handlers.js"); err == nil {
 		var result string
 		result, err = r.evalString(`(function(input) {
-    const handlers = globalThis.exhibitActions;
+    const handlers = globalThis.jigsmithActions || globalThis.exhibitActions; // the second for artifacts from before the rename
     if (!handlers || !Object.hasOwn(handlers, input.name)) throw new Error(`+messages.ScriptLiteral(messages.EnglishUS, "server.actions.missingHandler")+`);
     const value = handlers[input.name](input.arguments, input.context);
     if (!value || typeof value !== 'object' || typeof value.then === 'function')

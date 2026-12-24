@@ -62,7 +62,7 @@ func TestPlatformModeSessionResponseNamesNoModel(t *testing.T) {
 	require.Contains(t, resp, "id")
 	assert.NotContains(t, resp, "provider")
 	assert.NotContains(t, resp, "model")
-	assert.NotContains(t, w.Body.String(), "exhibit-mock")
+	assert.NotContains(t, w.Body.String(), "jigsmith-mock")
 	r.cfg.Agent.Close(defaultOwnerID, resp["id"].(string))
 }
 
@@ -76,8 +76,8 @@ func TestBYOKSessionResponseStillNamesTheModel(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code)
 	var resp map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "exhibit-mock", resp["provider"])
-	assert.Equal(t, "exhibit-mock-1", resp["model"])
+	assert.Equal(t, "jigsmith-mock", resp["provider"])
+	assert.Equal(t, "jigsmith-mock-1", resp["model"])
 	r.cfg.Agent.Close(defaultOwnerID, resp["id"].(string))
 }
 
@@ -125,18 +125,18 @@ func TestPlatformModeStreamAndTranscriptNameNoModel(t *testing.T) {
 	stream := strings.Join(streamed, "\n")
 	// The provider name, the model name, and the field names that would carry
 	// either one on a message envelope.
-	for _, leak := range []string{"exhibit-mock", `"provider"`, `"model"`, `"api"`} {
+	for _, leak := range []string{"jigsmith-mock", `"provider"`, `"model"`, `"api"`} {
 		assert.NotContains(t, stream, leak, "the SSE passthrough must not name the model")
 	}
 	// The turn still streamed — this is not passing because nothing happened.
 	assert.Contains(t, stream, "agent_settled")
-	assert.Contains(t, stream, "exhibit_artifact_saved")
+	assert.Contains(t, stream, "jigsmith_artifact_saved")
 	// And it is still Pi's protocol, minus three fields.
 	assert.Contains(t, stream, `"role":"assistant"`)
 	assert.Contains(t, stream, `"usage"`, "token usage is deliberately kept for metering")
 
 	transcripts := waitForTranscript(t, r, id)
-	for _, leak := range []string{"exhibit-mock", `"provider"`, `"model"`, `"api"`} {
+	for _, leak := range []string{"jigsmith-mock", `"provider"`, `"model"`, `"api"`} {
 		assert.NotContains(t, transcripts, leak, "the conversation as served must not name the model")
 	}
 
@@ -146,7 +146,7 @@ func TestPlatformModeStreamAndTranscriptNameNoModel(t *testing.T) {
 	kept, err := r.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, id, session)
 	require.NoError(t, err)
 	require.NotNil(t, kept)
-	assert.Contains(t, kept.SessionFile, "exhibit-mock")
+	assert.Contains(t, kept.SessionFile, "jigsmith-mock")
 }
 
 // BYOK is the control: the same rig without platform mode still reports what
@@ -189,7 +189,7 @@ func TestBYOKStreamStillNamesTheOwnersModel(t *testing.T) {
 	}, "the agent to finish a turn")
 	<-collected
 
-	assert.Contains(t, strings.Join(streamed, "\n"), "exhibit-mock",
+	assert.Contains(t, strings.Join(streamed, "\n"), "jigsmith-mock",
 		"BYOK must be unchanged: Pi still reports the key the owner entered")
 }
 

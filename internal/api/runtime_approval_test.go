@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,12 +36,12 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 				r.Header.Set("Content-Type", "application/json")
 				if kind == "ai" {
 					r.Header.Set(inferenceChannelHeader, ro.tokens.ArtifactChannel(a.ID, a.OwnerID))
-					r.Header.Set("X-Exhibit-Source-Revision", a.SourceRevision)
+					r.Header.Set("X-Jigsmith-Source-Revision", a.SourceRevision)
 				} else {
-					r.Header.Set("X-Exhibit-Relay-Policy", policy)
+					r.Header.Set("X-Jigsmith-Relay-Policy", policy)
 				}
 				if revision != "" {
-					r.Header.Set("X-Exhibit-Prompt-Revision", revision)
+					r.Header.Set("X-Jigsmith-Prompt-Revision", revision)
 				}
 				w := httptest.NewRecorder()
 				ro.ServeHTTP(w, r)
@@ -56,7 +56,9 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 				}
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &state))
 				require.Equal(t, wantReview, state.ReviewRequired, w.Body.String())
-				return w.Header().Get("X-Exhibit-Prompt-Revision")
+				revision := w.Header().Get("X-Jigsmith-Prompt-Revision")
+				require.Equal(t, revision, w.Header().Get("X-Exhibit-Prompt-Revision"), "a tab from before the rename reads this one (Exh-i55c)")
+				return revision
 			}
 			approve := func(rev string) int { return call(method, save, payload, rev).Code }
 			original := inspect(false)
@@ -130,7 +132,7 @@ func TestRuntimeRelayWithUnavailableOptionalConnection(t *testing.T) {
 		r.Header.Set("Authorization", authHeader())
 		r.Header.Set("Origin", ro.cfg.AppOrigin)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Exhibit-Relay-Policy", policy)
+		r.Header.Set("X-Jigsmith-Relay-Policy", policy)
 		r.Header.Set(promptRevisionHeader, revision)
 		w := httptest.NewRecorder()
 		ro.ServeHTTP(w, r)

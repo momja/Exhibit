@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Only the live process's scoped credential can ask. The middleware has
@@ -57,7 +57,7 @@ func (ro *Router) answerAgentDiagnostics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if r.URL.Query().Get("stream_id") != s.StreamID || !ro.fromAppPage(r) ||
-		!ro.artifactChannelMatches(r, s.ArtifactID(), r.Header.Get("X-Exhibit-State-Channel")) {
+		!ro.artifactChannelMatches(r, s.ArtifactID(), r.Header.Get("X-Jigsmith-State-Channel")) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}

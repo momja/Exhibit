@@ -5,7 +5,7 @@ import (
 	stdhtml "html"
 	"sort"
 
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 // RelayNote records the API origins an exported artifact uses through a relay.
@@ -29,10 +29,10 @@ func RelayNote(body string, origins []string) string {
 	}
 	sort.Strings(origins)
 	payload, _ := json.Marshal(origins)
-	note := `<!-- Exhibit portability: this file calls APIs at the origins listed below.
-Outside Exhibit, APIs without CORS support need a compatible relay. Configure
+	note := `<!-- Jigsmith portability: this file calls APIs at the origins listed below.
+Outside Jigsmith, APIs without CORS support need a compatible relay. Configure
 credentials separately in your local runner; connection secrets are not exported.
--->` + "\n" + `<meta name="exhibit-relay-origins" content="` + stdhtml.EscapeString(string(payload)) + `">`
+-->` + "\n" + `<meta name="jigsmith-relay-origins" content="` + stdhtml.EscapeString(string(payload)) + `">`
 	at, before := headInsertion(body)
 	if at < 0 {
 		return note + "\n" + body

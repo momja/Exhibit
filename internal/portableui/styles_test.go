@@ -35,7 +35,7 @@ func TestStylesContract(t *testing.T) {
 		if len(css) > 8*1024 {
 			t.Errorf("%s: %d bytes exceeds the 8 KB per-document budget", look, len(css))
 		}
-		if !strings.Contains(css, "@layer exhibit-ui") {
+		if !strings.Contains(css, "@layer jigsmith-ui") {
 			t.Errorf("%s: missing the named CSS layer", look)
 		}
 		if !strings.Contains(css, Class) {
@@ -111,7 +111,7 @@ func TestExamplesUseRuntimeLook(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !HasUI(string(raw)) || strings.Contains(string(raw), "@layer exhibit-ui") {
+		if !HasUI(string(raw)) || strings.Contains(string(raw), "@layer jigsmith-ui") {
 			t.Errorf("%s should declare the contract and inherit its look", file)
 		}
 	}

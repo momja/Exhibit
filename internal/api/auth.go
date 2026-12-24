@@ -14,9 +14,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // The session layer (av-30rj, extended by av-q30x and av-rzvf). Two login
@@ -48,10 +49,10 @@ const (
 	// every request. It is deliberately not a signed token carrying claims:
 	// a row can be deleted, so logout takes effect on the next request
 	// rather than whenever a token would have expired.
-	sessionCookieName = "exhibit_session"
+	sessionCookieName = "jigsmith_session"
 	// The login-flow cookies, alive only for the round trip to the provider.
-	stateCookieName    = "exhibit_auth_state"
-	verifierCookieName = "exhibit_auth_verifier"
+	stateCookieName    = "jigsmith_auth_state"
+	verifierCookieName = "jigsmith_auth_verifier"
 
 	// loginFlowTTL bounds how long a half-finished login may sit.
 	loginFlowTTL = 10 * time.Minute
@@ -113,7 +114,7 @@ func (ro *Router) setupAuthRoutes(r chi.Router) {
 		r.Get("/auth/clerk/ready", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			if _, ok := ro.sessionUser(r); !ok {
-				http.Error(w, messages.Text(requestLocale(r), "server.api.auth.accountCannotAccessExhibitContactAdministrator"), http.StatusForbidden)
+				http.Error(w, messages.Text(requestLocale(r), "server.api.auth.accountCannotAccessJigsmithContactAdministrator"), http.StatusForbidden)
 				return
 			}
 			w.WriteHeader(http.StatusNoContent)
@@ -232,7 +233,7 @@ func (ro *Router) authCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A disabled account is refused here rather than at the provider, because
-	// the provider does not know about it: disabling is an Exhibit decision
+	// the provider does not know about it: disabling is a Jigsmith decision
 	// (av-utap) and this is the one point a provider identity becomes a
 	// session. The message names no account and no reason.
 	if user.Disabled {
@@ -404,9 +405,12 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 		ro.renderClerkLogin(w, r, "logout")
 		return
 	}
-	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
-			slog.Warn("revoke session", slog.String("err", err.Error()))
+	// A browser from before the rename may hold a second, different session.
+	for _, name := range exhibitcompat.CookieNames(sessionCookieName) {
+		if c, err := r.Cookie(name); err == nil && c.Value != "" {
+			if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
+				slog.Warn("revoke session", slog.String("err", err.Error()))
+			}
 		}
 	}
 	ro.clearCookie(w, sessionCookieName)
@@ -437,7 +441,7 @@ type loginPageData struct {
 func (ro *Router) renderLogin(w http.ResponseWriter, r *http.Request, status int, next, username, errMsg string) {
 	data := loginPageData{
 		Header:   paintedAuthHeader(messages.Text(requestLocale(r), "server.api.auth.signIn")),
-		Favicon:  template.URL(exhibitLogoDataURI),
+		Favicon:  template.URL(faviconDataURI),
 		Next:     next,
 		Username: username,
 		Error:    errMsg,
@@ -478,7 +482,7 @@ func (ro *Router) failLogin(w http.ResponseWriter, r *http.Request, msg string, 
 		message = messages.Text(loc, "server.api.auth.accountCannotSignIn")
 	}
 	page, err := renderPage(loc, "loginFailure", loginPageData{
-		Header: paintedAuthHeader(messages.Text(loc, "server.api.auth.signInFailed")), Favicon: template.URL(exhibitLogoDataURI), Error: message,
+		Header: paintedAuthHeader(messages.Text(loc, "server.api.auth.signInFailed")), Favicon: template.URL(faviconDataURI), Error: message,
 	})
 	if err != nil {
 		slog.Error("render sign-in failure", slog.String("err", err.Error()))
@@ -543,7 +547,7 @@ func (ro *Router) setCookie(w http.ResponseWriter, name, value string, ttl time.
 // nobody and authorizes nothing, so there is nothing in it to protect beyond
 // what any app-origin cookie already gets (host-only, HttpOnly, SameSite=Lax,
 // Secure on https). It lives a year because "the first visit" has no natural end.
-const descentCookieName = "exhibit_descent_seen"
+const descentCookieName = "jigsmith_descent_seen"
 
 const descentCookieTTL = 365 * 24 * time.Hour
 
@@ -564,15 +568,17 @@ func (ro *Router) playsDescent(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (ro *Router) clearCookie(w http.ResponseWriter, name string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     name,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		Secure:   ro.cookieSecure(),
-		SameSite: http.SameSiteLaxMode,
-	})
+	for _, name := range exhibitcompat.CookieNames(name) {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   ro.cookieSecure(),
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 func (ro *Router) cookieSecure() bool {

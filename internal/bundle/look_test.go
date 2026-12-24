@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Jigsmith/internal/portableui"
 	"github.com/stretchr/testify/require"
 )
 
@@ -46,9 +46,9 @@ func themedBundle(look string) *Bundle {
 // the canonical styles are scoped to.
 func TestGoRunnerChromeWearsTheBundlesLook(t *testing.T) {
 	for _, look := range portableui.Looks() {
-		for _, path := range []string{"/", "/__exhibit/connect"} {
+		for _, path := range []string{"/", "/__jigsmith/connect"} {
 			body := runnerPage(t, themedBundle(look), path)
-			if !strings.Contains(body, `<html lang="en-US" class="exhibit-ui-v1">`) {
+			if !strings.Contains(body, `<html lang="en-US" class="jigsmith-ui-v1">`) {
 				t.Errorf("%s %s: runner root is missing the canonical class", look, path)
 			}
 			if !strings.Contains(body, portableui.LookTokens(look)) {
@@ -75,7 +75,7 @@ func TestGoRunnerPreservesLegacyFrameBacking(t *testing.T) {
 // A bundle exported before looks were recorded has none, and its runner must
 // still come up themed with the default look.
 func TestGoRunnerDefaultsToFolioWithoutALook(t *testing.T) {
-	body := runnerPage(t, themedBundle(""), "/__exhibit/connect")
+	body := runnerPage(t, themedBundle(""), "/__jigsmith/connect")
 	if !strings.Contains(body, portableui.LookTokens(portableui.LookFolio)) {
 		t.Error("a bundle without a look did not fall back to the default look")
 	}
@@ -85,7 +85,7 @@ func TestGoRunnerDefaultsToFolioWithoutALook(t *testing.T) {
 // one local constant, so neither runner reads styles from bundle metadata.
 func TestZIPBakesTheLookAndItsTrustedCSS(t *testing.T) {
 	dir := unpack(t, themedBundle(portableui.LookStudio))
-	manifest, err := os.ReadFile(filepath.Join(dir, "exhibit.json"))
+	manifest, err := os.ReadFile(filepath.Join(dir, "jigsmith.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestZIPBakesTheLookAndItsTrustedCSS(t *testing.T) {
 // A look is an ID from the canonical list. Style text, or any value the
 // normalization would rewrite, cannot enter a bundle.
 func TestBundleRejectsALookThatIsNotAnID(t *testing.T) {
-	for _, look := range []string{"Studio", "noir", ":where(.exhibit-ui-v1){--ex-ink:red}", "</style><script>"} {
+	for _, look := range []string{"Studio", "noir", ":where(.jigsmith-ui-v1){--ex-ink:red}", "</style><script>"} {
 		app := themedBundle(look)
 		if _, err := app.Bytes("example"); err == nil {
 			t.Errorf("accepted %q as a look", look)
@@ -121,7 +121,7 @@ func TestReadBundleWithUnknownLook(t *testing.T) {
 	app.Manifest.Look = "newer-look"
 	data, err := json.Marshal(app.Manifest)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "exhibit.json"), data, 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "jigsmith.json"), data, 0600))
 
 	got, err := Read(dir)
 	require.NoError(t, err)

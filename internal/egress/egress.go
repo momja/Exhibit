@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
 )
 
 type Limits struct {
@@ -52,7 +52,7 @@ func (l Limits) defaults() (Limits, error) {
 		l.Timeout = 15 * time.Second
 	}
 	if l.UserAgent == "" {
-		l.UserAgent = "Exhibit-Relay/1"
+		l.UserAgent = "Jigsmith-Relay/1"
 	}
 	if l.MaxRedirects < 0 || l.MaxRequestBytes < 0 || l.MaxResponseBytes < 0 || l.Timeout < 0 {
 		return l, errors.New("egress limits must be positive")

@@ -14,11 +14,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,7 +95,7 @@ func requestPermission(t *testing.T, h *piHarness, artifact, session, prompt str
 	w := doJSON(t, h.router, http.MethodPost, base+"/prompt", map[string]string{"message": prompt})
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	lines := awaitEvent(t, events, func(line string) bool {
-		return strings.Contains(line, `"exhibit_interaction"`) && strings.Contains(line, `"kind":"permission"`) || strings.Contains(line, `"agent_settled"`)
+		return strings.Contains(line, `"jigsmith_interaction"`) && strings.Contains(line, `"kind":"permission"`) || strings.Contains(line, `"agent_settled"`)
 	}, "Pi to request a permission")
 	var event struct {
 		RequestID string `json:"requestId"`
@@ -176,7 +176,7 @@ func TestPiPermissionDecision(t *testing.T) {
 	require.NotContains(t, turn.card(t), "<form")
 	require.Contains(t, turn.card(t), "Allowed")
 	result := strings.Join(h.llm.messagesInRole("tool"), "\n")
-	require.Contains(t, result, "Exhibit confirmed this permission")
+	require.Contains(t, result, "Jigsmith confirmed this permission")
 	require.NotContains(t, result, answer["channel"])
 	require.NotContains(t, result, answer["review"])
 	kept := keptConversation(t, ro, id, session, 1)
@@ -370,7 +370,7 @@ func TestPiPermissionReconcileAfterRevocation(t *testing.T) {
 	require.Contains(t, turn.card(t), "Permission was withdrawn.")
 	tool := strings.Join(h.llm.messagesInRole("tool"), "\n")
 	require.Contains(t, tool, "withdrawn")
-	require.NotContains(t, tool, "Exhibit confirmed this permission")
+	require.NotContains(t, tool, "Jigsmith confirmed this permission")
 	keptConversation(t, ro, id, turn.session, 1)
 }
 
@@ -476,7 +476,7 @@ func TestPiPermissionAIAndRelayConsent(t *testing.T) {
 	s := ro.cfg.Agent.Get(defaultOwnerID, session)
 	ai := requestPermission(t, h, id, session, "Suggest substitutions with AI.")
 	body := ai.card(t)
-	require.Contains(t, body, "Exhibit allowance")
+	require.Contains(t, body, "Jigsmith allowance")
 	require.Contains(t, body, "saved data")
 	require.NotContains(t, body, "platform-secret")
 	require.Zero(t, rt.lookups)
@@ -544,7 +544,7 @@ func TestPiPermissionPagingPastOmittedOrigins(t *testing.T) {
 	require.NoError(t, err)
 	setup := &store.ArtifactSetup{Agent: "Library builder"}
 	// The source scanner includes remote HTTP references even though
-	// Exhibit cannot approve them. They sort before approved HTTPS sites.
+	// Jigsmith cannot approve them. They sort before approved HTTPS sites.
 	for i := range store.PermissionPageSize {
 		setup.Sites = append(setup.Sites, fmt.Sprintf("http://hidden%02d.example", i))
 	}

@@ -9,6 +9,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGuardrailFromEnvAcceptsTheOldMockIDs(t *testing.T) {
+	t.Setenv("GUARDRAIL_PROVIDER", "exhibit-mock")
+	t.Setenv("GUARDRAIL_MODEL", "exhibit-mock-1")
+	t.Setenv("GUARDRAIL_API_KEY", "key")
+	g, err := GuardrailFromEnv()
+	require.NoError(t, err)
+	assert.Equal(t, "jigsmith-mock", g.Provider)
+	assert.Equal(t, "jigsmith-mock-1", g.Model)
+}
+
 func TestGuardrailFromEnv(t *testing.T) {
 	set := func(provider, model, key string) {
 		t.Setenv("GUARDRAIL_PROVIDER", provider)
@@ -41,20 +51,20 @@ func TestGuardrailFromEnv(t *testing.T) {
 }
 
 func TestGuardSignalOf(t *testing.T) {
-	verb, detail, ok := guardSignalOf([]byte(`{"type":"extension_ui_request","id":"1","method":"notify","message":"exhibit_guard:blocked p(violates)=0.910","notifyType":"warning"}`))
+	verb, detail, ok := guardSignalOf([]byte(`{"type":"extension_ui_request","id":"1","method":"notify","message":"jigsmith_guard:blocked p(violates)=0.910","notifyType":"warning"}`))
 	assert.True(t, ok)
 	assert.Equal(t, "blocked", verb)
 	assert.Equal(t, "p(violates)=0.910", detail)
 
-	verb, detail, ok = guardSignalOf([]byte(`{"type":"extension_ui_request","method":"notify","message":"exhibit_guard:usage {\"model\":\"m\"}"}`))
+	verb, detail, ok = guardSignalOf([]byte(`{"type":"extension_ui_request","method":"notify","message":"jigsmith_guard:usage {\"model\":\"m\"}"}`))
 	assert.True(t, ok)
 	assert.Equal(t, "usage", verb)
 	assert.Equal(t, `{"model":"m"}`, detail)
 
 	for _, line := range []string{
 		`{"type":"extension_ui_request","method":"notify","message":"something else"}`,
-		`{"type":"extension_ui_request","method":"setStatus","message":"exhibit_guard:blocked"}`,
-		`{"type":"message_update","message":"exhibit_guard:blocked"}`,
+		`{"type":"extension_ui_request","method":"setStatus","message":"jigsmith_guard:blocked"}`,
+		`{"type":"message_update","message":"jigsmith_guard:blocked"}`,
 		`not json`,
 	} {
 		_, _, ok := guardSignalOf([]byte(line))
@@ -83,7 +93,7 @@ func TestGuardUsageSignalIsMeteredNotABlock(t *testing.T) {
 	s.handleGuardSignal("blocked", "p(violates)=0.99")
 	assert.True(t, s.guardBlocked)
 	require.Len(t, s.backlog, 1)
-	assert.Contains(t, string(s.backlog[0].Data), "exhibit_guard_blocked")
+	assert.Contains(t, string(s.backlog[0].Data), "jigsmith_guard_blocked")
 }
 
 // A prompt carries the user's own words and nothing else — stored content
@@ -92,10 +102,10 @@ func TestGuardUsageSignalIsMeteredNotABlock(t *testing.T) {
 func TestGuardrailEnvNamesNoDataFence(t *testing.T) {
 	g := &Guardrail{Provider: "p", Model: "m", APIKey: "k"}
 	env := g.env()
-	assert.Contains(t, env, "EXHIBIT_GUARD_PROVIDER=p")
-	assert.Contains(t, env, "EXHIBIT_GUARD_MODEL=m")
-	assert.Contains(t, env, "EXHIBIT_GUARD_API_KEY=k")
+	assert.Contains(t, env, "JIGSMITH_GUARD_PROVIDER=p")
+	assert.Contains(t, env, "JIGSMITH_GUARD_MODEL=m")
+	assert.Contains(t, env, "JIGSMITH_GUARD_API_KEY=k")
 	for _, kv := range env {
-		assert.NotContains(t, kv, "EXHIBIT_GUARD_DATA_FENCE")
+		assert.NotContains(t, kv, "JIGSMITH_GUARD_DATA_FENCE")
 	}
 }

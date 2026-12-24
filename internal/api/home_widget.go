@@ -11,9 +11,10 @@ import (
 	_ "time/tzdata"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/homewidget"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/homewidget"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Use a JSON string for the document, like the existing HTML editor. This
@@ -246,12 +247,12 @@ func homeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, errHomePrecondition):
 		writeError(w, 428, messages.Text(requestLocale(r), "server.api.homewidget.revisionsRequired"))
 	case errors.Is(err, store.ErrHomeReview):
-		w.Header().Set("Exhibit-Widget-Status", "review")
+		exhibitcompat.SetHeader(w.Header(), "Jigsmith-Widget-Status", "review")
 		writeJSON(w, 409, map[string]string{"error": err.Error(), "code": "review_required"})
 	case errors.Is(err, store.ErrHomeChanged), errors.Is(err, store.ErrHomeOperation), errors.Is(err, homewidget.ErrStale), errors.Is(err, store.ErrHomeCapacity):
 		writeError(w, 409, err.Error())
 	case errors.Is(err, store.ErrHomeWritesPaused):
-		w.Header().Set("Exhibit-Widget-Status", "paused")
+		exhibitcompat.SetHeader(w.Header(), "Jigsmith-Widget-Status", "paused")
 		writeError(w, 403, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		writeError(w, 409, messages.Text(requestLocale(r), "server.api.homewidget.definitionMissing"))

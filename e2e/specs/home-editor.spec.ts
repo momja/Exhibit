@@ -6,7 +6,7 @@ test('Home Screen offers Retry only when loading fails', async ({ page, api, art
   const { id } = artifacts.track((await created.json()).tool);
   await page.setViewportSize({ width: 375, height: 667 });
   await page.route(`**/api/artifacts/${id}/home-widget`, route =>
-    route.fulfill({ status: 503, headers: { 'X-Exhibit-Error': 'true' }, json: { error: 'Widget temporarily unavailable.' } }), { times: 1 });
+    route.fulfill({ status: 503, headers: { 'X-Jigsmith-Error': 'true' }, json: { error: 'Widget temporarily unavailable.' } }), { times: 1 });
   await page.goto(`/artifacts/${id}/edit`);
   const editor = page.locator('#home-screen');
   const retry = editor.getByRole('button', { name: 'Retry', exact: true });

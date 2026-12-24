@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -194,7 +194,7 @@ func TestInferenceRejectsPreviousLiveSource(t *testing.T) {
 		req.AddCookie(step.cookie)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(inferenceChannelHeader, in.ro.tokens.ArtifactChannel(in.granted, step.viewer))
-		req.Header.Set("X-Exhibit-Source-Revision", "previous")
+		req.Header.Set("X-Jigsmith-Source-Revision", "previous")
 		w := httptest.NewRecorder()
 		in.ro.ServeHTTP(w, req)
 		require.Equal(t, http.StatusConflict, w.Code, "%s %s: %s", step.method, step.url, w.Body.String())
@@ -424,7 +424,7 @@ func TestInferenceRejectsAnArtifactPageFromBeforeAnAccountSwitch(t *testing.T) {
 	for _, channel := range []string{ownerChannel, recipientChannel} {
 		req := httptest.NewRequest(http.MethodGet, path+"/state", nil)
 		req.AddCookie(in.cookieTwo)
-		req.Header.Set("X-Exhibit-State-Channel", channel)
+		req.Header.Set("X-Jigsmith-State-Channel", channel)
 		w := httptest.NewRecorder()
 		in.ro.ServeHTTP(w, req)
 		if channel == ownerChannel {

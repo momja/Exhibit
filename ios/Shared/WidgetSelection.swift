@@ -2,7 +2,7 @@ import AppIntents
 import Foundation
 
 struct ApprovedWidget: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Exhibit widget"
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Jigsmith widget"
     static let defaultQuery = ApprovedQuery()
     let id: String
     var reconnect = false
@@ -11,7 +11,7 @@ struct ApprovedWidget: AppEntity {
 
     var name: String {
         // SpringBoard gives the selected value very little space on iPad mini.
-        reconnect ? String(localized: "Reconnect in Exhibit") : code
+        reconnect ? String(localized: "Reconnect in Jigsmith") : code
     }
 
     var displayRepresentation: DisplayRepresentation {
@@ -56,7 +56,7 @@ struct ApprovedQuery: EntityStringQuery {
 
 struct WidgetSelection: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Choose an artifact"
-    static let description = IntentDescription("Select a widget you allowed on this device in Exhibit.")
+    static let description = IntentDescription("Select a widget you allowed on this device in Jigsmith.")
 
     @Parameter(title: "Artifact")
     var tool: ApprovedWidget?

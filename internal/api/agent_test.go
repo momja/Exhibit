@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/logging"
+	"github.com/momja/Jigsmith/internal/logging"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

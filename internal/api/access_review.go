@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/mcpapi"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // accessRequest is the row shown for an owner decision or a suggestion in

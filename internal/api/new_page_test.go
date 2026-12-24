@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,7 +29,7 @@ func TestNewPageOffersThreeRoutes(t *testing.T) {
 	r := newTestRouter(t)
 	page := getPage(t, r, "/new")
 
-	assert.Contains(t, page, "<title>Add artifact — Exhibit</title>")
+	assert.Contains(t, page, "<title>Add artifact — Jigsmith</title>")
 	assert.Contains(t, page, `<h2 class="font-headline">Add artifact</h2>`)
 
 	assert.Contains(t, page, `<button type="button" class="route is-selected" data-mode="agent" aria-pressed="true">`)
@@ -260,9 +260,9 @@ func TestGalleryEmptyStateLinksToNewPage(t *testing.T) {
 	r := newTestRouter(t)
 	page := getPage(t, r, "/search")
 
-	assert.Contains(t, page, `Welcome to Exhibit`)
+	assert.Contains(t, page, `Welcome to Jigsmith`)
 	assert.Contains(t, page, `href="/new"><i class="ph ph-palette" aria-hidden="true"></i>Create your first artifact`)
-	assert.Contains(t, getPage(t, r, "/partials/gallery-grid/search"), `Welcome to Exhibit`)
+	assert.Contains(t, getPage(t, r, "/partials/gallery-grid/search"), `Welcome to Jigsmith`)
 }
 
 // The 404 page's second action used to point at a /#upload fragment on the

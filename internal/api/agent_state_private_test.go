@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,7 +55,7 @@ func assertStatePrivateRefusal(t *testing.T, w *httptest.ResponseRecorder, what 
 	assert.NotContains(t, w.Body.String(), privateSecret, what)
 }
 
-// The default is the owner's to set, from Exhibit's own page: a strict
+// The default is the owner's to set, from Jigsmith's own page: a strict
 // boolean, refused to a cross-site request and to every agent credential.
 func TestPatchAgentStatePrivate(t *testing.T) {
 	r, reg := newScopedTestRouter(t)
@@ -221,7 +221,7 @@ func TestPrivateConversationKeepsSavedDataFromTheModel(t *testing.T) {
 	assert.Equal(t, uint64(1), setConversationPrivate(t, r, session, true))
 	assert.False(t, ticketPrepared(t, r, session), "a choice is using the conversation, so it is kept like one that has had a prompt")
 	awaitEvent(t, events, func(line string) bool {
-		return strings.Contains(line, `"exhibit_privacy"`) && strings.Contains(line, `"privacy_revision":1`) && strings.Contains(line, `"private_state":true`)
+		return strings.Contains(line, `"jigsmith_privacy"`) && strings.Contains(line, `"privacy_revision":1`) && strings.Contains(line, `"private_state":true`)
 	}, "every watching page to hear the change")
 	private, revision = reportedPrivacy(t, r, session)
 	assert.True(t, private, "the conversation's choice")
@@ -447,7 +447,7 @@ func TestChangingTheDefaultReachesConversationsThatFollowIt(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	awaitEvent(t, events, func(line string) bool {
-		return strings.Contains(line, `"exhibit_privacy"`) && strings.Contains(line, `"private_state":true`) && strings.Contains(line, `"privacy_revision":1`)
+		return strings.Contains(line, `"jigsmith_privacy"`) && strings.Contains(line, `"private_state":true`) && strings.Contains(line, `"privacy_revision":1`)
 	}, "the page on the following conversation to hear the new default")
 	private, revision := reportedPrivacy(t, r, following)
 	assert.True(t, private)

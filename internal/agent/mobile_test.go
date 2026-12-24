@@ -20,7 +20,7 @@ func TestMobileObserverDoesNotStreamRawPiData(t *testing.T) {
 	send(`{"type":"message_end","message":{"role":"assistant","provider":"private key","content":[{"type":"text","text":"Hello world"},{"type":"toolCall","name":"set_home_widget","arguments":{"body":"private body"}}]}}`)
 	send(`{"type":"tool_execution_end","isError":true,"result":{"errorMessage":"private diagnostic","renderUrl":"private location"}}`)
 	send(`{"type":"message_end","message":{"role":"toolResult","content":[{"type":"text","text":"private result"}]}}`)
-	send(`{"type":"exhibit_guard_blocked","message":"private reason"}`)
+	send(`{"type":"jigsmith_guard_blocked","message":"private reason"}`)
 	send(`{"type":"agent_settled"}`)
 	require.Equal(t, "blocked", o.chat.Phase)
 	require.Equal(t, "", o.chat.Partial)
@@ -46,7 +46,7 @@ func TestMobileObserverBoundsAndReplaces(t *testing.T) {
 	before := o.chat.Revision
 	o.wake = make(chan struct{})
 	wake := o.wake
-	o.observe([]byte(`{"type":"exhibit_home_widget_saved","artifactId":"untrusted"}`))
+	o.observe([]byte(`{"type":"jigsmith_home_widget_saved","artifactId":"untrusted"}`))
 	require.Greater(t, o.chat.Revision, before)
 	require.Empty(t, o.chat.ArtifactID)
 	require.Equal(t, uint64(1), o.chat.HomeSaved)

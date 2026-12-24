@@ -1,6 +1,7 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,18 +10,18 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/egress"
+	"github.com/momja/Jigsmith/internal/egress"
 )
 
 // Nango exposes managed OAuth credentials, so provider traffic always uses
-// Exhibit's own gate. No provider request or redirect is delegated to Nango.
+// Jigsmith's own gate. No provider request or redirect is delegated to Nango.
 type nangoEngine struct{ s *Service }
 
 func (nangoEngine) ID() string           { return "nango" }
 func (nangoEngine) DeliveryMode() string { return VendorInject }
 
 func (e nangoEngine) Start(ctx context.Context, flow VendorFlowRequest) (*VendorSession, error) {
-	raw, _ := json.Marshal(map[string]any{"end_user": map[string]string{"id": flow.OwnerTag}, "tags": map[string]string{"end_user_id": flow.OwnerTag, "exhibit_owner": flow.OwnerTag, "exhibit_flow": flow.ID}, "allowed_integrations": []string{flow.Provider}})
+	raw, _ := json.Marshal(map[string]any{"end_user": map[string]string{"id": flow.OwnerTag}, "tags": map[string]string{"end_user_id": flow.OwnerTag, "jigsmith_owner": flow.OwnerTag, "jigsmith_flow": flow.ID}, "allowed_integrations": []string{flow.Provider}})
 	response, err := e.s.vendorAPIRequest(ctx, e.ID(), flow.Provider, http.MethodPost, "/connect/sessions", raw, "management")
 	if err != nil {
 		return nil, err
@@ -46,22 +47,12 @@ func (e nangoEngine) Start(ctx context.Context, flow VendorFlowRequest) (*Vendor
 	return &VendorSession{URL: link, ExpiresAt: result.Data.Expires}, nil
 }
 func (e nangoEngine) Complete(ctx context.Context, flow VendorFlowRequest) (string, bool, error) {
-	query := url.Values{"tags[exhibit_flow]": []string{flow.ID}, "tags[end_user_id]": []string{flow.OwnerTag}}
-	response, err := e.s.vendorAPIRequest(ctx, e.ID(), flow.Provider, http.MethodGet, "/connections?"+query.Encode(), nil, "management")
+	accounts, err := e.flowConnections(ctx, flow)
 	if err != nil {
 		return "", false, err
 	}
-	var listing struct {
-		Connections []nangoConnection `json:"connections"`
-	}
-	if json.Unmarshal(response.Body, &listing) != nil {
-		return "", false, vendorFailure(e.ID(), VendorUpstreamError)
-	}
 	ref := ""
-	for _, remote := range listing.Connections {
-		if remote.Provider != flow.Provider || remote.Tags["exhibit_flow"] != flow.ID || remote.Tags["end_user_id"] != flow.OwnerTag || remote.Tags["exhibit_owner"] != flow.OwnerTag {
-			continue
-		}
+	for _, remote := range accounts {
 		if len(remote.Errors) > 0 {
 			return "", false, vendorFailure(e.ID(), VendorNeedsReconnect)
 		}
@@ -70,10 +61,7 @@ func (e nangoEngine) Complete(ctx context.Context, flow VendorFlowRequest) (stri
 		if err != nil {
 			return "", false, err
 		}
-		if verified.Tags["exhibit_flow"] != flow.ID {
-			return "", false, vendorFailure(e.ID(), VendorRefused)
-		}
-		if ref != "" && ref != remote.ID {
+		if verified.tag("flow") != flow.ID || ref != "" {
 			return "", false, vendorFailure(e.ID(), VendorRefused)
 		}
 		ref = remote.ID
@@ -84,24 +72,43 @@ func (e nangoEngine) Complete(ctx context.Context, flow VendorFlowRequest) (stri
 // Cleanup discovers even unhealthy accounts: unlike completion, revocation
 // must not forget a billable account merely because its credentials failed.
 func (e nangoEngine) pendingReferences(ctx context.Context, flow VendorFlowRequest) ([]string, error) {
-	query := url.Values{"tags[exhibit_flow]": []string{flow.ID}, "tags[end_user_id]": []string{flow.OwnerTag}}
-	response, err := e.s.vendorAPIRequest(ctx, e.ID(), flow.Provider, http.MethodGet, "/connections?"+query.Encode(), nil, "management")
+	accounts, err := e.flowConnections(ctx, flow)
 	if err != nil {
 		return nil, err
 	}
-	var listing struct {
-		Connections []nangoConnection `json:"connections"`
-	}
-	if json.Unmarshal(response.Body, &listing) != nil {
-		return nil, vendorFailure(e.ID(), VendorUpstreamError)
-	}
 	var refs []string
-	for _, remote := range listing.Connections {
-		if remote.Provider == flow.Provider && remote.Tags["exhibit_flow"] == flow.ID && remote.Tags["end_user_id"] == flow.OwnerTag && remote.Tags["exhibit_owner"] == flow.OwnerTag {
-			refs = append(refs, remote.ID)
-		}
+	for _, remote := range accounts {
+		refs = append(refs, remote.ID)
 	}
 	return refs, nil
+}
+
+// flowConnections lists the accounts a flow's connect session created, each
+// once. A session started before the rename tagged them exhibit_flow, and
+// Nango requires every tag filter to match, so each name is asked for alone.
+func (e nangoEngine) flowConnections(ctx context.Context, flow VendorFlowRequest) ([]nangoConnection, error) {
+	var found []nangoConnection
+	seen := map[string]bool{}
+	for _, flowTag := range []string{"jigsmith_flow", "exhibit_flow"} {
+		query := url.Values{"tags[" + flowTag + "]": []string{flow.ID}, "tags[end_user_id]": []string{flow.OwnerTag}}
+		response, err := e.s.vendorAPIRequest(ctx, e.ID(), flow.Provider, http.MethodGet, "/connections?"+query.Encode(), nil, "management")
+		if err != nil {
+			return nil, err
+		}
+		var listing struct {
+			Connections []nangoConnection `json:"connections"`
+		}
+		if json.Unmarshal(response.Body, &listing) != nil {
+			return nil, vendorFailure(e.ID(), VendorUpstreamError)
+		}
+		for _, remote := range listing.Connections {
+			if !seen[remote.ID] && remote.Provider == flow.Provider && remote.tag("flow") == flow.ID && remote.Tags["end_user_id"] == flow.OwnerTag && remote.tag("owner") == flow.OwnerTag {
+				seen[remote.ID] = true
+				found = append(found, remote)
+			}
+		}
+	}
+	return found, nil
 }
 
 type nangoConnection struct {
@@ -119,6 +126,12 @@ type nangoConnection struct {
 	} `json:"credentials"`
 }
 
+// tag reads a tag Jigsmith put on a connection. Connections made before the
+// rename keep the old prefix in Nango.
+func (c nangoConnection) tag(name string) string {
+	return cmp.Or(c.Tags["jigsmith_"+name], c.Tags["exhibit_"+name])
+}
+
 func (e nangoEngine) connection(ctx context.Context, spec VendorConnectionSpec) (*nangoConnection, error) {
 	if !validVendorReference(spec.ExternalRef) {
 		return nil, vendorFailure(e.ID(), VendorRefused)
@@ -132,7 +145,7 @@ func (e nangoEngine) connection(ctx context.Context, spec VendorConnectionSpec) 
 	if json.Unmarshal(response.Body, &result) != nil || result.ID != spec.ExternalRef || result.Provider != spec.Provider {
 		return nil, vendorFailure(e.ID(), VendorRefused)
 	}
-	if result.Tags["exhibit_owner"] != spec.OwnerTag || result.EndUser.ID != spec.OwnerTag {
+	if result.tag("owner") != spec.OwnerTag || result.EndUser.ID != spec.OwnerTag {
 		return nil, vendorFailure(e.ID(), VendorRefused)
 	}
 	return &result, nil
@@ -184,7 +197,7 @@ func (e nangoEngine) Revoke(ctx context.Context, spec VendorConnectionSpec) erro
 		return vendorFailure(e.ID(), VendorRefused)
 	}
 	// Recheck the saved owner and provider before destructive management I/O.
-	// The same external reference may have been replaced outside Exhibit.
+	// The same external reference may have been replaced outside Jigsmith.
 	if _, err := e.connection(ctx, spec); err != nil {
 		var failure *VendorError
 		if errors.As(err, &failure) && failure.HTTPStatus == http.StatusNotFound {

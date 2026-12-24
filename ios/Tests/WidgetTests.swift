@@ -2,7 +2,7 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 private actor Remote: WidgetTransport {
     let current: HomeProjection

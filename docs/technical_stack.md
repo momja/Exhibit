@@ -2,7 +2,7 @@
 
 ## 1. Stack at a glance
 
-Exhibit runs as one Go service with embedded assets, SQLite and gzip
+Jigsmith runs as one Go service with embedded assets, SQLite and gzip
 response compression. Keep the default install self-contained.
 [Architecture](architecture.md) explains ownership and data flow.
 [go.mod](../go.mod) pins Go dependencies.
@@ -103,7 +103,7 @@ colors for the resolved theme and update them when a theme is saved.
 
 ## 10. Authentication
 
-Local bcrypt accounts and OIDC use Exhibit sessions. Hosted deployments can
+Local bcrypt accounts and OIDC use Jigsmith sessions. Hosted deployments can
 use Clerk. Derive page authority from [pageCredentials](../internal/api/pagecredential.go).
 Only the single-user setup without login embeds the static token.
 

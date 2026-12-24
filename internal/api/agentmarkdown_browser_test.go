@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -313,8 +313,8 @@ func checkVersionPreviewStateIsolation(t *testing.T, ctx context.Context, router
 		const live = document.getElementById('live-artifact-frame').contentWindow;
 		window.stateMessages = [];
 		window.stateWriteKeys = [];
-		const write = window.ExhibitState.write;
-		window.ExhibitState.write = function (api, path, options, version) {
+		const write = window.JigsmithState.write;
+		window.JigsmithState.write = function (api, path, options, version) {
 			stateWriteKeys.push(JSON.parse(options.body).key);
 			return write(api, path, options, version).then(response => {
 				window.stateWriteStatus = response.status;

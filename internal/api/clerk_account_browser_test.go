@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -184,7 +184,7 @@ func testClerkAccountBrowser(t *testing.T, pending bool) {
 	_, err = chromedp.RunResponse(ctx, click(`#test-settings`))
 	require.NoError(t, err)
 	run(chromedp.WaitVisible(chromedp.CSS(`#delete-account`)))
-	check(`location.pathname === '/settings' && document.title === 'Settings — Exhibit'`)
+	check(`location.pathname === '/settings' && document.title === 'Settings — Jigsmith'`)
 	check(fmt.Sprintf(`document.querySelector('#storage').textContent.includes(%q) && document.querySelector('#storage').textContent.includes('1 artifact')`, fmt.Sprintf("%d B", len(artifactBody))))
 	run(chromedp.WaitVisible(chromedp.CSS(`#test-account-button`)))
 	check(`document.querySelectorAll('[data-clerk-mode-value="user"]').length === 1 && document.querySelector('header #test-account-button') != null`)

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,7 +36,7 @@ func (m *mobileChatHarness) wait(until func(agent.MobileChat) bool) {
 	for !until(m.chat) && time.Now().Before(deadline) {
 		path := m.path("/events") + fmt.Sprintf("&since=%d", m.chat.Revision)
 		response := m.call(m.device.App.Access, "GET", path, nil)
-		for _, forbidden := range []string{"toolResult", "<!doctype", "session_file", "provider", "exhibit-mock", "water.v1\\\":", "Authorization", "sse_ticket", "api_key", "toolCallId"} {
+		for _, forbidden := range []string{"toolResult", "<!doctype", "session_file", "provider", "jigsmith-mock", "water.v1\\\":", "Authorization", "sse_ticket", "api_key", "toolCallId"} {
 			require.NotContains(m.t, response.Body.String(), forbidden)
 		}
 		state := homeJSON[agent.MobileChat](m.t, response, 200)
@@ -61,7 +61,7 @@ func TestMobileChatCreateReconnectAndRevoke(t *testing.T) {
 	token := m.device.App.Access
 	other := pairLegacyDevice(t, m.router)
 	require.Equal(t, 403, m.call(m.device.Widget.Access, "POST", "/sessions", map[string]string{}).Code)
-	require.Equal(t, 400, m.call(token, "POST", "/sessions", map[string]string{"provider": "exhibit-mock"}).Code)
+	require.Equal(t, 400, m.call(token, "POST", "/sessions", map[string]string{"provider": "jigsmith-mock"}).Code)
 	require.Equal(t, 404, m.call(token, "GET", "/sessions/"+m.chat.SessionID+"/events", nil).Code)
 	require.Equal(t, 404, m.call(other.App.Access, "GET", m.path("/events"), nil).Code)
 	require.Equal(t, 404, m.call(other.App.Access, "POST", m.path("/abort"), nil).Code)

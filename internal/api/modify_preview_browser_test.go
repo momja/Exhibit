@@ -12,12 +12,12 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,7 +51,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 			window.name = 'private';
 			const title = document.querySelector('h1').textContent;
 			localStorage.setItem('loaded', title);
-			window.exhibit.connections.list().then(accounts => {
+			window.jigsmith.connections.list().then(accounts => {
 				parent.postMessage({testTitle: title, prior, count: accounts.length}, '*');
 			});
 			</script></body></html>`
@@ -59,7 +59,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	// Source edits can remove and restore theme support without a top-level
 	// navigation. The saved override must only apply to compatible previews.
 	require.NoError(t, ro.cfg.Store.SetLibraryLook(t.Context(), 1, store.LookGrove))
-	id := createArtifact(t, ro, map[string]any{"title": "Activity", "body": body("Distance", "exhibit-ui-v1")})
+	id := createArtifact(t, ro, map[string]any{"title": "Activity", "body": body("Distance", "jigsmith-ui-v1")})
 	patchArtifact(t, ro, id, map[string]any{"look": store.LookNightshade})
 	account, err := ro.cfg.Connections.Create(t.Context(), 1, connectors.CreateRequest{
 		Name: "Activity", Recipe: "bearer", Origin: "https://activity.example.test", Secret: "fixture",
@@ -149,7 +149,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	save := func(title, class string) {
 		t.Helper()
 		patchArtifact(t, ro, id, map[string]any{"body": body(title, class)})
-		events <- []byte(fmt.Sprintf(`{"type":"exhibit_artifact_saved","artifactId":%q,"action":"updated"}`, id))
+		events <- []byte(fmt.Sprintf(`{"type":"jigsmith_artifact_saved","artifactId":%q,"action":"updated"}`, id))
 		events <- []byte(`{"type":"agent_settled"}`)
 	}
 	checkTheme := func(look string) {
@@ -189,7 +189,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 			url: location.href, historyLength: history.length};
 		window.result = null;
 	};
-	document.addEventListener('exhibit:modify-preview-request', e => {
+	document.addEventListener('jigsmith:modify-preview-request', e => {
 		if (e.detail.kind === 'source') e.detail.response.then(answer => window.result = answer);
 	});
 	window.addEventListener('message', e => {
@@ -224,7 +224,7 @@ func checkModifyPreviewRefresh(t *testing.T, browser *chromium.Browser, width, h
 	run(chromedp.Click(chromedp.CSS("#modify-conversation-close")))
 	wait(`document.querySelector('#modify-mode').dataset.intent === 'use'`)
 	eval(`snapshot()`)
-	save("Week of May 4", "exhibit-ui-v1")
+	save("Week of May 4", "jigsmith-ui-v1")
 	wait(`!document.querySelector('#modify-load-update').hidden && document.querySelector('#modify-load-update').textContent === 'Load update' &&
 		before.child === before.frame.contentWindow && window.result === null`)
 	// Even a slow render must leave the conversation usable. Open it again

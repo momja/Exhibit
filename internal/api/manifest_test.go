@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // TestManifestServesValidJSON exercises av-fdcx's AC1: GET /manifest.json
@@ -32,7 +32,7 @@ func TestManifestServesValidJSON(t *testing.T) {
 	var m webManifest
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &m))
 
-	assert.Equal(t, "Exhibit", m.Name)
+	assert.Equal(t, "Jigsmith", m.Name)
 	assert.Equal(t, "standalone", m.Display)
 	assert.Equal(t, "/", m.StartURL)
 	assert.Equal(t, "#f1e9d6", m.ThemeColor, "theme follows the paper ground, not the logo blue")
@@ -99,7 +99,7 @@ func pwaHeadConfiguredPages(t *testing.T) map[string]string {
 		Mode    string
 		Next    string
 		Descend bool
-	}{paintedAuthHeader("Sign in"), template.URL(exhibitLogoDataURI), nil, "login", "/", false})
+	}{paintedAuthHeader("Sign in"), template.URL(faviconDataURI), nil, "login", "/", false})
 	require.NoError(t, err)
 	pages["clerk sign in"] = clerk
 	consent, err := renderPage(messages.EnglishUS, "oauthConsent", oauthConsentData{Header: authPageHeader("Connect an agent")})
@@ -127,13 +127,13 @@ func TestAppOriginPagesCarryPWAHeadTags(t *testing.T) {
 			assert.Contains(t, body, `<link rel="apple-touch-icon" href="`+assetURL("icons/apple-touch-icon-180.png")+`">`)
 			assert.Contains(t, body, `<meta name="apple-mobile-web-app-capable" content="yes">`)
 			assert.Contains(t, body, `<meta name="apple-mobile-web-app-status-bar-style" content="default">`)
-			assert.Contains(t, body, `<meta name="apple-mobile-web-app-title" content="Exhibit">`)
+			assert.Contains(t, body, `<meta name="apple-mobile-web-app-title" content="Jigsmith">`)
 		})
 	}
 	for name, body := range pwaHeadConfiguredPages(t) {
 		t.Run(name, func(t *testing.T) {
 			assert.Contains(t, body, `<link rel="manifest" href="/manifest.json">`)
-			assert.Contains(t, body, `<meta name="apple-mobile-web-app-title" content="Exhibit">`)
+			assert.Contains(t, body, `<meta name="apple-mobile-web-app-title" content="Jigsmith">`)
 		})
 	}
 }
@@ -148,8 +148,8 @@ func TestPaperAndDuskFollowGroundTokens(t *testing.T) {
 	require.NotEmpty(t, dusk)
 
 	assert.Equal(t, paper, manifestPaper)
-	assert.Equal(t, paper, exhibitManifest.ThemeColor)
-	assert.Equal(t, paper, exhibitManifest.BackgroundColor)
+	assert.Equal(t, paper, jigsmithManifest.ThemeColor)
+	assert.Equal(t, paper, jigsmithManifest.BackgroundColor)
 
 	var out strings.Builder
 	require.NoError(t, pageTemplatesFor(messages.EnglishUS).ExecuteTemplate(&out, "pwaHead", nil))

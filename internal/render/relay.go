@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 //go:embed relay.js
@@ -19,6 +19,6 @@ func injectRelay(body, appOrigin, artifactID string, origins []string) string {
 		ArtifactID string   `json:"artifact_id"`
 		Origins    []string `json:"origins"`
 	}{appOrigin, artifactID, origins})
-	script := strings.Replace(relayJS, "__EXHIBIT_RELAY_CONFIG__", string(config), 1)
+	script := strings.Replace(relayJS, "__JIGSMITH_RELAY_CONFIG__", string(config), 1)
 	return prependToHead(body, "<script>"+script+"</script>")
 }

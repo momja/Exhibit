@@ -23,7 +23,7 @@ function clerkLoaded(signal) {
   return new Promise((resolve, reject) => {
     const onAbort = () => reject(new DOMException('cancelled', 'AbortError'));
     signal.addEventListener('abort', onAbort, { once: true });
-    window.addEventListener('exhibit:clerk-loaded', () => {
+    window.addEventListener('jigsmith:clerk-loaded', () => {
       signal.removeEventListener('abort', onAbort);
       resolve();
     }, { once: true, signal });

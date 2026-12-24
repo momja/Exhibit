@@ -64,9 +64,9 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
   const { default: QuestionsController } = await page.loadModule(script);
   const controller = new QuestionsController({ scope: { element: form } });
   Object.assign(controller, { questionTargets: questions, statusTarget: status, progressTarget: progress, backTarget: back, nextTarget: next, sendTarget: send, skipConfirmationTarget: confirmation, skipTriggerTarget: skipTrigger });
-  await page.context.document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'session-1' } });
+  await page.context.document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'session-1' } });
   const event = (type, extra = {}) => page.context.document.dispatchEvent({
-    type: 'exhibit:agent-event', detail: { sessionId: 'session-1', event: { type, requestId: 'request-1', ...extra } }
+    type: 'jigsmith:agent-event', detail: { sessionId: 'session-1', event: { type, requestId: 'request-1', ...extra } }
   });
   const click = target => controller.choose({ currentTarget: target });
   const choose = (index = 0, option = 0) => click(questions[index].choices[option]);
@@ -78,7 +78,7 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
   };
   const reply = async (message, attachments = {}) => {
     const detail = { sessionId: 'session-1', requestId: 'request-1', message, ...attachments };
-    await page.context.document.dispatchEvent({ type: 'exhibit:question-message', detail });
+    await page.context.document.dispatchEvent({ type: 'jigsmith:question-message', detail });
     return detail.response;
   };
   const skip = () => controller.skip();
@@ -210,10 +210,10 @@ test('closing or replacing a session aborts loads and ignores late failures', as
     let reject;
     const p = await fixture({ getResponse: () => new Promise((_, no) => { reject = no; }) });
     p.cards.clear();
-    const loading = p.event('exhibit_interaction', { pending: true, revision: 1 });
+    const loading = p.event('jigsmith_interaction', { pending: true, revision: 1 });
     await Promise.resolve();
-    if (close) await p.event('exhibit_session_closed');
-    else await p.context.document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'session-2' } });
+    if (close) await p.event('jigsmith_session_closed');
+    else await p.context.document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'session-2' } });
     assert.equal(p.calls[0].signal.aborted, true);
     reject(new Error('connection closed'));
     await loading;
@@ -232,9 +232,9 @@ test('a retired session cannot swap in a late successful response', async () => 
     await new Promise(resolve => { resume = resolve; });
   } });
   p.cards.clear();
-  const loading = p.event('exhibit_interaction', { pending: true, revision: 1 });
+  const loading = p.event('jigsmith_interaction', { pending: true, revision: 1 });
   await paused;
-  await p.event('exhibit_session_closed');
+  await p.event('jigsmith_session_closed');
   resume();
   await loading;
   assert.equal(p.cards.size, 0);
@@ -250,7 +250,7 @@ test('a delayed answer error cannot update a retired question form', async () =>
   } }] });
   const sending = p.reply('Make a shopping list instead');
   await reading;
-  await p.event('exhibit_session_closed');
+  await p.event('jigsmith_session_closed');
   finish({ error: 'Already answered' });
   assert.equal(await sending, false);
   assert.equal(p.status.textContent, 'This conversation has ended.');
@@ -283,13 +283,13 @@ test('a racing chat reply and choice cannot send the tool two responses', async 
 test('reconnect preserves drafts until a completed response is fetched', async () => {
   const p = await fixture();
   p.cards.clear();
-  await p.event('exhibit_interaction', { pending: true, revision: 1 });
+  await p.event('jigsmith_interaction', { pending: true, revision: 1 });
   assert.equal(p.swaps[0].swap, 'beforeend');
   await p.type('Unfinished');
-  await p.event('exhibit_interaction', { pending: true, revision: 1 });
+  await p.event('jigsmith_interaction', { pending: true, revision: 1 });
   assert.equal(p.swaps.length, 1);
   assert.equal(p.questions[0].text.value, 'Unfinished');
-  await p.event('exhibit_interaction', { pending: false, revision: 2 });
+  await p.event('jigsmith_interaction', { pending: false, revision: 2 });
   assert.equal(p.swaps[1].swap, 'outerHTML');
 });
 
@@ -339,7 +339,7 @@ test('a recovery refresh keeps focus on a pending card without stealing chat foc
       if (movedToChat) p.setFocus(p.byId('input'));
     } });
     p.questions[0].text.focus();
-    await p.event('exhibit_interaction', { pending: true, revision: 2 });
+    await p.event('jigsmith_interaction', { pending: true, revision: 2 });
     assert.equal(p.card.focused === true, !movedToChat);
   }
 });
@@ -348,7 +348,7 @@ test('a saved theme choice announces the library look change without SSE', async
   const p = await fixture();
   p.card.dataset.interactionKind = 'theme';
   const events = [];
-  p.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail));
+  p.document.body.addEventListener('jigsmith:library-look-changed', event => events.push(event.detail));
   await p.controller.respond({ action: 'choose', look: 'studio' });
   assert.equal(events.length, 1);
   assert.equal(events[0].requestId, p.card.dataset.interactionId);
@@ -359,7 +359,7 @@ test('a failed send cannot re-enable a form after the session ends', async () =>
   const p = await fixture({ responses: [() => new Promise((_, no) => { reject = no; })] });
   await p.choose();
   const sending = p.submit();
-  await p.event('exhibit_session_closed');
+  await p.event('jigsmith_session_closed');
   reject(new Error('connection closed'));
   await sending;
   assert.equal(p.fields.every(field => field.disabled), true);

@@ -11,7 +11,7 @@ tags: [security, oauth]
 ---
 # Review OAuth consent policy when embedded router login is disabled
 
-Independent PR293 review reproduced pre-existing owner grant issuance through unauthenticated OAuth consent in an embedded api.Config with MCPURL and login disabled (including token-only configuration). mayManageAgentGrants allows PrincipalNone when loginEnabled is false. PR head bcbbfae50c989caf9cd4c823641f469253e6026e and baseline c93ed47b both issue an authorization code; the PR probe exchanges it for an owner agent token and reads artifacts. The default shipped server seeds local admin login and was not found reachable through this configuration. Evidence: /tmp/exhibit-review/Exh-lmor/pi-review-r3.md and pi-review-r3-probes; https://github.com/momja/Exhibit/pull/293#issuecomment-6940136054. This ticket records a finding, not an accepted authentication policy change.
+Independent PR293 review reproduced pre-existing owner grant issuance through unauthenticated OAuth consent in an embedded api.Config with MCPURL and login disabled (including token-only configuration). mayManageAgentGrants allows PrincipalNone when loginEnabled is false. PR head bcbbfae50c989caf9cd4c823641f469253e6026e and baseline c93ed47b both issue an authorization code; the PR probe exchanges it for an owner agent token and reads artifacts. The default shipped server seeds local admin login and was not found reachable through this configuration. Evidence: /tmp/jigsmith-review/Exh-lmor/pi-review-r3.md and pi-review-r3-probes; https://github.com/momja/Jigsmith/pull/293#issuecomment-6940136054. This ticket records a finding, not an accepted authentication policy change.
 
 ## Acceptance Criteria
 

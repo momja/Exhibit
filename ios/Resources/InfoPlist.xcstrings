@@ -2,19 +2,19 @@
   "sourceLanguage": "en",
   "strings": {
     "NSLocalNetworkUsageDescription": {
-      "comment": "Shown by iOS if the selected Exhibit server is on the local network.",
+      "comment": "Shown by iOS if the selected Jigsmith server is on the local network.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exhibit uses your local network to load your library and update widgets from your server."
+            "value": "Jigsmith uses your local network to load your library and update widgets from your server."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exhibit usa tu red local para cargar la biblioteca y actualizar los widgets desde tu servidor."
+            "value": "Jigsmith usa tu red local para cargar la biblioteca y actualizar los widgets desde tu servidor."
           }
         }
       }

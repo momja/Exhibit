@@ -18,7 +18,7 @@ export default class extends Controller {
     this.frame = this.element.querySelector('#live-artifact-frame');
     this.dialog = this.element.querySelector('#access-review');
     this.path = '/api/artifacts/' + encodeURIComponent(this.idValue) + '/setup';
-    this.events.on(document, 'exhibit:setup-changed', () => this.check());
+    this.events.on(document, 'jigsmith:setup-changed', () => this.check());
     this.events.on(window, 'pagehide', () => this.suspend());
     this.events.on(window, 'pageshow', event => { if (event.persisted) this.resume(); });
     this.events.on(document, 'visibilitychange', () => {
@@ -32,8 +32,8 @@ export default class extends Controller {
       this.connectionsVersion = {};
       this.check();
     };
-    this.events.on(document.body, 'exhibit:connections-changed', connectionsChanged);
-    this.events.on(document.body, 'exhibit:connection-requested', connectionsChanged);
+    this.events.on(document.body, 'jigsmith:connections-changed', connectionsChanged);
+    this.events.on(document.body, 'jigsmith:connection-requested', connectionsChanged);
     this.events.on(document, 'connections:refused', () => this.forgetReview());
     // Native close is non-bubbling. Recheck after any competing prompt,
     // including one that opened while the foreground check was in flight.
@@ -80,7 +80,7 @@ export default class extends Controller {
   get content() { return this.itemsTarget.firstElementChild; }
   get revision() { return this.dialog?.querySelector('[data-revision]')?.dataset.revision; }
   get rows() { return [...this.content.querySelectorAll('[data-kind]')]; }
-  get headers() { return { 'X-Exhibit-State-Channel': this.frame.dataset.artifactChannel }; }
+  get headers() { return { 'X-Jigsmith-State-Channel': this.frame.dataset.artifactChannel }; }
 
   canPresent() {
     if (reviewActive(this.dialog) || this.stale || document.prerendering || document.visibilityState !== 'visible') return false;
@@ -89,7 +89,7 @@ export default class extends Controller {
   }
 
   newRequests() {
-    // A live conversation can cover an Exhibit suggestion, including one
+    // A live conversation can cover a Jigsmith suggestion, including one
     // on a manifest row. It cannot answer a new manifest decision.
     const shown = new Set();
     if (!this.held) {
@@ -135,7 +135,7 @@ export default class extends Controller {
     } finally {
       delete dialog.dataset.opening;
       // No modal:closed event will release queued site reports in this case.
-      if (!dialog.open && dialog.isConnected) dialog.dispatchEvent(new Event('exhibit:review-cancelled'));
+      if (!dialog.open && dialog.isConnected) dialog.dispatchEvent(new Event('jigsmith:review-cancelled'));
     }
   }
 

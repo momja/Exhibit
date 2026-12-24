@@ -1,7 +1,7 @@
-# Exhibit — Deployment
+# Jigsmith — Deployment
 
 > [!WARNING]
-> Exhibit is in very early development. Breaking changes are likely, and there
+> Jigsmith is in very early development. Breaking changes are likely, and there
 > is no guarantee of upgrade compatibility. Use at your own risk.
 
 ## 1. Run it
@@ -9,8 +9,8 @@
 Clone the repo:
 
 ```bash
-git clone https://github.com/momja/Exhibit.git
-cd Exhibit
+git clone https://github.com/momja/Jigsmith.git
+cd Jigsmith
 ```
 
 Then run it with Compose:
@@ -56,7 +56,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `MOBILE_DISABLE_ENROLLMENT` | `false` | Stop new [mobile enrollments](mobile.md) without interrupting existing grants |
 | `MOBILE_DISABLE_WRITES` | `false` | Pause new Home Screen actions. Reads and receipt checks remain available |
 | `MOBILE_LEGACY_PAIRING` | `false` | Permit short-lived operator codes on a private legacy instance without login |
-| `EXHIBIT_LEGACY_NO_LOGIN` | unset | Set to `1` only to suppress local account bootstrap for a protected, no-login legacy server. Everyone reaching it has owner access |
+| `JIGSMITH_LEGACY_NO_LOGIN` | unset | Set to `1` only to suppress local account bootstrap for a protected, no-login legacy server. Everyone reaching it has owner access |
 | `DATA_DIR` | `./data` | Where the SQLite DB lives, and the artifact bodies too unless `BLOB_S3_BUCKET` is set |
 | `ADDR` | `:8080` | App listen address |
 | `RENDER_ADDR` | `:8081` | Render listen address |
@@ -65,8 +65,8 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `LOG_LEVEL` / `DEBUG` | `info` | `debug`/`info`/`warn`/`error`; `DEBUG=1` forces debug |
 | `PI_BIN` | `pi` | Path to the AI agent executable. The Docker image ships pinned Pi Bolt under `pi` and `pi-bolt`; source installs may set an absolute path or `pi-bolt` |
 | `AGENT_THINKING_LEVEL` | `medium` | Thinking baseline: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. Hosted/platform sessions use only this setting. BYOK owners may override it in Settings → Agent. Invalid values fail startup; Pi adjusts valid levels to the model's capabilities |
-| `EXHIBIT_SECRET` | auto without connectors | Stable server secret for agent keys, connector keys, OAuth client IDs and Home Screen references. With connectors enabled, supply at least 16 random bytes or use the file setting below. |
-| `EXHIBIT_SECRET_FILE` | unset | Alternative to `EXHIBIT_SECRET`. Path to a separate, existing 32-byte binary key file outside `DATA_DIR`. |
+| `JIGSMITH_SECRET` | auto without connectors | Stable server secret for agent keys, connector keys, OAuth client IDs and Home Screen references. With connectors enabled, supply at least 16 random bytes or use the file setting below. |
+| `JIGSMITH_SECRET_FILE` | unset | Alternative to `JIGSMITH_SECRET`. Path to a separate, existing 32-byte binary key file outside `DATA_DIR`. |
 | `AGENT_API_KEY` | *(unset)* | The instance's **own** provider key for the AI agent. Unset = bring-your-own-key, the default and what every existing instance does. Set = platform mode; read [§4.1](#41-letting-the-instance-supply-the-agent-key-platform-mode) before you set it |
 | `AGENT_PROVIDER` | *(unset)* | Which provider `AGENT_API_KEY` belongs to — `anthropic`, `openai`, `google`, `openrouter`, `opencode-go`. **Required** when the key is set; missing or unrecognized is a startup failure, not a surprise at the first session |
 | `AGENT_MODEL` | *(unset)* | Model for platform-mode sessions. Optional — empty lets Pi select its authenticated default using the configured credential. Your choice, and never shown to users |
@@ -76,7 +76,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `AGENT_SPEND_CAP_OWNER_CENTS` | *(unset)* | Per-owner agent budget, calendar month (UTC). See [§4.1](#41-letting-the-instance-supply-the-agent-key-platform-mode) — platform mode requires at least one cap |
 | `AGENT_SPEND_CAP_SESSION_CENTS` | *(unset)* | Per-conversation agent ceiling (its whole lifetime) |
 | `AGENT_SPEND_CAP_INSTANCE_CENTS` | *(unset)* | Everything the instance pays for per calendar month — the backstop; guardrail spend included |
-| `INFERENCE_ENABLED` | `false` | Lets artifacts call AI through `window.exhibit.ai` (experimental). Uses the agent's provider configuration and, in platform mode, its owner/instance spend caps — one of which is then required. See [inference.md](inference.md) |
+| `INFERENCE_ENABLED` | `false` | Lets artifacts call AI through `window.jigsmith.ai` (experimental). Uses the agent's provider configuration and, in platform mode, its owner/instance spend caps — one of which is then required. See [inference.md](inference.md) |
 | `INFERENCE_MODEL` | *(unset)* | Chat model for artifact `complete()` calls; required in platform mode with inference on |
 | `INFERENCE_DECISION_MODEL` | *(unset)* | Classifier model for artifact `decide()` calls; unset makes `decide()` unavailable |
 | `INFERENCE_MOCK_URL` | *(unset)* | Tests and demos only: every artifact-AI provider request goes to this mock server |
@@ -92,7 +92,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `PUBLIC_OWNER_ID` | `1` | Whose library the instance publishes — every artifact query filters on an owner, so a public instance has to name one. `1` is the owner a single-user library is already filed under |
 | `EMBED_ORIGINS` | *(unset)* | Restricts who may put a **share** in an iframe to `APP_ORIGIN` plus these. Origins separated by commas or spaces; an entry that is not an origin is a startup failure rather than a silent drop. Unset = any site may frame a share, which is what a public link is for; `/a/:id` and `/w/:id` are framed by your gallery alone either way |
 | `SHARE_ATTRIBUTION_ENABLED` | `false` | Opt-in top bar on anonymous `/s/:shareID` artifact pages. Fail-closed boolean (`true/1/yes/on` enable; unset, false or invalid values disable). Owners override per artifact with `share_attribution`: `inherit`, `show`, `hide` in the share panel or PATCH API. |
-| `CHROMIUM_CDP_URL` | *(unset)* | DevTools endpoint of a headless Chromium (`ws://chrome:9222`, or `https://`/`wss://` behind a TLS proxy) that server features share. Today it draws each share link's preview image from its widget. Unset = no browser, and every link preview shows the Exhibit logo card. A value that is not a `ws(s)://` or `http(s)://` URL is a startup failure (below) |
+| `CHROMIUM_CDP_URL` | *(unset)* | DevTools endpoint of a headless Chromium (`ws://chrome:9222`, or `https://`/`wss://` behind a TLS proxy) that server features share. Today it draws each share link's preview image from its widget. Unset = no browser, and every link preview shows the Jigsmith logo card. A value that is not a `ws(s)://` or `http(s)://` URL is a startup failure (below) |
 | `BLOB_S3_BUCKET` | *(unset)* | Store artifact bodies in this S3-compatible bucket instead of on disk. Unset = filesystem under `DATA_DIR`, exactly as before (§7) |
 | `BLOB_S3_ENDPOINT` | AWS S3 | The bucket's API host, with an optional scheme: `http://localhost:9000`, `https://minio.example.com`, or a bare host. **Without a scheme, TLS is assumed** |
 | `BLOB_S3_REGION` | *(unset)* | Region, when your provider needs one. MinIO does not |
@@ -164,7 +164,7 @@ close to nothing.
 **A headless browser (`CHROMIUM_CDP_URL`), and link previews of shares.**
 Paste a share link into Slack, Discord, iMessage or anything else that unfurls
 links, and the preview shows the artifact's title and a picture. With nothing
-configured the picture is the Exhibit logo card. To show the artifact's own
+configured the picture is the Jigsmith logo card. To show the artifact's own
 gallery tile instead, run a headless Chromium beside the service and point
 `CHROMIUM_CDP_URL` at its DevTools port. Link previews are the first feature to
 use that browser; any later one that needs a browser uses the same setting.
@@ -182,7 +182,7 @@ Chromium answers DevTools requests only for an IP address or `localhost`.
 Behind a TLS proxy, have the proxy send one of those as the `Host` header.
 
 Each use of the browser runs in a browser context of its own, so features
-share nothing inside it, restrictions included. Still, give Exhibit a browser
+share nothing inside it, restrictions included. Still, give Jigsmith a browser
 of its own rather than one other software drives.
 
 The browser loads the share's widget at `RENDER_ORIGIN/s/<id>/widget`, so it
@@ -198,7 +198,7 @@ reused for ten minutes, so a link pasted into a busy channel costs one render.
 
 What a preview carries is the artifact's **title** and its tile. Nothing else
 from inside the artifact leaves. A link that is not live, whether revoked, a
-grant's id, or never issued, previews as Exhibit's name and logo and is
+grant's id, or never issued, previews as Jigsmith's name and logo and is
 indistinguishable from any other dead link. A chat app that already unfurled a
 link keeps its copy after you revoke it; that is outside any server's reach.
 
@@ -219,33 +219,33 @@ none of them leaves the instance as it has always been: no login, no gate,
 
 Proxy auth ([§3.1](#31-authenticate-at-your-proxy)) secures a **single-user**
 library — it is one door in front of one owner. The other two each give you as
-many people with separate libraries as you like: accounts Exhibit issues itself
+many people with separate libraries as you like: accounts Jigsmith issues itself
 ([§3.2](#32-log-in-with-a-username-and-password)) or identities from your
 provider ([§3.3](#33-delegate-login-to-an-oidc-provider)). Read
 [§3.4](#34-running-it-for-more-than-one-person) before you offer anyone an
-account either way — the pieces Exhibit does not have yet are the ones that
+account either way — the pieces Jigsmith does not have yet are the ones that
 matter operationally.
 
 ### 3.1 Authenticate at your proxy
 
-Exhibit already expects you to bring your own reverse proxy and TLS (§5), and
+Jigsmith already expects you to bring your own reverse proxy and TLS (§5), and
 the same proxy is a perfectly good place to put authentication: Authelia,
 Tailscale (or `tailscale serve`), oauth2-proxy, or plain HTTP basic auth all
 work, because they gate the request before it ever reaches the app. Nothing
-needs configuring in Exhibit for this — leave `OIDC_ISSUER` unset and the
+needs configuring in Jigsmith for this — leave `OIDC_ISSUER` unset and the
 instance stays a single-user library behind whatever door you put on it.
 
 Gate the **app origin**. The render origin serves artifacts and share links,
 which are meant to be openable by people who have no account. With no login in
-Exhibit itself, the share panel hands out the render-origin link
+Jigsmith itself, the share panel hands out the render-origin link
 (`RENDER_ORIGIN/s/<id>`), so public sharing works through this setup unchanged.
-If you also turn on an Exhibit login behind the same proxy, the panel hands
+If you also turn on a Jigsmith login behind the same proxy, the panel hands
 out `APP_ORIGIN/s/<id>` instead (mct-r8if); leave `/s/*` on the app origin
 outside the proxy's login so visitors without an account can follow it.
 
 ### 3.2 Log in with a username and password
 
-The path that needs nothing else running. Accounts live in Exhibit's own
+The path that needs nothing else running. Accounts live in Jigsmith's own
 database, so you can have one or several, and you create them yourself — there
 is no registration form and no email anywhere in this.
 
@@ -421,7 +421,7 @@ It also checks that login and gallery HTML contain no Clerk bootstrap. Its
 process and temporary database are cleaned up afterwards. OIDC discovery,
 exchange, and token validation are covered by `go test ./internal/auth`.
 
-### Hosted Exhibit: Clerk
+### Hosted Jigsmith: Clerk
 
 Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` to enable hosted login.
 Both are required; partial configuration fails startup. Set `APP_ORIGIN` to the
@@ -433,7 +433,7 @@ are not isolated by port. Startup rejects a shared hostname so artifact code
 cannot read the hosted session cookie.
 
 Clerk mode takes precedence over local-password and OIDC configuration. It does
-not register those login routes, accept old Exhibit session cookies, or seed the
+not register those login routes, accept old Jigsmith session cookies, or seed the
 default `admin` account. Without Clerk keys, self-hosted authentication continues
 as described below, including password and OIDC support. Existing accounts and
 credentials are not removed when changing modes.
@@ -449,7 +449,7 @@ the library header adds the signed-in user menu. Clerk's scripts load from the
 application's Frontend API domain only in hosted mode. Self-hosters do not load
 Clerk scripts or contact Clerk.
 
-Clerk's appearance settings map to Exhibit tokens in
+Clerk's appearance settings map to Jigsmith tokens in
 `web/gallery/clerk-appearance.js`, so account components share the app's
 light/dark colors, typography, field borders, and button styling. The browser
 SDK and UI bundle versions are pinned in `clerk-client.js` for predictable
@@ -467,8 +467,8 @@ domain. Production configuration remains a separate deployment step.
 
 Clerk verifies browser sessions and refreshes its short-lived `__session` cookie.
 The backend validates signatures, expiry, issuer, authorized party, and session
-status, then maps `clerk:<user-id>` to Exhibit's local user ID. Emails do not link
-identities. Exhibit still owns library access, administrator roles, entitlements,
+status, then maps `clerk:<user-id>` to Jigsmith's local user ID. Emails do not link
+identities. Jigsmith still owns library access, administrator roles, entitlements,
 and disabled-account checks. Local disabling takes effect on the next request;
 Clerk session revocation takes effect within the short-lived JWT/cache window
 (the profile/session cache lasts at most 30 seconds).
@@ -476,7 +476,7 @@ A page names the Clerk user the server rendered it for
 (`<meta name="clerk-session-user">`), and every request made through its API
 client's transport (`web/gallery/api.js`: `apiFetch`, `apiStateFetch`,
 `apiStateStream`, `apiNavigationCheck`) carries that user in
-`X-Exhibit-Session-User`; the server refuses one whose session belongs to
+`X-Jigsmith-Session-User`; the server refuses one whose session belongs to
 anyone else, and the client sends nothing once the cookie names another user.
 Requests made another way (`apiEventSource`'s native EventSource,
 `viewerFetch`, htmx, plain forms) carry the cookie alone and are not renewed.
@@ -488,22 +488,22 @@ first sent, on a phone put away mid-renewal say, sends nothing, and the
 request fails as if the connection had dropped. ClerkJS that has not started after four 15-second waits in a row is reported
 as stalled until its load finishes after all; a save held for that reason, or
 for a session that ended, reloads the whole page.
-No long-lived Exhibit session is issued for a Clerk login. Provider profiles and
+No long-lived Jigsmith session is issued for a Clerk login. Provider profiles and
 session creation times are refreshed through Clerk with a bounded cache; share
 recipients are resolved against current verified primary emails at grant time,
 never historical email labels in the local database.
 
 As with the existing identity-provider path, the first local user becomes the
 instance administrator. Complete that first sign-up before opening registration
-to other people. Library deletion removes Exhibit data, not the Clerk identity;
+to other people. Library deletion removes Jigsmith data, not the Clerk identity;
 all provider sessions are revoked before erasure. A durable deletion fence rejects
 sessions created at or before deletion, including after a restart or a subsequent
 fresh login. The fence includes the latest provider session timestamp to tolerate
 clock skew. A fresh login starts an empty library.
 
-Exhibit disables Clerk self-deletion for each user before admitting them, enforcing
+Jigsmith disables Clerk self-deletion for each user before admitting them, enforcing
 it through the Backend API so the account panel cannot bypass library cleanup or
-last-admin protection. Use Exhibit's profile page to erase a library. Hosted admin
+last-admin protection. Use Jigsmith's profile page to erase a library. Hosted admin
 screens cannot create local accounts, reset their passwords, or promote non-Clerk
 identities; admin succession counts only enabled Clerk identities. Operators who
 delete identities directly in the Clerk Dashboard remain responsible for local
@@ -519,15 +519,15 @@ before production deployment.
 
 ### 3.3 Delegate login to an OIDC provider
 
-Set the three `OIDC_*` variables and Exhibit gains its own login: `/auth/login`
+Set the three `OIDC_*` variables and Jigsmith gains its own login: `/auth/login`
 sends the browser to your provider (Authorization Code + PKCE — or offers the
 button that does, if §3.2 is configured too), `/auth/callback` exchanges the
-code once for a session of Exhibit's own, and `/auth/logout` revokes that
+code once for a session of Jigsmith's own, and `/auth/logout` revokes that
 session server-side.
 
 ```bash
-OIDC_ISSUER=https://auth.example.com/application/o/exhibit/ \
-OIDC_CLIENT_ID=exhibit \
+OIDC_ISSUER=https://auth.example.com/application/o/jigsmith/ \
+OIDC_CLIENT_ID=jigsmith \
 OIDC_CLIENT_SECRET=... \
 APP_ORIGIN=https://app.example.com \
 docker compose up
@@ -568,14 +568,14 @@ instance can run both at once, and a person who signs in each way is two
 accounts, not one. Proxy auth (§3.1) is the exception: it is one door in front
 of one library.
 
-- **§3.2, accounts Exhibit issues.** You are the user directory. You create
+- **§3.2, accounts Jigsmith issues.** You are the user directory. You create
   accounts and reset passwords from the **Accounts** screen (§3.5) or the `user`
   subcommands; there is no self-registration, so there is nothing to verify and
   no mail to send. This is the household and small-team path — nothing else to
   run.
 - **§3.3, identities from your provider.** Your provider is the user directory.
-  Granting someone access to the Exhibit application there is the whole of
-  provisioning; Exhibit only records that it has met them. This is the path for
+  Granting someone access to the Jigsmith application there is the whole of
+  provisioning; Jigsmith only records that it has met them. This is the path for
   people already running Authentik, Keycloak or similar.
 
 Both write to the same `users` table and the same `owner_id` space. An account
@@ -613,7 +613,7 @@ setting, so read them before offering accounts to anyone:
   under their owner id with no way to reassign or delete them from the product.
   Erasing a departed user's library still means SQL. Plan for that before you
   depend on it.
-- **Deleting here does not delete the identity.** Exhibit erases what it holds;
+- **Deleting here does not delete the identity.** Jigsmith erases what it holds;
   it has no authority over the identity provider that issued the login. The same
   person signing in again is a *new* account with an empty library, because
   `users.external_id` is unique and the row is created at first login. The
@@ -633,11 +633,11 @@ the first login yourself**, before anyone else. Everyone after starts empty.
 you don't need a hosted service to see the flow end to end — Dex or Authentik in
 a container is enough. The entire contract is a discovery document, an authorize
 endpoint, a token endpoint and a JWKS URL; if a provider satisfies
-`/.well-known/openid-configuration`, Exhibit will talk to it.
+`/.well-known/openid-configuration`, Jigsmith will talk to it.
 
 ### 3.5 Managing accounts
 
-Once Exhibit issues credentials, Exhibit *is* the user directory — so somebody
+Once Jigsmith issues credentials, Jigsmith *is* the user directory — so somebody
 has to create accounts and reset the passwords people forget. That somebody is
 an admin, at **Accounts** in the gallery header (`/admin/users`). The link
 appears only for an admin, and the page refuses everyone else with the same
@@ -646,7 +646,7 @@ appears only for an admin, and the page refuses everyone else with the same
 | Action | What it does |
 |---|---|
 | **Create account** | A login name and a password of at least 8 characters. Optionally an admin. Tell them the password out of band — nothing is emailed. |
-| **Reset password** | Sets a new one immediately. Only for accounts Exhibit issued; an identity from your provider has no password here to reset. |
+| **Reset password** | Sets a new one immediately. Only for accounts Jigsmith issued; an identity from your provider has no password here to reset. |
 | **Make admin / Demote** | An admin may manage accounts. Everything else about the two is identical. |
 | **Disable / Enable** | Disable signs the account out **everywhere, at once**, and refuses any further sign-in. Nothing is deleted; enabling restores access with the same password. |
 
@@ -688,10 +688,10 @@ surface.
 
 Hosted Clerk accounts use one account button. Its Profile and Security controls
 remain Clerk's own; a Settings menu item opens `/settings`, where storage usage
-and deletion of both the Exhibit library and Clerk sign-in account live.
+and deletion of both the Jigsmith library and Clerk sign-in account live.
 The server owns that operation through Clerk's backend
 SDK; direct Clerk self-deletion remains disabled. If Clerk cannot finish removal,
-Exhibit reports that deletion is pending and retries on startup and every minute.
+Jigsmith reports that deletion is pending and retries on startup and every minute.
 The deleted identity cannot reopen its library while that work is pending. This
 removes the Clerk account, not an upstream Google, Apple, or other provider account.
 Self-hosted OIDC deletion still leaves the external identity untouched.
@@ -705,7 +705,7 @@ that account is the one you want gone, promote somebody else first.
 The agent is how most artifacts get built and changed, and the Docker image
 ships everything it needs. Nothing to configure for the default: each user
 brings their own provider key, entered in the UI and
-encrypted at rest under `EXHIBIT_SECRET`. That is the right shape for a
+encrypted at rest under `JIGSMITH_SECRET`. That is the right shape for a
 self-hosted library, where the operator is the user and the key is theirs.
 
 Set `AGENT_THINKING_LEVEL` for the instance's thinking baseline, for example
@@ -808,7 +808,7 @@ screen what the agent writes back, or what it saves into an artifact.
 
 ### 4.3 If `pi` is missing
 
-The image ships Pi Bolt 1.6.0 (Pi 1.10.0), with the unchanged Exhibit extensions
+The image ships Pi Bolt 1.6.0 (Pi 1.10.0), with the unchanged Jigsmith extensions
 loaded at runtime. It needs no Node installation. Linux amd64 and arm64 archive
 hashes are pinned in the Dockerfile. For source installation, pin updates and
 rollback, see [Pi runtime compatibility](agent.md#pi-runtime-compatibility).
@@ -821,23 +821,23 @@ image or `PI_BIN`. Running without the agent is not a supported configuration.
 
 ## 5. Reverse proxy / TLS
 
-Bring your own (Caddy, nginx, Traefik, a cloud LB). Exhibit speaks plain HTTP;
+Bring your own (Caddy, nginx, Traefik, a cloud LB). Jigsmith speaks plain HTTP;
 point your proxy's two hostnames at `APP_ORIGIN`/`RENDER_ORIGIN` and terminate
 TLS there. They must be different hostnames — that's the artifact sandbox
 boundary, not just cosmetics.
 
-**Let request bodies through.** Exhibit caps a request body at
+**Let request bodies through.** Jigsmith caps a request body at
 `MAX_REQUEST_BODY_BYTES` (32 MiB by default) itself, so the proxy does not need
 a cap of its own, and a smaller one becomes the real limit. nginx is the case to
 check: its `client_max_body_size` defaults to `1m`, which refuses any artifact
-over a megabyte before Exhibit sees it, with nginx's own error page in place of
-Exhibit's message. Set it to at least Exhibit's limit:
+over a megabyte before Jigsmith sees it, with nginx's own error page in place of
+Jigsmith's message. Set it to at least Jigsmith's limit:
 
 ```nginx
 client_max_body_size 32m;
 ```
 
-Exhibit also bounds the connection itself: 10 seconds to send the request
+Jigsmith also bounds the connection itself: 10 seconds to send the request
 headers, 64 KiB for the request line and headers together, and 5 minutes to send
 the whole request. OAuth client ids are capped at 16 KiB at registration and use
 to leave room for authorization parameters in that header budget; configure the
@@ -854,21 +854,21 @@ Some platforms route by **port**, not by `Host` header — Fly.io is the common
 case. Every hostname they terminate arrives on one internal port, so the two
 listeners above cannot each be given a hostname of their own.
 
-Set `SINGLE_LISTENER=1` and Exhibit serves both surfaces from `ADDR`, picking
+Set `SINGLE_LISTENER=1` and Jigsmith serves both surfaces from `ADDR`, picking
 between them by the `Host` header: requests for `RENDER_ORIGIN`'s hostname get
 the render surface, everything else gets the app. `RENDER_ADDR` is unused.
 
 ```bash
 ADDR=:8080
 SINGLE_LISTENER=1
-APP_ORIGIN=https://exhibit.example.com
+APP_ORIGIN=https://jigsmith.example.com
 RENDER_ORIGIN=https://artifacts.example.com   # must be a different hostname
 ```
 
 Both hostnames must resolve to the instance and both need a certificate. What
 does not change is the requirement itself: the two origins stay two origins,
 because that split is the artifact sandbox boundary and not a routing detail.
-Exhibit **refuses to start** if `SINGLE_LISTENER` is set and the two origins
+Jigsmith **refuses to start** if `SINGLE_LISTENER` is set and the two origins
 share a hostname — with one listener there is nothing left to tell them apart,
 and serving artifacts from the app's own origin would put the API inside the
 sandbox.
@@ -894,20 +894,20 @@ Pick your two hostnames first. They have to differ, and the server exits at
 startup if they are missing or the same.
 
 ```bash
-APP=exhibit                            # your app name
+APP=jigsmith                           # your app name
 fly apps create "$APP"
 fly volumes create exhibit_data --size 1 --region sea -a "$APP"
 
-fly certs add exhibit.example.com   -a "$APP"    # the app
+fly certs add jigsmith.example.com  -a "$APP"    # the app
 fly certs add artifacts.example.com -a "$APP"    # the renderer
 # add the DNS records fly prints for each, then wait for both to go green:
 fly certs list -a "$APP"
 
 fly secrets set -a "$APP" \
-  APP_ORIGIN="https://exhibit.example.com" \
+  APP_ORIGIN="https://jigsmith.example.com" \
   RENDER_ORIGIN="https://artifacts.example.com" \
   AUTH_TOKEN="$(openssl rand -hex 32)" \
-  EXHIBIT_SECRET="$(openssl rand -hex 32)"
+  JIGSMITH_SECRET="$(openssl rand -hex 32)"
 
 fly deploy -a "$APP"
 fly scale count 1 -a "$APP"            # confirm; never raise this
@@ -939,17 +939,17 @@ level=ERROR msg="single listener" err="RENDER_ORIGIN: is not set"
 Read them back any time with `fly secrets list` for the names, or
 `fly ssh console -C env` for the values.
 
-#### Set EXHIBIT_SECRET yourself
+#### Set JIGSMITH_SECRET yourself
 
-Use a stable Fly secret for `EXHIBIT_SECRET` on a new deployment. With
-`CONNECTORS_ENABLED=true` the server requires this or `EXHIBIT_SECRET_FILE`,
+Use a stable Fly secret for `JIGSMITH_SECRET` on a new deployment. With
+`CONNECTORS_ENABLED=true` the server requires this or `JIGSMITH_SECRET_FILE`,
 even for a Composio-only setup. Preserve the original key and follow
 [the connector upgrade steps](relay-connectors.md#upgrading-saved-connections)
 before restarting. A previously accepted short secret needs a
 [one-time offline conversion](relay-connectors.md#replacing-a-short-server-secret)
 of both saved connections and personal agent keys.
 
-With connectors disabled and both variables unset, Exhibit generates
+With connectors disabled and both variables unset, Jigsmith generates
 `/data/secret.key` on first boot.
 That survives deploys and restarts, so most of the time you will not notice.
 It does not survive the volume. Destroy and recreate the volume and the new
@@ -983,18 +983,56 @@ database only. Artifact bodies live on the same volume unless you set
 `BLOB_S3_BUCKET` (§7), so a restore from Litestream alone gives you every row
 and none of the files.
 
+#### Upgrading from Exhibit
+
+Jigsmith was called Exhibit. An existing deployment, its library and its saved
+artifacts keep working after the upgrade without edits. New names win when
+both are present.
+
+| Old name | What happens |
+|---|---|
+| `EXHIBIT_*` variables | Read when the `JIGSMITH_*` variable is unset or empty |
+| `/exhibit-mcp` in the image | Links to `/jigsmith-mcp` |
+| Sign-in cookies | Accepted until they expire or you sign out |
+| `exhibit-ui-v1`, `exhibit-actions`, `exhibit-handlers`, `exhibitActions`, `exhibit-bar`, `--exhibit-bar` and `window.exhibit` in artifacts | Work like the new names, with no planned end |
+| Exported bundles with `exhibit.json` | Run with `jigsmith-run`. Their own `serve.mjs` still reads only `EXHIBIT_*` variables |
+
+Four things need care:
+
+- **The secret.** To rename `EXHIBIT_SECRET`, set `JIGSMITH_SECRET` to exactly
+  the same value before removing the old one. A different value cannot decrypt
+  the saved connections and agent keys.
+- **Volumes.** Keep the volume you have, including a Fly volume named
+  `exhibit_data`. Docker Compose names volumes after the checkout directory, so
+  renaming that directory starts an empty library beside the old one. Set
+  `COMPOSE_PROJECT_NAME` to the old directory name (in lower case) to keep
+  using the same volume.
+- **Open tabs.** Reload tabs that were open during the upgrade. Until then,
+  agent question and permission cards do not appear, connections fail in a
+  refreshed preview, and Duplicate and Star do nothing on newly loaded cards.
+  Nothing saved is lost. A question or permission request made in such a tab
+  after the upgrade appears on reload while the agent is still waiting. The
+  restart itself ends any that was already waiting, so ask the agent again.
+  A change the agent makes, such as a generated widget, may be saved but look
+  unconfirmed or timed out in such a tab. Reload and check before trying again.
+- **The iOS app.** The old app keeps working while `APP_ORIGIN` stays the same;
+  if it changes, connect the app again and choose each widget's tool again in
+  [**Edit Widget**](mobile.md). The new app has a new bundle identifier, so it
+  installs beside the old one. To move to it, sign in and add widgets again,
+  then revoke the old device in Settings.
+
 ### 5.3 Optional remote MCP service
 
-`exhibit-mcp` connects a person's own agent to their library over Streamable
+`jigsmith-mcp` connects a person's own agent to their library over Streamable
 HTTP. It is an optional satellite, with no database, operator token or secrets
 of its own. Every request carries the caller's library grant and is checked
 with the core; revocation takes effect on the next request. The core never
 serves `/mcp`, even with `MCP_URL` set (Exh-uhvu).
 
-The release image contains both `/server` and `/exhibit-mcp` from the same
+The release image contains both `/server` and `/jigsmith-mcp` from the same
 revision. Compose's `mcp` profile runs the second entrypoint as a separate
 process, without Pi or the core's data volume. Outside Compose, run
-`exhibit-mcp` without arguments with the environment below.
+`jigsmith-mcp` without arguments with the environment below.
 
 #### Configure and start it
 
@@ -1002,21 +1040,21 @@ Configure the service separately from the core:
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `EXHIBIT_URL` | **required** | How the service reaches the core API; Compose uses `http://app:8080`. This may be an internal address |
-| `EXHIBIT_PUBLIC_URL` | See below | The core's public `APP_ORIGIN` for OAuth discovery and the private **Open in Exhibit** links returned after a build or edit. Use an HTTP(S) origin without a path. Include any public port |
-| `EXHIBIT_AI_KINDS` | *(unset)* | Comma-separated artifact AI methods the service teaches agents. Use `complete`, `decide` or both. Add `images` only with `complete` when it accepts image input. Unsupported values fail startup |
+| `JIGSMITH_URL` | **required** | How the service reaches the core API; Compose uses `http://app:8080`. This may be an internal address |
+| `JIGSMITH_PUBLIC_URL` | See below | The core's public `APP_ORIGIN` for OAuth discovery and the private **Open in Jigsmith** links returned after a build or edit. Use an HTTP(S) origin without a path. Include any public port |
+| `JIGSMITH_AI_KINDS` | *(unset)* | Comma-separated artifact AI methods the service teaches agents. Use `complete`, `decide` or both. Add `images` only with `complete` when it accepts image input. Unsupported values fail startup |
 | `MCP_PUBLIC_URL` | `http://localhost:8090/mcp` | The service's public URL, including the endpoint path. An omitted path means `/mcp`. Its origin is the only accepted browser `Origin` for MCP requests; non-browser clients may omit Origin. Discovery metadata allows cross-origin reads |
 | `MCP_ADDR` | `:8090` | Service listen address |
 | `MAX_REQUEST_BODY_BYTES` | `33554432` (32 MiB) | Maximum MCP request body, a positive integer; invalid values fail startup |
 
 Set `MCP_URL` on the **core** to the same public endpoint as `MCP_PUBLIC_URL`
 on the **service**. These URLs name what clients reach, independently of the
-internal `EXHIBIT_URL`. Set `EXHIBIT_PUBLIC_URL` to the core's public
+internal `JIGSMITH_URL`. Set `JIGSMITH_PUBLIC_URL` to the core's public
 `APP_ORIGIN`, with no endpoint path. When calling the core at an internal address,
 leaving the service default would send clients to that internal address for OAuth.
 Compose supplies `APP_ORIGIN` (or its local default) unless explicitly overridden.
-Outside Compose, an omitted `EXHIBIT_PUBLIC_URL` leaves OAuth discovery using
-`EXHIBIT_URL`. For artifact links the service then relies on the current core’s
+Outside Compose, an omitted `JIGSMITH_PUBLIC_URL` leaves OAuth discovery using
+`JIGSMITH_URL`. For artifact links the service then relies on the current core’s
 `artifact_url` from `APP_ORIGIN`. If neither supplies a public address, clients
 must open the library. Artifact links always use the app route
 `/artifacts/{id}` and contain no grant or share token.
@@ -1032,11 +1070,11 @@ route. Unsetting the core's URL does not revoke existing grants (Exh-uhvu).
 For example, set these in Compose's `.env`:
 
 ```bash
-APP_ORIGIN=https://exhibit.example.com
+APP_ORIGIN=https://jigsmith.example.com
 RENDER_ORIGIN=https://artifacts.example.com
-EXHIBIT_PUBLIC_URL=https://exhibit.example.com
-MCP_URL=https://exhibit.example.com/mcp
-MCP_PUBLIC_URL=https://exhibit.example.com/mcp
+JIGSMITH_PUBLIC_URL=https://jigsmith.example.com
+MCP_URL=https://jigsmith.example.com/mcp
+MCP_PUBLIC_URL=https://jigsmith.example.com/mcp
 ```
 
 Then start or update both processes:
@@ -1072,7 +1110,7 @@ service discovery as new grants. Connected agents can check saved-account
 availability, linked origins and coarse access status. Raw library clients
 must remove permission fields from creates and updates, including empty
 allowlists and false approval values. A request mixing them with a source
-edit is rejected in full. Owners review requests in Exhibit. See
+edit is rejected in full. Owners review requests in Jigsmith. See
 [the MCP workflow](agent.md#building-with-connections-and-ai).
 
 Enable [relay and connectors](relay-connectors.md#operator-setup) on the
@@ -1082,10 +1120,10 @@ on the core. If connections are off, discovery reports `enabled: false`.
 An enabled instance with no named services may have an empty provider list.
 
 For artifact AI, configure [inference on the core](inference.md#configuration)
-first. Match `EXHIBIT_AI_KINDS` on the MCP service to the available methods,
+first. Match `JIGSMITH_AI_KINDS` on the MCP service to the available methods,
 for example `complete,decide`. Leave it empty to omit AI method guidance.
 This variable alone cannot enable inference or authorize spending.
-The Compose profile forwards `EXHIBIT_AI_KINDS` to the MCP service.
+The Compose profile forwards `JIGSMITH_AI_KINDS` to the MCP service.
 Use a Compose override for optional connector and inference settings on
 the `app` service. The built-in chat can stay off throughout artifact setup.
 
@@ -1101,7 +1139,7 @@ copy-once token under **For clients without browser sign-in** in that same panel
 issuing it reveals header-based remote configurations (Exh-rhlq).
 
 There is no new OAuth secret to configure. Client registrations are signed with
-a key derived from the core's `EXHIBIT_SECRET`; keep that secret stable so clients
+a key derived from the core's `JIGSMITH_SECRET`; keep that secret stable so clients
 can reuse their registrations after a restart. Rotating it requires clients to
 register again, but does not revoke grants already issued. Pending authorization
 codes live in memory and must be requested again after a core restart (Exh-rhlq).
@@ -1121,7 +1159,7 @@ streamed responses (Exh-354p, Exh-rhlq). For Caddy, with the proxy running on th
 same host:
 
 ```caddyfile
-exhibit.example.com {
+jigsmith.example.com {
     @mcp path /mcp /.well-known/oauth-protected-resource/mcp /.well-known/oauth-protected-resource
     handle @mcp {
         reverse_proxy 127.0.0.1:8090 {
@@ -1163,13 +1201,13 @@ Keep the app's other locations and artifact hostname routing as in §5. If the
 proxy is itself on the Compose network, use `mcp:8090` and `app:8080`/`app:8081`
 as the upstreams. Match any proxy body cap to the configured service limit.
 For a custom endpoint path, change both the MCP route and its path-inserted
-metadata route: `/agents/exhibit` uses
-`/.well-known/oauth-protected-resource/agents/exhibit`. The bare metadata route
+metadata route: `/agents/jigsmith` uses
+`/.well-known/oauth-protected-resource/agents/jigsmith`. The bare metadata route
 stays the same. Discovery routes must be reachable without proxy authentication.
 
 Alternatively, dedicate a hostname such as `mcp.example.com` to port 8090 and
 set `MCP_URL` and `MCP_PUBLIC_URL` to `https://mcp.example.com/mcp`; keep
-`EXHIBIT_PUBLIC_URL` equal to the core's public `APP_ORIGIN`. A whole-host reverse
+`JIGSMITH_PUBLIC_URL` equal to the core's public `APP_ORIGIN`. A whole-host reverse
 proxy then handles `/mcp` and discovery paths together. Keep this hostname separate
 from the artifact renderer.
 
@@ -1179,13 +1217,13 @@ For the same-host example above, run these checks from a machine that can reach
 the public URLs:
 
 ```bash
-curl -fsS https://exhibit.example.com/.well-known/oauth-protected-resource/mcp
-curl -fsS https://exhibit.example.com/.well-known/oauth-authorization-server
-curl -i https://exhibit.example.com/mcp
+curl -fsS https://jigsmith.example.com/.well-known/oauth-protected-resource/mcp
+curl -fsS https://jigsmith.example.com/.well-known/oauth-authorization-server
+curl -i https://jigsmith.example.com/mcp
 ```
 
-The first document must name `https://exhibit.example.com/mcp` as `resource`
-and `https://exhibit.example.com` in `authorization_servers`. The second must
+The first document must name `https://jigsmith.example.com/mcp` as `resource`
+and `https://jigsmith.example.com` in `authorization_servers`. The second must
 name the core's public `/oauth/register`, `/oauth/authorize` and `/oauth/token`
 endpoints. The last request must return **401**, with `WWW-Authenticate` pointing
 to the first document. A 404 means the proxy sent the request to the wrong
@@ -1195,13 +1233,13 @@ To check the path through to the core, issue a temporary token in Connected
 agents and run this in Bash, pasting it at the hidden prompt:
 
 ```bash
-read -rsp 'Agent token: ' EXHIBIT_AGENT_TOKEN
-curl -i https://exhibit.example.com/mcp \
-  -H "Authorization: Bearer $EXHIBIT_AGENT_TOKEN" \
+read -rsp 'Agent token: ' JIGSMITH_AGENT_TOKEN
+curl -i https://jigsmith.example.com/mcp \
+  -H "Authorization: Bearer $JIGSMITH_AGENT_TOKEN" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"deployment-check","version":"1"}}}'
-unset EXHIBIT_AGENT_TOKEN
+unset JIGSMITH_AGENT_TOKEN
 ```
 
 Expect **200** and an MCP initialization result. Revoke the temporary connection
@@ -1245,7 +1283,7 @@ directory (see the note in §6). Unset, none of this exists: no bucket, no
 credential, no behaviour different from before the option was added.
 
 ```bash
-BLOB_S3_BUCKET=exhibit
+BLOB_S3_BUCKET=jigsmith
 BLOB_S3_ENDPOINT=http://minio:9000     # omit for AWS S3; no scheme means https
 BLOB_S3_ACCESS_KEY_ID=...
 BLOB_S3_SECRET_ACCESS_KEY=...
@@ -1296,7 +1334,7 @@ AI agent sidecar).
 
 ## 8. What is using the disk
 
-Exhibit records how many bytes each stored blob is when it writes it, so
+Jigsmith records how many bytes each stored blob is when it writes it, so
 "what is actually using my disk" has an answer that does not involve
 `du` and does not involve guessing whose library a file belongs to:
 
@@ -1355,7 +1393,7 @@ dying mid-delete or by being refused.
 ## 9. What each account is allowed
 
 Every account carries an **entitlement**: a plan label, a storage limit, and an
-opaque reference for whatever outside Exhibit keeps track of it. All three are
+opaque reference for whatever outside Jigsmith keeps track of it. All three are
 set by an admin on `/admin/users`, next to the password reset and the disable
 switch, and by nothing else — an entitlement a person can raise on themselves
 is not a limit, so `/profile` has no control for any of it.
@@ -1405,7 +1443,7 @@ write with a server error. A referenced blob whose size is missing must be
 measured using the storage recompute command in §8 before further writes can
 be admitted; unknown usage is never treated as free space. Quota checks and
 commits are serialized per owner within the single server process. Run one
-Exhibit server per SQLite database.
+Jigsmith server per SQLite database.
 
 ### Setting them by hand
 
@@ -1417,13 +1455,13 @@ one account can be given.
 
 ### Setting them from something else
 
-Whatever decides *why* an account is on a given plan lives outside Exhibit
+Whatever decides *why* an account is on a given plan lives outside Jigsmith
 entirely. There is no integration to configure, no callback URL, and nothing in
 this repo that knows about any such system. What there is instead is the
 ordinary API:
 
 ```
-curl -X PATCH https://exhibit.example.com/api/admin/users/7 \
+curl -X PATCH https://jigsmith.example.com/api/admin/users/7 \
   -H "Authorization: Bearer $AUTH_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"plan":"household","storage_limit_bytes":10737418240,"entitlement_ref":"acct-7"}'
@@ -1440,7 +1478,7 @@ about the shape are worth knowing:
 - **`"storage_limit_bytes": null` clears** this account's own ceiling, putting
   it back on the instance default. That is how a downgrade is expressed, and it
   is deliberately different from leaving the field out.
-- **`entitlement_ref` is opaque.** Exhibit stores it and never reads it — no
+- **`entitlement_ref` is opaque.** Jigsmith stores it and never reads it — no
   parsing, no joins, no behaviour depends on its value. It is here rather than
   only in your own system because it is durable with the account: the account
   outlives that system being rebuilt, replaced, or dropped.
@@ -1455,7 +1493,7 @@ and over the API:
 
 ```
 curl -H "Authorization: Bearer $AUTH_TOKEN" \
-  "https://exhibit.example.com/api/admin/users?entitlement=custom"
+  "https://jigsmith.example.com/api/admin/users?entitlement=custom"
 ```
 
 Everyone absent from that list is on the instance default.
@@ -1467,8 +1505,8 @@ default, not on their old allowance.
 
 ### Anonymous-share attribution
 
-The optional bar uses the existing Exhibit mark and “made with exhibit”, pointing
-at the public product origin. It discloses that Exhibit serves the document,
+The optional bar uses the existing Jigsmith mark and “made with Jigsmith”, pointing
+at the public product origin. It discloses that Jigsmith serves the document,
 not its owner, instance configuration, or author identity. Owners can explicitly
 show the bar even on an instance whose default is off. Widgets and preview
 images are unchanged. Existing artifacts migrate to `inherit`.
@@ -1493,7 +1531,7 @@ iframe in an embed), including for `target="_blank"`; it never opens a popup or
 navigates the embedding page. Destination framing restrictions still apply.
 Without approval, or when data eligibility cannot be confirmed, HTTP(S) clicks
 are canceled and the tool remains intact. Public shares offer no first-use
-approval; owners change the existing External links setting in Exhibit.
+approval; owners change the existing External links setting in Jigsmith.
 Hidden shares retain native navigation, including links when that setting is
 false; attribution does not rewrite their previous bytes or behavior.
 
@@ -1538,4 +1576,4 @@ for the measured limits.
 
 The product link navigates the current document when opened directly. Inside
 any iframe it is intentionally plain text (no href, no tab stop), with a title
-explaining how to visit Exhibit. No popup or top-navigation permission is added.
+explaining how to visit Jigsmith. No popup or top-navigation permission is added.

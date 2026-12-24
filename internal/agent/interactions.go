@@ -447,7 +447,7 @@ func (s *Session) interactionChanged(id string) {
 		return
 	}
 	fields := map[string]any{
-		"type": "exhibit_interaction", "requestId": id, "kind": interaction.Kind,
+		"type": "jigsmith_interaction", "requestId": id, "kind": interaction.Kind,
 		"state": interaction.State, "revision": interaction.Revision,
 		"blocking": interaction.Blocking, "pending": interaction.Pending(),
 		"deliveryPending": interaction.DeliveryPending,

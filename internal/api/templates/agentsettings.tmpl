@@ -18,7 +18,7 @@
       <option value="google">Google Gemini</option>
       <option value="openrouter">OpenRouter</option>
       <option value="opencode-go">OpenCode Go</option>
-      {{if .MockEnabled}}<option value="exhibit-mock">{{msg "templates.agentSettings.mock"}}</option>{{end}}
+      {{if .MockEnabled}}<option value="jigsmith-mock">{{msg "templates.agentSettings.mock"}}</option>{{end}}
     </select>
     <label class="settings-label" for="agent-model">{{msg "templates.agentSettings.model"}}</label>
     <input class="field" type="text" id="agent-model" data-agent-settings-target="model" list="agent-model-suggestions" placeholder="{{msg "templates.agentSettings.modelPlaceholder"}}" autocomplete="off">

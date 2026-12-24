@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,7 +50,7 @@ func doRequest(t *testing.T, s *Service, viewer int64, gate *egress.Gate, target
 func TestNativeSecretsStaySealedAndOnlyReachTheGrantedOrigin(t *testing.T) {
 	s, path := testService(t)
 	ctx := context.Background()
-	const secret = "exhibit-native-super-secret-4385"
+	const secret = "jigsmith-native-super-secret-4385"
 	var seen atomic.Int32
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen.Add(1)
@@ -710,7 +710,7 @@ func TestBasicClientCanUseOnlyAStandinAccessURL(t *testing.T) {
 	require.NoError(t, err)
 	access, err := url.Parse(token.AccessURL)
 	require.NoError(t, err)
-	assert.Equal(t, "exhibit", access.User.Username())
+	assert.Equal(t, "jigsmith", access.User.Username())
 	password, ok := access.User.Password()
 	require.True(t, ok)
 	assert.Equal(t, token.Value, password)

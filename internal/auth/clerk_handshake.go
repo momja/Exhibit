@@ -16,6 +16,8 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/clerk/clerk-sdk-go/v2/jwks"
 	josejwt "github.com/go-jose/go-jose/v3/jwt"
+
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 )
 
 // Clerk's session token lives about a minute, and ClerkJS in an open page is
@@ -60,7 +62,7 @@ const handshakeTokenParam = "__clerk_handshake"
 // Over HTTPS the cookie takes the __Host- prefix, which a sibling domain cannot
 // set, so the value cannot be planted from one either. Plain HTTP (a local
 // development setup) has no such prefix.
-const handshakeStateParam = "__exhibit_hs"
+const handshakeStateParam = "__jigsmith_hs"
 
 // The state proves the return belongs to this browser's handshake, not that
 // what it carries is this browser's session: a nonce somebody else obtained
@@ -72,7 +74,7 @@ const handshakeStateParam = "__exhibit_hs"
 // The count of handshakes started in a row is a cookie of its own, outliving
 // each state, so a browser whose renewed cookies still do not verify reaches
 // the login page after three tries rather than going round forever.
-const handshakeCountCookie = "exhibit_clerk_handshakes"
+const handshakeCountCookie = "jigsmith_clerk_handshakes"
 
 // Session tokens and handshake tokens share a signing key, so a token's
 // category is what says it is not, say, a machine token (@clerk/backend's
@@ -80,8 +82,9 @@ const handshakeCountCookie = "exhibit_clerk_handshakes"
 var handshakeTokenCategories = map[string]bool{"": true, "cl_B7d4PD111AAA": true, "cl_I7d4PD111III": true}
 
 // handshakeURLParams are what the handshake appends to the page's URL on the
-// way back; none belong in the address bar afterward.
-var handshakeURLParams = []string{handshakeStateParam, handshakeNonceParam, handshakeTokenParam, "__clerk_help", devBrowserCookie}
+// way back; none belong in the address bar afterward. A return from before the
+// rename names its state differently, so it is only dropped, never completed.
+var handshakeURLParams = []string{handshakeStateParam, handshakeNonceParam, handshakeTokenParam, "__clerk_help", devBrowserCookie, exhibitcompat.HandshakeStateParam}
 
 // HandshakeRedirect sends a page request whose session token is missing or
 // lapsed to Clerk's handshake, when the browser is still signed in there, and
@@ -152,12 +155,15 @@ func (c *Clerk) HandshakeRedirect(w http.ResponseWriter, r *http.Request) bool {
 func (c *Clerk) completeHandshake(w http.ResponseWriter, r *http.Request) bool {
 	query := r.URL.Query()
 	returned := query.Get(handshakeStateParam)
+	if r.Method == http.MethodGet && returned == "" && query.Has(exhibitcompat.HandshakeStateParam) {
+		c.redirectWithoutHandshake(w, r)
+		return true
+	}
 	if r.Method != http.MethodGet || returned == "" {
 		return false
 	}
 	// Spent whatever happens next, so a return is completed at most once.
 	c.setHandshakeCookie(w, c.stateCookieName(), "", -1)
-	w.Header().Set("Cache-Control", "no-store")
 
 	var directives []string
 	err := errors.New("the handshake was not started by this browser")
@@ -181,15 +187,22 @@ func (c *Clerk) completeHandshake(w http.ResponseWriter, r *http.Request) bool {
 	for _, d := range directives {
 		w.Header().Add("Set-Cookie", d)
 	}
-	clean := *r.URL
+	c.redirectWithoutHandshake(w, r)
+	return true
+}
+
+// redirectWithoutHandshake sends the browser to the same page without the
+// handshake's parameters.
+func (c *Clerk) redirectWithoutHandshake(w http.ResponseWriter, r *http.Request) {
+	clean, query := *r.URL, r.URL.Query()
 	for _, p := range handshakeURLParams {
 		query.Del(p)
 	}
 	clean.RawQuery = query.Encode()
+	w.Header().Set("Cache-Control", "no-store")
 	// Absolute, on the app's own origin: a path like //elsewhere must stay a
 	// path on this site rather than become a link to another.
 	http.Redirect(w, r, c.appOrigin+clean.RequestURI(), http.StatusFound)
-	return true
 }
 
 // handshakeDirectives reads what Clerk sent back, from the URL or, as a
@@ -290,9 +303,9 @@ func (c *Clerk) tokenUser(ctx context.Context, token string) (string, error) {
 
 func (c *Clerk) stateCookieName() string {
 	if c.secureCookies {
-		return "__Host-exhibit_clerk_hs"
+		return "__Host-jigsmith_clerk_hs"
 	}
-	return "exhibit_clerk_hs"
+	return "jigsmith_clerk_hs"
 }
 
 func (c *Clerk) setHandshakeCookie(w http.ResponseWriter, name, value string, maxAge int) {

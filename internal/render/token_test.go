@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // testTokens signs every credential the render tests present. Real deployments

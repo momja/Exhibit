@@ -11,7 +11,7 @@ tags: [demo, video, openfilm]
 ---
 # Create 60-second OpenFilm product demo
 
-Create an editable 60-second OpenFilm demo using real Exhibit UI. Show agent creation, friend sharing, AI changes for both people, gallery widgets, and network origin approval. Add original sharing graphics and check the film in OpenFilm.
+Create an editable 60-second OpenFilm demo using real Jigsmith UI. Show agent creation, friend sharing, AI changes for both people, gallery widgets, and network origin approval. Add original sharing graphics and check the film in OpenFilm.
 
 ## Acceptance Criteria
 

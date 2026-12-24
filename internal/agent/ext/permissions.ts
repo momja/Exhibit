@@ -56,7 +56,7 @@ function project(report: any) {
 
 function outcome(status: string, permission?: string) {
 	const text = status === "approved"
-		? "Exhibit confirmed this permission. Other approvals and browser limits still apply. Recheck get_permissions before relying on access."
+		? "Jigsmith confirmed this permission. Other approvals and browser limits still apply. Recheck get_permissions before relying on access."
 		: status === "covered"
 		? "Direct site access is already covered by Any site. This is not explicit approval for server requests."
 		: status === "reviewed"
@@ -64,7 +64,7 @@ function outcome(status: string, permission?: string) {
 		: "No access confirmed (" + status + "). Respect the decision. Do not retry, switch destinations, or ask in chat. Offer a fallback without this access.";
 	const reload = status === "approved" && permission === "site"
 		? " The current preview keeps running. The owner can save unfinished edits and reload to apply site access." : "";
-	return { content: [{ type: "text" as const, text: text + reload }], details: { exhibit: "permission_result", status } };
+	return { content: [{ type: "text" as const, text: text + reload }], details: { jigsmith: "permission_result", status } };
 }
 
 export function registerPermissions(pi: ExtensionAPI, api: Read, artifact: () => string) {
@@ -95,7 +95,7 @@ export function registerPermissions(pi: ExtensionAPI, api: Read, artifact: () =>
 					"Review only opens owner controls. Sites list approvals and current setup requests. Check each exact site. Server requests need relay consent and an eligible explicit site even under Any site. " +
 					"AI availability may be pending. Camera, microphone and location need direct open and browser permission. " +
 					"Use list_actions for the exact action contract when permitted. Private saved data stays private.\n\n" + JSON.stringify(report) }],
-				details: { exhibit: "permissions_checked" },
+				details: { jigsmith: "permissions_checked" },
 			};
 		},
 	});
@@ -131,7 +131,7 @@ export function registerPermissions(pi: ExtensionAPI, api: Read, artifact: () =>
 			// This is a blocking Pi UI request, never an HTTP write. A tool
 			// argument, an ordinary question answer or a missing reply is not consent.
 			try {
-				const reply = await ctx.ui.input("exhibit:permission:v1", JSON.stringify({
+				const reply = await ctx.ui.input("jigsmith:permission:v1", JSON.stringify({
 					toolCallId, permission, origin: site, reason: reason.trim(), sourceRevision: report.source_revision, version: report.version,
 					...(status === "review" ? { reviewOnly: true } : {}),
 				}), { signal });

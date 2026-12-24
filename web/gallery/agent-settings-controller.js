@@ -23,7 +23,7 @@ const MODEL_SUGGESTIONS = {
   'openrouter':  ['anthropic/claude-sonnet-4.5'],
   // image-capable models first — snippet mode attaches screenshots
   'opencode-go': ['kimi-k2.7-code', 'minimax-m3', 'qwen3.6-plus', 'mimo-v2.5', 'glm-5.2', 'deepseek-v4-pro'],
-  'exhibit-mock': ['exhibit-mock-1'],
+  'jigsmith-mock': ['jigsmith-mock-1'],
 };
 
 // The masked stand-in is a single unit, not editable text: it can only be

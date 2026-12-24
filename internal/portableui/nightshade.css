@@ -1,7 +1,7 @@
-@layer exhibit-ui{
+@layer jigsmith-ui{
 /* Nightshade pairs berry and lilac by day with pink, lavender and cyan on
    charcoal after dark. */
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#faf5fa;--ex-surface-2:#fffcff;
 --ex-ink:#282a36;--ex-muted:#66527e;
 --ex-accent:#a31765;--ex-on-accent:#fffcff;
@@ -10,7 +10,7 @@
 --ex-font-display:ui-rounded,"Avenir Next","Trebuchet MS",system-ui,sans-serif;
 --ex-font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
 @media (prefers-color-scheme:dark){
-:where(.exhibit-ui-v1){
+:where(.jigsmith-ui-v1){
 --ex-surface:#282a36;--ex-surface-2:#303240;
 --ex-ink:#f8f8f2;--ex-muted:#c9b8ee;
 --ex-accent:#ff79c6;--ex-on-accent:#21222c;

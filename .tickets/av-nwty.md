@@ -38,7 +38,7 @@ FALLBACKS (av-70t9 stays the floor, no regression):
 EXPLICITLY NOT dependent on the deferred IndexedDB storage shim (docs section 5.2). That shim backs to the server for cross-device sync; live handles must stay in-browser on a stable origin, so it is the wrong mechanism. Different home, no dependency.
 
 CEILINGS (browser-imposed, no design removes them):
-- One gesture-driven requestPermission() per session (Chromium requirement; same as VS Code Web / Google Docs "restore access"). If exhibit is ever installed as a PWA on APP_ORIGIN, Chrome persistent-permission grants can make previously-approved handles zero-click — a later enhancement, and another reason this lives on the app origin.
+- One gesture-driven requestPermission() per session (Chromium requirement; same as VS Code Web / Google Docs "restore access"). If jigsmith is ever installed as a PWA on APP_ORIGIN, Chrome persistent-permission grants can make previously-approved handles zero-click — a later enhancement, and another reason this lives on the app origin.
 - Chromium-only for the live path.
 
 ## Acceptance Criteria

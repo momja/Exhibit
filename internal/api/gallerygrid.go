@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 const galleryPageSize = 24
@@ -171,7 +171,7 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 			if card.Starred {
 				label, icon, value = messages.Text(requestLocale(r), "server.api.gallerygrid.unstar"), "ph-star", "false"
 			}
-			card.Actions.Items = append([]actionMenuItem{menuEvent(label, icon, "exhibit:star", map[string]string{"artifactID": card.ArtifactID, "starred": value})}, card.Actions.Items...)
+			card.Actions.Items = append([]actionMenuItem{menuEvent(label, icon, "jigsmith:star", map[string]string{"artifactID": card.ArtifactID, "starred": value})}, card.Actions.Items...)
 		}
 	}
 	grid.Cards = cards

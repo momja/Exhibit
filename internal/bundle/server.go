@@ -20,10 +20,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/portableui"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/portableui"
 )
 
 type ServerOptions struct {
@@ -132,7 +132,7 @@ func NewServer(app *Bundle, options ServerOptions) (*Server, error) {
 		var connections []localConnection
 		if err := json.Unmarshal([]byte(options.ConnectionsJSON), &connections); err != nil {
 			s.Close()
-			return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.exhibitConnectionsMustBeAJsonArray"))
+			return nil, errors.New(messages.Text(messages.EnglishUS, "runtime.bundle.go.jigsmithConnectionsMustBeAJsonArray"))
 		}
 		for _, c := range connections {
 			c, err := s.prepareConnection(c)
@@ -163,8 +163,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && (r.URL.Path == "/" || r.URL.Path == "/index.html"):
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
-		_ = hostTemplate.Execute(w, map[string]any{"Title": s.app.Manifest.Title, "ThemeCSS": template.CSS(s.themeCSS), "Script": template.JS(strings.ReplaceAll(hostJS, "__EXHIBIT_CSRF__", jsonString(s.csrf)))})
-	case r.Method == "GET" && r.URL.Path == "/__exhibit/render":
+		_ = hostTemplate.Execute(w, map[string]any{"Title": s.app.Manifest.Title, "ThemeCSS": template.CSS(s.themeCSS), "Script": template.JS(strings.ReplaceAll(hostJS, "__JIGSMITH_CSRF__", jsonString(s.csrf)))})
+	case r.Method == "GET" && r.URL.Path == "/__jigsmith/render":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		// The header also forces a direct, top-level visit into an opaque
 		// sandbox, where it cannot read the connect page or the host token.
@@ -174,12 +174,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		state, _ := json.Marshal(s.state)
 		s.mu.Unlock()
 		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: "+origins+"; style-src 'unsafe-inline' "+origins+"; img-src data: blob: "+origins+"; font-src data: "+origins+"; media-src data: blob: "+origins+"; connect-src 'none'; worker-src blob: data:; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
-		shim := strings.ReplaceAll(shimJS, "__EXHIBIT_STATE_JSON__", jsonString(string(state)))
-		shim = strings.ReplaceAll(shim, "__EXHIBIT_POLICY__", jsonString(policy))
+		shim := strings.ReplaceAll(shimJS, "__JIGSMITH_STATE_JSON__", jsonString(string(state)))
+		shim = strings.ReplaceAll(shim, "__JIGSMITH_POLICY__", jsonString(policy))
 		_, _ = io.WriteString(w, injectScript(s.app.Page, shim))
-	case r.Method == "GET" && r.URL.Path == "/__exhibit/connect":
+	case r.Method == "GET" && r.URL.Path == "/__jigsmith/connect":
 		s.connectPage(w, "")
-	case r.Method == "GET" && r.URL.Path == "/__exhibit/connections":
+	case r.Method == "GET" && r.URL.Path == "/__jigsmith/connections":
 		list := []map[string]any{}
 		s.mu.Lock()
 		for _, requirement := range s.requirements() {
@@ -190,11 +190,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(list)
-	case r.Method == "POST" && r.URL.Path == "/__exhibit/connect":
+	case r.Method == "POST" && r.URL.Path == "/__jigsmith/connect":
 		s.connect(w, r)
-	case r.Method == "POST" && r.URL.Path == "/__exhibit/relay":
+	case r.Method == "POST" && r.URL.Path == "/__jigsmith/relay":
 		s.relay(w, r)
-	case r.Method == "POST" && r.URL.Path == "/__exhibit/state":
+	case r.Method == "POST" && r.URL.Path == "/__jigsmith/state":
 		s.saveState(w, r)
 	default:
 		http.NotFound(w, r)
@@ -205,7 +205,7 @@ func (s *Server) authorized(r *http.Request) bool {
 	if r.Header.Get("Origin") != "http://"+r.Host {
 		return false
 	}
-	token := r.Header.Get("X-Exhibit-CSRF")
+	token := r.Header.Get("X-Jigsmith-CSRF")
 	if token == "" && strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
 		if err := r.ParseForm(); err != nil {
@@ -688,5 +688,5 @@ var runnerTemplateFuncs = template.FuncMap{
 }
 
 // A white frame backing keeps legacy documents with dark text on a transparent canvas legible.
-var hostTemplate = template.Must(template.New("host").Funcs(runnerTemplateFuncs).Parse(`<!doctype html><html lang="{{lang}}" class="exhibit-ui-v1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><style>:where(.exhibit-ui-v1){color-scheme:light dark}html,body{height:100%;margin:0;font:15px system-ui;background:var(--ex-surface);color:var(--ex-ink)}body{display:flex;flex-direction:column}header{display:flex;align-items:center;gap:20px;padding:12px 20px;border-bottom:1px solid var(--ex-border)}header strong{flex:1}a{color:var(--ex-accent)}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:2px}iframe{border:0;width:100%;flex:1;background:white}.label{font-size:12px;color:var(--ex-muted)}{{.ThemeCSS}}</style></head><body><header><strong>{{.Title}}</strong><span class="label">{{msg "runtime.bundle.runnerLabel"}}</span><a href="/__exhibit/connect" target="_blank" rel="noopener">{{msg "runtime.bundle.openConnections"}}</a></header><iframe id="exhibit-app" title="{{.Title}}" sandbox="allow-scripts" src="/__exhibit/render"></iframe><script type="module">{{.Script}}</script></body></html>`))
-var connectTemplate = template.Must(template.New("connect").Funcs(runnerTemplateFuncs).Parse(`<!doctype html><html lang="{{lang}}" class="exhibit-ui-v1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{msg "runtime.bundle.pageTitle" "title" .Title}}</title><style>:where(.exhibit-ui-v1){color-scheme:light dark}body{margin:40px auto;padding:0 20px;max-width:720px;font:16px/1.5 system-ui;color:var(--ex-ink);background:var(--ex-surface)}a{color:var(--ex-accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ex-focus);outline-offset:2px}form{padding:24px;background:var(--ex-surface-2);border:1px solid var(--ex-border);border-radius:12px;margin:20px 0}h2{font-size:19px;margin:0}label{display:block;margin:14px 0}input,select,button{font:inherit;padding:9px;border:1px solid var(--ex-border);border-radius:6px;max-width:100%;box-sizing:border-box}input,select{color:var(--ex-ink);background:var(--ex-surface-2)}input{display:block;width:100%}button{cursor:pointer;background:var(--ex-accent);color:var(--ex-on-accent);margin-right:8px}.muted{font-size:14px;color:var(--ex-muted)}.message{padding:12px;background:var(--ex-surface-2);border:1px solid var(--ex-border);border-radius:8px}code{overflow-wrap:anywhere}small{display:block}{{.ThemeCSS}}</style></head><body><a href="/">{{msg "runtime.bundle.back"}}</a><h1>{{msg "runtime.bundle.localConnections"}}</h1><p>{{msg "runtime.bundle.connectIntro" "title" .Title}}</p><p class="muted">{{msg "runtime.bundle.allowedOrigins" "origins" .Origins}}</p>{{if .Message}}<p class="message" role="status">{{.Message}}</p>{{end}}{{range .Rows}}<form method="post" action="/__exhibit/connect" autocomplete="off" data-connection-form><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="index" value="{{.Index}}"><h2>{{.Name}}</h2><code>{{.Origin}}</code><p class="muted">{{if .Connected}}{{msg "runtime.bundle.connectedLocally"}}{{else}}{{msg "runtime.bundle.noLocalCredentials"}}{{end}}</p><label>{{msg "runtime.bundle.connectionKind"}}<select name="kind"><option value="bearer" {{if eq .Kind "bearer"}}selected{{end}}>{{msg "runtime.bundle.bearerToken"}}</option><option value="api-key" {{if eq .Kind "api-key"}}selected{{end}}>{{msg "runtime.bundle.apiKeyHeader"}}</option><option value="basic" {{if eq .Kind "basic"}}selected{{end}}>{{msg "runtime.bundle.basicAuthentication"}}</option></select></label><div data-kinds="bearer api-key"><label>{{msg "runtime.bundle.apiKeyOrBearer"}}<input type="password" name="secret" autocomplete="new-password"></label></div><div data-kinds="api-key"><label>{{msg "runtime.bundle.apiKeyHeader"}}<input name="header" value="{{if .Header}}{{.Header}}{{else}}X-API-Key{{end}}"></label></div><div data-kinds="basic"><label>{{msg "runtime.bundle.basicAccessUrl"}}<input type="password" name="access_url" autocomplete="new-password" placeholder="https://user:password@api.example/private-base"></label><p class="muted">{{msg "runtime.bundle.basicCredentialsHint"}}</p><label>{{msg "runtime.bundle.basicUsername"}}<input name="username" autocomplete="off"></label><label>{{msg "runtime.bundle.basicPassword"}}<input type="password" name="password" autocomplete="new-password"></label></div><label>{{msg "runtime.bundle.dailyLimit"}}<input type="number" name="daily_limit" min="0" step="1" value="{{if .DailyLimit}}{{.DailyLimit}}{{end}}"></label><label>{{msg "runtime.bundle.cacheMinutes"}}<input type="number" name="cache_minutes" min="0" max="525600" step="1" value="{{if .CacheMinutes}}{{.CacheMinutes}}{{end}}"></label><small class="muted">{{msg "runtime.bundle.connectionHelp"}}</small><p><button name="action" value="connect">{{msg "runtime.bundle.connect"}}</button>{{if .Connected}}<button name="action" value="disconnect">{{msg "runtime.bundle.disconnect"}}</button>{{end}}</p></form>{{else}}<p>{{msg "runtime.bundle.noOrigins"}}</p>{{end}}<script type="module">{{.Script}}</script></body></html>`))
+var hostTemplate = template.Must(template.New("host").Funcs(runnerTemplateFuncs).Parse(`<!doctype html><html lang="{{lang}}" class="jigsmith-ui-v1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}}</title><style>:where(.jigsmith-ui-v1){color-scheme:light dark}html,body{height:100%;margin:0;font:15px system-ui;background:var(--ex-surface);color:var(--ex-ink)}body{display:flex;flex-direction:column}header{display:flex;align-items:center;gap:20px;padding:12px 20px;border-bottom:1px solid var(--ex-border)}header strong{flex:1}a{color:var(--ex-accent)}a:focus-visible{outline:2px solid var(--ex-focus);outline-offset:2px}iframe{border:0;width:100%;flex:1;background:white}.label{font-size:12px;color:var(--ex-muted)}{{.ThemeCSS}}</style></head><body><header><strong>{{.Title}}</strong><span class="label">{{msg "runtime.bundle.runnerLabel"}}</span><a href="/__jigsmith/connect" target="_blank" rel="noopener">{{msg "runtime.bundle.openConnections"}}</a></header><iframe id="jigsmith-app" title="{{.Title}}" sandbox="allow-scripts" src="/__jigsmith/render"></iframe><script type="module">{{.Script}}</script></body></html>`))
+var connectTemplate = template.Must(template.New("connect").Funcs(runnerTemplateFuncs).Parse(`<!doctype html><html lang="{{lang}}" class="jigsmith-ui-v1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{msg "runtime.bundle.pageTitle" "title" .Title}}</title><style>:where(.jigsmith-ui-v1){color-scheme:light dark}body{margin:40px auto;padding:0 20px;max-width:720px;font:16px/1.5 system-ui;color:var(--ex-ink);background:var(--ex-surface)}a{color:var(--ex-accent)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ex-focus);outline-offset:2px}form{padding:24px;background:var(--ex-surface-2);border:1px solid var(--ex-border);border-radius:12px;margin:20px 0}h2{font-size:19px;margin:0}label{display:block;margin:14px 0}input,select,button{font:inherit;padding:9px;border:1px solid var(--ex-border);border-radius:6px;max-width:100%;box-sizing:border-box}input,select{color:var(--ex-ink);background:var(--ex-surface-2)}input{display:block;width:100%}button{cursor:pointer;background:var(--ex-accent);color:var(--ex-on-accent);margin-right:8px}.muted{font-size:14px;color:var(--ex-muted)}.message{padding:12px;background:var(--ex-surface-2);border:1px solid var(--ex-border);border-radius:8px}code{overflow-wrap:anywhere}small{display:block}{{.ThemeCSS}}</style></head><body><a href="/">{{msg "runtime.bundle.back"}}</a><h1>{{msg "runtime.bundle.localConnections"}}</h1><p>{{msg "runtime.bundle.connectIntro" "title" .Title}}</p><p class="muted">{{msg "runtime.bundle.allowedOrigins" "origins" .Origins}}</p>{{if .Message}}<p class="message" role="status">{{.Message}}</p>{{end}}{{range .Rows}}<form method="post" action="/__jigsmith/connect" autocomplete="off" data-connection-form><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="index" value="{{.Index}}"><h2>{{.Name}}</h2><code>{{.Origin}}</code><p class="muted">{{if .Connected}}{{msg "runtime.bundle.connectedLocally"}}{{else}}{{msg "runtime.bundle.noLocalCredentials"}}{{end}}</p><label>{{msg "runtime.bundle.connectionKind"}}<select name="kind"><option value="bearer" {{if eq .Kind "bearer"}}selected{{end}}>{{msg "runtime.bundle.bearerToken"}}</option><option value="api-key" {{if eq .Kind "api-key"}}selected{{end}}>{{msg "runtime.bundle.apiKeyHeader"}}</option><option value="basic" {{if eq .Kind "basic"}}selected{{end}}>{{msg "runtime.bundle.basicAuthentication"}}</option></select></label><div data-kinds="bearer api-key"><label>{{msg "runtime.bundle.apiKeyOrBearer"}}<input type="password" name="secret" autocomplete="new-password"></label></div><div data-kinds="api-key"><label>{{msg "runtime.bundle.apiKeyHeader"}}<input name="header" value="{{if .Header}}{{.Header}}{{else}}X-API-Key{{end}}"></label></div><div data-kinds="basic"><label>{{msg "runtime.bundle.basicAccessUrl"}}<input type="password" name="access_url" autocomplete="new-password" placeholder="https://user:password@api.example/private-base"></label><p class="muted">{{msg "runtime.bundle.basicCredentialsHint"}}</p><label>{{msg "runtime.bundle.basicUsername"}}<input name="username" autocomplete="off"></label><label>{{msg "runtime.bundle.basicPassword"}}<input type="password" name="password" autocomplete="new-password"></label></div><label>{{msg "runtime.bundle.dailyLimit"}}<input type="number" name="daily_limit" min="0" step="1" value="{{if .DailyLimit}}{{.DailyLimit}}{{end}}"></label><label>{{msg "runtime.bundle.cacheMinutes"}}<input type="number" name="cache_minutes" min="0" max="525600" step="1" value="{{if .CacheMinutes}}{{.CacheMinutes}}{{end}}"></label><small class="muted">{{msg "runtime.bundle.connectionHelp"}}</small><p><button name="action" value="connect">{{msg "runtime.bundle.connect"}}</button>{{if .Connected}}<button name="action" value="disconnect">{{msg "runtime.bundle.disconnect"}}</button>{{end}}</p></form>{{else}}<p>{{msg "runtime.bundle.noOrigins"}}</p>{{end}}<script type="module">{{.Script}}</script></body></html>`))

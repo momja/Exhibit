@@ -15,7 +15,7 @@ func TestRelayNoteListsOriginsWithoutExecutableConfiguration(t *testing.T) {
 	doc := RelayNote(`<!doctype html><html><head><title>App</title></head><body>App</body></html>`, []string{
 		"https://api.example", "https://export.arxiv.org", "https://api.example", "https://api.example/private?token=never-export",
 	})
-	assert.Contains(t, doc, "Outside Exhibit")
+	assert.Contains(t, doc, "Outside Jigsmith")
 	assert.NotContains(t, doc, "never-export")
 	assert.NotContains(t, doc, "<script")
 	parsed, err := html.Parse(strings.NewReader(doc))
@@ -28,7 +28,7 @@ func TestRelayNoteListsOriginsWithoutExecutableConfiguration(t *testing.T) {
 			for _, attr := range node.Attr {
 				attrs[attr.Key] = attr.Val
 			}
-			if attrs["name"] == "exhibit-relay-origins" {
+			if attrs["name"] == "jigsmith-relay-origins" {
 				payload = attrs["content"]
 			}
 		}

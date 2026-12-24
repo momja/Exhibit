@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +26,7 @@ func TestStateEditResentByName(t *testing.T) {
 		req := httptest.NewRequest("PUT", "/api/artifacts/"+id+"/state", bytes.NewReader(body))
 		req.Header.Set("Authorization", authHeader())
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Exhibit-State-Match", "1")
+		req.Header.Set("X-Jigsmith-State-Match", "1")
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		return w

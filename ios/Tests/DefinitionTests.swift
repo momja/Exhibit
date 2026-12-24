@@ -1,5 +1,5 @@
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 final class DefinitionTests: XCTestCase {
     private func version(_ n: Int, _ body: String, _ source: String = "same", compatible: Bool = true) -> HomeDocument {

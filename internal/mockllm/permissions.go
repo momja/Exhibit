@@ -41,13 +41,13 @@ func permissionDemo(userText string) map[string]any {
 	case "Review my recipe accounts.":
 		return map[string]any{"permission": "connections", "reason": "Choose an account for importing saved recipes."}
 	case "Keep my recipe list up to date.":
-		return map[string]any{"permission": "schedules", "reason": "Review when Exhibit refreshes the recipe list."}
+		return map[string]any{"permission": "schedules", "reason": "Review when Jigsmith refreshes the recipe list."}
 	case "Review how I can log runs.":
 		return map[string]any{"permission": "actions", "reason": "Choose who can add entries to your run log."}
 	case "Suggest substitutions with AI.":
 		return map[string]any{"permission": "ai", "reason": "Send ingredients to the AI service to suggest substitutions."}
 	case "Use server requests for recipe search.":
-		return map[string]any{"permission": "relay", "reason": "Send searches to the recipe service through Exhibit."}
+		return map[string]any{"permission": "relay", "reason": "Send searches to the recipe service through Jigsmith."}
 	}
 	return nil
 }

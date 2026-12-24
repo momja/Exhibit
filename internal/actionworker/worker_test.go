@@ -31,7 +31,7 @@ func TestIsolatedWorker(t *testing.T) {
 	ctx := t.Context()
 	in := Invocation{Name: "test", Arguments: json.RawMessage(`{"text":"a \"quoted\" string"}`), Context: RecordContext{ID: "x"}}
 	invoke := func(program string) (json.RawMessage, error) {
-		in.Program = "globalThis.exhibitActions = { test(args,ctx) { " + program + " } };"
+		in.Program = "globalThis.jigsmithActions = { test(args,ctx) { " + program + " } };"
 		return r.Run(ctx, in)
 	}
 	for range 2 {
@@ -56,6 +56,11 @@ func TestIsolatedWorker(t *testing.T) {
 	out, err := invoke("return {ok:true}")
 	require.NoError(t, err)
 	require.JSONEq(t, `{"ok":true}`, string(out))
+	// Artifacts from before the rename register under the old name (Exh-i55c).
+	in.Program = "globalThis.exhibitActions = { test() { return {old:true} } };"
+	out, err = r.Run(ctx, in)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"old":true}`, string(out))
 	short, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 	in.Program = "for(;;){}"
@@ -71,7 +76,7 @@ func TestIdleWorkerReleasesMemory(t *testing.T) {
 	r.command = func() (*exec.Cmd, error) {
 		return exec.Command(os.Args[0], "-test.run=^TestChild$", "--", Subcommand), nil
 	}
-	input := Invocation{Program: "globalThis.exhibitActions = { test() {return {ok:true}} };", Name: "test", Arguments: json.RawMessage("{}")}
+	input := Invocation{Program: "globalThis.jigsmithActions = { test() {return {ok:true}} };", Name: "test", Arguments: json.RawMessage("{}")}
 	_, err := r.Run(t.Context(), input)
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {

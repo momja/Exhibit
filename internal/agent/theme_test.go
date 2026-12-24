@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -202,8 +202,8 @@ func TestResumedSessionRestoresCommittedThemeChoices(t *testing.T) {
 func TestCommittedThemeOutcomeBindsToTheExecutedToolCall(t *testing.T) {
 	file := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"shared","name":"choose_theme","arguments":{}}]}}
 {"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"shared","name":"choose_theme","arguments":{}}]}}
-{"type":"custom","customType":"exhibit_theme_request","data":{"toolCallId":"shared","token":"tok-2"}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"shared","details":{"exhibit":"theme_chosen","status":"cancelled","expired":true}}}
+{"type":"custom","customType":"jigsmith_theme_request","data":{"toolCallId":"shared","token":"tok-2"}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"shared","details":{"jigsmith":"theme_chosen","status":"cancelled","expired":true}}}
 `
 	rows := projectSessionFile(file, []committedTheme{{Token: "tok-2", Look: store.LookGrove}})
 	require.Len(t, rows, 2)
@@ -253,8 +253,8 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	// choice failed delivery and Stop ended the turn. The stored conversation
 	// keeps the authoritative outcome beside Pi's file.
 	const liveFile = `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"tool-theme","name":"choose_theme","arguments":{}}]}}
-{"type":"custom","customType":"exhibit_theme_request","data":{"toolCallId":"tool-theme","token":"token-theme-1"}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"tool-theme","details":{"exhibit":"theme_chosen","status":"cancelled","expired":true}}}
+{"type":"custom","customType":"jigsmith_theme_request","data":{"toolCallId":"tool-theme","token":"token-theme-1"}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"tool-theme","details":{"jigsmith":"theme_chosen","status":"cancelled","expired":true}}}
 `
 	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
 	require.NoError(t, os.WriteFile(s.sessionFile, []byte(liveFile), 0o600))
@@ -457,8 +457,8 @@ func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {
 	withLaterTurn := `{"type":"message","message":{"role":"user","content":"old"}}
 {"type":"message","message":{"role":"user","content":"new"}}
 {"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"new","name":"choose_theme","arguments":{}}]}}
-{"type":"custom","customType":"exhibit_theme_request","data":{"toolCallId":"new","token":"new-token"}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"new","details":{"exhibit":"theme_chosen","status":"selected","theme":"iris"}}}
+{"type":"custom","customType":"jigsmith_theme_request","data":{"toolCallId":"new","token":"new-token"}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"new","details":{"jigsmith":"theme_chosen","status":"selected","theme":"iris"}}}
 `
 	rows = projectSessionFile(withLaterTurn, []committedTheme{
 		{Token: "old-missing", Look: store.LookGrove, Position: 2},
@@ -526,7 +526,7 @@ func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
 
 func TestThemeTranscriptProjectionUsesOnlyTheToolOutcome(t *testing.T) {
 	file := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{"theme":"invented"}}]}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"selected","theme":"grove","secret":"private"}}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"jigsmith":"theme_chosen","status":"selected","theme":"grove","secret":"private"}}}
 `
 	rows := ProjectSessionFile(file)
 	require.Len(t, rows, 1)
@@ -539,7 +539,7 @@ func TestThemeTranscriptProjectionUsesOnlyTheToolOutcome(t *testing.T) {
 	assert.NotContains(t, string(encoded), "private")
 
 	cancelled := ProjectSessionFile(`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{}}]}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"cancelled","expired":false}}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"jigsmith":"theme_chosen","status":"cancelled","expired":false}}}
 `)
 	require.Len(t, cancelled, 1)
 	require.NotNil(t, cancelled[0].Theme)
@@ -547,7 +547,7 @@ func TestThemeTranscriptProjectionUsesOnlyTheToolOutcome(t *testing.T) {
 	assert.False(t, cancelled[0].Theme.Expired)
 
 	bad := ProjectSessionFile(`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{}}]}}
-{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"selected","theme":"<script>"}}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"jigsmith":"theme_chosen","status":"selected","theme":"<script>"}}}
 `)
 	require.Len(t, bad, 1)
 	require.NotNil(t, bad[0].Theme)

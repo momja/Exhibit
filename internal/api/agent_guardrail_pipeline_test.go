@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -18,7 +18,7 @@ import (
 // a message containing "mock-policy-violation" and answers garbage to one
 // containing "mock-guard-garbage" (internal/mockllm).
 
-var mockGuardrail = &agent.Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "guard-mock-key"}
+var mockGuardrail = &agent.Guardrail{Provider: "jigsmith-mock", Model: "jigsmith-mock-1", APIKey: "guard-mock-key"}
 
 const greenButtonArtifact = `<html><head><style>#submit-btn{background:#f7d51d}</style></head><body><button id="submit-btn">Count!</button></body></html>`
 
@@ -41,7 +41,7 @@ func awaitEvent(t *testing.T, events <-chan agent.StreamEvent, want func(string)
 	}
 }
 
-func isGuardBlocked(line string) bool { return strings.Contains(line, `"exhibit_guard_blocked"`) }
+func isGuardBlocked(line string) bool { return strings.Contains(line, `"jigsmith_guard_blocked"`) }
 
 // agentTurns counts the requests that reached the agent model, as opposed to
 // the screen: only the agent's system prompt names the artifact builder.
@@ -92,7 +92,7 @@ func TestGuardrailBlocksAPromptBeforeTheAgentRuns(t *testing.T) {
 	seen := awaitEvent(t, events, isGuardBlocked, "the guardrail to block the prompt")
 	stream := strings.Join(seen, "\n")
 	assert.Contains(t, stream, agent.GuardrailBlockedReply, "the user sees the host's fixed reply")
-	assert.NotContains(t, stream, "exhibit_guard:", "the extension's raw signal is not forwarded")
+	assert.NotContains(t, stream, "jigsmith_guard:", "the extension's raw signal is not forwarded")
 	assert.NotContains(t, stream, "agent_start", "a blocked prompt must not start a turn")
 	assert.NotContains(t, stream, "agent_settled", "handled input starts no run and needs no settle")
 	assert.Zero(t, agentTurns(h), "the blocked prompt must never reach the agent model")
@@ -183,7 +183,7 @@ func TestGuardrailAllowedPromptShowsNoRefusal(t *testing.T) {
 	seen := awaitEvent(t, events, func(l string) bool { return strings.Contains(l, `"agent_settled"`) },
 		"the allowed turn to settle")
 	stream := strings.Join(seen, "\n")
-	assert.NotContains(t, stream, "exhibit_guard_blocked", "an allowed prompt must not show the refusal")
-	assert.NotContains(t, stream, "exhibit_guard:", "guard signals are never forwarded")
+	assert.NotContains(t, stream, "jigsmith_guard_blocked", "an allowed prompt must not show the refusal")
+	assert.NotContains(t, stream, "jigsmith_guard:", "guard signals are never forwarded")
 	assert.NotEmpty(t, screenedMessages(h), "the prompt was never screened")
 }

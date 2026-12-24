@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -154,7 +154,7 @@ func installGate(page settingsPage, substr, method, mode string) {
 		window.__gateMethod = ` + jsQuote(method) + `;
 		window.__gateMode = ` + jsQuote(mode) + `;
 		const orig = window.fetch.bind(window);
-		const fail503 = () => new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } });
+		const fail503 = () => new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Jigsmith-Error': 'true' } });
 		window.fetch = (url, opts = {}) => {
 			const u = String(url?.url ?? url);
 			const m = (opts?.method || url?.method || 'GET').toUpperCase();
@@ -325,7 +325,7 @@ func installHoldProps(page settingsPage, substr, method string, failFirst bool) 
 				return new Promise(resolve => window.__held.push(() => {
 					if (window.__holdFail) {
 						window.__holdFail = false;
-						resolve(new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Exhibit-Error': 'true' } }));
+						resolve(new Response(JSON.stringify({ error: 'held failure' }), { status: 503, headers: { 'Content-Type': 'application/json', 'X-Jigsmith-Error': 'true' } }));
 					} else {
 						resolve(orig(url, opts));
 					}
@@ -347,7 +347,7 @@ func otherWriterNote(t *testing.T, r *Router, id, value string, expected *string
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPut, "/api/artifacts/"+id+"/state", bytes.NewReader(body))
 	req.Header.Set("Authorization", authHeader())
-	req.Header.Set("X-Exhibit-State-Match", "1")
+	req.Header.Set("X-Jigsmith-State-Match", "1")
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -421,7 +421,7 @@ func waitLost(page settingsPage, landed bool) {
 	if landed {
 		page.wait(`window.__dropped === 1`)
 	} else {
-		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Exhibit")`)
+		page.wait(`document.querySelector('[data-unsaved-changes-target="saveMessageText"]').textContent.includes("Couldn't reach Jigsmith")`)
 	}
 }
 

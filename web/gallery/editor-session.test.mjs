@@ -13,7 +13,7 @@ async function setup() {
   const session = await page.loadModule(new URL('../../internal/api/assets/gallery/editor-session.js', import.meta.url).pathname);
   const shown = [];
   session.bindNoticeWithdrawal();
-  page.document.body.addEventListener('exhibit:show-section', event => shown.push(event.detail?.id));
+  page.document.body.addEventListener('jigsmith:show-section', event => shown.push(event.detail?.id));
   return { page, session, shown };
 }
 
@@ -222,9 +222,9 @@ test('a notice is withdrawn by the next edit anywhere or navigation', async () =
   page.document.body.dispatchEvent({ type: 'input' });
   assert.equal(session.editorSaveStatus().shown, '', 'typing anywhere withdraws the notice');
   session.announceEditorNotice('Choices were dropped.');
-  page.document.body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id: 'state-panel', changed: false } });
+  page.document.body.dispatchEvent({ type: 'jigsmith:section-shown', detail: { id: 'state-panel', changed: false } });
   assert.equal(session.editorSaveStatus().shown, 'Choices were dropped.', 'a re-show of the same section withdraws nothing');
-  page.document.body.dispatchEvent({ type: 'exhibit:section-shown', detail: { id: 'source-panel', changed: true } });
+  page.document.body.dispatchEvent({ type: 'jigsmith:section-shown', detail: { id: 'source-panel', changed: true } });
   assert.equal(session.editorSaveStatus().shown, '', 'navigation to a different section withdraws the notice');
 });
 

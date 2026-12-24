@@ -48,8 +48,8 @@ async function loadWidgets({ intersection = true } = {}) {
     frame.contentWindow = {};
     frame.src = `https://render.test/w/${widgets.length}?t=original-token`;
     const events = [];
-    frame.addEventListener("exhibit:widget-dispose", () => events.push("dispose"));
-    frame.addEventListener("exhibit:widget-mounted", () => events.push("mount"));
+    frame.addEventListener("jigsmith:widget-dispose", () => events.push("dispose"));
+    frame.addEventListener("jigsmith:widget-mounted", () => events.push("mount"));
     frame.remove = () => { frame.parentNode = null; frame.contentWindow = null; };
     well.append = () => { frame.parentNode = well; frame.contentWindow = {}; };
     const widget = { well, frame, events };

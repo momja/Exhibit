@@ -138,9 +138,9 @@ export default class extends Controller {
     this.events.onopen = () => { opened = Date.now(); };
     this.events.onmessage = ({ data }) => {
       const event = JSON.parse(data);
-      if (event.type === 'agent_settled' || event.type === 'exhibit_session_closed') {
+      if (event.type === 'agent_settled' || event.type === 'jigsmith_session_closed') {
         this.complete(job);
-      } else if (event.type === 'exhibit_guard_blocked') {
+      } else if (event.type === 'jigsmith_guard_blocked') {
         this.complete(job, event.message || msg('themeUpdate.blocked'));
       }
     };
@@ -202,7 +202,7 @@ export default class extends Controller {
       this.finish(this.failure);
     } else if (hasEditorChanges()) {
       this.finish(msg('themeUpdate.addedWithEdits'));
-      document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
+      document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-saved'));
     } else {
       this.finish(msg('themeUpdate.added'));
       // Reload the source editor, revisions and permissions together.
@@ -214,7 +214,7 @@ export default class extends Controller {
   }
 
   refreshControls() {
-    document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:source-changed'));
   }
 
   stopWatching(message) {

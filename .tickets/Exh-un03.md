@@ -11,7 +11,7 @@ parent: Exh-avau
 ---
 # Define the static demo manifest and seed library
 
-Keep a small versioned fixture library in the Exhibit repository using real artifact HTML, widget definitions, local assets, and explicitly approved synthetic or public sample state. Load it into a dedicated build-time Store/Blob, using existing import or seed code where practical. The manifest names the artifact IDs in gallery order and configures the site title, public base path and output directory. Start with three complementary examples and include one artifact with useful local interaction.
+Keep a small versioned fixture library in the Jigsmith repository using real artifact HTML, widget definitions, local assets, and explicitly approved synthetic or public sample state. Load it into a dedicated build-time Store/Blob, using existing import or seed code where practical. The manifest names the artifact IDs in gallery order and configures the site title, public base path and output directory. Start with three complementary examples and include one artifact with useful local interaction.
 
 ## Acceptance
 

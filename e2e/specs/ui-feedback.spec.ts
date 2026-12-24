@@ -66,7 +66,7 @@ test('an import with only a warning offers review without asking for site approv
 test('URL import explains file errors and keeps technical details as text', async ({ page }) => {
   const failures = [
     ['bad-ref', 'Invalid file address.'],
-    ['blocked-address', 'Exhibit blocked this address.'],
+    ['blocked-address', 'Jigsmith blocked this address.'],
     ['too-large', 'File exceeds the size limit.'],
     ['budget-exhausted', 'The import reached its limit.'],
     ['http-status', 'The site returned an error.'],
@@ -124,7 +124,7 @@ test('a failed file batch keeps the page and hides unconfirmed saved counts', as
   await page.getByRole('textbox', { name: 'Page URL' }).fill('https://example.com/');
   await page.getByRole('button', { name: 'Add artifact', exact: true }).click();
   const report = page.locator('#snapshot-report');
-  await expect(report).toContainText('Exhibit saved the page but couldn’t save all its files.');
+  await expect(report).toContainText('Jigsmith saved the page but couldn’t save all its files.');
   await expect(report).not.toContainText('saved with the artifact');
   await expect(report).not.toContainText('one.js');
   await expect(report.locator('li')).toHaveCount(1);

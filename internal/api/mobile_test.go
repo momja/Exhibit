@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -116,6 +116,63 @@ func TestMobileConsentAndRevocation(t *testing.T) {
 	require.Equal(t, 401, library(g.App.Access).Code)
 	_, err := ro.cfg.Store.RefreshMobile(context.Background(), ro.cfg.AppOrigin, g.Widget.Refresh, false)
 	require.ErrorIs(t, err, store.ErrMobileDenied)
+}
+
+// An installed app from before the rename keeps its client ID and callback. The
+// two belong together, and a code goes only to the pair it was issued to
+// (Exh-i55c).
+func TestMobileAcceptsTheAppFromBeforeTheRename(t *testing.T) {
+	in := newTwoOwnerInstance(t)
+	ro := in.ro
+	type app struct{ client, callback string }
+	old := app{"com.momja.Exhibit", "com.momja.exhibit:/authorize"}
+	current := app{"com.momja.Jigsmith", "com.momja.jigsmith:/authorize"}
+	mixed := []app{{old.client, current.callback}, {current.client, old.callback}}
+	query := func(a app) url.Values {
+		q := mobileRequest(ro)
+		q.Set("client_id", a.client)
+		q.Set("redirect_uri", a.callback)
+		return q
+	}
+	authorize := func(a app) string {
+		page := in.get(t, mobileConsentPath+"?"+query(a).Encode(), in.cookieTwo)
+		require.Equal(t, 200, page.Code, a.client)
+		req := httptest.NewRequest("POST", mobileConsentPath, strings.NewReader(consentForm(t, page.Body.String()).Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", ro.cfg.AppOrigin)
+		req.AddCookie(in.cookieTwo)
+		w := httptest.NewRecorder()
+		ro.ServeHTTP(w, req)
+		require.Equal(t, 303, w.Code)
+		redirect := w.Header().Get("Location")
+		require.True(t, strings.HasPrefix(redirect, a.callback+"?"), redirect)
+		callback, err := url.Parse(redirect)
+		require.NoError(t, err)
+		return callback.Query().Get("code")
+	}
+	token := func(a app, fields map[string]string) *httptest.ResponseRecorder {
+		fields["client_id"], fields["issuer"], fields["resource"] = a.client, ro.cfg.AppOrigin, ro.cfg.AppOrigin+mobileRoot
+		return doWithCookie(t, ro, "POST", mobileRoot+"/token", nil, fields)
+	}
+	redeem := func(code string, a app) *httptest.ResponseRecorder {
+		return token(a, map[string]string{"grant_type": "authorization_code", "code": code, "redirect_uri": a.callback, "code_verifier": testVerifier})
+	}
+
+	for _, pair := range mixed {
+		require.Equal(t, 400, in.get(t, mobileConsentPath+"?"+query(pair).Encode(), in.cookieTwo).Code, pair)
+		require.Equal(t, 401, redeem(authorize(old), pair).Code, pair)
+	}
+	require.Equal(t, 401, redeem(authorize(old), current).Code, "a code issued to the old app")
+	require.Equal(t, 401, redeem(authorize(current), old).Code, "a code issued to the new app")
+
+	w := redeem(authorize(old), old)
+	require.Equal(t, 200, w.Code, w.Body.String())
+	var grant store.MobileGrant
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &grant))
+	for _, refresh := range []string{grant.App.Refresh, grant.Widget.Refresh} {
+		w = token(old, map[string]string{"grant_type": "refresh_token", "refresh_token": refresh})
+		require.Equal(t, 200, w.Code, w.Body.String())
+	}
 }
 
 func TestMobileRequestBinding(t *testing.T) {

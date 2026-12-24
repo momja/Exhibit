@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // Token metering (av-2yws). This file is the whole of the question "what did

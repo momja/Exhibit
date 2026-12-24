@@ -10,14 +10,14 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/momja/Exhibit/internal/agentguidance"
-	"github.com/momja/Exhibit/internal/mcpapi"
+	"github.com/momja/Jigsmith/internal/agentguidance"
+	"github.com/momja/Jigsmith/internal/mcpapi"
 )
 
 // Omitted setup and an explicit {} have different meanings on an unchanged
 // body. Pass the declaration through with the source, never as a second write.
 type setupInput struct {
-	Setup *mcpapi.Manifest `json:"setup,omitempty" jsonschema:"Entire desired set of requests for the owner to review in Exhibit. Carry still-needed items on every source change. Omission on a changed body retires previous suggestions. {} withdraws them. Neither affects existing grants."`
+	Setup *mcpapi.Manifest `json:"setup,omitempty" jsonschema:"Entire desired set of requests for the owner to review in Jigsmith. Carry still-needed items on every source change. Omission on a changed body retires previous suggestions. {} withdraws them. Neither affects existing grants."`
 }
 
 // The SDK permits null on pointers and slices. Require the declared types
@@ -44,7 +44,7 @@ func sourceSchema[T any](ai agentguidance.AI) *jsonschema.Schema {
 		if ai.Decide {
 			methods = append(methods, "decide()")
 		}
-		inference.Description = "Request viewer consent for built-in AI. Check await window.exhibit.ai.available() before using " +
+		inference.Description = "Request viewer consent for built-in AI. Check await window.jigsmith.ai.available() before using " +
 			strings.Join(methods, " or ") + ". Keep other features working if declined or unavailable."
 		if ai.Images {
 			inference.Description += " Check available().images before accepting image input."
@@ -68,17 +68,17 @@ func (t *tools) listConnections(ctx context.Context, _ *mcp.CallToolRequest, in 
 	resp, err := t.api.Do(ctx, http.MethodGet, path, nil)
 	if err != nil || resp.Status == http.StatusConflict || resp.Status >= 500 {
 		// Transport errors may name an internal service address.
-		return nil, nil, errors.New("Exhibit could not check connections. Retry discovery before assuming what is available")
+		return nil, nil, errors.New("Jigsmith could not check connections. Retry discovery before assuming what is available")
 	}
 	if resp.Status == http.StatusForbidden || (resp.Status == http.StatusNotFound && in.ArtifactID == "") {
-		return nil, nil, errors.New("connection discovery is unavailable with this Exhibit version or grant. Do not assume there are no connections")
+		return nil, nil, errors.New("connection discovery is unavailable with this Jigsmith version or grant. Do not assume there are no connections")
 	}
 	if resp.Status != http.StatusOK {
 		return nil, nil, refusal(http.MethodGet, path, resp)
 	}
 	var directory mcpapi.Directory
 	if err := json.Unmarshal(resp.Body, &directory); err != nil || directory.Enabled == nil {
-		return nil, nil, errors.New("Exhibit did not confirm connection availability")
+		return nil, nil, errors.New("Jigsmith did not confirm connection availability")
 	}
 	return jsonText(directory)
 }

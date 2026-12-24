@@ -16,7 +16,7 @@ export function initializeGalleryWidgets(root) {
 
   function unmount(well, widget) {
     if (widget.frame.parentNode !== well) return;
-    widget.frame.dispatchEvent(new Event('exhibit:widget-dispose'));
+    widget.frame.dispatchEvent(new Event('jigsmith:widget-dispose'));
     widget.frame.remove();
     well.classList.remove('has-frame', 'widget-failed');
     widget.reload = true;
@@ -32,7 +32,7 @@ export function initializeGalleryWidgets(root) {
     }
     well.classList.add('has-frame');
     well.append(widget.frame);
-    widget.frame.dispatchEvent(new Event('exhibit:widget-mounted', { bubbles: true }));
+    widget.frame.dispatchEvent(new Event('jigsmith:widget-mounted', { bubbles: true }));
   }
 
   function visit(node, callback) {

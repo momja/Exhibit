@@ -109,8 +109,8 @@ func TestRedactModelIdentityStripsSystemPromptModelSection(t *testing.T) {
 		"role":    "system",
 		"content": "",
 		"sections": map[string]any{
-			"preamble": "You are the artifact builder inside Exhibit.",
-			"model":    "<model>\nYou are powered by the model Exhibit Mock 1 (id: exhibit-mock-1, provider: exhibit-mock).\n</model>",
+			"preamble": "You are the artifact builder inside Jigsmith.",
+			"model":    "<model>\nYou are powered by the model Jigsmith Mock 1 (id: jigsmith-mock-1, provider: jigsmith-mock).\n</model>",
 			"cwd":      "<cwd>\n/\n</cwd>",
 		},
 	}
@@ -122,9 +122,9 @@ func TestRedactModelIdentityStripsSystemPromptModelSection(t *testing.T) {
 		line, err := json.Marshal(event)
 		require.NoError(t, err)
 		out := redactModelIdentity(line)
-		assert.NotContains(t, string(out), "exhibit-mock")
+		assert.NotContains(t, string(out), "jigsmith-mock")
 		assert.NotContains(t, string(out), `"model"`)
-		assert.Contains(t, string(out), "You are the artifact builder inside Exhibit.")
+		assert.Contains(t, string(out), "You are the artifact builder inside Jigsmith.")
 		assert.Contains(t, string(out), `"cwd"`)
 	}
 }

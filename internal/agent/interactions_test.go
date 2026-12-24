@@ -30,7 +30,7 @@ func TestInteractionOwnsQuestionLifecycleAndRevision(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(input.String(), "\n"))
 	var event map[string]any
 	require.NoError(t, json.Unmarshal(s.backlog[len(s.backlog)-1].Data, &event))
-	assert.Equal(t, "exhibit_interaction", event["type"])
+	assert.Equal(t, "jigsmith_interaction", event["type"])
 	assert.Equal(t, "cancelled", event["state"])
 	assert.Equal(t, float64(2), event["revision"])
 }

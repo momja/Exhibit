@@ -1,5 +1,5 @@
 {
-  "name": "exhibit-e2e",
+  "name": "jigsmith-e2e",
   "private": true,
   "type": "module",
   "engines": { "node": ">=24 <25" },

@@ -1,5 +1,5 @@
 import XCTest
-@testable import Exhibit
+@testable import Jigsmith
 
 final class OriginTests: XCTestCase {
     func testCanonicalOrigin() {
@@ -15,22 +15,22 @@ final class OriginTests: XCTestCase {
 
     func testOpaqueNavigationOnly() throws {
         let id = UUID().uuidString.lowercased()
-        for destination in [ExhibitRoute.Destination.browser, .tool] {
-            let route = ExhibitRoute.binding(id, destination)
+        for destination in [JigsmithRoute.Destination.browser, .tool] {
+            let route = JigsmithRoute.binding(id, destination)
             let url = try XCTUnwrap(route.url)
-            XCTAssertEqual(ExhibitRoute(url: url), route)
+            XCTAssertEqual(JigsmithRoute(url: url), route)
             for invalid in [url.absoluteString + "?write=1", url.absoluteString + "#action",
-                            url.absoluteString + "/", "com.momja.exhibit://u@\(destination.rawValue)/\(id)",
-                            "https://\(destination.rawValue)/\(id)", "com.momja.exhibit://\(destination.rawValue)/../\(id)"] {
-                XCTAssertNil(ExhibitRoute(url: try XCTUnwrap(URL(string: invalid))), invalid)
+                            url.absoluteString + "/", "com.momja.jigsmith://u@\(destination.rawValue)/\(id)",
+                            "https://\(destination.rawValue)/\(id)", "com.momja.jigsmith://\(destination.rawValue)/../\(id)"] {
+                XCTAssertNil(JigsmithRoute(url: try XCTUnwrap(URL(string: invalid))), invalid)
             }
         }
-        XCTAssertNil(ExhibitRoute.binding("invalid", .tool).url)
-        XCTAssertEqual(ExhibitRoute(url: try XCTUnwrap(ExhibitRoute.setup.url)), .setup)
-        for link in ["com.momja.exhibit://widget/a?write=1", "com.momja.exhibit://widget/../id",
-                     "com.momja.exhibit://server/new", "https://widget/id",
-                     "com.momja.exhibit://widget/%2Fetc", "com.momja.exhibit://u@widget/id"] {
-            XCTAssertNil(ExhibitRoute(url: try XCTUnwrap(URL(string: link))), link)
+        XCTAssertNil(JigsmithRoute.binding("invalid", .tool).url)
+        XCTAssertEqual(JigsmithRoute(url: try XCTUnwrap(JigsmithRoute.setup.url)), .setup)
+        for link in ["com.momja.jigsmith://widget/a?write=1", "com.momja.jigsmith://widget/../id",
+                     "com.momja.jigsmith://server/new", "https://widget/id",
+                     "com.momja.jigsmith://widget/%2Fetc", "com.momja.jigsmith://u@widget/id"] {
+            XCTAssertNil(JigsmithRoute(url: try XCTUnwrap(URL(string: link))), link)
         }
     }
 }

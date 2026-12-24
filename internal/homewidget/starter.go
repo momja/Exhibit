@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Starters use the same public document format as agent and editor saves.

@@ -43,7 +43,7 @@ import { apiFetch } from './api-module.js';
  * through this file. The detail page owns the render token, the API policy
  * and the state-resync handshake.
  *
- *   document: exhibit:modify-preview-request
+ *   document: jigsmith:modify-preview-request
  *     {kind: "source"|"state", artifactId, response: Promise<"requested"|
  *       "new-tab-required"|"failed"|"ignored">}
  */
@@ -53,7 +53,7 @@ import { apiFetch } from './api-module.js';
 const SUCCESS_NOTICE_MS = 6000;
 
 const WORKING = msg("modify.working");
-const NEEDS_ANSWER = msg("modify.outcome.exhibitNeedsYourAnswer");
+const NEEDS_ANSWER = msg("modify.outcome.jigsmithNeedsYourAnswer");
 const CHANGE_SAVED = msg("modify.outcome.changeSaved");
 const THEME_SAVED = msg("modify.outcome.themeSaved");
 const NOTHING_SAVED = msg("modify.outcome.finishedWithoutASave");
@@ -216,7 +216,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function requestPreview(kind, canReplace = null) {
     const detail = { kind, artifactId: artifactId, canReplace, response: null };
-    document.dispatchEvent(new CustomEvent('exhibit:modify-preview-request', { detail }));
+    document.dispatchEvent(new CustomEvent('jigsmith:modify-preview-request', { detail }));
     return Promise.resolve(detail.response).then(
       answer => PREVIEW_ANSWERS.has(answer) ? answer : 'ignored',
       () => 'ignored');
@@ -373,7 +373,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     }
     return refreshLibraryTheme().catch(() => {});
   }
-  document.body?.addEventListener('exhibit:library-look-changed', libraryLookChanged);
+  document.body?.addEventListener('jigsmith:library-look-changed', libraryLookChanged);
 
   // A change this page did not send: a version History restored, or a save
   // observed while watching somebody else's run (Exh-xj41). It catches the frame
@@ -759,7 +759,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function dispose() {
     disposed = true;
-    document.body?.removeEventListener('exhibit:library-look-changed', libraryLookChanged);
+    document.body?.removeEventListener('jigsmith:library-look-changed', libraryLookChanged);
     clearDismiss();
     viewChangesButton?.removeEventListener('click', listeners.viewChanges);
     loadUpdateButton?.removeEventListener('click', listeners.loadUpdate);

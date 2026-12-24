@@ -30,7 +30,7 @@ function mountEditorWhenOpen(panelID, textareaID) {
   // mount only while this section is the visible one, so CodeMirror always
   // measures a laid-out editor. The dataset check covers a section shown
   // before this script loaded (a deep link), in any load order.
-  document.body.addEventListener('exhibit:section-shown', event => {
+  document.body.addEventListener('jigsmith:section-shown', event => {
     if (event.detail?.id === panelID) mount();
   });
   if (document.body.dataset.currentSettingsSection === panelID) mount();
@@ -112,7 +112,7 @@ themeControls.addEventListener('htmx:after:swap', () => {
   const result = document.getElementById('artifact-theme-result').dataset;
   if (result.effectiveLook !== document.documentElement.dataset.galleryTheme) {
     applyPageTheme(result.effectiveLook, result);
-    document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
   }
   editorChanged();
 });
@@ -283,7 +283,7 @@ function renderSecurityPanel() {
   const originDraft = JSON.stringify({ allowlist, blocked, unapproved, forgotten });
   if (originDraft !== lastOriginDraft) {
     lastOriginDraft = originDraft;
-    document.body.dispatchEvent(new CustomEvent('exhibit:origin-draft-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:origin-draft-changed'));
   }
 
   let value;
@@ -468,7 +468,7 @@ const artifactWrites = createWriteRecovery({
       const savedOption = themeChoices.querySelector(`input[value="${serverValue || libraryLook}"]`);
       if (savedOption) {
         applyPageTheme(serverValue || libraryLook, savedOption.dataset);
-        document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+        document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
         lookAppliedByRecovery = true;
       }
     }
@@ -659,18 +659,18 @@ async function applySavedArtifact(data, payload, submitted, submittedTouches, re
     const savedLook = ('look' in payload ? submitted.artifactLook : reconciled.landedLook) || libraryLook;
     const savedOption = themeChoices.querySelector(`input[value="${savedLook}"]`);
     if (savedOption) applyPageTheme(savedLook, savedOption.dataset);
-    document.body.dispatchEvent(new CustomEvent('exhibit:artifact-look-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-look-changed'));
   }
   if (sourceChanged || ('look' in payload && pendingThemeRefresh)) {
     // Replace the in-flight panel so a change in source compatibility is
     // still reflected, using the newly saved theme.
     pendingThemeRefresh = null;
-    document.body.dispatchEvent(new CustomEvent('exhibit:source-changed'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:source-changed'));
   }
-  document.body.dispatchEvent(new CustomEvent('exhibit:artifact-saved'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:artifact-saved'));
   if (data.footprint_changed) pendingSourceFootprint = data.network_footprint || [];
   if (sourceSave) pendingSourceWarnings = 'body' in payload ? (data.network_warnings || []) : (reconciled?.warnings || pendingSourceWarnings);
-  document.body.dispatchEvent(new CustomEvent('exhibit:network-warnings-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:network-warnings-changed'));
   // Forgotten blocks are deleted after the PATCH; a failure is
   // reported, never swallowed.
   const forgottenFailure = submitted.forgotten.length === 0 ? null : await forgetBlockedOrigins(submitted);
@@ -718,7 +718,7 @@ function showApproval() {
   // The previous review was of older source: gone before this one arrives.
   scanDiv.replaceChildren();
   scanDiv.style.display = 'block';
-  document.body.dispatchEvent(new CustomEvent('exhibit:network-approval-changed'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:network-approval-changed'));
   // The shared session opens this section and focuses the review; this
   // path is also reached from a plain Save, whose outcome carries both.
 }
@@ -862,7 +862,7 @@ async function deleteArtifact() {
     say(data.error || msg("edit.deleteResponseFailed", { reason: resp.statusText }));
     return;
   }
-  document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
+  document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
   window.location.href = '/';
 }
 
@@ -878,7 +878,7 @@ const widgetPanel = (function() {
   let discardedDraft = null; // buffer an unanswered Restore default gave up
 
   function refreshPreview() {
-    document.body.dispatchEvent(new CustomEvent('exhibit:widget-saved'));
+    document.body.dispatchEvent(new CustomEvent('jigsmith:widget-saved'));
   }
 
   // Unsettled glance writes share the recovery module; a missing
@@ -1077,7 +1077,7 @@ const widgetPanel = (function() {
           let ev;
           try { ev = JSON.parse(e.data); } catch (err) { return; }
 
-          if (ev.type === 'exhibit_widget_saved') {
+          if (ev.type === 'jigsmith_widget_saved') {
             // Pull the saved source back into the editor so the user can see
             // and edit what the agent wrote, not just its rendered tile.
             try {
@@ -1105,13 +1105,13 @@ const widgetPanel = (function() {
             apiFetch(job.close, { method: 'DELETE' }).catch(function(){});
             return;
           }
-          if (ev.type === 'exhibit_guard_blocked') {
+          if (ev.type === 'jigsmith_guard_blocked') {
             finish(ev.message || msg("edit.theAgentFinishedWithoutSavingA"));
             return;
           }
           // The turn ended without a widget: the model declined, errored, or
           // ran out of room. Say so rather than leaving the button spinning.
-          if (ev.type === 'exhibit_session_closed') {
+          if (ev.type === 'jigsmith_session_closed') {
             finish(msg("edit.theAgentFinishedWithoutSavingA"));
           }
         };
@@ -1169,7 +1169,7 @@ document.getElementById('body').addEventListener('input', () => { editorChanged(
 // resize or a font swap changes wrapping: resize on all three.
 window.addEventListener('resize', autosizeTitle);
 document.fonts?.ready.then(autosizeTitle);
-document.body.addEventListener('exhibit:settings-index-shown', autosizeTitle);
+document.body.addEventListener('jigsmith:settings-index-shown', autosizeTitle);
 if (typeof globalThis.requestAnimationFrame === 'function') globalThis.requestAnimationFrame(autosizeTitle);
 autosizeTitle();
 // There is no footer status line any more: the header carries the one

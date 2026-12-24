@@ -13,12 +13,10 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
 
-/* Two columns on the gallery ground: the hung (crooked) frame
- * on the left, the copy and the real controls on the right. The top/
- * bottom padding is deliberately generous — the artboard hangs the frame in
- * the middle of the wall, not against the header — and clamps down rather
- * than pushing the fold on short viewports. */
-.exhibit-404{
+/* Two columns on the gallery ground: the mark on the left, the copy and the
+ * real controls on the right. The top/bottom padding is deliberately generous
+ * and clamps down rather than pushing the fold on short viewports. */
+.jigsmith-404{
   --nf-slate:var(--color-slate-ink); /* secondary button label, requested path */
   --nf-muted:var(--color-slate-muted); /* 11-13px muted labels */
   --nf-placeholder:var(--color-slate-placeholder); /* search placeholder + its icon */
@@ -27,82 +25,49 @@ body{background:var(--color-ground);color:var(--color-ink);min-height:100vh}
   display:grid;grid-template-columns:minmax(0,604px) minmax(0,576px);align-items:start;
 }
 
-/* --- the hung frame ---------------------------------------------------- */
-/* overflow stays visible: a -15deg swing throws the frame's corners ~35px
- * above and ~79px right of its own box, and a clipped pendulum reads as a
- * rendering bug. Nothing downstream in the column is close enough to collide
- * with the swept area. */
-/* The width is the image box, not the frame you see: the mark reserves its
- * top ~22% for the nail and wire, so a 293px box draws the artboard's 272px
- * frame. Same reason the nail sits at 4.2% rather than anywhere near the top
- * edge. */
-.exhibit-404__stage{overflow:visible;margin-left:104px}
-.exhibit-404__frame{display:block;width:293px;height:auto;transform-origin:48.3% 4.2%;animation:knock 2.8s ease-in-out .25s both}
-
-/* The pivot is the nail already drawn into the mark, not the box centre: in
- * the hanging logo's own viewBox (origin 35.8 36.625489, size 40.9 x
- * 49.983387) the nail (55.54385, 38.734268) sits at offset (19.74385, 2.1088) -> 48.3% 4.2%. Negative angles swing the bottom of the
- * frame to the right, i.e. struck on the left. ease-in-out applies per
- * segment, which is what gives the swing slow extremes and a fast pass
- * through centre; the peaks decay 15 -> 9.5 -> 6.2 -> 4 -> 2.5 -> 1.4 -> 0.6
- * before it settles straight. */
-@keyframes knock{
-  0%{rotate:0deg}
-  8%{rotate:-15deg}
-  22%{rotate:9.5deg}
-  36%{rotate:-6.2deg}
-  50%{rotate:4deg}
-  64%{rotate:-2.5deg}
-  78%{rotate:1.4deg}
-  90%{rotate:-0.6deg}
-  100%{rotate:0deg}
-}
-/* No swing, but the frame still hangs crooked — the joke survives, the motion
- * doesn't. notfound.js checks the same query before wiring its replay. */
-@media (prefers-reduced-motion:reduce){
-  .exhibit-404__frame{animation:none;rotate:-3deg}
-}
+/* The image reserves a quarter of the mark's size on each side as clear space
+ * for the lifted piece, so a 336px box draws a 224px mark. Its negative margin
+ * lines the mark, not the box, up with the headline. */
+.jigsmith-404__mark{display:block;width:336px;height:336px;margin:-44px 0 0 104px}
 
 /* --- copy + controls --------------------------------------------------- */
-.exhibit-404__copy{display:flex;flex-direction:column;align-items:flex-start;gap:22px}
-.exhibit-404__headline{max-width:520px;font-size:56px;letter-spacing:-.02em;line-height:60px;color:var(--color-ink)}
-.exhibit-404__path{display:inline-flex;align-items:center;gap:10px;max-width:100%;background:var(--color-panel);border:1px solid var(--color-hairline);border-radius:var(--radius-md);padding:9px 12px}
-.exhibit-404__path code{font-family:monospace;font-size:13px;color:var(--nf-slate);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.exhibit-404__actions{display:flex;flex-wrap:wrap;gap:12px}
+.jigsmith-404__copy{display:flex;flex-direction:column;align-items:flex-start;gap:22px}
+.jigsmith-404__headline{max-width:520px;font-size:56px;letter-spacing:-.02em;line-height:60px;color:var(--color-ink)}
+.jigsmith-404__path{display:inline-flex;align-items:center;gap:10px;max-width:100%;background:var(--color-panel);border:1px solid var(--color-hairline);border-radius:var(--radius-md);padding:9px 12px}
+.jigsmith-404__path code{font-family:monospace;font-size:13px;color:var(--nf-slate);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jigsmith-404__actions{display:flex;flex-wrap:wrap;gap:12px}
 /* The actions are anchors wearing .btn, so they need the link decoration off;
  * everything else here is the 404's larger take on the shared button. */
-.exhibit-404__actions .btn{padding:12px 20px;font-size:15px;font-weight:600;text-decoration:none}
-.exhibit-404__actions .btn i{font-size:18px}
-.exhibit-404__actions .btn-sec{font-weight:500;color:var(--nf-slate)}
-.exhibit-404__find{width:100%;max-width:520px;padding-top:22px;border-top:1px solid var(--color-hairline);display:flex;flex-direction:column;gap:12px}
-.exhibit-404__find-label{font-size:13px;font-weight:500;color:var(--nf-muted)}
-.exhibit-404__search{position:relative;display:flex;align-items:center}
-.exhibit-404__search i{position:absolute;left:14px;font-size:18px;color:var(--nf-placeholder);pointer-events:none}
-.exhibit-404__search .field{padding:12px 14px 12px 44px;font-size:15px}
+.jigsmith-404__actions .btn{padding:12px 20px;font-size:15px;font-weight:600;text-decoration:none}
+.jigsmith-404__actions .btn i{font-size:18px}
+.jigsmith-404__actions .btn-sec{font-weight:500;color:var(--nf-slate)}
+.jigsmith-404__find{width:100%;max-width:520px;padding-top:22px;border-top:1px solid var(--color-hairline);display:flex;flex-direction:column;gap:12px}
+.jigsmith-404__find-label{font-size:13px;font-weight:500;color:var(--nf-muted)}
+.jigsmith-404__search{position:relative;display:flex;align-items:center}
+.jigsmith-404__search i{position:absolute;left:14px;font-size:18px;color:var(--nf-placeholder);pointer-events:none}
+.jigsmith-404__search .field{padding:12px 14px 12px 44px;font-size:15px}
 
 /* --- responsive ------------------------------------------------------- */
-/* Below a wide window there is no room for a 293px frame beside a 520px
- * measure, so the two columns stack while the typography stays the desktop
- * set — the phone treatment below is a different design, not just a narrower
- * one, and shouldn't start this early. */
+/* Below a wide window there is no room for the mark beside a 520px measure, so
+ * the two columns stack while the typography stays the desktop set — the phone
+ * treatment below is a different design, not just a narrower one, and
+ * shouldn't start this early. */
 @media (max-width:1023px){
-  .exhibit-404{grid-template-columns:minmax(0,1fr);padding-top:clamp(48px,8vh,96px)}
-  .exhibit-404__stage{margin-left:0}
-  .exhibit-404__copy{margin-top:56px}
+  .jigsmith-404{grid-template-columns:minmax(0,1fr);padding-top:clamp(48px,8vh,96px)}
+  .jigsmith-404__mark{margin:-40px 0 0 -56px}
+  .jigsmith-404__copy{margin-top:0}
 }
 
-/* Phone: one column, frame centred, one way out plus search. */
+/* Phone: one column, mark centred, one way out plus search. */
 @media (max-width:640px){
-  .exhibit-404{grid-template-columns:minmax(0,1fr);padding:32px 24px 64px}
-  .exhibit-404__stage{margin-left:0}
-  .exhibit-404__frame{width:215px;margin:0 auto}
-  /* Tighter than the desktop gap, but still clear of the swing's low point. */
-  .exhibit-404__copy{margin-top:36px;gap:18px}
-  .exhibit-404__headline{font-size:36px;line-height:38px}
+  .jigsmith-404{grid-template-columns:minmax(0,1fr);padding:32px 24px 64px}
+  .jigsmith-404__mark{width:216px;height:216px;margin:-8px auto 0}
+  .jigsmith-404__copy{gap:18px}
+  .jigsmith-404__headline{font-size:36px;line-height:38px}
   /* Keep the search label visible even when the divider is hidden. */
-  .exhibit-404__path{display:none}
-  .exhibit-404__actions{width:100%}
-  .exhibit-404__actions .btn{width:100%;justify-content:center}
-  .exhibit-404__actions .btn-sec{display:none}
-  .exhibit-404__find{max-width:none;padding-top:0;border-top:none}
+  .jigsmith-404__path{display:none}
+  .jigsmith-404__actions{width:100%}
+  .jigsmith-404__actions .btn{width:100%;justify-content:center}
+  .jigsmith-404__actions .btn-sec{display:none}
+  .jigsmith-404__find{max-width:none;padding-top:0;border-top:none}
 }

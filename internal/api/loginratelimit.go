@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // Login rate limiting (av-t21v).

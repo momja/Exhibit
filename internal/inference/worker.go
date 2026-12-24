@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 )
 
 //go:embed ext/inference.ts
@@ -56,7 +56,7 @@ const (
 	readyTimeout           = 30 * time.Second
 	maxConsecutiveFailures = 5
 	circuitOpenFor         = 60 * time.Second
-	signalPrefix           = "exhibit_inference:"
+	signalPrefix           = "jigsmith_inference:"
 )
 
 // WorkerConfig configures the Pi worker.
@@ -228,7 +228,7 @@ func (w *Worker) spawn(ctx context.Context) (*generation, error) {
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "LANG=" + os.Getenv("LANG"),
 		"TMPDIR=" + os.TempDir(), "PI_CODING_AGENT_DIR=" + filepath.Join(home, "agent"), "PI_OFFLINE=1"}
 	if w.cfg.MockURL != "" {
-		cmd.Env = append(cmd.Env, "EXHIBIT_INFERENCE_MOCK_URL="+w.cfg.MockURL)
+		cmd.Env = append(cmd.Env, "JIGSMITH_INFERENCE_MOCK_URL="+w.cfg.MockURL)
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

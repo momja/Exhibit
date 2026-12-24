@@ -134,7 +134,7 @@
   <div id="scan-result">
     <div id="snapshot-report"></div>
     <div id="network-approval" hx-get="/partials/network-approval"
-         hx-trigger="exhibit:network-approval-changed from:body"
+         hx-trigger="jigsmith:network-approval-changed from:body"
          hx-vals='js:{artifact: window.pendingIngestArtifactId, mode: "new"}'
          hx-swap="innerHTML" hx-sync="this:replace"></div>
   </div>

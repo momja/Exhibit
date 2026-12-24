@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,7 +27,7 @@ func scriptCalendarSuggestion(h *piHarness, departed <-chan struct{}) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		send := func(delta map[string]any, finish any) {
 			chunk, _ := json.Marshal(map[string]any{
-				"id": "calendar", "object": "chat.completion.chunk", "created": 0, "model": "exhibit-mock-1",
+				"id": "calendar", "object": "chat.completion.chunk", "created": 0, "model": "jigsmith-mock-1",
 				"choices": []map[string]any{{"index": 0, "delta": delta, "finish_reason": finish}},
 			})
 			fmt.Fprintf(w, "data: %s\n\n", chunk)
@@ -88,7 +88,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`)
 	run(chromedp.Evaluate[chromedp.Void](`(() => {
 		window.suggestions = 0;
-		document.body.addEventListener('exhibit:connection-requested', () => window.suggestions++);
+		document.body.addEventListener('jigsmith:connection-requested', () => window.suggestions++);
 		const field = document.querySelector('#modify-request');
 		field.value = "Add meetings to my weekly planner";
 		field.dispatchEvent(new Event('input', {bubbles:true}));
@@ -129,7 +129,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	wait(`!document.querySelector('#access-review[open], #live-artifact-frame[data-review-src]')`)
 	saveCalendarAccount(t, ro, "account-personal", "Personal")
 	saveCalendarAccount(t, ro, "account-work", "Work")
-	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))
+	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('jigsmith:connections-changed'))`))
 	wait(`document.querySelectorAll('.connection-choice').length === 2 &&
 		document.querySelector('[data-connection-request] .request-actions a')?.textContent === 'Add another account' &&
 		document.querySelector('[aria-label="Review Personal"]').href.endsWith('connection=account-personal#connection-access') &&
@@ -137,7 +137,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	run(chromedp.Evaluate[chromedp.Void](`(() => {
 			const reply = document.querySelector('#modify-reply-text');
 			// The delete alone must remove the row, even without an htmx refresh.
-			document.body.addEventListener('exhibit:connections-changed', e => e.stopImmediatePropagation(), { capture: true, once: true });
+			document.body.addEventListener('jigsmith:connections-changed', e => e.stopImmediatePropagation(), { capture: true, once: true });
 			reply.value = 'Keep my draft';
 			reply.dispatchEvent(new Event('input', { bubbles: true }));
 		})()`),
@@ -158,7 +158,7 @@ func TestAgentConnectionSuggestionBrowser(t *testing.T) {
 	// conversation. The agent receives no new message merely for linking.
 	_, err = ro.cfg.Connections.Requests().RequestArtifactConnection(ctx, 1, id, "team-calendar", "Show my work meetings")
 	require.NoError(t, err)
-	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('exhibit:connections-changed'))`))
+	run(chromedp.Evaluate[chromedp.Void](`document.body.dispatchEvent(new CustomEvent('jigsmith:connections-changed'))`))
 	wait(`!!document.querySelector('[aria-label="Review Work"]')`)
 	// A browser may evict the original document while the user is reviewing
 	// access. Back must recover the reply even without a cached page.

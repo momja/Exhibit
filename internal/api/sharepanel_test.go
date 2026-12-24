@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -252,7 +252,7 @@ func TestTheFragmentRendersTheSameListTheFullPageDoes(t *testing.T) {
 	}
 	assert.Contains(t, page, `id="share-add-form" method="post" action="/api/shares"`)
 	assert.Contains(t, page, `id="share-close" data-modal-dismiss>Done</button>`)
-	assert.Contains(t, page, `hx-trigger="exhibit:shares-changed from:body"`)
+	assert.Contains(t, page, `hx-trigger="jigsmith:shares-changed from:body"`)
 	assert.Contains(t, page, `enterkeyhint="done"`)
 	assert.Contains(t, page, `class="share-people-list" tabindex="0" role="region" aria-label="People with access"`)
 	for _, obsolete := range []string{`id="share-save"`, `id="share-add-btn"`, `id="share-pending-grants"`, `id="share-link-pending"`,
@@ -339,7 +339,7 @@ func TestTheSharedLinkCarriesARotatableCredential(t *testing.T) {
 	assertResponse("/s/replacement-link", in.cookieOne, http.StatusFound, path)
 }
 
-// mct-r8if: without a login in Exhibit there are no grants to route, and the
+// mct-r8if: without a login in Jigsmith there are no grants to route, and the
 // app origin may sit behind the operator's proxy login, so the panel hands out
 // the render-origin view itself.
 func TestNoLoginInstancesShareTheRenderOriginLink(t *testing.T) {

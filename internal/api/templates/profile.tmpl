@@ -85,7 +85,7 @@
     <div class="appearance-strip" data-controller="theme-strip" data-action="change->theme-strip#reveal htmx:after:swap->theme-strip#reveal">
       <fieldset id="library-look-body" aria-labelledby="theme-settings-heading" data-library-look-target="choices"
         data-action="htmx:before:swap->library-look#checkRefresh htmx:error->library-look#refreshFailed htmx:finally:request->library-look#restoreFocus"
-        hx-disable="this" hx-get="/partials/library-look" hx-trigger="exhibit:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .LibraryLook}}</fieldset>
+        hx-disable="this" hx-get="/partials/library-look" hx-trigger="jigsmith:library-look-changed from:body" hx-swap="innerHTML">{{template "libraryLookBody" .LibraryLook}}</fieldset>
     </div>
     <noscript>{{if .Token}}<p class="settings-copy">{{msg "templates.profile.appearanceNeedsScript"}}</p>{{else}}<button type="submit" class="btn btn-sec">{{msg "templates.profile.saveAppearance"}}</button>{{end}}</noscript>
   </form>
@@ -239,7 +239,7 @@ const READ_ONLY = {{if .ReadOnly}}true{{else}}false{{end}};
   {{else}}<p class="settings-copy">{{msg "templates.profile.agentsDisabled"}}</p>{{end}}
   <div id="agent-grants-body" class="agent-grants-list"
        hx-get="/partials/agent-grants" hx-headers="{{.RefreshHeaders}}"
-       hx-trigger="exhibit:agent-grants-changed from:body"
+       hx-trigger="jigsmith:agent-grants-changed from:body"
        hx-swap="innerHTML">{{template "agentGrantsPanelBody" .}}</div>
   {{if .MCPURL}}<form id="agent-grant-form" class="settings-form agent-grant-form" aria-describedby="agent-token-scope">
     <h4 class="settings-h4">{{msg "templates.profile.useToken"}}</h4>

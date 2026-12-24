@@ -20,7 +20,7 @@ WORKDIR /app
 
 COPY web/ ./web/
 COPY scripts/ ./scripts/
-COPY internal/api/logo.svg ./internal/api/logo.svg
+COPY internal/api/logo*.svg ./internal/api/
 
 RUN sh scripts/build-assets.sh
 
@@ -42,15 +42,15 @@ COPY . .
 COPY --from=assets /app/internal/api/assets/ ./internal/api/assets/
 
 # Build both entrypoints from the same source revision. The optional MCP service
-# starts with plain exhibit-mcp; the core server carries no MCP transport.
+# starts with plain jigsmith-mcp; the core server carries no MCP transport.
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/server ./cmd/server
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/exhibit-mcp ./cmd/exhibit-mcp
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /bin/jigsmith-mcp ./cmd/jigsmith-mcp
 
 # --- Native Pi download stage ---
 # Pi Bolt 1.6.0 contains Pi 1.10.0. Pin the version AND release-archive hashes;
 # update them together after the real-Pi agent/API compatibility suites pass.
 # amd64 uses the baseline build so the image does not require AVX2. Both builds
-# have JIT off; Exhibit loads its unchanged TypeScript extensions at runtime.
+# have JIT off; Jigsmith loads its unchanged TypeScript extensions at runtime.
 FROM debian:bookworm-slim AS pi-bolt
 
 ARG TARGETARCH
@@ -96,7 +96,9 @@ RUN ln -s /opt/pi-bolt/pi /usr/local/bin/pi \
 	&& pi --version
 
 COPY --from=builder /bin/server /server
-COPY --from=builder /bin/exhibit-mcp /exhibit-mcp
+COPY --from=builder /bin/jigsmith-mcp /jigsmith-mcp
+# Deployments from before the rename start the MCP service by its old name.
+RUN ln -s /jigsmith-mcp /exhibit-mcp
 
 # Data volume for SQLite and blob storage
 VOLUME ["/data"]

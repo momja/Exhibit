@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/mockllm"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/mockllm"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // These tests run the real Pi worker: the pinned binary, ext/inference.ts,

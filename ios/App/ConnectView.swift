@@ -13,10 +13,10 @@ struct ConnectView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Image(.exhibitLogo)
+                        Image(.jigsmithLogo)
                             .resizable().scaledToFit().frame(width: 64, height: 64)
                             .accessibilityHidden(true)
-                        Text("Exhibit")
+                        Text("Jigsmith")
                             .font(.system(.largeTitle, design: .serif, weight: .bold))
                             .accessibilityAddTraits(.isHeader)
                         Text("Bring your artifacts to your Home Screen.")
@@ -171,7 +171,7 @@ struct ConnectView: View {
                 ProgressView().tint(.panel).frame(maxWidth: .infinity)
                     .accessibilityLabel("Connecting")
             } else {
-                Text("Sign in to Exhibit").font(.headline)
+                Text("Sign in to Jigsmith").font(.headline)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)

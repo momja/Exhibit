@@ -11,7 +11,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/momja/Exhibit/internal/scanner"
+	"github.com/momja/Jigsmith/internal/scanner"
 )
 
 // RuntimeAsset is one binary payload vendored out of a page, on its way to a

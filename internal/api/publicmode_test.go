@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/store/storetest"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/store/storetest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -66,7 +66,7 @@ func getPublicSettings(t *testing.T, r *Router, header string) *httptest.Respons
 func TestPublicSettingsUnauthenticated(t *testing.T) {
 	r := newPublicModeRouter(t, PublicMode{
 		Enabled:     true,
-		Name:        "Max's Exhibit",
+		Name:        "Max's Jigsmith",
 		Description: "A shelf of small tools.",
 		OwnerID:     defaultOwnerID,
 	})
@@ -76,7 +76,7 @@ func TestPublicSettingsUnauthenticated(t *testing.T) {
 
 	var got publicSettingsResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
-	assert.Equal(t, "Max's Exhibit", got.Name)
+	assert.Equal(t, "Max's Jigsmith", got.Name)
 	assert.Equal(t, "A shelf of small tools.", got.Description)
 
 	// The response says what the instance calls itself and nothing else — in
@@ -385,13 +385,13 @@ func TestPublicModeFromEnv(t *testing.T) {
 			name: "fully configured",
 			env: map[string]string{
 				envPublicModeEnabled:         "true",
-				envPublicInstanceName:        "Max's Exhibit",
+				envPublicInstanceName:        "Max's Jigsmith",
 				envPublicInstanceDescription: "A shelf of small tools.",
 				envPublicOwnerID:             "7",
 			},
 			want: PublicMode{
 				Enabled:     true,
-				Name:        "Max's Exhibit",
+				Name:        "Max's Jigsmith",
 				Description: "A shelf of small tools.",
 				OwnerID:     7,
 			},

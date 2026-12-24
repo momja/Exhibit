@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // The app may inspect and stop the current viewer's own jobs. It has no

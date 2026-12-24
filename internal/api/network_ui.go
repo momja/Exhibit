@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/momja/Exhibit/internal/scanner"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/scanner"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 type networkApprovalOrigin struct {

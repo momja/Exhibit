@@ -29,7 +29,7 @@ export default class extends Controller {
   }
 
   share(event) {
-    event.currentTarget.dispatchEvent(new CustomEvent('exhibit:review-sharing', { bubbles: true }));
+    event.currentTarget.dispatchEvent(new CustomEvent('jigsmith:review-sharing', { bubbles: true }));
   }
 
   reply(event) {

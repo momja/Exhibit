@@ -5,12 +5,13 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
-const promptRevisionHeader = "X-Exhibit-Prompt-Revision"
+const promptRevisionHeader = "X-Jigsmith-Prompt-Revision"
 
 // Only the host page sees this header. It echoes the snapshot when the
 // person answers the prompt, even after another tab has made a decision.
@@ -21,7 +22,7 @@ func (ro *Router) bindRuntimePrompt(w http.ResponseWriter, r *http.Request, id, 
 		return false
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set(promptRevisionHeader, revision)
+	exhibitcompat.SetHeader(w.Header(), promptRevisionHeader, revision)
 	return true
 }
 
@@ -131,7 +132,7 @@ func (ro *Router) artifactAccessReview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	owner := ownerIDFromCtx(ctx)
 	if !ro.mayManageAgentGrants(r) || !ro.fromAppPage(r) ||
-		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Exhibit-State-Channel")) {
+		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Jigsmith-State-Channel")) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
 		return
 	}

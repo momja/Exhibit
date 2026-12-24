@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/agent"
+	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,8 +20,8 @@ import (
 // which is what lets one router answer for both here.
 func enablePlatformMode(r *Router) {
 	r.cfg.PlatformAgentKey = &PlatformKey{
-		Provider: "exhibit-mock",
-		Model:    "exhibit-mock-1",
+		Provider: "jigsmith-mock",
+		Model:    "jigsmith-mock-1",
 		APIKey:   "platform-secret-key",
 	}
 }
@@ -44,7 +44,7 @@ func TestPlatformModeHidesTheKeyResource(t *testing.T) {
 	} {
 		w := doJSON(t, r, tc.method, "/api/agent/key", tc.body)
 		assert.Equal(t, http.StatusNotFound, w.Code, "%s /api/agent/key", tc.method)
-		assert.NotContains(t, w.Body.String(), "exhibit-mock")
+		assert.NotContains(t, w.Body.String(), "jigsmith-mock")
 		assert.NotContains(t, w.Body.String(), "platform-secret-key")
 	}
 }
@@ -172,8 +172,13 @@ func TestPlatformKeyFromEnv(t *testing.T) {
 		},
 		{
 			name:     "the mock provider resolves, so the path is testable",
+			env:      map[string]string{"AGENT_API_KEY": "mock-key", "AGENT_PROVIDER": "jigsmith-mock", "AGENT_MODEL": "jigsmith-mock-1"},
+			provider: "jigsmith-mock", model: "jigsmith-mock-1",
+		},
+		{
+			name:     "the mock's names from before the rename still work (Exh-i55c)",
 			env:      map[string]string{"AGENT_API_KEY": "mock-key", "AGENT_PROVIDER": "exhibit-mock", "AGENT_MODEL": "exhibit-mock-1"},
-			provider: "exhibit-mock", model: "exhibit-mock-1",
+			provider: "jigsmith-mock", model: "jigsmith-mock-1",
 		},
 		{
 			name:     "model is optional",

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/html"
@@ -120,7 +120,7 @@ func TestEditPageRendersTagsPanel(t *testing.T) {
 	assert.Contains(t, page, `hx-get="/partials/tag-panel?artifact=`+id+`"`)
 	// Mutations and GET-only recovery refresh the same stable native fieldset.
 	assert.Contains(t, page, `<fieldset id="tags-body"`)
-	assert.Contains(t, page, `hx-trigger="exhibit:tags-changed from:body, click from:#tag-refresh"`)
+	assert.Contains(t, page, `hx-trigger="jigsmith:tags-changed from:body, click from:#tag-refresh"`)
 	assert.Contains(t, page, `data-action="edit-tag" data-tag-id="`+charts.ID+`" data-tag-name="charts" data-tag-color="#ffffff"`)
 	assert.Contains(t, page, `data-action="detach-tag" data-tag-id="`+charts.ID+`" aria-label="Remove tag charts from this artifact"`)
 	// The dropdown offers what is not yet attached.
@@ -137,7 +137,7 @@ func TestEditPageRendersTagsPanel(t *testing.T) {
 	assert.Contains(t, page, `data-color="#6B7280"`) // store.DefaultTagColor preset
 	assert.Contains(t, page, `id="tag-edit-delete"`)
 	assert.Contains(t, page, `<script type="module" src="`+assetURL("gallery/tags.js")+`"></script>`)
-	assert.Contains(t, galleryAsset(t, r, "/assets/gallery/tags.js"), "exhibit:tags-changed")
+	assert.Contains(t, galleryAsset(t, r, "/assets/gallery/tags.js"), "jigsmith:tags-changed")
 }
 
 // /partials/tag-panel reflects current tags and 404s for a missing artifact.

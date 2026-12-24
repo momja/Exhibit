@@ -123,7 +123,7 @@ final class HomeManager {
             hideDetails = hidden
             sampleVersion = UUID()
             syncError = nil
-            ExhibitHome.reload()
+            JigsmithHome.reload()
         } catch { syncError = error.localizedDescription }
     }
 
@@ -136,7 +136,7 @@ final class HomeManager {
             bindings = try await service.synchronize { try await client.request("/bindings") }
             syncError = nil
             readStatuses()
-            if reloadChanges, try service.catalog.choices != old { ExhibitHome.reload() }
+            if reloadChanges, try service.catalog.choices != old { JigsmithHome.reload() }
             return true
         } catch MobileError.expired { throw MobileError.expired }
         catch {
@@ -155,7 +155,7 @@ final class HomeManager {
               choice.generation == review.projection.accessGeneration,
               await service.refresh(choice, reason: .observed(review.projection)) else { return }
         readStatuses()
-        ExhibitHome.reload()
+        JigsmithHome.reload()
     }
 
     func refreshVisible(editedTool: String?) async {
@@ -180,7 +180,7 @@ final class HomeManager {
             return result
         }
         readStatuses()
-        if changed { ExhibitHome.reload() }
+        if changed { JigsmithHome.reload() }
     }
 
     private func readStatuses() {
@@ -207,7 +207,7 @@ final class HomeManager {
         else { throw MobileError.review }
         await client.widgets.refresh(choice, reason: .manual)
         readStatuses()
-        ExhibitHome.reload()
+        JigsmithHome.reload()
     }
 
     func stop(_ binding: HomeBinding, pause: Bool) async throws {
@@ -219,7 +219,7 @@ final class HomeManager {
         }
         bindings.removeAll { $0.id == binding.id }
         statuses[binding.id] = nil
-        ExhibitHome.reload()
+        JigsmithHome.reload()
         try await sync(reloadChanges: false)
     }
 
@@ -238,7 +238,7 @@ final class HomeManager {
         let placement = client.enrollment.placementID(for: binding.id)
         let confirmed = await client.widgets.perform(change.claim, on: placement)
         readStatuses()
-        ExhibitHome.reload()
+        JigsmithHome.reload()
         guard try client.vault.current() == client.enrollment else { throw MobileError.expired }
         guard confirmed else {
             if let status = statuses[binding.id] {
@@ -256,7 +256,7 @@ final class HomeManager {
         }
         await client.widgets.refresh(choice, reason: .manual)
         readStatuses()
-        ExhibitHome.reload()
+        JigsmithHome.reload()
         guard try client.widgets.catalog.choice(binding.id) != nil else { throw MobileError.review }
     }
 }

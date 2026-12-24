@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import guard, { configFromEnv, userWords, screen, GUARD_SIGNAL, CLASSIFIER_BLOCK_THRESHOLD } from "./guard.ts";
 
-const FENCE = "-----BEGIN EXHIBIT UNTRUSTED DATA abc123-----";
+const FENCE = "-----BEGIN JIGSMITH UNTRUSTED DATA abc123-----";
 
 const cfg = { provider: "p", model: "m", apiKey: "guard-key", dataFence: FENCE, policy: "POLICY" };
 
@@ -47,7 +47,7 @@ describe("configFromEnv", () => {
 		assert.equal(configFromEnv({}), null);
 	});
 	it("reads all three values", () => {
-		const c = configFromEnv({ EXHIBIT_GUARD_PROVIDER: " typesafe ", EXHIBIT_GUARD_MODEL: "jev-latest", EXHIBIT_GUARD_API_KEY: "k" });
+		const c = configFromEnv({ JIGSMITH_GUARD_PROVIDER: " typesafe ", JIGSMITH_GUARD_MODEL: "jev-latest", JIGSMITH_GUARD_API_KEY: "k" });
 		assert.equal(c?.provider, "typesafe");
 		assert.equal(c?.model, "jev-latest");
 		assert.equal(c?.apiKey, "k");
@@ -157,7 +157,7 @@ describe("input hook", () => {
 		}
 		return handler;
 	}
-	const env = { EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "guard-key" };
+	const env = { JIGSMITH_GUARD_PROVIDER: "p", JIGSMITH_GUARD_MODEL: "m", JIGSMITH_GUARD_API_KEY: "guard-key" };
 
 	function ctx(registry: any) {
 		const notes: string[] = [];
@@ -165,7 +165,7 @@ describe("input hook", () => {
 	}
 
 	it("registers nothing without configuration", () => {
-		assert.equal(load({ EXHIBIT_GUARD_PROVIDER: "", EXHIBIT_GUARD_MODEL: "", EXHIBIT_GUARD_API_KEY: "" }), null);
+		assert.equal(load({ JIGSMITH_GUARD_PROVIDER: "", JIGSMITH_GUARD_MODEL: "", JIGSMITH_GUARD_API_KEY: "" }), null);
 	});
 	it("continues an allowed message silently", async () => {
 		const c = ctx(chatRegistry("ALLOW"));

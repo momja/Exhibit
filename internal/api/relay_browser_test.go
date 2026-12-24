@@ -18,9 +18,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/messages"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/messages"
 )
 
 // This isolates the real host controller and render preamble in separate
@@ -65,29 +65,29 @@ func TestRelayBrowserBindsChannelsToDocumentsAndNeverRendersAPIBytes(t *testing.
 			fmt.Fprintf(w, `<!doctype html><script>
 const app=%s;const channel=new MessageChannel();
 channel.port1.onmessage=event=>parent.postMessage({testLeaked:true,value:event.data},app);
-parent.postMessage({__exhibitRelayChannel:true},app,[channel.port2]);
-channel.port1.postMessage({__exhibitRelay:true,id:'replacement-forgery',request:{url:'https://api.example.test/forged',method:'GET',headers:{},body_base64:''}});
+parent.postMessage({__jigsmithRelayChannel:true},app,[channel.port2]);
+channel.port1.postMessage({__jigsmithRelay:true,id:'replacement-forgery',request:{url:'https://api.example.test/forged',method:'GET',headers:{},body_base64:''}});
 parent.postMessage({testReplacement:true},app);
 </script>`, appJSON)
 			return
 		}
 		config, _ := json.Marshal(map[string]any{"app_origin": appURL, "origins": []string{"https://api.example.test"}, "artifact_id": "app-1"})
-		script := strings.Replace(messages.ExpandScript(requestLocale(r), string(runtime)), "__EXHIBIT_RELAY_CONFIG__", string(config), 1)
+		script := strings.Replace(messages.ExpandScript(requestLocale(r), string(runtime)), "__JIGSMITH_RELAY_CONFIG__", string(config), 1)
 		fmt.Fprintf(w, `<!doctype html><head><script>%s</script></head><body><script>
 const app=%s;
 Promise.all([
  fetch('https://api.example.test/data').then(response=>response.text()),
- window.exhibit.connections.list(),
- window.exhibit.connections.get('connection-1')
+ window.jigsmith.connections.list(),
+ window.jigsmith.connections.get('connection-1')
 ]).then(value=>parent.postMessage({testReady:true,body:value[0],connections:value[1],standin:value[2]},app))
  .catch(error=>parent.postMessage({testError:error.message},app));
 addEventListener('message',event=>{
  if(event.source!==parent||event.origin!==app)return;
  if(event.data.command==='navigate')location.href=event.data.url;
  if(event.data.command==='forge'){
-  parent.postMessage({__exhibitRelay:true,id:'window-forgery',request:{url:'https://api.example.test/forged',method:'GET',body_base64:''}},app);
-  const extra=new MessageChannel();parent.postMessage({__exhibitRelayChannel:true},app,[extra.port2]);
-  extra.port1.postMessage({__exhibitRelay:true,id:'duplicate-forgery',request:{url:'https://api.example.test/forged',method:'GET',body_base64:''}});
+  parent.postMessage({__jigsmithRelay:true,id:'window-forgery',request:{url:'https://api.example.test/forged',method:'GET',body_base64:''}},app);
+  const extra=new MessageChannel();parent.postMessage({__jigsmithRelayChannel:true},app,[extra.port2]);
+  extra.port1.postMessage({__jigsmithRelay:true,id:'duplicate-forgery',request:{url:'https://api.example.test/forged',method:'GET',body_base64:''}});
   parent.postMessage({testForged:true},app);
  }
 });
@@ -103,7 +103,7 @@ addEventListener('message',event=>{
 			writeJSON(w, http.StatusForbidden, map[string]string{"code": "relay_consent_required"})
 			return
 		}
-		if r.Header.Get("X-Exhibit-Relay-Policy") != "app-policy" {
+		if r.Header.Get("X-Jigsmith-Relay-Policy") != "app-policy" {
 			badPolicy.Store(true)
 		}
 		writeJSON(w, 200, relayResponse{Status: 200, StatusText: "OK", Headers: map[string]string{"Content-Type": "text/html"}, BodyBase64: base64.StdEncoding.EncodeToString([]byte(payload)), URL: "https://api.example.test/data"})
@@ -115,14 +115,14 @@ addEventListener('message',event=>{
 	})
 	mux.HandleFunc("/api/artifacts/app-1/connections", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.Header.Get("X-Exhibit-Relay-Policy") != "app-policy" {
+		if r.Header.Get("X-Jigsmith-Relay-Policy") != "app-policy" {
 			badPolicy.Store(true)
 		}
 		writeJSON(w, 200, map[string]any{"grants": []map[string]any{{"connection": map[string]any{"id": "connection-1", "name": "Private API", "provider": "basic", "origins": []string{"https://api.example.test"}, "endpoint": "/"}}}})
 	})
 	mux.HandleFunc("/api/artifacts/app-1/connections/connection-1/standin", func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		if r.Header.Get("X-Exhibit-Relay-Policy") != "app-policy" {
+		if r.Header.Get("X-Jigsmith-Relay-Policy") != "app-policy" {
 			badPolicy.Store(true)
 		}
 		writeJSON(w, 200, map[string]any{"value": "placeholder-handle", "access_url": "https://api.example.test/accounts", "expires_at": time.Now().Add(time.Minute).Unix()})
@@ -220,6 +220,6 @@ addEventListener('message',event=>{
 	requireConsent.Store(true)
 	run(chromedp.Evaluate[chromedp.Void](`document.getElementById('artifact-frame').src=` + string(freshJSON)))
 	require.Eventually(t, readingConsent.Load, 5*time.Second, 10*time.Millisecond)
-	run(chromedp.Evaluate[chromedp.Void](`document.dispatchEvent(new CustomEvent('exhibit:preview-replacing'))`))
+	run(chromedp.Evaluate[chromedp.Void](`document.dispatchEvent(new CustomEvent('jigsmith:preview-replacing'))`))
 	require.Eventually(t, consentCanceled.Load, 5*time.Second, 10*time.Millisecond)
 }

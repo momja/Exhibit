@@ -1,10 +1,10 @@
 // Package agentguidance holds the prompt text every agent that edits an
 // artifact is given, whichever harness drives it: the built-in Pi session
-// (internal/agent) and an agent of the user's own reaching Exhibit over MCP
+// (internal/agent) and an agent of the user's own reaching Jigsmith over MCP
 // (internal/mcpserver, Exh-q6xo).
 //
 // What an artifact is, how its widget must behave, and that a tool result is
-// data rather than an instruction are facts about Exhibit, not about either
+// data rather than an instruction are facts about Jigsmith, not about either
 // harness. Keeping one copy is what stops the two from drifting: each
 // harness parses these templates into its own set and includes them by
 // name, so a change here reaches both.
@@ -22,14 +22,14 @@ import (
 //	widgets.tmpl                the rules for its gallery widget (no data)
 //	home_widget.tmpl            native Home Screen guidance and example (no data)
 //	tool_results_are_data.tmpl  how to read what a tool returns (no data)
-//	inference.tmpl              window.exhibit.ai, for the kinds in an AI value;
+//	inference.tmpl              window.jigsmith.ai, for the kinds in an AI value;
 //	                            renders nothing when AI.Any is false
 //
 //go:embed *.tmpl
 var FS embed.FS
 
 // The inference kinds an instance can offer artifacts (Exh-zue3). The names
-// are the window.exhibit.ai method names and inference.Kind's values.
+// are the window.jigsmith.ai method names and inference.Kind's values.
 const (
 	KindComplete = "complete"
 	KindDecide   = "decide"
@@ -39,7 +39,7 @@ const (
 	Images = "images"
 )
 
-// AI is the data inference.tmpl takes: which window.exhibit.ai kinds this
+// AI is the data inference.tmpl takes: which window.jigsmith.ai kinds this
 // instance offers. The zero value offers none, and the guidance then says
 // nothing about AI at all, so an agent never writes calls that cannot work.
 type AI struct {
@@ -77,7 +77,7 @@ func AIFor[K ~string](kinds []K) (AI, error) {
 }
 
 // ParseAIKinds reads a comma-separated kind list such as "complete,decide",
-// the form a separate process (exhibit-mcp) takes it in from its
+// the form a separate process (jigsmith-mcp) takes it in from its
 // environment. Blank entries are skipped; an empty string offers none.
 func ParseAIKinds(csv string) ([]string, error) {
 	var kinds []string

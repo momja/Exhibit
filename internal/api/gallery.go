@@ -19,14 +19,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/momja/Exhibit/internal/artifacticon"
-	"github.com/momja/Exhibit/internal/color"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/scanner"
-	"github.com/momja/Exhibit/internal/store"
-	"github.com/momja/Exhibit/internal/tile"
+	"github.com/momja/Jigsmith/internal/artifacticon"
+	"github.com/momja/Jigsmith/internal/color"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/scanner"
+	"github.com/momja/Jigsmith/internal/store"
+	"github.com/momja/Jigsmith/internal/tile"
 )
 
 // renderURLs mints the render-origin URLs one page render points its frames at.
@@ -604,7 +604,7 @@ func (ro *Router) openArtifact(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if protected {
-			http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.connectedDataAvailableIsolatedExhibitPreview"), http.StatusForbidden)
+			http.Error(w, messages.Text(requestLocale(r), "server.api.gallery.connectedDataAvailableIsolatedJigsmithPreview"), http.StatusForbidden)
 			return
 		}
 	}
@@ -884,9 +884,8 @@ func (ro *Router) notFound(w http.ResponseWriter, r *http.Request) {
 // notFoundPageData feeds the 404 page. RequestedPath is attacker-controlled
 // URL text — html/template's contextual escaping is the whole defence, so it
 // must reach the page as a template value and never as concatenated markup.
-// LogoImage is the hanging variant of the mark as an image source: the page
-// inlines the flat mark in its header and draws the hero from this data URI,
-// so the two artworks never share a document (logo.go).
+// LogoImage is the animated mark as an image source, which keeps its styles and
+// ids out of the page (logo.go).
 type notFoundPageData struct {
 	GalleryTheme  string
 	Header        appHeaderView
@@ -900,8 +899,8 @@ func renderNotFoundPage(loc messages.Locale, requestedPath, theme string) (strin
 	return renderPage(loc, "notfound", notFoundPageData{
 		GalleryTheme:  theme,
 		Header:        notFoundHeader(),
-		Favicon:       template.URL(exhibitLogoDataURI),
-		LogoImage:     template.URL(exhibitHangingLogoDataURI),
+		Favicon:       template.URL(faviconDataURI),
+		LogoImage:     template.URL(animatedMarkDataURI),
 		RequestedPath: requestedPath,
 		ArtifactPath:  strings.HasPrefix(requestedPath, "/artifacts/"),
 	})
@@ -1274,7 +1273,7 @@ func galleryTemplate(r *http.Request) string {
 
 func renderGalleryRegion(name string, grid galleryGridData, spaces []gallerySpace, creds pageCredentials, isAdmin bool, theme string) (string, error) {
 	return renderPage(creds.locale(), name, galleryPageData{
-		Favicon:         template.URL(exhibitLogoDataURI),
+		Favicon:         template.URL(faviconDataURI),
 		Header:          galleryHeader(grid, isAdmin, creds.Clerk),
 		Grid:            grid,
 		Spaces:          spaces,
@@ -1301,7 +1300,7 @@ func renderNewPage(creds pageCredentials, agentUnavailable bool, theme string) (
 	return renderPage(creds.locale(), "new", newPageData{
 		GalleryTheme:     theme,
 		Header:           subpageHeader(messages.Text(creds.locale(), "server.api.gallery.addArtifact")),
-		Favicon:          template.URL(exhibitLogoDataURI),
+		Favicon:          template.URL(faviconDataURI),
 		AgentUnavailable: agentUnavailable,
 		pageCredentials:  creds,
 	})
@@ -1678,7 +1677,7 @@ func renderEditPage(a *store.Artifact, decisions []store.OriginDecision, library
 		Header:           editorHeader(a.ID, navigation),
 		Return:           navigation,
 		NetworkWarnings:  scanner.Warnings(src, a.SourceURL),
-		Favicon:          template.URL(exhibitLogoDataURI),
+		Favicon:          template.URL(faviconDataURI),
 		ID:               a.ID,
 		Title:            a.Title,
 		Src:              src,

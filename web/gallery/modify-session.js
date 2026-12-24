@@ -36,7 +36,7 @@
  *
  * Private mode (Exh-uf6a): the server holds a conversation's choice about
  * saved data, and `privacy` (modify-privacy.js) shows what it reports — on a
- * start, an attach, a continue, a ticket, and the `exhibit_privacy` line that
+ * start, an attach, a continue, a ticket, and the `jigsmith_privacy` line that
  * opens every stream and follows every change. `setPrivate(enabled)` is the
  * toggle's press: it changes the choice of this page's conversation, starting
  * one first if there is none. Each request remembers what the toggle meant when
@@ -94,7 +94,7 @@ const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
 
 const QUEUED_STATUS = msg("modify.session.sendsWhenThisChangeSettles");
-const ASKING_HELD = msg("modify.session.exhibitIsWaitingForYourAnswer");
+const ASKING_HELD = msg("modify.session.jigsmithIsWaitingForYourAnswer");
 const HELD_STATUS = msg("modify.session.waitingForYouToConfirmSending");
 const UNCERTAIN_STATUS = msg("modify.session.theRequestMayNotHaveReached");
 
@@ -107,7 +107,7 @@ const SWITCH_PENDING = msg("modify.session.switchInProgress");
 const HISTORY_READ_ONLY = msg('modify.session.historyReadOnly');
 const PAGE_CLOSING = msg("modify.session.thisPageIsClosing");
 const SLOT_BUSY = msg("modify.session.removeOrRestoreTheWaitingChange");
-const ASKING_BUSY = msg("modify.session.answerOrSkipExhibitSQuestion");
+const ASKING_BUSY = msg("modify.session.answerOrSkipJigsmithSQuestion");
 const STALE_CHOICE = msg("modify.session.theArtifactChangedSinceYouChose");
 const RESTORE_UNCERTAIN = msg("modify.session.theRestoreMayNotHaveFinished");
 const CREATE_UNCERTAIN = msg("modify.session.couldNotTellWhetherThatConversation");
@@ -433,7 +433,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (savedThemes.has(requestId)) return;
       savedThemes.add(requestId);
     }
-    notifyPage('exhibit:library-look-changed', requestId ? { requestId } : {});
+    notifyPage('jigsmith:library-look-changed', requestId ? { requestId } : {});
   }
 
   function rememberThemeSaved(event) {
@@ -926,7 +926,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     };
     const receive = (event) => {
       if (!current()) return;
-      const attachment = event.type === 'exhibit_attachment';
+      const attachment = event.type === 'jigsmith_attachment';
       let payload;
       try { payload = JSON.parse(event.data); } catch { return; }
       // Once an event has been applied the prefix is confirmed; a later stream
@@ -934,11 +934,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (attachment && attachmentRows === null) return;
       // What the conversation is held to is ordered by its own revision, not
       // the cursor: the line that opens every stream carries no id.
-      if (payload?.type === 'exhibit_privacy') {
+      if (payload?.type === 'jigsmith_privacy') {
         reportPrivacy(payload);
         if (!event.lastEventId) return;
       }
-      if (payload?.type === 'exhibit_message') {
+      if (payload?.type === 'jigsmith_message') {
         // A coalesced Markdown snapshot carries no id of its own: it updates an
         // open block without advancing the cursor.
         if (transcript.assistantOpen()) handleEvent(payload);
@@ -968,7 +968,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       completeObservedReplay();
     };
     source.onmessage = receive;
-    if (attachmentRows !== null) source.addEventListener?.('exhibit_attachment', receive);
+    if (attachmentRows !== null) source.addEventListener?.('jigsmith_attachment', receive);
     source.onerror = () => { if (current()) reconnectEvents(); };
   }
 
@@ -1025,7 +1025,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // native app now runs the conversation (Exh-uf6a): either way it is
         // no longer this page's, so stop retrying.
         if (response && (response.status === 404 || response.status === 409)) {
-          handleEvent({ type: 'exhibit_session_closed' });
+          handleEvent({ type: 'jigsmith_session_closed' });
           return;
         }
         reconnectEvents();
@@ -1066,7 +1066,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // the settled rows the attachment carried, then what this page is doing.
   function announceThemeMarkup(html) {
     if (typeof html === 'string' && html.includes('data-theme-outcome="saved"')) {
-      notifyPage('exhibit:library-look-changed');
+      notifyPage('jigsmith:library-look-changed');
     }
   }
 
@@ -1112,7 +1112,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       transcript.clear();
       transcript.addNotice(msg("modify.session.thisIsANewConversationThe"));
     }
-    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
     connectEvents(started.sse_ticket);
     publishRun();
@@ -1161,7 +1161,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     installObservedTranscript(attached, reloaded ? RELOADED_NOTICE : OBSERVING_NOTICE);
     if (reloaded) rememberSession(id);
     else if (remembered) rememberSession(null);
-    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
     releasePrevious(previous, owned);
     readObservedSnapshot(attached);
@@ -1205,7 +1205,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       transcript.seed(historyMessages);
     }
     rememberSession(sessionId);
-    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId, previousSessionId: previous } }));
     releasePrevious(previous, owned);
     renderControls();
@@ -1240,7 +1240,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     startPrivacyOver();
     clearQuestions();
-    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
     if (reason) {
       // Nothing more can arrive here, but what was kept of the conversation
@@ -1280,7 +1280,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       finishRun(run);
     }
     if (remembered === ended) rememberSession(null);
-    document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
     if (reason) transcript.addNotice(reason);
     setPhase('idle');
@@ -1291,7 +1291,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (!sessionId) return;
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
     const userText = echo === null ? undefined : matchEcho(echo);
-    document.dispatchEvent(new CustomEvent('exhibit:agent-event', { detail: { sessionId, event: ev } }));
+    document.dispatchEvent(new CustomEvent('jigsmith:agent-event', { detail: { sessionId, event: ev } }));
     transcript.renderEvent(ev, { userText });
     if (observing) keepQuestionsLast();
     bookkeep(ev, observing && sequence > 0 && sequence <= observedThrough);
@@ -1342,7 +1342,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       const result = await readDiagnostics(since);
       if (!result || !current()) return;
       await apiFetch(sessionPath() + '/diagnostics?' + new URLSearchParams({ stream_id: stream }), {
-        method: 'POST', headers: { 'X-Exhibit-State-Channel': result.channel },
+        method: 'POST', headers: { 'X-Jigsmith-State-Channel': result.channel },
         body: JSON.stringify({ request_id: event.request_id, preview: result.preview })
       });
     } catch {
@@ -1353,7 +1353,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function bookkeep(ev, historical) {
     switch (ev.type) {
-      case 'exhibit_diagnostics_requested':
+      case 'jigsmith_diagnostics_requested':
         void answerDiagnostics(ev);
         break;
       case 'agent_start':
@@ -1368,7 +1368,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (message?.stopReason === 'error') admitted.failure = true;
         break;
       }
-      case 'exhibit_stream_gap':
+      case 'jigsmith_stream_gap':
         // Retention dropped events this page never read. The block being
         // streamed may come back whole in what follows, and the run cannot be
         // vouched for: its echo may be among what was lost (design §0.1 item 1).
@@ -1392,7 +1392,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (admitted && (admitted.echoMatched || admitted.external || admitted.gapped)) finishRun(admitted);
         else if (observing && !historical) noteObservedSettle();
         break;
-      case 'exhibit_interaction':
+      case 'jigsmith_interaction':
         if (admitted?.echoMatched && ev.kind === 'permission' && ev.decisionCommitted &&
             !ev.pending && ev.state !== 'cancelled') admitted.permissionSaved = true;
         handleInteraction(ev);
@@ -1404,35 +1404,35 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           announceSavedTheme(ev.requestId);
         }
         break;
-      case 'exhibit_artifact_saved':
+      case 'jigsmith_artifact_saved':
         if (ev.artifactId === artifact) {
-          notifyPage('exhibit:artifact-saved');
+          notifyPage('jigsmith:artifact-saved');
         }
         if (admitted?.echoMatched && ev.artifactId === artifact) admitted.artifactSaved = true;
         break;
-      case 'exhibit_widget_saved':
+      case 'jigsmith_widget_saved':
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.widgetSaved = true;
         break;
-      case 'exhibit_home_widget_saved':
+      case 'jigsmith_home_widget_saved':
         if (ev.artifactId === artifact) {
-          notifyPage('exhibit:home-widget-saved');
+          notifyPage('jigsmith:home-widget-saved');
           if (admitted?.echoMatched) admitted.homeWidgetSaved = true;
         }
         break;
-      case 'exhibit_state_changed':
+      case 'jigsmith_state_changed':
         if (admitted?.echoMatched && (!ev.artifactId || ev.artifactId === artifact)) admitted.stateChanged = true;
         break;
-      case 'exhibit_connection_requested':
+      case 'jigsmith_connection_requested':
         if (ev.artifactId === artifact) {
           if (!historical) revealRequest = ev.requestId;
-          notifyPage('exhibit:connection-requested');
+          notifyPage('jigsmith:connection-requested');
         }
         break;
-      case 'exhibit_spend_cap':
+      case 'jigsmith_spend_cap':
       case 'extension_error':
         if (admitted) admitted.failure = true;
         break;
-      case 'exhibit_session_closed':
+      case 'jigsmith_session_closed':
         if (observing) {
           const watched = sessionId;
           endObservation(msg("modify.session.thisConversationEndedWhatWasKept"));
@@ -1554,12 +1554,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // question reply is not a change request.
   async function answerQuestion(entry) {
     const requestId = [...pendingQuestions].find(([, kind]) => kind === 'questions')?.[0];
-    if (!requestId) return { kind: 'rejected', message: msg("modify.session.respondToExhibitSRequestIn") };
+    if (!requestId) return { kind: 'rejected', message: msg("modify.session.respondToJigsmithSRequestIn") };
     const text = String(entry.draft?.text || '').trim();
     if (!text) return { kind: 'rejected', message: msg("modify.session.typeYourAnswerToTheAgent") };
     const detail = { sessionId, requestId, message: text, images: [], snippets: [] };
     const process = streamId;
-    document.dispatchEvent(new CustomEvent('exhibit:question-message', { detail }));
+    document.dispatchEvent(new CustomEvent('jigsmith:question-message', { detail }));
     if (!detail.response) return { kind: 'rejected', message: msg("modify.session.theQuestionIsStillLoadingTry") };
     setPhase('asking');
     publishRun();
@@ -2070,7 +2070,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Retire only the copy left by this particular review.
     finishConnectionReview(artifact, departingReview);
     departingReview = null;
-    notifyPage('exhibit:connections-changed');
+    notifyPage('jigsmith:connections-changed');
     if (!sessionId) return;
     retryMs = EVENTS_RETRY_MS;
     reconnectEvents({ quiet: true });
@@ -2097,8 +2097,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(ui.connections, 'htmx:after:swap', revealConnection);
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);
-  listen(document, 'exhibit:interaction-resolved', onQuestionResolved);
-  listen(document.body, 'exhibit:library-look-changed', rememberThemeSaved);
+  listen(document, 'jigsmith:interaction-resolved', onQuestionResolved);
+  listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
   wireReply();

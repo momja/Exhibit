@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/rendertoken"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -72,11 +72,11 @@ func modify(t *testing.T, h *piHarness, artifactID, prompt string) sessionEvents
 func (evs sessionEvents) saved(t *testing.T) map[string]any {
 	t.Helper()
 	for _, ev := range evs {
-		if ev["type"] == "exhibit_artifact_saved" {
+		if ev["type"] == "jigsmith_artifact_saved" {
 			return ev
 		}
 	}
-	t.Fatal("no exhibit_artifact_saved event in the session events")
+	t.Fatal("no jigsmith_artifact_saved event in the session events")
 	return nil
 }
 
@@ -89,7 +89,7 @@ type toolResult struct {
 
 // toolResultFor finds the finished call to toolName and decodes what it
 // reported: the text the model was actually shown, and the structured details
-// (exhibit.ts's second ok() argument) the session's event handling reads.
+// (jigsmith.ts's second ok() argument) the session's event handling reads.
 func (evs sessionEvents) toolResultFor(t *testing.T, toolName string) toolResult {
 	t.Helper()
 	for _, ev := range evs {

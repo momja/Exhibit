@@ -1,5 +1,5 @@
 {
-  "name": "exhibit-gallery",
+  "name": "jigsmith-gallery",
   "private": true,
   "description": "Gallery page stylesheets and scripts (index/new/detail/edit), copied verbatim into internal/api/assets/gallery (see `make assets`) and served from the app origin under /assets/gallery/. Dynamic per-request values reach the scripts through a small inline bootstrap the page templates render. Node is a build-time-only dependency.",
   "scripts": {

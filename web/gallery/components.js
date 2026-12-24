@@ -132,13 +132,13 @@
     function dispose() {
       stopDeadline();
       frame.removeEventListener('__avresolved', stopDeadline);
-      frame.removeEventListener('exhibit:widget-dispose', dispose);
+      frame.removeEventListener('jigsmith:widget-dispose', dispose);
       // The gallery reuses this node with a new document on scroll back.
       frame.classList.remove('widget-ready');
       delete frame.dataset.widgetWatched;
     }
     frame.addEventListener('__avresolved', stopDeadline);
-    frame.addEventListener('exhibit:widget-dispose', dispose);
+    frame.addEventListener('jigsmith:widget-dispose', dispose);
 
     // The clock must not start until the frame is actually allowed to load.
     // A tile inside a closed <details>, or below the fold under
@@ -175,7 +175,7 @@
   // htmx processes every inserted root. Its swap event targets the request
   // source or only the first inserted card, missing other frames in a batch.
   document.addEventListener('htmx:after:process', function(e) { watchAll(e.target); });
-  document.addEventListener('exhibit:widget-mounted', function(e) { watch(e.target); });
+  document.addEventListener('jigsmith:widget-mounted', function(e) { watch(e.target); });
 
   window.addEventListener('message', function(e) {
     var d = e.data;

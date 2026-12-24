@@ -46,7 +46,7 @@ final class ChatModel {
 
     private var approved = false
     var awaitingApproval: Submission?
-    var serviceName: String { client.enrollment.customServer(defaultWebsite: library.defaultWebsite) ?? "Exhibit" }
+    var serviceName: String { client.enrollment.customServer(defaultWebsite: library.defaultWebsite) ?? "Jigsmith" }
     private var draft = ChatDraft()
     private var opened = false
     private var active = false

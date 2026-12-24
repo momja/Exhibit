@@ -1,7 +1,7 @@
 package api
 
 // Exports turn artifact AI off (Exh-i902): both the standalone HTML and the ZIP
-// app bundle carry the unavailable window.exhibit.ai stand-in ahead of the
+// app bundle carry the unavailable window.jigsmith.ai stand-in ahead of the
 // artifact's own scripts, keep the artifact's AI call sites as written, and
 // carry nothing that could reach an instance's inference — no endpoint, no
 // credential, no INFERENCE_* configuration — even on an instance that has AI
@@ -25,13 +25,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/momja/Exhibit/internal/bundle"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/chromium/chromiumtest"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/inference"
-	"github.com/momja/Exhibit/internal/inference/standin"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/bundle"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/inference"
+	"github.com/momja/Jigsmith/internal/inference/standin"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // aiArtifactScript is the artifact's own first script. It records what the
@@ -39,10 +39,10 @@ import (
 // feature working beside it.
 const aiArtifactScript = `<script>
 window.aiResults = (async () => {
-  const kinds = await window.exhibit.ai.available();
+  const kinds = await window.jigsmith.ai.available();
   const codes = {};
-  try { await window.exhibit.ai.complete({ prompt: 'Summarize my notes' }); } catch (e) { codes.complete = e.code; }
-  try { await window.exhibit.ai.decide({ question: 'Spam?', options: ['yes', 'no'] }); } catch (e) { codes.decide = e.code; }
+  try { await window.jigsmith.ai.complete({ prompt: 'Summarize my notes' }); } catch (e) { codes.complete = e.code; }
+  try { await window.jigsmith.ai.decide({ question: 'Spam?', options: ['yes', 'no'] }); } catch (e) { codes.decide = e.code; }
   return { kinds, codes };
 })();
 window.counter = 1 + 1;
@@ -146,18 +146,18 @@ func TestRelayBundleExportDisablesAI(t *testing.T) {
 		assertNoInstanceAI(t, name, content)
 	}
 	// The runners inject shim.js ahead of index.html, and it freezes
-	// window.exhibit; it carries the stand-in so the frozen object keeps ai.
+	// window.jigsmith; it carries the stand-in so the frozen object keeps ai.
 	assert.True(t, strings.HasPrefix(files["shim.js"], standin.Script))
-	assert.Contains(t, files["exhibit.json"], `"connections"`, "connector export is unchanged")
+	assert.Contains(t, files["jigsmith.json"], `"connections"`, "connector export is unchanged")
 
 	readme := files["README.md"]
-	assert.Contains(t, readme, "AI features (window.exhibit.ai) are turned off in exported copies, even when\nonline")
+	assert.Contains(t, readme, "AI features (window.jigsmith.ai) are turned off in exported copies, even when\nonline")
 	assert.Contains(t, readme, "This bundle has no AI route and needs no AI\nruntime.")
 	assert.Contains(t, readme, "wire up\nyour own AI integration")
 }
 
 // exportAIResults loads a page in Chromium and returns what the artifact's
-// own script learned from window.exhibit.ai.
+// own script learned from window.jigsmith.ai.
 func exportAIResults(t *testing.T, url string) map[string]any {
 	t.Helper()
 	browser, err := chromium.New(chromiumtest.Start(t))
@@ -244,7 +244,7 @@ func TestRelayBundleExportDisablesAIBrowser(t *testing.T) {
 	// requirement in place, and open the artifact page it serves.
 	var log requestLog
 	var runner http.Handler
-	srv := httptest.NewServer(log.wrap(map[string]bool{"/__exhibit/render": true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(log.wrap(map[string]bool{"/__jigsmith/render": true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		runner.ServeHTTP(w, r)
 	})))
 	t.Cleanup(srv.Close)
@@ -253,7 +253,7 @@ func TestRelayBundleExportDisablesAIBrowser(t *testing.T) {
 	t.Cleanup(server.Close)
 	runner = server
 
-	assertUnavailableResults(t, exportAIResults(t, srv.URL+"/__exhibit/render"))
+	assertUnavailableResults(t, exportAIResults(t, srv.URL+"/__jigsmith/render"))
 	assert.Empty(t, log.requests(), "the bundled page makes no requests")
 }
 
@@ -273,7 +273,7 @@ func TestTriageExampleExportsDisableAIBrowser(t *testing.T) {
 
 	var log requestLog
 	mux := http.NewServeMux()
-	srv := httptest.NewServer(log.wrap(map[string]bool{"/export.html": true, "/__exhibit/render": true}, mux))
+	srv := httptest.NewServer(log.wrap(map[string]bool{"/export.html": true, "/__jigsmith/render": true}, mux))
 	t.Cleanup(srv.Close)
 	runner, err := bundle.NewServer(app, bundle.ServerOptions{
 		AllowedHosts: []string{strings.TrimPrefix(srv.URL, "http://")}, StatePath: filepath.Join(t.TempDir(), "state.json"),
@@ -285,7 +285,7 @@ func TestTriageExampleExportsDisableAIBrowser(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = io.WriteString(w, standalone.Body.String())
 	})
-	for _, path := range []string{"/export.html", "/__exhibit/render"} {
+	for _, path := range []string{"/export.html", "/__jigsmith/render"} {
 		ctx, cancel, err := browser.Tab(t.Context())
 		require.NoError(t, err)
 		t.Cleanup(cancel)

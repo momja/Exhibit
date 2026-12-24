@@ -5,7 +5,7 @@
   },
   "accessReview.unverified": {
     "message": "Couldn’t verify your account.",
-    "description": "Exhibit could not confirm the viewer. A retry link opens the artifact again without showing any private requests here."
+    "description": "Jigsmith could not confirm the viewer. A retry link opens the artifact again without showing any private requests here."
   },
   "accessReview.saved": {
     "message": "Choice saved.",
@@ -13,103 +13,103 @@
   },
   "payload.unreadable": {
     "message": "This AI request could not be read.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. The request could not be read."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. The request could not be read."
   },
   "payload.payloadShape": {
     "message": "complete() takes { messages, system?, schema?, maxTokens? }.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Describes what complete() accepts. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Describes what complete() accepts. Keep the code-like part as is."
   },
   "payload.messageShape": {
     "message": "Each message is { role, content }.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Describes the shape of a message. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Describes the shape of a message. Keep the code-like part as is."
   },
   "payload.promptAndMessages": {
     "message": "Pass either prompt or messages, not both.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'prompt' and 'messages' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'prompt' and 'messages' as is."
   },
   "payload.messageCount": {
     "message": "complete() needs 1 to {count} messages.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of messages."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of messages."
   },
   "payload.role": {
     "message": "Each message's role must be \"user\" or \"assistant\".",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the quoted values as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the quoted values as is."
   },
   "payload.lastUser": {
     "message": "The last message must be from the user.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.emptyText": {
     "message": "A message's text cannot be empty.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.contentShape": {
     "message": "A message's content must be text, or a list of { type: 'text', text } and { type: 'image', mimeType, data } parts.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like parts as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like parts as is."
   },
   "payload.partCount": {
     "message": "A message's content list needs 1 to {count} parts.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of parts."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of parts."
   },
   "payload.textPart": {
     "message": "A text part is { type: 'text', text } with non-empty text.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like part as is."
   },
   "payload.imageRole": {
     "message": "Only user messages can contain images.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.imagePart": {
     "message": "An image part is { type: 'image', mimeType, data } with base64 data.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like part as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the code-like part as is."
   },
   "payload.partType": {
     "message": "A content part's type must be \"text\" or \"image\".",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the quoted values as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the quoted values as is."
   },
   "payload.imageCount": {
     "message": "complete() takes at most {count} images.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of images."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {count} is the maximum number of images."
   },
   "payload.imageTotal": {
     "message": "complete() images are limited to {size} MB in total. Make them smaller before sending.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in megabytes."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in megabytes."
   },
   "payload.dataURL": {
     "message": "An image's data must be base64, or a base64 data: URL.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'base64' and 'data:' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'base64' and 'data:' as is."
   },
   "payload.dataURLType": {
     "message": "An image's mimeType does not match its data: URL.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'mimeType' and 'data:' as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep 'mimeType' and 'data:' as is."
   },
   "payload.imageType": {
     "message": "Images must be PNG, JPEG or WebP (mimeType image/png, image/jpeg or image/webp).",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the format and type names as is."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. Keep the format and type names as is."
   },
   "payload.imageSize": {
     "message": "Each image is limited to {size} MB. Make it smaller before sending.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in megabytes."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in megabytes."
   },
   "payload.imageBase64": {
     "message": "An image's data must be base64 and not empty.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.imageAnimated": {
     "message": "Animated images are not supported. Send a still image.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message."
   },
   "payload.imageMislabel": {
     "message": "An image's data is not the {mimeType} its mimeType says.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {mimeType} is the declared type, e.g. image/png."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {mimeType} is the declared type, e.g. image/png."
   },
   "payload.imageMalformed": {
     "message": "An image's data is not a valid {mimeType} file.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {mimeType} is the image's type, e.g. image/png."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {mimeType} is the image's type, e.g. image/png."
   },
   "payload.schemaSize": {
     "message": "A schema is limited to {size} KB.",
-    "description": "Error a tool's code receives from window.exhibit.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in kilobytes."
+    "description": "Error a tool's code receives from window.jigsmith.ai, checked in the page before sending; read by the tool's developer. Same text as the server's message. {size} is the limit in kilobytes."
   },
   "detail.clipboard.denied": {
     "message": "Clipboard access denied",
@@ -244,7 +244,7 @@
     "description": "On an artifact’s edit page, status text beside the buttons. Glance generation took too long. The ✗ is decorative. A glance is the read-only preview on a gallery card."
   },
   "edit.title": {
-    "message": "Edit: {title} — Exhibit",
+    "message": "Edit: {title} — Jigsmith",
     "description": "Browser tab title of a tool's edit page. {title} is the tool's title."
   },
   "edit.untitled": {
@@ -392,7 +392,7 @@
     "description": "On the page for adding a tool. Bold title of that report."
   },
   "new.snapshotStoreFailed": {
-    "message": "Exhibit saved the page but couldn’t save all its files. The page may need network access.",
+    "message": "Jigsmith saved the page but couldn’t save all its files. The page may need network access.",
     "description": "A batch of files could not be stored during URL import. The number of files saved is unknown."
   },
   "new.snapshotAssetsFailed": {
@@ -422,7 +422,7 @@
     "description": "On the page for adding a tool. Error after creating. 'Search' is the library tab."
   },
   "new.thisBrowserIsBlockingTheStorage": {
-    "message": "Your browser couldn’t save the description. Allow site data for Exhibit and try again.",
+    "message": "Your browser couldn’t save the description. Allow site data for Jigsmith and try again.",
     "description": "On the page for adding a tool. Error when the browser blocks site data."
   },
   "new.untitled": {
@@ -446,7 +446,7 @@
     "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.blockedAddress": {
-    "message": "{ref} — Exhibit blocked this address.",
+    "message": "{ref} — Jigsmith blocked this address.",
     "description": "A file could not be saved during URL import. {ref} is its address, shown as code."
   },
   "new.snapshot.tooLarge": {
@@ -490,8 +490,8 @@
     "description": "Notice in Modify when the build description is waiting to be sent."
   },
   "modify.composer.askConnection": {
-    "message": "Ask Exhibit…",
-    "description": "Placeholder in the request box of Modify, Exhibit’s built-in agent chat, while a connected account is attached to the request. “Exhibit” is the product name."
+    "message": "Ask Jigsmith…",
+    "description": "Placeholder in the request box of Modify, Jigsmith’s built-in agent chat, while a connected account is attached to the request. “Jigsmith” is the product name."
   },
   "modify.composer.heldUntilYouReviewItYour": {
     "message": "Message not sent. Review your draft and try again.",
@@ -642,8 +642,8 @@
     "description": "Notice in Modify's conversation after the agent tried to read or change the artifact's saved data while Private (keep saved data from the agent) was on."
   },
   "modify.conversation.savedHomeWidget": {
-    "message": "Saved the Home Screen widget. Open this artifact in Exhibit on iPhone or iPad to review access.",
-    "description": "Modify mode (the agent conversation on a tool’s page). Notice after the agent saved the tool’s iPhone and iPad Home Screen widget; the person approves what the widget may read and change in the Exhibit app."
+    "message": "Saved the Home Screen widget. Open this artifact in Jigsmith on iPhone or iPad to review access.",
+    "description": "Modify mode (the agent conversation on a tool’s page). Notice after the agent saved the tool’s iPhone and iPad Home Screen widget; the person approves what the widget may read and change in the Jigsmith app."
   },
   "modify.conversation.savedTheCardWidget": {
     "message": "Saved the glance.",
@@ -721,9 +721,9 @@
     "message": "Couldn’t finish",
     "description": "Modify mode, the outcome notice after the agent's turn. Heading: the turn failed."
   },
-  "modify.outcome.exhibitNeedsYourAnswer": {
-    "message": "Exhibit needs your answer",
-    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent asked a question. 'Exhibit' is the agent here."
+  "modify.outcome.jigsmithNeedsYourAnswer": {
+    "message": "Jigsmith needs your answer",
+    "description": "Modify mode, the outcome notice after the agent's turn. Heading: the agent asked a question. 'Jigsmith' is the agent here."
   },
   "modify.outcome.finishTheCurrentRestoreOrRefresh": {
     "message": "Wait for the current restore or refresh to finish.",
@@ -815,9 +815,9 @@
     "message": "Another request reached this conversation. This change will not be sent automatically.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
-  "modify.session.answerOrSkipExhibitSQuestion": {
-    "message": "Answer or skip Exhibit’s question before continuing another conversation.",
-    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  "modify.session.answerOrSkipJigsmithSQuestion": {
+    "message": "Answer or skip Jigsmith’s question before continuing another conversation.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Jigsmith' is the agent here."
   },
   "modify.session.changeAlreadyQueued": {
     "message": "A change is waiting. Send or remove it first.",
@@ -863,9 +863,9 @@
     "message": "Your earlier reply is saved. Send or clear this draft to restore it.",
     "description": "Modify mode (the agent conversation on a tool’s page). Shown after returning from the Connections page when the reply written before leaving could not be put back because the reply box already holds text."
   },
-  "modify.session.exhibitIsWaitingForYourAnswer": {
-    "message": "Exhibit is waiting for your answer. Reply to the question first, then send this change.",
-    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  "modify.session.jigsmithIsWaitingForYourAnswer": {
+    "message": "Jigsmith is waiting for your answer. Reply to the question first, then send this change.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Jigsmith' is the agent here."
   },
   "modify.session.finishOrClearTheDraftIn": {
     "message": "Copy any text you want to keep. Clear the message box and remove any attached app, then try again.",
@@ -904,7 +904,7 @@
     "description": "Status in Modify when a message was held back because the conversation's Private setting (keep the artifact's saved data from the agent) was not what the Private button showed when the person sent it: a change failed, or another tab or the artifact's settings changed it. The message stays in the composer or queue to send again."
   },
   "modify.session.privacyUnconfirmed": {
-    "message": "Exhibit couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.",
+    "message": "Jigsmith couldn’t confirm whether private mode changed, so the agent may be able to use saved data. Press Private to turn it on.",
     "description": "Notice in the Modify conversation: the person pressed the Private button, and the server gave no answer, so it is unknown whether saved data is now hidden from the agent."
   },
   "modify.session.privateNotApplied": {
@@ -939,9 +939,9 @@
     "message": "Remove or restore the waiting change before continuing another conversation.",
     "description": "Modify mode, a notice or refusal in the conversation."
   },
-  "modify.session.respondToExhibitSRequestIn": {
-    "message": "Answer Exhibit’s request in the conversation first.",
-    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+  "modify.session.respondToJigsmithSRequestIn": {
+    "message": "Answer Jigsmith’s request in the conversation first.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Jigsmith' is the agent here."
   },
   "modify.session.restoreFailed": {
     "message": "Could not restore v{version}. Check the artifact and try again.",
@@ -1060,8 +1060,8 @@
     "description": "Modify mode, a notice or refusal in the conversation. Status of a held message."
   },
   "modify.session.watchingAConversationAnotherTabIs": {
-    "message": "This conversation is running in another tab. You can answer Exhibit’s questions here.",
-    "description": "Modify mode, a notice or refusal in the conversation. 'Exhibit' is the agent here."
+    "message": "This conversation is running in another tab. You can answer Jigsmith’s questions here.",
+    "description": "Modify mode, a notice or refusal in the conversation. 'Jigsmith' is the agent here."
   },
   "modify.session.youStoppedThisChange": {
     "message": "You stopped this change.",
@@ -1088,9 +1088,9 @@
     "message": "Reply…",
     "description": "Modify mode (the agent conversation on a tool's page). Hint in the empty message box after the conversation started."
   },
-  "modify.shell.replyToExhibit": {
-    "message": "Reply to Exhibit",
-    "description": "Modify mode (the agent conversation on a tool's page). Label of the message box. 'Exhibit' is the agent here."
+  "modify.shell.replyToJigsmith": {
+    "message": "Reply to Jigsmith",
+    "description": "Modify mode (the agent conversation on a tool's page). Label of the message box. 'Jigsmith' is the agent here."
   },
   "modify.shell.stillSendingTheLastChangeTry": {
     "message": "Wait for the last change to finish sending. Then try again.",
@@ -1100,8 +1100,8 @@
     "message": "Type your answer…",
     "description": "Modify mode (the agent conversation on a tool's page). Hint in the empty message box when the agent asked a question."
   },
-  "modify.shell.yourAnswerToExhibit": {
-    "message": "Your answer to Exhibit",
+  "modify.shell.yourAnswerToJigsmith": {
+    "message": "Your answer to Jigsmith",
     "description": "Modify mode (the agent conversation on a tool's page). Label of the message box when the agent asked a question."
   },
   "modify.voice.microphoneBlockedTypeInstead": {
@@ -1150,11 +1150,11 @@
   },
   "gallery.session.changed": {
     "message": "The account signed in here changed. Reload the page to continue.",
-    "description": "Error the person sees on an Exhibit page, for example an artifact’s page as it saves, when a change made on the page was not sent because a different account has signed in since, in another tab say."
+    "description": "Error the person sees on a Jigsmith page, for example an artifact’s page as it saves, when a change made on the page was not sent because a different account has signed in since, in another tab say."
   },
   "gallery.session.notRenewed": {
     "message": "Your sign-in couldn’t be renewed. Check your connection and try again.",
-    "description": "Error the person sees on an Exhibit page, for example the saved-data editor, when the page was put away long enough for its sign-in to expire (a phone, say) and renewing the sign-in failed or took too long, usually for want of a connection."
+    "description": "Error the person sees on a Jigsmith page, for example the saved-data editor, when the page was put away long enough for its sign-in to expire (a phone, say) and renewing the sign-in failed or took too long, usually for want of a connection."
   },
   "gallery.state.readOnly": {
     "message": "This artifact cannot save data for you.",
@@ -1173,7 +1173,7 @@
     "description": "Browser confirmation before restoring a version on the edit page. {seq} is a version number; 'v' abbreviates 'version'. Keep the blank line. A glance is the read-only preview on a gallery card."
   },
   "versions.restoreUnreachable": {
-    "message": "Couldn't reach Exhibit to restore this version. Try again.",
+    "message": "Couldn't reach Jigsmith to restore this version. Try again.",
     "description": "In the Versions panel of a tool’s settings page. Error when restoring a version could not reach the server."
   },
   "versions.restore.failed": {
@@ -1257,7 +1257,7 @@
     "description": "Status on the edit page while stored files are exported."
   },
   "assetsExport.unreachable": {
-    "message": "Couldn't reach Exhibit to export the files. Try again.",
+    "message": "Couldn't reach Jigsmith to export the files. Try again.",
     "description": "On a tool's edit page. Error when exporting stored files could not reach the server."
   },
   "assetsExport.failed": {
@@ -1309,28 +1309,28 @@
     "description": "Header message when a source save succeeded but the sites it now uses still need the owner's review before leaving."
   },
   "editorSession.unreachable": {
-    "message": "Couldn't reach Exhibit. Try again.",
-    "description": "Error shown when the browser could not reach the Exhibit server at all, in place of the browser's own network error wording."
+    "message": "Couldn't reach Jigsmith. Try again.",
+    "description": "Error shown when the browser could not reach the Jigsmith server at all, in place of the browser's own network error wording."
   },
   "editorSession.unreachableData": {
-    "message": "Couldn't reach Exhibit to save your data. Try again.",
-    "description": "Header message when the browser could not reach the Exhibit server while saving saved data."
+    "message": "Couldn't reach Jigsmith to save your data. Try again.",
+    "description": "Header message when the browser could not reach the Jigsmith server while saving saved data."
   },
   "editorSession.unreachableSource": {
-    "message": "Couldn't reach Exhibit to save the source. Try again.",
-    "description": "Header message when the browser could not reach the Exhibit server while saving the artifact source."
+    "message": "Couldn't reach Jigsmith to save the source. Try again.",
+    "description": "Header message when the browser could not reach the Jigsmith server while saving the artifact source."
   },
   "editorSession.unreachableTitle": {
-    "message": "Couldn't reach Exhibit to save the title. Try again.",
-    "description": "Header message when the browser could not reach the Exhibit server while saving only the artifact's title."
+    "message": "Couldn't reach Jigsmith to save the title. Try again.",
+    "description": "Header message when the browser could not reach the Jigsmith server while saving only the artifact's title."
   },
   "editorSession.unreachablePermissions": {
-    "message": "Couldn't reach Exhibit to save permissions. Try again.",
-    "description": "Header message when the browser could not reach the Exhibit server while saving only the artifact's permissions."
+    "message": "Couldn't reach Jigsmith to save permissions. Try again.",
+    "description": "Header message when the browser could not reach the Jigsmith server while saving only the artifact's permissions."
   },
   "editorSession.unreachableChanges": {
-    "message": "Couldn't reach Exhibit to save your changes. Try again.",
-    "description": "Header message when the browser could not reach the Exhibit server while saving several kinds of changes at once."
+    "message": "Couldn't reach Jigsmith to save your changes. Try again.",
+    "description": "Header message when the browser could not reach the Jigsmith server while saving several kinds of changes at once."
   },
   "editorSession.signedOut": {
     "message": "You're signed out. Sign in in another tab, then save.",
@@ -1357,7 +1357,7 @@
     "description": "On the artifact settings page in Saved data, beside Export, when the server's answer could not be read as saved data."
   },
   "stateExport.unreachable": {
-    "message": "Couldn't reach Exhibit to export saved data. Try again.",
+    "message": "Couldn't reach Jigsmith to export saved data. Try again.",
     "description": "On a tool's edit page. Error when exporting saved data could not reach the server."
   },
   "stateExport.failed": {
@@ -1521,7 +1521,7 @@
     "description": "Hosted account panel (Clerk is the sign-in service). Screen reader status when the account menu is ready."
   },
   "clerk.noAccess": {
-    "message": "This account cannot access Exhibit. Contact the administrator.",
+    "message": "This account cannot access Jigsmith. Contact the administrator.",
     "description": "Hosted account panel (Clerk is the sign-in service). Error when the account is not allowed to use this instance."
   },
   "clerk.menuTimeout": {
@@ -1538,10 +1538,10 @@
   },
   "clerk.menuSettings": {
     "message": "Settings",
-    "description": "Hosted account panel (Clerk is the sign-in service). Item in the account menu that opens Exhibit's Settings page."
+    "description": "Hosted account panel (Clerk is the sign-in service). Item in the account menu that opens Jigsmith's Settings page."
   },
   "directOpen.popupBlocked": {
-    "message": "Your browser blocked the new tab. Allow popups for Exhibit and try again.",
+    "message": "Your browser blocked the new tab. Allow popups for Jigsmith and try again.",
     "description": "Error when opening a tool in a new tab was blocked by the browser."
   },
   "directOpen.openFailed": {
@@ -1809,7 +1809,7 @@
     "description": "On the Connections page. Error."
   },
   "connections.popupConnect": {
-    "message": "Allow popups for Exhibit, then try again.",
+    "message": "Allow popups for Jigsmith, then try again.",
     "description": "On the Connections page. Error when the provider's window was blocked."
   },
   "connections.credentialFallback": {
@@ -1841,7 +1841,7 @@
     "description": "On the Connections page. Status."
   },
   "connections.removed": {
-    "message": "Connection removed from Exhibit. Saved data remains.",
+    "message": "Connection removed from Jigsmith. Saved data remains.",
     "description": "On Connections, status after removing an unavailable account locally. Access may still be authorized at the provider."
   },
   "connections.clearDataConfirm": {
@@ -1901,11 +1901,11 @@
     "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Headline when a request was redirected to a site that is not allowed."
   },
   "detail.capability.redirectedDetail": {
-    "message": "An allowed site redirected this request to another site. Your browser hides that destination from Exhibit. If you know it, add it under Edit → Permissions. Opening a new tab does not bypass these permissions; your browser’s Network panel can show the destination.",
+    "message": "An allowed site redirected this request to another site. Your browser hides that destination from Jigsmith. If you know it, add it under Edit → Permissions. Opening a new tab does not bypass these permissions; your browser’s Network panel can show the destination.",
     "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Explanation for the owner."
   },
   "detail.capability.redirectedRecipientDetail": {
-    "message": "An allowed site redirected this request to another site. Your browser hides that destination from Exhibit. Only the owner can allow this destination. Ask them to review this request. Opening a new tab does not bypass these permissions.",
+    "message": "An allowed site redirected this request to another site. Your browser hides that destination from Jigsmith. Only the owner can allow this destination. Ask them to review this request. Opening a new tab does not bypass these permissions.",
     "description": "Banner on a tool's page when the tool asks for something the embedded preview cannot provide. Explanation for someone the tool was shared with."
   },
   "detail.capability.moduleWorkerDetail": {
@@ -1977,7 +1977,7 @@
     "description": "Error when the browser blocked a new tab."
   },
   "detail.media.connected": {
-    "message": "Connected data must stay inside Exhibit; capture devices are unavailable in this preview.",
+    "message": "Connected data must stay inside Jigsmith; capture devices are unavailable in this preview.",
     "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. For a tool using connected data."
   },
   "detail.media.openDirectly": {
@@ -1985,11 +1985,11 @@
     "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. The tool should open itself directly."
   },
   "detail.media.openedDirectly": {
-    "message": "Camera and microphone are unavailable in the preview. Exhibit opened the artifact directly.",
-    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. Exhibit already opened the tool directly."
+    "message": "Camera and microphone are unavailable in the preview. Jigsmith opened the artifact directly.",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. Jigsmith already opened the tool directly."
   },
   "detail.geolocation.connected": {
-    "message": "Connected data must stay inside Exhibit; location is unavailable in this preview.",
+    "message": "Connected data must stay inside Jigsmith; location is unavailable in this preview.",
     "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. For a tool using connected data."
   },
   "detail.geolocation.openDirectly": {
@@ -1997,8 +1997,8 @@
     "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. The tool should open itself directly."
   },
   "detail.geolocation.openedDirectly": {
-    "message": "Location is unavailable in the preview. Exhibit opened the artifact directly.",
-    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. Exhibit already opened the tool directly."
+    "message": "Location is unavailable in the preview. Jigsmith opened the artifact directly.",
+    "description": "Error a tool's code receives when a capture device or location is refused; read by the tool's developer. Jigsmith already opened the tool directly."
   },
   "detail.blockedOrigin.single": {
     "message": "This artifact tried to reach {origin}. The owner has not allowed it.",
@@ -2010,7 +2010,7 @@
     "description": "Same, for several sites. {count} is the number of sites."
   },
   "detail.refetch.warning": {
-    "message": "Update from {sourceUrl}?\n\nExhibit saves a new version and keeps your data. The new page may not support that data. You can restore the previous version in Edit → Versions.\n\nNetwork permissions stay the same. If “Allow any site” is on, the page can contact new sites without asking.",
+    "message": "Update from {sourceUrl}?\n\nJigsmith saves a new version and keeps your data. The new page may not support that data. You can restore the previous version in Edit → Versions.\n\nNetwork permissions stay the same. If “Allow any site” is on, the page can contact new sites without asking.",
     "description": "Confirmation before updating an artifact from {sourceUrl}, its original address. “Allow any site” is the network access setting. Keep the blank lines."
   },
   "detail.refetch.fetching": {
@@ -2058,23 +2058,23 @@
   },
   "inference.payerOwnKey": {
     "message": "Requests are billed to your own AI key.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Who pays, in the AI permission dialog."
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Who pays, in the AI permission dialog."
   },
   "inference.payerOwnerAllowance": {
-    "message": "Requests use your Exhibit AI allowance.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Who pays, in the AI permission dialog for the owner."
+    "message": "Requests use your Jigsmith AI allowance.",
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Who pays, in the AI permission dialog for the owner."
   },
   "inference.payerRecipientAllowance": {
-    "message": "Requests use your own Exhibit AI allowance, not the owner’s.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Who pays, in the AI permission dialog for someone the tool was shared with."
+    "message": "Requests use your own Jigsmith AI allowance, not the owner’s.",
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Who pays, in the AI permission dialog for someone the tool was shared with."
   },
   "inference.saveChoiceFailed": {
     "message": "Couldn't save your choice. Try again.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Error in the AI permission dialog. The ✗ is decorative."
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Error in the AI permission dialog. The ✗ is decorative."
   },
   "inference.ownerNote": {
     "message": "This artifact uses AI, but its owner has not allowed that. Only the owner can turn it on.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Shown to someone a tool was shared with whose owner has not allowed AI."
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Shown to someone a tool was shared with whose owner has not allowed AI."
   },
   "inference.reviewRequired": {
     "message": "To enable AI, open the current artifact and choose More actions → Review access.",
@@ -2086,7 +2086,7 @@
   },
   "inference.noKeyBanner": {
     "message": "This artifact tried to use AI, but you have not added an AI key yet.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Banner when the person has no AI key."
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Banner when the person has no AI key."
   },
   "inference.addKey": {
     "message": "Add your AI key to use AI in this artifact.",
@@ -2102,11 +2102,11 @@
   },
   "inference.tooLarge": {
     "message": "This AI request is too large. Send less text or fewer or smaller images.",
-    "description": "Error a tool's code receives when the AI request is too large for this instance. 'Exhibit' here means this instance."
+    "description": "Error a tool's code receives when the AI request is too large for this instance. 'Jigsmith' here means this instance."
   },
   "inference.limitReached": {
     "message": "Your AI allowance is used up for this month.",
-    "description": "AI on a tool's page (dialogs and banners in Exhibit's own chrome). Banner when the monthly AI allowance is used up."
+    "description": "AI on a tool's page (dialogs and banners in Jigsmith's own chrome). Banner when the monthly AI allowance is used up."
   },
   "settings.requestFailed": {
     "message": "Request failed ({status})",
@@ -2185,11 +2185,11 @@
     "description": "On a tool's edit page, importing saved data or stored files. Status."
   },
   "storageImport.unreachableState": {
-    "message": "Couldn't reach Exhibit to import saved data. Try again.",
+    "message": "Couldn't reach Jigsmith to import saved data. Try again.",
     "description": "On a tool's edit page. Error when importing saved data could not reach the server."
   },
   "storageImport.unreachableAssets": {
-    "message": "Couldn't reach Exhibit to import the files. Try again.",
+    "message": "Couldn't reach Jigsmith to import the files. Try again.",
     "description": "On a tool's edit page. Error when importing stored files could not reach the server."
   },
   "storageImport.failedState": {
@@ -2423,30 +2423,30 @@
   },
   "relay.declined": {
     "message": "Server request access was declined.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+    "description": "Error a tool's code receives from the relay (API requests through Jigsmith); read by the tool's developer."
   },
   "relay.refused": {
     "message": "The server request was refused.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+    "description": "Error a tool's code receives from the relay (API requests through Jigsmith); read by the tool's developer."
   },
   "relay.failed": {
     "message": "The server request failed.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+    "description": "Error a tool's code receives from the relay (API requests through Jigsmith); read by the tool's developer."
   },
   "relay.connectionRefused": {
     "message": "Connection access was refused.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+    "description": "Error a tool's code receives from the relay (API requests through Jigsmith); read by the tool's developer."
   },
   "relay.readPermissionsFailed": {
     "message": "Could not read server request permissions.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+    "description": "Error a tool's code receives from the relay (API requests through Jigsmith); read by the tool's developer."
   },
   "relay.savePermissionFailed": {
     "message": "Could not save server request permissions.",
-    "description": "Error a tool's code receives from the relay (API requests through Exhibit); read by the tool's developer."
+    "description": "Error a tool's code receives from the relay (API requests through Jigsmith); read by the tool's developer."
   },
   "relay.unknownRequest": {
-    "message": "Exhibit didn’t recognize this connection request.",
+    "message": "Jigsmith didn’t recognize this connection request.",
     "description": "An embedded artifact requested an unknown operation on a connection."
   },
   "home.editor.agentChecking": {
@@ -2651,7 +2651,7 @@
   },
   "home.generation.unconfirmed": {
     "message": "The agent didn't save a widget. Try again, or write the JSON yourself.",
-    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent finished without saving a widget. Modify is the name of Exhibit’s built-in agent chat."
+    "description": "In the Home Screen panel of a tool’s settings page, while the AI agent writes the tool’s iPhone and iPad Home Screen widget. The definition is the widget’s layout. Error when the agent finished without saving a widget. Modify is the name of Jigsmith’s built-in agent chat."
   },
   "home.preview.dataSaved": {
     "message": "Data saved {time}",
@@ -2666,7 +2666,7 @@
     "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Footnote inside the widget. {time} is a local date and time. The dot is a separator."
   },
   "home.preview.newerSchema": {
-    "message": "This preview needs a newer version of Exhibit.",
+    "message": "This preview needs a newer version of Jigsmith.",
     "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Error when the widget was written for a newer format."
   },
   "home.preview.noRefresh": {
@@ -2698,8 +2698,8 @@
     "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Shown inside the widget when the tool’s saved data does not match what the widget expects."
   },
   "home.preview.unknownComponent": {
-    "message": "Update Exhibit to show this part of the widget.",
-    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Error when the widget uses a part this version of Exhibit cannot draw."
+    "message": "Update Jigsmith to show this part of the widget.",
+    "description": "In the Home Screen panel of a tool’s settings page, the preview of the tool’s iPhone and iPad Home Screen widget. Error when the widget uses a part this version of Jigsmith cannot draw."
   },
   "home.preview.waitingSources": {
     "message": "Waiting for all sources",
@@ -3065,8 +3065,8 @@
     "description": "In the Home Screen panel of artifact settings. Header message when Save is pressed while the comparison with a newer saved widget is open, so the ordinary Save stays disabled until the owner chooses."
   },
   "home.editor.unreachableWidget": {
-    "message": "Couldn't reach Exhibit to save the Home Screen widget. Try again.",
-    "description": "In the Home Screen panel of artifact settings. Error when the browser could not reach the Exhibit server while saving the widget definition."
+    "message": "Couldn't reach Jigsmith to save the Home Screen widget. Try again.",
+    "description": "In the Home Screen panel of artifact settings. Error when the browser could not reach the Jigsmith server while saving the widget definition."
   },
   "home.editor.changedSinceStarted": {
     "message": "The saved widget changed. Compare it with your draft.",

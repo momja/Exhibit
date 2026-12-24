@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"slices"
 
-	"github.com/momja/Exhibit/internal/origin"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/origin"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // A provider key is an operator-defined alias. A change of label alone is

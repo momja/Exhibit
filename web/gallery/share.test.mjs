@@ -28,7 +28,7 @@ async function loadShare({ link = '', stateMode = 'own', responses = [] } = {}) 
     'state-how-it-works': { open: false },
     'share-widget-details': { open: false }
   });
-  page.document.body.addEventListener('exhibit:shares-changed', () => events.push('changed'));
+  page.document.body.addEventListener('jigsmith:shares-changed', () => events.push('changed'));
   const panel = page.byId('share-panel');
   // Real DOM events do not await async handlers. Let requests settle before
   // driving the separate htmx swap that completes the feature's pending work.

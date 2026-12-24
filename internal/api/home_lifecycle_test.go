@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -37,7 +37,8 @@ func TestHomeBrowserHandoff(t *testing.T) {
 	require.Equal(t, 404, doWithCookie(t, f.ro, "GET", link, f.cookieTwo, nil).Code)
 	w = f.call(g, "GET", path+"/projection", nil)
 	require.Equal(t, 409, w.Code)
-	require.Equal(t, "review", w.Header().Get("Exhibit-Widget-Status"))
+	require.Equal(t, "review", w.Header().Get("Jigsmith-Widget-Status"))
+	require.Equal(t, "review", w.Header().Get("Exhibit-Widget-Status"), "read by the app from before the rename (Exh-i55c)")
 }
 
 func TestHomeLegacyBrowserHandoff(t *testing.T) {
@@ -84,8 +85,8 @@ func TestHomeBrowserPredecessor(t *testing.T) {
 		require.NoError(t, err)
 		r := httptest.NewRequest(method, api+q, bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set("X-Exhibit-Version", strconv.Itoa(c.HeadSeq))
-		r.Header.Set("X-Exhibit-State-Match", "1")
+		r.Header.Set("X-Jigsmith-Version", strconv.Itoa(c.HeadSeq))
+		r.Header.Set("X-Jigsmith-State-Match", "1")
 		r.AddCookie(f.cookieTwo)
 		w := httptest.NewRecorder()
 		f.ro.ServeHTTP(w, r)
@@ -134,6 +135,7 @@ func TestHomeSuspensionAndRateLimit(t *testing.T) {
 	f.ro.cfg.Mobile.StopWrites = true
 	blocked := f.call(g, "POST", path+"/actions", cmd)
 	require.Equal(t, 403, blocked.Code)
+	require.Equal(t, "paused", blocked.Header().Get("Jigsmith-Widget-Status"))
 	require.Equal(t, "paused", blocked.Header().Get("Exhibit-Widget-Status"))
 	require.NotContains(t, f.call(g, "GET", path+"/projection", nil).Body.String(), "action_ref")
 	f.ro.cfg.Mobile.StopWrites = false

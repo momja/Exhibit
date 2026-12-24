@@ -1,5 +1,5 @@
-// Minimal TypeBox test double for exhibit.test.ts (see package.json above).
-// Implements just the builders exhibit.ts uses; every schema is an opaque
+// Minimal TypeBox test double for jigsmith.test.ts (see package.json above).
+// Implements just the builders jigsmith.ts uses; every schema is an opaque
 // descriptor object. Never used outside tests — pi resolves the real
 // `typebox` package when it loads the extension.
 function desc(kind, props) {

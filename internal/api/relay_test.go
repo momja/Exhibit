@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/momja/Exhibit/internal/egress"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/egress"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,7 +43,7 @@ func relayCall(t *testing.T, ro *Router, id string, input relayRequest, policy s
 	req := httptest.NewRequest("POST", "/api/artifacts/"+id+"/relay", bytes.NewReader(body))
 	req.Header.Set("Authorization", authHeader())
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Exhibit-Relay-Policy", policy)
+	req.Header.Set("X-Jigsmith-Relay-Policy", policy)
 	w := httptest.NewRecorder()
 	ro.ServeHTTP(w, req)
 	return w
@@ -56,7 +56,7 @@ func TestRelayRequiresSeparateReadAndWriteConsentAndSanitizesHeaders(t *testing.
 		for _, h := range []string{"Cookie", "Authorization", "Origin", "Referer", "X-Forwarded-For"} {
 			assert.Empty(t, r.Header.Get(h), h)
 		}
-		assert.Equal(t, "Exhibit-Relay/1 (+http://app.test)", r.UserAgent())
+		assert.Equal(t, "Jigsmith-Relay/1 (+http://app.test)", r.UserAgent())
 		w.Header().Set("Set-Cookie", "session=secret")
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, `<script>window.appOriginCompromised=true</script>`)

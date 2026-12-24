@@ -13,23 +13,25 @@ import (
 	"sync"
 	"time"
 
-	"github.com/momja/Exhibit/internal/inference"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
+	"github.com/momja/Jigsmith/internal/inference"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/momja/Exhibit/internal/agent"
-	"github.com/momja/Exhibit/internal/agentscope"
-	"github.com/momja/Exhibit/internal/auth"
-	"github.com/momja/Exhibit/internal/blob"
-	"github.com/momja/Exhibit/internal/chromium"
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/logging"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/render"
-	"github.com/momja/Exhibit/internal/rendertoken"
-	"github.com/momja/Exhibit/internal/secrets"
-	"github.com/momja/Exhibit/internal/statefeed"
-	"github.com/momja/Exhibit/internal/store"
+
+	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/agentscope"
+	"github.com/momja/Jigsmith/internal/auth"
+	"github.com/momja/Jigsmith/internal/blob"
+	"github.com/momja/Jigsmith/internal/chromium"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/logging"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/render"
+	"github.com/momja/Jigsmith/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/secrets"
+	"github.com/momja/Jigsmith/internal/statefeed"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 // HostedLogin keeps the hosted provider separate from self-hosted credentials.
@@ -108,7 +110,7 @@ type Config struct {
 	// force. See agentplatform.go.
 	PlatformAgentKey *PlatformKey
 	// Inference is the artifact AI core (Exh-zue3). Nil, or a disabled
-	// service, makes every window.exhibit.ai call unavailable.
+	// service, makes every window.jigsmith.ai call unavailable.
 	Inference *inference.Service
 	// Identity delegates login to an identity provider (av-30rj). Nil — the
 	// default — is a single-user instance: no /auth routes, no login gate,
@@ -455,7 +457,7 @@ func NewRouter(cfg Config) *Router {
 // renderSigner derives the render-token signing key from the same server secret
 // that seals agent provider keys, domain-separated so the two never share key
 // material. Deriving rather than configuring keeps the operator's contract at
-// one secret (EXHIBIT_SECRET or the generated data/secret.key).
+// one secret (JIGSMITH_SECRET or the generated data/secret.key).
 //
 // With no Box at all — a process constructed without secrets, which in practice
 // means a test — an ephemeral key is generated instead. Tokens then work end to
@@ -480,6 +482,7 @@ func (ro *Router) setupRoutes() {
 	// says so: registered on the root, ahead of every group, a route added
 	// anywhere below inherits it without having to remember it.
 	ro.Use(limitRequestBody(ro.cfg.maxRequestBodyBytes()))
+	ro.Use(exhibitcompat.Requests)
 	ro.Use(mobileBoundary)
 	// Login gate for the server-rendered pages (av-30rj). A pass-through
 	// unless an identity provider is configured, so a single-user instance
@@ -604,7 +607,7 @@ func (ro *Router) setupRoutes() {
 		r.Get("/partials/ai-permissions", ro.aiPermissionsPartial)
 		// The Settings library-look choices (mct-4egj, owner slice),
 		// re-rendered after a successful PUT so the radios always show the
-		// persisted default. Scoped to exhibit:library-look-changed so
+		// persisted default. Scoped to jigsmith:library-look-changed so
 		// unrelated saves never trigger a refresh.
 		r.Get("/partials/library-look", ro.libraryLookPartial)
 		// The capability badge + popover (av-isb3, av-41se), re-rendered
@@ -714,7 +717,7 @@ func (ro *Router) setupRoutes() {
 				r.Get("/setup", ro.artifactAccessReview)
 				r.With(limitRequestBody(16<<10)).Put("/setup", ro.artifactAccessReview)
 				// Artifact AI calls (Exh-zue3), made by the host page for
-				// window.exhibit.ai in the frame. Not in agentSubResources:
+				// window.jigsmith.ai in the frame. Not in agentSubResources:
 				// an agent has its own model and never spends a viewer's
 				// allowance through an artifact.
 				r.Get("/inference", ro.getInferenceState)
@@ -781,7 +784,7 @@ func (ro *Router) setupRoutes() {
 				// Agent conversations kept with this artifact (av-y7td): the
 				// list, and one as what was said in it. Owner-only, and
 				// absent from agentSubResources, so a session steered by text
-				// Exhibit did not author cannot read the conversations before
+				// Jigsmith did not author cannot read the conversations before
 				// it.
 				r.Get("/transcripts", ro.listTranscripts)
 				r.Get("/transcripts/{sessionID}", ro.getTranscript)
@@ -912,9 +915,9 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 		// stateless verification — no shared table, no round trip.
 		Tokens: ro.tokens,
 		// The brand mark the render surface falls back to (nw-6184): the
-		// same compiled-in logo the app origin inlines and serves, so both
+		// same compiled-in favicon the app origin links and serves, so both
 		// origins wear one artwork.
-		FaviconSVG: exhibitLogoSVG,
+		FaviconSVG: faviconSVG,
 		// Empty on every instance that has not asked to restrict framing,
 		// which leaves a share's frame-ancestors open (av-q3iy).
 		EmbedOrigins:            ro.cfg.EmbedOrigins,

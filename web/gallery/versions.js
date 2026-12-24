@@ -103,7 +103,7 @@ import { mayRecoverFocus, recoverFocus } from './focus-reveal.js';
       { method: 'POST' }
     ).then(function (res) {
       if (res.ok) {
-        document.body.dispatchEvent(new CustomEvent('exhibit:editor-exit'));
+        document.body.dispatchEvent(new CustomEvent('jigsmith:editor-exit'));
         window.location.reload();
         return;
       }

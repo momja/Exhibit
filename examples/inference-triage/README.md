@@ -1,7 +1,7 @@
-# Feedback triage — a `window.exhibit.ai` example
+# Feedback triage — a `window.jigsmith.ai` example
 
 A small tool for sorting incoming feedback, written to show how an artifact
-uses Exhibit's AI capability ([docs/inference.md](../../docs/inference.md)).
+uses Jigsmith's AI capability ([docs/inference.md](../../docs/inference.md)).
 
 - `index.html` — the tool. **Suggest triage with AI** asks `decide()` three
   typed questions about each untriaged item (which category, is it urgent, how

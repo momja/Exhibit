@@ -8,10 +8,10 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/momja/Exhibit/internal/connectors"
-	"github.com/momja/Exhibit/internal/messages"
-	"github.com/momja/Exhibit/internal/portableui"
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/messages"
+	"github.com/momja/Jigsmith/internal/portableui"
+	"github.com/momja/Jigsmith/internal/store"
 )
 
 func (ro *Router) connectionPolicy() *connectors.Service {
@@ -62,7 +62,7 @@ func (ro *Router) renderDocumentPolicy(ctx context.Context, viewer int64, artifa
 func trustedFrameRefresh(w http.ResponseWriter, r *http.Request) bool {
 	if r.Header.Get("Sec-Fetch-Dest") == "iframe" && r.Header.Get("Sec-Fetch-Site") != "same-origin" {
 		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, messages.Text(requestLocale(r), "server.api.navigation.reopenArtifactThroughExhibitRefreshAccess"), http.StatusForbidden)
+		http.Error(w, messages.Text(requestLocale(r), "server.api.navigation.reopenArtifactThroughJigsmithRefreshAccess"), http.StatusForbidden)
 		return false
 	}
 	return true
@@ -80,7 +80,7 @@ func (ro *Router) artifactPreview(w http.ResponseWriter, r *http.Request) {
 	site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
 	if urls.anonymous || principalFromCtx(r.Context()).Kind == PrincipalAgentGrant ||
 		(site != "" && site != "same-origin") || (origin != "" && origin != ro.cfg.AppOrigin) ||
-		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Exhibit-State-Channel")) {
+		!ro.artifactChannelMatches(r, id, r.Header.Get("X-Jigsmith-State-Channel")) {
 		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.navigation.reopenAsViewer"))
 		return
 	}

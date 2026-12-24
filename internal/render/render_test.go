@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/store"
+	"github.com/momja/Jigsmith/internal/store"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -1011,7 +1011,7 @@ func TestPrependToHeadOpensTheHead(t *testing.T) {
 // document is the script's presence.
 const barMarker = "// ---- Artifact bar (Exh-i8q4) ----"
 
-// The artifact bar's frame half (Exh-i8q4) goes only where Exhibit's own page
+// The artifact bar's frame half (Exh-i8q4) goes only where Jigsmith's own page
 // frames the render: the detail frame, and the version and agent previews,
 // whose hosts ignore it. A widget tile, a public link and the attributed share
 // wrapper carry none of it. Top-level renders are excluded at runtime by the
@@ -1025,7 +1025,7 @@ func TestBarScriptPlacement(t *testing.T) {
 	}
 	// The names the agent guidance tells artifacts to use (agentguidance_test.go
 	// pins the same strings), so prompt and implementation cannot drift apart.
-	for _, name := range []string{`exhibit-bar`, `meta[name="exhibit-bar"]`, `'overlay'`, `'--exhibit-bar'`, `var(--exhibit-bar, 0px)`} {
+	for _, name := range []string{`jigsmith-bar`, `meta[name="jigsmith-bar"]`, `'overlay'`, `'--jigsmith-bar'`, `var(--jigsmith-bar, 0px)`} {
 		if !strings.Contains(private, name) {
 			t.Errorf("served preamble is missing %s", name)
 		}
@@ -1035,7 +1035,7 @@ func TestBarScriptPlacement(t *testing.T) {
 		t.Error("a widget has no bar and gets no bar script")
 	}
 	if got := serveShare(t, rd, link).Body.String(); strings.Contains(got, barMarker) {
-		t.Error("a public link is not framed by Exhibit's detail page and gets no bar script")
+		t.Error("a public link is not framed by Jigsmith's detail page and gets no bar script")
 	}
 
 	rd.cfg.ShareAttributionEnabled = true
@@ -1043,7 +1043,7 @@ func TestBarScriptPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	attributed := serveShare(t, rd, link).Body.String()
-	if !strings.Contains(attributed, `id="exhibit-attribution"`) {
+	if !strings.Contains(attributed, `id="jigsmith-attribution"`) {
 		t.Fatal("fixture: expected the attributed share document")
 	}
 	if strings.Contains(attributed, barMarker) {
@@ -1065,14 +1065,18 @@ var listeners = {}, docListeners = {}, posted = [], now = 1000;
 Date.now = function() { return now; };
 var parentWin = { postMessage: function(msg, target) { posted.push({ msg: msg, target: target }); } };
 var rootStyle = {}, root = { style: { setProperty: function(k, v) { rootStyle[k] = v; } } };
-var metaContent = null;
+var metaContent = null, metaName = 'jigsmith-bar';
+// A whole document's metas in order, for a test that needs more than one.
+var metas = null;
 var document = {
   readyState: 'complete',
   documentElement: root,
   scrollingElement: { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 },
+  // As in a browser, a selector list matches whichever element comes first.
   querySelector: function(sel) {
-    if (sel !== 'meta[name="exhibit-bar"]' || metaContent === null) return null;
-    return { getAttribute: function() { return metaContent; } };
+    var found = (metas || (metaContent === null ? [] : [[metaName, metaContent]]))
+      .find(function(meta) { return sel.split(', ').includes('meta[name="' + meta[0] + '"]'); });
+    return found ? { getAttribute: function() { return found[1]; } } : null;
   },
   addEventListener: function(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); }
 };
@@ -1489,10 +1493,41 @@ console.log(JSON.stringify({ mode: sent()[0].mode, padding: rootStyle['scroll-pa
 		}
 		wantPadding := ""
 		if want == "overlay" {
-			wantPadding = "var(--exhibit-bar, 0px)"
+			wantPadding = "var(--jigsmith-bar, 0px)"
 		}
 		if got["padding"] != wantPadding {
 			t.Errorf("content %s: scroll-padding-bottom %q, want %q", content, got["padding"], wantPadding)
+		}
+	}
+}
+
+// Artifacts from before the rename opt in, and lay themselves out, with the
+// old names (Exh-i55c).
+func TestBarScriptAcceptsTheOldNames(t *testing.T) {
+	got := barHarness(t, `
+metaName = 'exhibit-bar';
+metaContent = 'overlay';
+run();
+fire('message', { source: parentWin, origin: API_ORIGIN, data: { __avBarHeight: 64 } });
+console.log(JSON.stringify({ mode: sent()[0].mode, old: rootStyle['--exhibit-bar'], now: rootStyle['--jigsmith-bar'] }));
+`)
+	if got["mode"] != "overlay" || got["old"] != "64px" || got["now"] != "64px" {
+		t.Errorf("got %v, want overlay and 64px under both names", got)
+	}
+}
+
+func TestBarScriptPrefersTheNewMetaWhateverTheOrder(t *testing.T) {
+	for _, metas := range []string{
+		`[['exhibit-bar', 'band'], ['jigsmith-bar', 'overlay']]`,
+		`[['jigsmith-bar', 'overlay'], ['exhibit-bar', 'band']]`,
+	} {
+		got := barHarness(t, `
+metas = `+metas+`;
+run();
+console.log(JSON.stringify({ mode: sent()[0].mode }));
+`)
+		if got["mode"] != "overlay" {
+			t.Errorf("%s: mode %q, want the jigsmith-bar one", metas, got["mode"])
 		}
 	}
 }
@@ -1516,9 +1551,9 @@ func TestBarScriptHeightReceiverAcceptsOnlyTheHostsSaneNumbers(t *testing.T) {
 run();
 var results = {};
 function offer(label, e) {
-  delete rootStyle['--exhibit-bar'];
+  delete rootStyle['--jigsmith-bar'];
   fire('message', e);
-  results[label] = rootStyle['--exhibit-bar'] || '';
+  results[label] = rootStyle['--jigsmith-bar'] || '';
 }
 function from(n) { return { origin: API_ORIGIN, source: parentWin, data: { __avBarHeight: n } }; }
 offer('number', from(54));
@@ -1542,7 +1577,7 @@ console.log(JSON.stringify(results));
 		"missing": "", "foreignOrigin": "", "foreignSource": "",
 	} {
 		if got[label] != want {
-			t.Errorf("%s: --exhibit-bar %q, want %q", label, got[label], want)
+			t.Errorf("%s: --jigsmith-bar %q, want %q", label, got[label], want)
 		}
 	}
 }

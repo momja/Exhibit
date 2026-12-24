@@ -41,7 +41,7 @@ async function loadTags({ responses = [], initial = {}, confirmed = true } = {})
   page.window.apiFetch = api.apiFetch;
   await page.loadModule(TAGS_JS);
   page.window.location.reload = () => { reloads++; };
-  page.document.body.addEventListener("exhibit:tags-changed", (e) => events.push(e.type));
+  page.document.body.addEventListener("jigsmith:tags-changed", (e) => events.push(e.type));
 
   // Simulates a click on a control inside the delegated panel.
   const clickControl = (control, matches) => page.byId("tags-panel").dispatchEvent({
@@ -59,7 +59,7 @@ test("remove detaches the tag from this artifact and re-renders the panel", asyn
   const t = await loadTags();
   await t.clickAction("detach-tag", { tagId: "tag-1" });
   assert.deepEqual(t.api.calls.map((c) => [c.method, c.path]), [["DELETE", "/api/tags/tag-1/artifacts/art-1"]]);
-  assert.deepEqual(t.events, ["exhibit:tags-changed"]);
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
   assert.equal(t.reloads(), 0, "a reload would drop the page's unsaved editors");
 });
 
@@ -69,7 +69,7 @@ test("adding an existing tag attaches it, and nothing is created", async () => {
   } });
   await t.clickById("tag-add-confirm");
   assert.deepEqual(t.api.calls.map((c) => [c.method, c.path]), [["POST", "/api/tags/tag-2/artifacts/art-1"]]);
-  assert.deepEqual(t.events, ["exhibit:tags-changed"]);
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
 });
 
 test("create new makes the tag with its name and color, then attaches it", async () => {
@@ -87,7 +87,7 @@ test("create new makes the tag with its name and color, then attaches it", async
     ["POST", "/api/tags/new-tag/artifacts/art-1"]
   ]);
   assert.deepEqual(JSON.parse(t.api.calls[0].body), { name: "charts", color: "#ff0000" });
-  assert.deepEqual(t.events, ["exhibit:tags-changed"]);
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
 });
 
 test("add with nothing chosen sends nothing and says why", async () => {
@@ -126,7 +126,7 @@ test("the edit dialog renames the tag library-wide and re-renders the panel", as
   assert.deepEqual(t.api.calls.map((c) => [c.method, c.path]), [["PATCH", "/api/tags/tag-1"]]);
   assert.deepEqual(JSON.parse(t.api.calls[0].body), { name: "graphs", color: "#ffffff" });
   assert.equal(modal.open, false);
-  assert.deepEqual(t.events, ["exhibit:tags-changed"]);
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
 });
 
 test("Edit Enter keeps a rejected name blocked until its value changes", async () => {
@@ -220,7 +220,7 @@ test("attachment errors after creation survive the panel refresh", async () => {
   assert.equal(t.byId("tag-add-select").value, "new-tag");
   assert.equal(t.byId("tag-add-select").focused, true);
   assert.equal(t.byId("tag-add-confirm").disabled, false);
-  assert.deepEqual(t.events, ["exhibit:tags-changed"]);
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
 });
 
 test("attaching an existing tag preserves the half-typed new tag across the refresh", async () => {
@@ -231,7 +231,7 @@ test("attaching an existing tag preserves the half-typed new tag across the refr
   } });
   t.byId('tag-add-color-picker').value = "#112233";
   await t.clickById("tag-add-confirm");
-  assert.deepEqual(t.events, ["exhibit:tags-changed"]);
+  assert.deepEqual(t.events, ["jigsmith:tags-changed"]);
   // The refresh swap replaces the body: fresh fields start blank/default.
   const fields = t.byId('tags-body');
   await t.byId('tags-panel').dispatchEvent({ type: "htmx:before:request", target: fields });

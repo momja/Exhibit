@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const output = process.argv[2];
 if (!output) throw new Error('Usage: node e2e/capture-ui.mjs <output-directory>');
-const origin = process.env.EXHIBIT_UI_ORIGIN || 'http://t3code:18280';
+const origin = process.env.JIGSMITH_UI_ORIGIN || 'http://t3code:18280';
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ reducedMotion: 'reduce' });
 const captures = [];
@@ -33,7 +33,7 @@ async function prepareWordSelection(page, draft) {
 }
 try {
   const login = await context.request.post(`${origin}/auth/local`, {
-    form: { username: process.env.EXHIBIT_UI_USER || 'admin', password: process.env.EXHIBIT_UI_PASSWORD || 'changeme', next: '/' },
+    form: { username: process.env.JIGSMITH_UI_USER || 'admin', password: process.env.JIGSMITH_UI_PASSWORD || 'changeme', next: '/' },
   });
   if (!login.ok() || !new URL(login.url()).pathname.match(/^\/$/)) throw new Error('Fixture login failed');
   const response = await context.request.get(`${origin}/api/artifacts`);

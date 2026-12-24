@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/momja/Exhibit/internal/rendertoken"
+	"github.com/momja/Jigsmith/internal/rendertoken"
 )
 
 // The modify-mark bridge (Exh-64uv, docs/designs/modify-mode.md §3, §5 B) rides

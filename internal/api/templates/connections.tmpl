@@ -9,7 +9,7 @@
   {{with .ReviewURL}}data-connections-review-url-value="{{.}}"{{end}}{{with .ArtifactReview}} data-connections-review-id-value="{{.ID}}" data-connections-review-provider-value="{{.Provider}}" data-connections-review-revision-value="{{.Revision}}"{{end}}>
   <p class="connect-feedback{{if .SetupFailed}} is-error{{end}}" role="status" aria-live="polite" data-connections-target="feedback">{{.Notice}}</p>
   {{if and .Advanced .Enabled (not .ExpiredRequest) (not .Reconnect) (not .Preview) (not .Setup)}}{{template "connectionAdvancedSetup" .}}{{end}}
-  <section id="connection-workspace"{{if not .ArtifactReview}} hx-get="{{.WorkspaceURL}}" hx-trigger="exhibit:connections-changed from:body, connections:resume" hx-swap="innerHTML" hx-sync="this:replace"{{end}}>{{template "connectionsBody" .}}</section>
+  <section id="connection-workspace"{{if not .ArtifactReview}} hx-get="{{.WorkspaceURL}}" hx-trigger="jigsmith:connections-changed from:body, connections:resume" hx-swap="innerHTML" hx-sync="this:replace"{{end}}>{{template "connectionsBody" .}}</section>
 </main>
 <script>const TOKEN={{.Token}}; const READ_ONLY={{if .ReadOnly}}true{{else}}false{{end}};</script><script type="module" src="{{asset "gallery/messages.js"}}"></script>
 <script src="{{asset "gallery/api.js"}}"></script>{{template "componentScripts"}}

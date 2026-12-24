@@ -154,15 +154,15 @@ test("unloading cancels health work and remounting starts one fresh watcher", as
   await page.swap([card]);
   page.reveal(card);
   page.tick(3000);
-  await card.frame.dispatchEvent({ type: "exhibit:widget-dispose" });
+  await card.frame.dispatchEvent({ type: "jigsmith:widget-dispose" });
   page.tick(6000);
 
   assert.equal(card.failed(), false);
   assert.equal(card.frame.dataset.widgetWatched, undefined);
   assert.equal(card.frame.listenerCount("__avresolved"), 0);
-  assert.equal(card.frame.listenerCount("exhibit:widget-dispose"), 0);
+  assert.equal(card.frame.listenerCount("jigsmith:widget-dispose"), 0);
   assert.equal(page.pendingObservations(), 0);
-  await page.document.dispatchEvent({ type: "exhibit:widget-mounted", target: card.frame });
+  await page.document.dispatchEvent({ type: "jigsmith:widget-mounted", target: card.frame });
   assert.equal(card.frame.listenerCount("__avresolved"), 1);
   page.reveal(card);
   page.tick(6000);
@@ -179,9 +179,9 @@ test("a reused frame waits for its current document to draw", async (t) => {
   await page.postFromFrame({ __avWidget: true, status: "ready" }, previous);
   assert.equal(ready(), true);
 
-  await card.frame.dispatchEvent({ type: "exhibit:widget-dispose" });
+  await card.frame.dispatchEvent({ type: "jigsmith:widget-dispose" });
   card.frame.contentWindow = {};
-  await page.document.dispatchEvent({ type: "exhibit:widget-mounted", target: card.frame });
+  await page.document.dispatchEvent({ type: "jigsmith:widget-mounted", target: card.frame });
   await page.postFromFrame({ __avWidget: true, status: "ready" }, previous);
   assert.equal(ready(), false);
   await page.postFromFrame({ __avWidget: true, status: "error" }, card.frame.contentWindow);

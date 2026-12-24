@@ -13,8 +13,10 @@ import (
 	"unicode/utf8"
 
 	jsonv2 "github.com/go-json-experiment/json"
-	"github.com/momja/Exhibit/internal/actionworker"
 	"golang.org/x/net/html"
+
+	"github.com/momja/Jigsmith/internal/actionworker"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 )
 
 type Manifest struct {
@@ -62,7 +64,19 @@ type Field struct {
 }
 
 var identifier = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
-var ErrInvalid = errors.New("check the exhibit-actions JSON and exhibit-handlers script")
+
+// The ids of the two scripts that declare an artifact's actions.
+const (
+	declarationID = "jigsmith-actions"
+	handlersID    = "jigsmith-handlers"
+)
+
+// Declared reports whether a document may declare actions, without parsing it.
+func Declared(body string) bool {
+	return strings.Contains(body, declarationID) || strings.Contains(body, exhibitcompat.ActionsID)
+}
+
+var ErrInvalid = errors.New("check the jigsmith-actions JSON and jigsmith-handlers script")
 
 func validName(s string) bool {
 	return identifier.MatchString(s) && s != "constructor" && s != "prototype"
@@ -106,14 +120,20 @@ func Read(r io.Reader) (*Manifest, error) {
 					external = true
 				}
 			}
-			if id != "exhibit-actions" && id != "exhibit-handlers" {
+			switch id {
+			case exhibitcompat.ActionsID:
+				id = declarationID
+			case exhibitcompat.HandlersID:
+				id = handlersID
+			}
+			if id != declarationID && id != handlersID {
 				continue
 			}
 			if external || z.Next() != html.TextToken {
 				return nil, ErrInvalid
 			}
 			body := z.Text()
-			if id == "exhibit-actions" {
+			if id == declarationID {
 				if declared || !strings.EqualFold(typ, "application/json") || len(body) > 64<<10 || jsonv2.Unmarshal(body, &m, jsonv2.RejectUnknownMembers(true)) != nil {
 					return nil, ErrInvalid
 				}

@@ -141,5 +141,5 @@ document.addEventListener('click', (event) => {
 // The existing capability handlers supply their approval and stale-request
 // guard. No API writes belong to this viewer preference, so recipients can
 // remember their own choice as well.
-document.addEventListener('exhibit:open-directly', (event) => requestOpen(event.detail));
+document.addEventListener('jigsmith:open-directly', (event) => requestOpen(event.detail));
 confirm.addEventListener('click', () => { if (pending) return open(pending, remember.checked); });
