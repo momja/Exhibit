@@ -59,7 +59,12 @@ func (ro *Router) getTranscript(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
 		return
 	}
-	writeJSON(w, http.StatusOK, transcriptResponse{Transcript: *t, HeadSeq: head, Messages: agent.Messages(t)})
+	rows, err := ro.overlayAgentAttachmentMessages(r.Context(), ownerID, id, t.SessionID, agent.Messages(t))
+	if err != nil {
+		serverError(w, r, "overlay transcript attachments", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, transcriptResponse{Transcript: *t, HeadSeq: head, Messages: rows})
 }
 
 // transcriptList and transcript are the two reads behind both the JSON routes
@@ -184,10 +189,15 @@ func (ro *Router) agentTranscriptPartial(w http.ResponseWriter, r *http.Request)
 		fragmentNotFound(w, r)
 		return
 	}
+	rows, err := ro.overlayAgentAttachmentMessages(r.Context(), ownerID, q.Get("artifact"), q.Get("session"), agent.Messages(t))
+	if err != nil {
+		fragmentServerError(w, r, "overlay transcript attachments", err)
+		return
+	}
 	ro.writeFragment(w, r, "agentTranscript", agentTranscriptData{
 		conversationView: newConversationView(*t, head),
 		HeadSeq:          head,
-		Messages:         agent.Messages(t),
+		Messages:         rows,
 		AgentEnabled:     ro.cfg.Agent != nil,
 	})
 }

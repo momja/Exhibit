@@ -82,14 +82,15 @@ type agentUploadFile struct {
 // and the runtime revision check, and passes MarkImages to the session as it
 // already does for the JSON prompt route.
 type agentPromptUpload struct {
-	Request            agentPromptRequest
-	MarkImages         []agent.ImageContent
-	MarkImageBytes     int64
-	SubmissionID       string
-	AttachmentRevision int64
-	Selection          agentAttachmentSelection
-	Files              []agentUploadFile
-	Multipart          bool
+	Request               agentPromptRequest
+	MarkImages            []agent.ImageContent
+	MarkImageBytes        int64
+	SubmissionID          string
+	AttachmentRevision    int64
+	AttachmentRevisionSet bool
+	Selection             agentAttachmentSelection
+	Files                 []agentUploadFile
+	Multipart             bool
 }
 
 // agentUploadError is a client-facing upload or attachment error. Status is
@@ -111,6 +112,24 @@ func newAgentUploadError(status int, code, message string, err error) *agentUplo
 
 func agentUploadBadRequest(message string) *agentUploadError {
 	return newAgentUploadError(http.StatusBadRequest, "invalid_attachment", message, nil)
+}
+
+// agentUploadReadFailure maps a body/part read failure to the upload error
+// shape, preserving the router's 413 for a global MaxBytesReader overrun and
+// this parser's own 24 MiB multipart ceiling.
+func agentUploadReadFailure(loc messages.Locale, err error, limited *agentUploadLimitedReader) *agentUploadError {
+	limit := int64(maxAgentAttachmentMultipartBytes)
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) && maxErr.Limit > 0 {
+		limit = maxErr.Limit
+	} else if limited == nil || (!limited.exceeded && !errors.Is(err, errAgentUploadBodyTooLarge)) {
+		return agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
+	}
+	return &agentUploadError{
+		Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large",
+		Message:    messages.Text(loc, "server.api.agentUpload.invalidRequest"),
+		LimitBytes: limit,
+	}
 }
 
 // writeAgentUploadError maps our typed attachment errors, storage quota and
@@ -179,14 +198,7 @@ func parseAgentPromptUpload(r *http.Request, loc messages.Locale) (*agentPromptU
 	limited := &agentUploadLimitedReader{r: r.Body, remaining: maxAgentAttachmentMultipartBytes}
 	body, err := io.ReadAll(limited)
 	if err != nil {
-		if limited.exceeded || errors.Is(err, errAgentUploadBodyTooLarge) {
-			return nil, &agentUploadError{
-				Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large",
-				Message:    messages.Text(loc, "server.api.agentUpload.invalidRequest"),
-				LimitBytes: maxAgentAttachmentMultipartBytes,
-			}
-		}
-		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
+		return nil, agentUploadReadFailure(loc, err, limited)
 	}
 	return decodeAgentPromptUpload(body, loc, false)
 }
@@ -205,14 +217,7 @@ func parseAgentMultipartUpload(r *http.Request, boundary string, loc messages.Lo
 			break
 		}
 		if err != nil {
-			if limited.exceeded || errors.Is(err, errAgentUploadBodyTooLarge) {
-				return nil, &agentUploadError{
-					Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large",
-					Message:    messages.Text(loc, "server.api.agentUpload.invalidRequest"),
-					LimitBytes: maxAgentAttachmentMultipartBytes,
-				}
-			}
-			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
+			return nil, agentUploadReadFailure(loc, err, limited)
 		}
 		name := part.FormName()
 		switch name {
@@ -224,14 +229,7 @@ func parseAgentMultipartUpload(r *http.Request, boundary string, loc messages.Lo
 			data, err := io.ReadAll(io.LimitReader(part, maxAgentAttachmentMultipartBytes+1))
 			_ = part.Close()
 			if err != nil {
-				if limited.exceeded || errors.Is(err, errAgentUploadBodyTooLarge) {
-					return nil, &agentUploadError{
-						Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large",
-						Message:    messages.Text(loc, "server.api.agentUpload.invalidRequest"),
-						LimitBytes: maxAgentAttachmentMultipartBytes,
-					}
-				}
-				return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
+				return nil, agentUploadReadFailure(loc, err, limited)
 			}
 			if int64(len(data)) > maxAgentAttachmentMultipartBytes {
 				return nil, &agentUploadError{
@@ -251,14 +249,7 @@ func parseAgentMultipartUpload(r *http.Request, boundary string, loc messages.Lo
 			partType := part.Header.Get("Content-Type")
 			_ = part.Close()
 			if err != nil {
-				if limited.exceeded || errors.Is(err, errAgentUploadBodyTooLarge) {
-					return nil, &agentUploadError{
-						Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large",
-						Message:    messages.Text(loc, "server.api.agentUpload.invalidRequest"),
-						LimitBytes: maxAgentAttachmentMultipartBytes,
-					}
-				}
-				return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
+				return nil, agentUploadReadFailure(loc, err, limited)
 			}
 			index := messages.Number(loc, int64(len(rawFiles)+1))
 			if int64(len(data)) > maxAgentImageBytes {
@@ -274,14 +265,7 @@ func parseAgentMultipartUpload(r *http.Request, boundary string, loc messages.Lo
 		}
 	}
 	if _, err := io.Copy(io.Discard, limited); err != nil {
-		if limited.exceeded || errors.Is(err, errAgentUploadBodyTooLarge) {
-			return nil, &agentUploadError{
-				Status: http.StatusRequestEntityTooLarge, Code: "upload_too_large",
-				Message:    messages.Text(loc, "server.api.agentUpload.invalidRequest"),
-				LimitBytes: maxAgentAttachmentMultipartBytes,
-			}
-		}
-		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
+		return nil, agentUploadReadFailure(loc, err, limited)
 	}
 	if requestBody == nil {
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
@@ -324,7 +308,7 @@ func decodeAgentPromptUpload(body []byte, loc messages.Locale, multipartUpload b
 			return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.submissionInvalid"))
 		}
 	}
-	revision, err := parseAgentAttachmentRevision(wire.AttachmentRevision)
+	revision, revisionSet, err := parseAgentAttachmentRevision(wire.AttachmentRevision)
 	if err != nil {
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.revisionInvalid"))
 	}
@@ -344,13 +328,14 @@ func decodeAgentPromptUpload(body []byte, loc messages.Locale, multipartUpload b
 		return nil, agentUploadBadRequest(messages.Text(loc, "server.api.agentUpload.invalidRequest"))
 	}
 	return &agentPromptUpload{
-		Request:            wire.agentPromptRequest,
-		MarkImages:         images,
-		MarkImageBytes:     markBytes,
-		SubmissionID:       submissionID,
-		AttachmentRevision: revision,
-		Selection:          selection,
-		Files:              []agentUploadFile{},
+		Request:               wire.agentPromptRequest,
+		MarkImages:            images,
+		MarkImageBytes:        markBytes,
+		SubmissionID:          submissionID,
+		AttachmentRevision:    revision,
+		AttachmentRevisionSet: revisionSet,
+		Selection:             selection,
+		Files:                 []agentUploadFile{},
 	}, nil
 }
 
@@ -378,19 +363,19 @@ func validateAgentUploadSubmissionID(id string) error {
 	return nil
 }
 
-func parseAgentAttachmentRevision(raw json.RawMessage) (int64, error) {
+func parseAgentAttachmentRevision(raw json.RawMessage) (int64, bool, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
-		return 0, nil
+		return 0, false, nil
 	}
 	if bytes.Equal(trimmed, []byte("null")) {
-		return 0, errors.New("null revision")
+		return 0, false, errors.New("null revision")
 	}
 	var revision int64
 	if err := json.Unmarshal(trimmed, &revision); err != nil || revision < 0 {
-		return 0, errors.New("invalid revision")
+		return 0, false, errors.New("invalid revision")
 	}
-	return revision, nil
+	return revision, true, nil
 }
 
 var errAgentDuplicateAttachmentID = errors.New("duplicate attachment id")

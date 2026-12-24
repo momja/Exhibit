@@ -348,14 +348,20 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 	if err != nil {
 		return nil, err
 	}
+	activeAttachments := s.ActiveAttachments()
 	resp := map[string]any{
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
 		"private_state": private, "privacy_revision": revision,
+		"attachments": activeAttachments.Attachments, "attachment_revision": activeAttachments.AttachmentRevision,
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
-		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", snapshot.Messages)
+		rows, err := ro.overlayAgentAttachmentMessages(ctx, s.OwnerID, s.ArtifactID(), s.ID, snapshot.Messages)
+		if err != nil {
+			return nil, err
+		}
+		transcript, err := renderPage(messages.EnglishUS, "agentTranscriptRows", rows)
 		if err != nil {
 			return nil, err
 		}
@@ -462,94 +468,19 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var req agentPromptRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	images, err := req.validate(requestLocale(r))
+	upload, err := parseAgentPromptUpload(r, requestLocale(r))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		ro.writeAgentUploadError(w, r, err)
 		return
 	}
-	if req.ConnectionID != "" {
-		// Access may have changed while the draft was open. Resolve the
-		// attachment against the session's own artifact at send time.
-		app, err := ro.promptConnection(r.Context(), ownerIDFromCtx(r.Context()), s.ArtifactID(), req.ConnectionID)
-		if err != nil {
-			serverError(w, r, "check message connection", err)
-			return
-		}
-		if app == "" {
-			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable"))
-			return
-		}
-		req.Message = agent.WithConnectionNotice(req.Message, app)
+	deliver := func(out http.ResponseWriter) {
+		ro.deliverAgentPrompt(out, r, s, upload, idleOnly)
 	}
-	descriptors := make([]string, 0, len(req.Snippets))
-	for _, descriptor := range req.Snippets {
-		if strings.TrimSpace(descriptor) == "" {
-			continue
-		}
-		descriptors = append(descriptors, descriptor)
-	}
-	send := func() error {
-		if idleOnly {
-			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
-		}
-		return s.Prompt(r.Context(), req.Message, images, descriptors, req.TimeZone)
-	}
-	// A prompt sent under one privacy is not started under the other. The
-	// session checks as the prompt reaches the agent, so a change that lands
-	// while it waits refuses it too.
-	if req.ExpectPrivateState != nil {
-		expected := *req.ExpectPrivateState
-		send = func() error {
-			return s.PromptHeldTo(r.Context(), expected, ro.artifactPrivacyDefault(r.Context(), s),
-				idleOnly, req.Message, images, descriptors, req.TimeZone)
-		}
-	}
-	if err := send(); err != nil {
-		switch {
-		case errors.Is(err, agent.ErrPrivacyUnknown):
-			serverError(w, r, "read agent saved-data privacy", err)
-			return
-		case errors.Is(err, agent.ErrPrivacyChanged):
-			private, revision, err := ro.sessionPrivacy(r.Context(), s)
-			if err != nil {
-				serverError(w, r, "read agent saved-data privacy", err)
-				return
-			}
-			writePrivacyChanged(w, r, private, revision)
-			return
-		case errors.Is(err, agent.ErrQuestionPending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.answerQuestions"))
-			return
-		case errors.Is(err, agent.ErrPermissionPending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewPermission"))
-			return
-		case errors.Is(err, agent.ErrThemePending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.chooseTheme"))
-			return
-		case errors.Is(err, agent.ErrConnectorPending):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
-			return
-		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
-			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.changeRunning"))
-			return
-		}
-		// A spend cap saying no is a refusal with a message about a limit and
-		// its reset (av-99f4), not a gateway failure: it answers 429 so the
-		// chat treats it as a limit, and the message is the canned wording the
-		// stopped-run notice uses.
-		var refusal *agent.CapRefusal
-		if errors.As(err, &refusal) {
-			writeError(w, http.StatusTooManyRequests, refusal.Message())
-			return
-		}
-		writeError(w, http.StatusBadGateway, err.Error())
+	if upload.SubmissionID == "" {
+		deliver(w)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
+	ro.serveIdempotentAgentPrompt(w, r, s.ID, upload, deliver)
 }
 
 // writePrivacyChanged refuses a prompt sent under privacy the conversation is
@@ -795,7 +726,12 @@ func (ro *Router) agentEvents(w http.ResponseWriter, r *http.Request) {
 	// the replay, and resume after the settlement rather than the ticket.
 	var attachment []byte
 	if prefix.Since != 0 {
-		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", prefix.Messages)
+		messagesForPrefix, err := ro.overlayAgentAttachmentMessages(r.Context(), s.OwnerID, s.ArtifactID(), s.ID, prefix.Messages)
+		if err != nil {
+			serverError(w, r, "overlay agent attachment history", err)
+			return
+		}
+		rows, err := renderPage(requestLocale(r), "agentTranscriptRows", messagesForPrefix)
 		if err != nil {
 			serverError(w, r, "render agent attachment", err)
 			return

@@ -519,6 +519,30 @@
     "message": "file {index} is not a supported image or text file",
     "description": "Error when an attached file is not a static PNG, JPEG or WebP, or a UTF-8 TXT, Markdown, CSV or JSON document. {index} is the file's position."
   },
+  "server.api.agentUpload.artifactRequired": {
+    "message": "Files can only be attached to a conversation on an existing artifact.",
+    "description": "Error when a create-mode agent conversation tries to upload or reuse conversation attachments before it has an artifact."
+  },
+  "server.api.agentUpload.attachmentChanged": {
+    "message": "The conversation's files changed. Review the current files before sending again.",
+    "description": "Error when a message's attachment_revision does not match the conversation's active files, or must be supplied to inherit them."
+  },
+  "server.api.agentUpload.attachmentRevisionRequired": {
+    "message": "attachment_revision is required to inherit this conversation's current files.",
+    "description": "Error when a multipart message omits attachment_ids and attachment_revision on a conversation that already has active files."
+  },
+  "server.api.agentUpload.attachmentsDisabled": {
+    "message": "Attaching files to Modify conversations is turned off on this server.",
+    "description": "Error when a client tries to upload or send conversation attachment files while the operator has not enabled modify attachments."
+  },
+  "server.api.agentUpload.submissionConflict": {
+    "message": "This submission_id was already used for a different request.",
+    "description": "Error when a client reuses a stable submission_id with a different request body."
+  },
+  "server.api.agentUpload.submissionFailed": {
+    "message": "The submission did not finish. Check whether it reached the conversation before retrying.",
+    "description": "Error when a repeated submission_id waited on an in-flight send that was abandoned before producing a response."
+  },
   "server.api.agentquestions.couldNotSendAnswersPleaseTry": {
     "message": "Couldn’t send your answers. Try again.",
     "description": "Error in the agent conversation when the person's answers to the agent's questions could not be delivered."

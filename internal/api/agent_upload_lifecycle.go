@@ -645,7 +645,10 @@ func (ro *Router) deleteAgentAttachmentScoped(ctx context.Context, ownerID int64
 // with no integration in-use callback. The integration layer can wrap
 // deleteAgentAttachmentWithUseCheck to supply live-turn/pending-save checks.
 func (ro *Router) deleteAgentAttachment(w http.ResponseWriter, r *http.Request) {
-	ro.deleteAgentAttachmentWithUseCheck(w, r, nil)
+	ownerID := ownerIDFromCtx(r.Context())
+	artifactID := urlParamID(r, "artifactID")
+	sessionID := urlParamID(r, "sessionID")
+	ro.deleteAgentAttachmentWithUseCheck(w, r, ro.agentAttachmentUseCheck(ownerID, artifactID, sessionID))
 }
 
 func (ro *Router) deleteAgentAttachmentWithUseCheck(w http.ResponseWriter, r *http.Request, inUse agentAttachmentUseCheck) {
@@ -653,12 +656,16 @@ func (ro *Router) deleteAgentAttachmentWithUseCheck(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.notFound"))
 		return
 	}
-	result, err := ro.deleteAgentAttachmentScoped(r.Context(), ownerIDFromCtx(r.Context()),
-		urlParamID(r, "artifactID"), urlParamID(r, "sessionID"), urlParamID(r, "attachmentID"), inUse)
+	ownerID := ownerIDFromCtx(r.Context())
+	artifactID := urlParamID(r, "artifactID")
+	sessionID := urlParamID(r, "sessionID")
+	attachmentID := urlParamID(r, "attachmentID")
+	result, err := ro.deleteAgentAttachmentScoped(r.Context(), ownerID, artifactID, sessionID, attachmentID, inUse)
 	if err != nil {
 		ro.writeAgentUploadError(w, r, err)
 		return
 	}
+	ro.markAgentAttachmentUnavailable(ownerID, artifactID, sessionID, attachmentID)
 	writeJSON(w, http.StatusOK, result)
 }
 

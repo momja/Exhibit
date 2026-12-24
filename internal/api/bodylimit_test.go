@@ -134,6 +134,7 @@ var writeRoutes = []struct {
 	{"POST", "/api/connections/vendor/begin", true},
 	{"POST", "/api/connections/vendor/complete", true},
 	{"DELETE", "/api/artifacts/{artifactID}/assets/{assetID}", false},
+	{"DELETE", "/api/artifacts/{artifactID}/transcripts/{sessionID}/attachments/{attachmentID}", false},
 	{"POST", "/api/artifacts/{artifactID}/origins", true},
 	{"DELETE", "/api/artifacts/{artifactID}/origins", false},
 	{"PUT", "/api/artifacts/{artifactID}/widget", true},
