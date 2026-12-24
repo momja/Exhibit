@@ -535,6 +535,18 @@
     "message": "Attaching files to Modify conversations is turned off on this server.",
     "description": "Error when a client tries to upload or send conversation attachment files while the operator has not enabled modify attachments."
   },
+  "server.api.agentUpload.modifyRequired": {
+    "message": "Files can only be attached in a Modify conversation on an existing artifact.",
+    "description": "Error when a client tries to upload or reuse conversation attachments on a session that is not a browser Modify conversation, such as a create, widget, theme or native app session."
+  },
+  "server.api.agentUpload.idleRequired": {
+    "message": "Files can only be attached to a new change while the conversation is idle.",
+    "description": "Error when a client tries to upload or reuse conversation attachments without the Modify idle-only admission parameter."
+  },
+  "server.api.agentUpload.streamRequired": {
+    "message": "Files must name the current conversation process.",
+    "description": "Error when a client tries to upload or reuse conversation attachments without the matching stream identifier."
+  },
   "server.api.agentUpload.submissionConflict": {
     "message": "This submission_id was already used for a different request.",
     "description": "Error when a client reuses a stable submission_id with a different request body."

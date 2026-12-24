@@ -93,6 +93,12 @@ type agentPromptUpload struct {
 	Multipart             bool
 }
 
+// usesAttachmentContract reports whether this prompt uses the private
+// conversation attachment protocol rather than the legacy JSON prompt shape.
+func (u *agentPromptUpload) usesAttachmentContract() bool {
+	return u != nil && (u.Multipart || len(u.Files) > 0 || u.Selection.Specified || u.AttachmentRevisionSet)
+}
+
 // agentUploadError is a client-facing upload or attachment error. Status is
 // the HTTP refusal; Code is an optional machine-readable marker.
 type agentUploadError struct {

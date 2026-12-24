@@ -473,6 +473,32 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		ro.writeAgentUploadError(w, r, err)
 		return
 	}
+	if upload.usesAttachmentContract() {
+		loc := requestLocale(r)
+		if s.ArtifactID() == "" {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusBadRequest, "artifact_required",
+				messages.Text(loc, "server.api.agentUpload.artifactRequired"), nil))
+			return
+		}
+		if !s.Modify() {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusForbidden, "modify_required",
+				messages.Text(loc, "server.api.agentUpload.modifyRequired"), nil))
+			return
+		}
+		if !idleOnly {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusBadRequest, "idle_required",
+				messages.Text(loc, "server.api.agentUpload.idleRequired"), nil))
+			return
+		}
+		if r.URL.Query().Get("stream_id") == "" {
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusBadRequest, "stream_required",
+				messages.Text(loc, "server.api.agentUpload.streamRequired"), nil))
+			return
+		}
+		if _, ok := agentStreamCursor(w, r, s); !ok {
+			return
+		}
+	}
 	deliver := func(out http.ResponseWriter) {
 		ro.deliverAgentPrompt(out, r, s, upload, idleOnly)
 	}

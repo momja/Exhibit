@@ -573,3 +573,173 @@ func TestAttachmentMaintenanceProtectsActiveStaging(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, kept, "the live session's active staged file is protected from expiry")
 }
+
+// New attachment contracts are limited to an owner's idle browser Modify
+// conversation on the current process. JSON callers without attachment fields
+// keep their old shape, and rejection happens before any staging or runtime
+// write.
+func TestAgentPromptAttachmentAdmissionGate(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Gate", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, false)
+
+	newFile := []agentUploadTestFile{{name: "gate.txt", contentType: "text/plain", data: []byte("gate")}}
+	request := map[string]any{"message": "with file", "submission_id": "gate-1", "attachment_revision": 0}
+	base := "/api/agent/sessions/" + session.ID + "/prompt"
+	cases := []struct {
+		name, path string
+		status     int
+		code       string
+	}{
+		{"no idle_only", base + "?stream_id=" + session.StreamID, http.StatusBadRequest, "idle_required"},
+		{"idle false", base + "?idle_only=0&stream_id=" + session.StreamID, http.StatusBadRequest, "idle_required"},
+		{"no stream", base + "?idle_only=1", http.StatusBadRequest, "stream_required"},
+		{"wrong stream", base + "?idle_only=1&stream_id=other-process", http.StatusNotFound, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := doAgentUploadMultipart(t, r, tc.path, request, newFile)
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+			if tc.code != "" {
+				assert.Contains(t, w.Body.String(), `"code":"`+tc.code+`"`)
+			}
+			assert.Empty(t, promptLines(t, writes), "a refused admission never writes to Pi")
+			rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+			require.NoError(t, err)
+			assert.Empty(t, rows, "a refused admission stages no rows")
+		})
+	}
+
+	// Explicit reuse or clearing is part of the same contract.
+	reuse := map[string]any{"message": "clear", "submission_id": "gate-2", "attachment_revision": 0, "attachment_ids": []string{}}
+	w := doAgentUploadMultipart(t, r, base, reuse, nil)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+
+	// A create-mode session has no artifact to own private files.
+	createSession, err := r.cfg.Agent.Create(ctx, agent.CreateOpts{OwnerID: defaultOwnerID, Provider: "anthropic", APIKey: "test"})
+	require.NoError(t, err)
+	t.Cleanup(func() { r.cfg.Agent.Close(defaultOwnerID, createSession.ID) })
+	createPath := "/api/agent/sessions/" + createSession.ID + "/prompt?idle_only=1&stream_id=" + createSession.StreamID
+	w = doAgentUploadMultipart(t, r, createPath, request, newFile)
+	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"code":"artifact_required"`)
+
+	// A one-shot style session bound to an artifact is not a Modify
+	// conversation, even though its artifact id is non-empty.
+	nonModify, err := r.cfg.Agent.Create(ctx, agent.CreateOpts{OwnerID: defaultOwnerID, ArtifactID: id, Provider: "anthropic", APIKey: "test", WidgetOnly: true})
+	require.NoError(t, err)
+	t.Cleanup(func() { r.cfg.Agent.Close(defaultOwnerID, nonModify.ID) })
+	nonModifyPath := "/api/agent/sessions/" + nonModify.ID + "/prompt?idle_only=1&stream_id=" + nonModify.StreamID
+	w = doAgentUploadMultipart(t, r, nonModifyPath, map[string]any{
+		"message": "widget", "submission_id": "gate-3", "attachment_revision": 0,
+	}, newFile)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"code":"modify_required"`)
+
+	// Legacy plain JSON prompts are unchanged with or without attachment query
+	// params, and never touch the attachment tables.
+	w = doJSON(t, r, "POST", base+"?idle_only=1&stream_id="+session.StreamID, map[string]any{"message": "plain"})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	assert.Len(t, promptLines(t, writes), 1)
+}
+
+// A private Modify conversation still accepts deliberately sent files when the
+// caller names the privacy it saw. Explicit reuse and new files stay ordered,
+// and the marks and descriptors travel with the same multipart request.
+func TestAgentPromptAttachmentPrivateMatchingAndCombinedSelection(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	id := createArtifact(t, r, map[string]any{"title": "Private files", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, true)
+
+	w := doJSON(t, r, "PUT", "/api/agent/sessions/"+session.ID+"/privacy?stream_id="+session.StreamID, map[string]any{"private_state": true})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	old := stageTestUpload(t, r, id, session.ID, "old.txt", "text/plain", []byte("OLD_SELECTED_TEXT"))
+	require.NoError(t, r.cfg.Store.SaveTranscript(ctx, defaultOwnerID, store.Transcript{
+		ArtifactID: id, SessionID: session.ID, Title: "old", SessionFile: agentUploadTranscriptFile(t, "turn-old", false, old.Summary()),
+	}))
+	require.Empty(t, session.ActiveAttachments().Attachments, "a resumed/started process begins without active files")
+
+	markPNG := agentUploadTestPNG(t, 1, 1)
+	markData := base64.StdEncoding.EncodeToString(markPNG)
+	newCSV := []byte("name,value\nnew,1\nNEW_SELECTED_CSV\n")
+	request := map[string]any{
+		"message":              "Compare old and new references",
+		"submission_id":        "private-combined-1",
+		"attachment_revision":  0,
+		"attachment_ids":       []string{old.ID},
+		"expect_private_state": true,
+		"time_zone":            "UTC",
+		"snippets":             []string{`<button id="go">Go</button>`},
+		"images":               []map[string]string{{"data": markData, "mime_type": "image/png"}},
+	}
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	w = doAgentUploadMultipart(t, r, path, request, []agentUploadTestFile{
+		{name: "new.csv", contentType: "text/csv", data: newCSV},
+	})
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	lines := promptLines(t, writes)
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "Compare old and new references")
+	assert.Contains(t, lines[0], "get_selection", "the mark selection notice is not dropped beside files")
+	assert.Contains(t, lines[0], markData, "mark images still travel beside conversation files")
+
+	active := session.ActiveAttachments()
+	require.Len(t, active.Attachments, 2, "explicit selection and the new file both survive admission")
+	assert.Equal(t, old.ID, active.Attachments[0].ID)
+	assert.Equal(t, "old.txt", active.Attachments[0].Name)
+	assert.Equal(t, "new.csv", active.Attachments[1].Name)
+	assert.Equal(t, uint64(1), active.AttachmentRevision)
+
+	rows, err := r.cfg.Store.ListAttachments(ctx, defaultOwnerID, id, session.ID)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	names := []string{rows[0].Name, rows[1].Name}
+	assert.ElementsMatch(t, []string{"old.txt", "new.csv"}, names)
+}
+
+// Only the session's owner may submit a multipart attachment prompt. A second
+// account gets the same 404 as a missing session, reaches no runtime write and
+// stages nothing.
+func TestAgentPromptAttachmentRouteOwnerOnly(t *testing.T) {
+	r, _ := newTestRouterWithBlobDir(t)
+	r.cfg.ModifyAttachmentsEnabled = true
+	ctx := context.Background()
+	st := r.cfg.Store
+	owner, err := st.CreateLocalUser(ctx, store.NewLocalUser{ExternalID: auth.LocalExternalID("owner"), Email: "owner@example.test", PasswordHash: "x"})
+	require.NoError(t, err)
+	other, err := st.CreateLocalUser(ctx, store.NewLocalUser{ExternalID: auth.LocalExternalID("other"), Email: "other@example.test", PasswordHash: "x"})
+	require.NoError(t, err)
+	r.cfg.LocalUsers = true
+	ownerCookie := sessionCookieFor(t, st, owner.ID, "session-owner-upload")
+	otherCookie := sessionCookieFor(t, st, other.ID, "session-other-upload")
+
+	id := createArtifact(t, r, map[string]any{"title": "Owned", "body": "<html><body>x</body></html>"})
+	_, session, writes := newScriptedAttachmentSession(t, r, id, true)
+	path := "/api/agent/sessions/" + session.ID + "/prompt?idle_only=1&stream_id=" + session.StreamID
+	request := map[string]any{"message": "upload", "submission_id": "owner-1", "attachment_revision": 0}
+	files := []agentUploadTestFile{{name: "mine.txt", contentType: "text/plain", data: []byte("mine")}}
+	body, contentType := buildAgentUploadMultipart(t, request, files, true)
+
+	callWithCookie := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	intruder := callWithCookie(otherCookie)
+	require.Equal(t, http.StatusNotFound, intruder.Code, intruder.Body.String())
+	rows, err := st.ListAttachments(ctx, owner.ID, id, session.ID)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a stranger stages no files on the owner's conversation")
+
+	accepted := callWithCookie(ownerCookie)
+	require.Equal(t, http.StatusAccepted, accepted.Code, accepted.Body.String())
+	assert.Len(t, promptLines(t, writes), 1)
+}

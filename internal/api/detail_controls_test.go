@@ -108,6 +108,10 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 
 	// The root, its state and the two identities it carries.
 	assert.Contains(t, page, `<div id="modify-mode" data-controller="modify-shell" data-artifact-id="abc123" data-version-seq="7" data-intent="use" data-surface="artifact" data-run="idle" data-pen="off">`)
+	assert.NotContains(t, page, `data-attachments-enabled="true"`, "uploads are off by default")
+	for _, hook := range []string{`id="modify-attach"`, `id="modify-file-input"`, `id="modify-reply-attach"`, `id="modify-reply-file-input"`, `id="modify-attachments"`, `id="modify-reply-attachments"`} {
+		assert.Contains(t, page, hook)
+	}
 
 	// Entries and the controls that own intent, surface and the gesture.
 	for _, hook := range []string{
@@ -191,6 +195,29 @@ func TestDetailPageOffersModifyToTheOwner(t *testing.T) {
 	// inside it. That is what lets one controller own intent and layout together.
 	order := []string{`id="modify-mode"`, `class="app-header-floating"`, `id="modify-stage"`, `class="pip-notices"`, `id="modify-conversation"`}
 	requireIncreasing(t, page, order)
+}
+
+// The operator's opt-in for conversation file uploads binds the same hook the
+// composer, History and stylesheet read. It is owner-only like Modify itself.
+func TestDetailPageBindsModifyAttachmentsOptIn(t *testing.T) {
+	a := &store.Artifact{ID: "abc123", OwnerID: 1, Title: "Files", Tier: store.Tier1, CreatedAt: time.Now()}
+	enabled, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil,
+		detailNetworkPolicy{Modify: true, AttachmentsEnabled: true})
+	require.NoError(t, err)
+	assert.Contains(t, enabled, `id="modify-mode" data-controller="modify-shell" data-artifact-id="abc123" data-version-seq="0" data-attachments-enabled="true" data-intent="use"`)
+
+	disabled, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), testPageCreds, nil,
+		detailNetworkPolicy{Modify: true})
+	require.NoError(t, err)
+	assert.NotContains(t, disabled, `data-attachments-enabled="true"`)
+
+	recipientCreds := testPageCreds
+	recipientCreds.ReadOnly = true
+	recipient, err := renderDetailPage(a, testRenderURLs("https://render.example.com"), recipientCreds, nil,
+		detailNetworkPolicy{Modify: true, AttachmentsEnabled: true})
+	require.NoError(t, err)
+	assert.NotContains(t, recipient, `id="modify-mode"`)
+	assert.NotContains(t, recipient, `data-attachments-enabled="true"`)
 }
 
 // A recipient never gets the shell, even if a caller asks for it: every control
