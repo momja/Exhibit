@@ -773,8 +773,8 @@
     "description": "Error in a Modify conversation when the selected model cannot accept the attached image input, so the request was stopped before reaching the provider. The turn failed visibly."
   },
   "modify.conversation.attachmentContextTooLarge": {
-    "message": "The attachments and request are too large for the model’s context, so this change did not run. Remove a file or shorten your message and try again.",
-    "description": "Error in a Modify conversation when the accepted attachments, artifact context and request exceed the selected model’s context window. The turn failed visibly."
+    "message": "This request was too large for the model’s context limit. Check for saved changes before retrying with fewer files or a shorter message.",
+    "description": "Error in a Modify conversation when the accepted attachments, artifact context and request were too large for the selected model’s context window during a turn. An earlier request in the turn may already have changed the artifact, so the person is told to check saved changes before retrying."
   },
   "modify.conversation.transcriptUnsaved": {
     "message": "This conversation could not be saved to History. Newer work is unsaved.",

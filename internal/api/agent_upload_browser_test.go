@@ -899,10 +899,30 @@ func TestAgentTranscriptRendersAttachmentFailureCodes(t *testing.T) {
 	assert.Contains(t, html, `data-attachment-failure="image"`)
 	assert.Contains(t, html, "does not support attached images")
 	assert.Contains(t, html, `data-attachment-failure="context"`)
-	assert.Contains(t, html, "too large for the model’s context")
+	assert.Contains(t, html, "This request was too large for the model’s context limit. Check for saved changes before retrying with fewer files or a shorter message.")
+	assert.NotContains(t, html, "The attachments and request are too large for the model’s context, so this change did not run")
 	assert.Contains(t, html, `data-attachment-failure="projection"`)
 	assert.Contains(t, html, "could not be added to the agent’s request")
 	assert.NotContains(t, html, "attachment_failure")
+}
+
+func TestAgentTranscriptRendersMidTurnContextFailureWithToolActivity(t *testing.T) {
+	rows := []agent.TranscriptMessage{
+		{
+			Role: "user", Text: "write then overflow", TurnID: "turn-mid",
+			Attachments:       []agent.AttachmentSummary{{ID: "a1", Name: "mid.csv", MimeType: "text/csv", Size: 12}},
+			AttachmentFailure: "context",
+		},
+		{Role: "tool", Text: `Setting saved data key "summary"`},
+		{Role: "tool", Text: "Reading saved data"},
+	}
+	html, err := renderPage(messages.EnglishUS, "agentTranscriptRows", rows)
+	require.NoError(t, err)
+	assert.Contains(t, html, `data-attachment-failure="context"`)
+	assert.Contains(t, html, "This request was too large for the model’s context limit. Check for saved changes before retrying with fewer files or a shorter message.")
+	assert.Contains(t, html, "Setting saved data key")
+	assert.Contains(t, html, "Reading saved data")
+	assert.NotContains(t, html, "This change did not run")
 }
 
 // interceptPiHarnessLLM runs intercept before the mock LLM handles each chat

@@ -147,9 +147,9 @@
 {{end}}{{end}}
 
 {{/* A safe, closed failure code persisted with the user turn when attached
-     files could not be projected into the provider request. The explanation is
-     catalogued here so History and live replay say why the model never saw the
-     message. */}}
+     files could not be projected into a provider request. The explanation is
+     catalogued here so History and live replay say why that request stopped,
+     without claiming whether an earlier request in the turn already ran. */}}
 {{define "agentAttachmentFailure"}}<p class="modify-attachment-failure" data-attachment-failure="{{.}}">{{if eq . "image"}}{{msg "templates.agentConversation.attachmentFailureImage"}}{{else if eq . "context"}}{{msg "templates.agentConversation.attachmentFailureContext"}}{{else}}{{msg "templates.agentConversation.attachmentFailureProjection"}}{{end}}</p>{{end}}
 
 {{/* The files a user message carries (Exh-b81t). Explicit attachments are

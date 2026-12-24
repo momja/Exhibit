@@ -544,6 +544,14 @@ type attachmentMockProvider struct {
 	sourceReads    int
 	sourceGate     chan struct{}
 	sourceEntered  chan struct{}
+
+	// agentHandler, when set, answers non-guard agent requests after the
+	// request body has been recorded, letting a regression script a tool loop.
+	agentHandler func(w http.ResponseWriter, r *http.Request, raw string)
+
+	// artifactState backs the harness state API for tool-loop regressions.
+	artifactState map[string]string
+	stateWrites   []map[string]string
 }
 
 func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
@@ -604,11 +612,16 @@ func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
 			p.agentRequests = append(p.agentRequests, raw)
 			reject := p.rejectMarker != "" && strings.Contains(raw, p.rejectMarker)
 			marker := p.rejectMarker
+			handler := p.agentHandler
 			p.mu.Unlock()
 			if reject {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
 				fmt.Fprintf(w, `{"error":{"message":"provider rejected attachment: %s"}}`, marker)
+				return
+			}
+			if handler != nil {
+				handler(w, r, raw)
 				return
 			}
 		}
@@ -648,6 +661,37 @@ func newAttachmentRealPiHarness(t *testing.T) (*Manager, *attachmentMockProvider
 			fmt.Fprint(w, `{"assets":[]}`)
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/state") {
+			switch r.Method {
+			case http.MethodPut:
+				var body struct {
+					Key   string `json:"key"`
+					Value string `json:"value"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					http.Error(w, err.Error(), http.StatusBadRequest)
+					return
+				}
+				provider.mu.Lock()
+				if provider.artifactState == nil {
+					provider.artifactState = map[string]string{}
+				}
+				provider.artifactState[body.Key] = body.Value
+				provider.stateWrites = append(provider.stateWrites, map[string]string{"key": body.Key, "value": body.Value})
+				provider.mu.Unlock()
+				w.WriteHeader(http.StatusNoContent)
+				return
+			default:
+				provider.mu.Lock()
+				state := make(map[string]string, len(provider.artifactState))
+				for key, value := range provider.artifactState {
+					state[key] = value
+				}
+				provider.mu.Unlock()
+				_ = json.NewEncoder(w).Encode(state)
+				return
+			}
+		}
 		bodyRead := r.URL.Query().Get("body") == "true"
 		provider.mu.Lock()
 		revision := provider.sourceRevision
@@ -684,6 +728,25 @@ func newAttachmentRealPiHarness(t *testing.T) (*Manager, *attachmentMockProvider
 	m.cfg.APIBaseURL, m.cfg.MockLLMURL = api.URL, llm.URL
 	require.NoError(t, m.st.(*store.SQLiteStore).PutArtifact(context.Background(), &store.Artifact{ID: "artifact", OwnerID: 7, Title: "T", SourceBlobID: "body", Tier: 1}))
 	return m, provider
+}
+
+func (p *attachmentMockProvider) seedArtifactState(key, value string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.artifactState == nil {
+		p.artifactState = map[string]string{}
+	}
+	p.artifactState[key] = value
+}
+
+func (p *attachmentMockProvider) stateWriteRecords() []map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]map[string]string, len(p.stateWrites))
+	for i, record := range p.stateWrites {
+		out[i] = map[string]string{"key": record["key"], "value": record["value"]}
+	}
+	return out
 }
 
 func (p *attachmentMockProvider) agentCount() int {
@@ -1184,6 +1247,89 @@ func TestRealPiAttachmentModelCapabilityAndContextAdmission(t *testing.T) {
 	settle(shipping)
 	require.Equal(t, 2, provider.agentCount(), "a max-size valid attachment still fits the shipping 128k model")
 	assert.Contains(t, provider.agentRequest(t, 1), "SHIPPING_MAX_MARKER")
+}
+
+// A context refusal can happen after an earlier request in the same turn
+// already reached the provider and executed a tool write. The persisted failure
+// stays a safe code beside the accepted row and tool activity; the copy must
+// advise checking saved changes instead of claiming the change did not run.
+func TestRealPiAttachmentContextFailureAfterToolWrite(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	models := attachmentTestModels(m.cfg.MockLLMURL, "attachment-text-only", "attachment-small-context")
+	m.cfg.PiBin = newPiWithModels(t, models)
+	ctx := context.Background()
+
+	provider.seedArtifactState("oversized", strings.Repeat("x", 80<<10))
+	provider.mu.Lock()
+	provider.agentHandler = func(w http.ResponseWriter, _ *http.Request, _ string) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		if provider.agentCount() > 1 {
+			fmt.Fprint(w, `data: {"id":"reply","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Unexpected second request."},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`)
+			return
+		}
+		fmt.Fprint(w, `data: {"id":"call","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_write","type":"function","function":{"name":"set_state","arguments":"{\"key\":\"summary\",\"value\":\"WRITTEN_BY_TOOL\"}"}},{"index":1,"id":"call_read","type":"function","function":{"name":"get_state","arguments":"{}"}}]},"finish_reason":null}]}
+
+data: {"id":"call","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}
+
+data: [DONE]
+
+`)
+	}
+	provider.mu.Unlock()
+
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "openai", Model: "attachment-small-context", APIKey: "test"})
+	require.NoError(t, err)
+	csv := []byte("name,value\nmid,1\nMIDTURN_CONTEXT_MARKER\n")
+	attach := ResolvedAttachment{ID: "att-mid", Name: "mid.csv", MimeType: "text/csv", Size: int64(len(csv)), Data: csv}
+	stageRealAttachmentUploads(t, m, s.ID, attach)
+	s.mu.Lock()
+	replayCount := len(s.backlog)
+	s.mu.Unlock()
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	for i := 0; i < replayCount; i++ {
+		<-events
+	}
+	const turnID = "mid-turn-context-failure"
+	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "write then overflow", nil, nil, "", AttachmentAdmission{TurnID: turnID, Attachments: []ResolvedAttachment{attach}}))
+	waitForRealPiFailure(t, events)
+
+	assert.Equal(t, 1, provider.agentCount(), "the oversized tool result must stop the next provider request")
+	assert.Contains(t, provider.agentRequest(t, 0), "MIDTURN_CONTEXT_MARKER", "the first request reached the provider with the attachment")
+	writes := provider.stateWriteRecords()
+	require.Len(t, writes, 1, "the tool write ran before the context refusal")
+	assert.Equal(t, "summary", writes[0]["key"])
+	assert.Equal(t, "WRITTEN_BY_TOOL", writes[0]["value"])
+	assert.Equal(t, "failed", s.AttachmentTurnOutcome(turnID))
+	assert.Empty(t, attachmentFiles(t, s))
+
+	s.persistTranscript("artifact", 0, 0)
+	kept, err := m.st.GetTranscript(ctx, 7, "artifact", s.ID)
+	require.NoError(t, err)
+	require.NotNil(t, kept)
+	rows := ProjectSessionFile(kept.SessionFile)
+	var userRow *TranscriptMessage
+	var toolTexts []string
+	for i := range rows {
+		if rows[i].Role == "user" && rows[i].TurnID == turnID {
+			userRow = &rows[i]
+		}
+		if rows[i].Role == "tool" {
+			toolTexts = append(toolTexts, rows[i].Text)
+		}
+	}
+	require.NotNil(t, userRow, "the accepted row stays in History")
+	assert.Equal(t, "context", userRow.AttachmentFailure)
+	require.Len(t, userRow.Attachments, 1)
+	assert.Equal(t, "att-mid", userRow.Attachments[0].ID)
+	joinedTools := strings.Join(toolTexts, "\n")
+	assert.Contains(t, joinedTools, `Setting saved data key "summary"`, "History keeps the executed write beside the failure")
+	assert.Contains(t, joinedTools, "Reading saved data", "History keeps the oversized read beside the failure")
 }
 
 // Guard diagnostics must not log attachment content echoed by a broken screen
