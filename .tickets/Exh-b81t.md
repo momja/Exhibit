@@ -1,6 +1,6 @@
 ---
 id: Exh-b81t
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-24T06:11:20Z
@@ -102,4 +102,3 @@ In `web/gallery/modify-composer.js` and `modify-session.js`, add keyboard-access
 3. **Privacy and lifetime.** Test a second owner, shared and exported artifacts, duplicate filenames, malformed files, metadata fixtures, expired staging, removal, account deletion and shared blob reuse. Verify bytes survive only while referenced.
 4. **UI.** Exercise desktop, 390 px and 320 px with keyboard, touch, paste, queue and questions. Check legacy History, changed provider, compaction, clearing and stale tabs.
 5. **Rollout.** Start with an opt-in switch for new sends. Keep reading and removal available when disabled. Measure sizes, projection failures, unsaved turns, orphan cleanup and usage without payloads. Update `docs/agent.md` and the Modify design. Enable by default after the lifecycle tests pass for each supported provider path.
-
