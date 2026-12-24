@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -59,7 +60,12 @@ func (ro *Router) getTranscript(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
 		return
 	}
-	writeJSON(w, http.StatusOK, transcriptResponse{Transcript: *t, HeadSeq: head, Messages: agent.Messages(t)})
+	rows, err := ro.overlayTranscriptAttachments(r.Context(), ownerID, id, t.SessionID, agent.Messages(t))
+	if err != nil {
+		serverError(w, r, "overlay transcript attachments", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, transcriptResponse{Transcript: *t, HeadSeq: head, Messages: rows})
 }
 
 // transcriptList and transcript are the two reads behind both the JSON routes
@@ -81,6 +87,55 @@ func (ro *Router) transcript(r *http.Request, ownerID int64, artifactID, session
 	}
 	head, err := ro.cfg.Store.HeadVersionSeq(r.Context(), ownerID, artifactID)
 	return t, head, err
+}
+
+// overlayTranscriptAttachments resolves the ID-only references recorded in a
+// stored transcript against the owner's private attachment inventory. It
+// returns fresh rows and slices so a caller's snapshot is never mutated. IDs
+// missing from the inventory, or tombstoned by removal, remain ordered and
+// become unavailable markers rather than exposing another owner's metadata.
+func (ro *Router) overlayTranscriptAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, rows []agent.TranscriptMessage) ([]agent.TranscriptMessage, error) {
+	needsOverlay := false
+	for _, row := range rows {
+		if len(row.Attachments) > 0 {
+			needsOverlay = true
+			break
+		}
+	}
+	if !needsOverlay {
+		return rows, nil
+	}
+	inventory, err := ro.cfg.Store.ListAttachments(ctx, ownerID, artifactID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]store.AttachmentSummary, len(inventory))
+	for _, attachment := range inventory {
+		byID[attachment.ID] = attachment.Summary()
+	}
+	out := make([]agent.TranscriptMessage, len(rows))
+	copy(out, rows)
+	for i := range out {
+		if len(out[i].Attachments) == 0 {
+			continue
+		}
+		refs := out[i].Attachments
+		resolved := make([]store.AttachmentSummary, len(refs))
+		for j, ref := range refs {
+			summary, ok := byID[ref.ID]
+			if !ok {
+				resolved[j] = store.AttachmentSummary{ID: ref.ID, Unavailable: true}
+				continue
+			}
+			if summary.Unavailable {
+				resolved[j] = summary
+				continue
+			}
+			resolved[j] = summary
+		}
+		out[i].Attachments = resolved
+	}
+	return out, nil
 }
 
 // --- The chat page's history pane ---------------------------------------------
@@ -184,10 +239,15 @@ func (ro *Router) agentTranscriptPartial(w http.ResponseWriter, r *http.Request)
 		fragmentNotFound(w, r)
 		return
 	}
+	rows, err := ro.overlayTranscriptAttachments(r.Context(), ownerID, q.Get("artifact"), q.Get("session"), agent.Messages(t))
+	if err != nil {
+		fragmentServerError(w, r, "overlay transcript attachments", err)
+		return
+	}
 	ro.writeFragment(w, r, "agentTranscript", agentTranscriptData{
 		conversationView: newConversationView(*t, head),
 		HeadSeq:          head,
-		Messages:         agent.Messages(t),
+		Messages:         rows,
 		AgentEnabled:     ro.cfg.Agent != nil,
 	})
 }

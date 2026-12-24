@@ -44,6 +44,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { applyEdits } from "./edit.ts";
 import { installSourceContext, type ArtifactSourceSnapshot } from "./source-context.ts";
+import { installAttachments } from "./attachments.ts";
 import { registerAPIConnectors } from "./api-connectors.ts";
 import { registerPermissions } from "./permissions.ts";
 import { registerQuestions } from "./questions.ts";
@@ -628,6 +629,7 @@ export default function (pi: ExtensionAPI) {
 				...(widgetSnapshot ? { widget_revision: widgetSnapshot.revision } : {}) }, sourceAssets)
 			: null,
 	});
+	installAttachments(pi);
 
 	register({
 		name: "get_artifact",

@@ -116,7 +116,7 @@ var accountTables = map[string]accountTable{
 	// counted by blob id here rather than by user.
 	"blob_sizes": {reachExplicit,
 		"the recorded length of each blob the account's rows named, dropped for the ids left unreferenced",
-		"SELECT COUNT(*) FROM blob_sizes WHERE blob_id IN ('member-body', 'member-widget', 'member-asset-blob')"},
+		"SELECT COUNT(*) FROM blob_sizes WHERE blob_id IN ('member-body', 'member-widget', 'member-asset-blob', 'member-attachment-blob')"},
 
 	"artifact_tags": {reachCascade, "cascades from artifacts(id)",
 		"SELECT COUNT(*) FROM artifact_tags WHERE artifact_id = '" + deletedArtifact + "'"},
@@ -128,6 +128,9 @@ var accountTables = map[string]accountTable{
 		"SELECT COUNT(*) FROM agent_transcripts WHERE artifact_id = '" + deletedArtifact + "'"},
 	"agent_transcript_theme_choices": {reachCascade, "cascades from artifacts(id)",
 		"SELECT COUNT(*) FROM agent_transcript_theme_choices WHERE artifact_id = '" + deletedArtifact + "'"},
+	"agent_attachments": {reachCascade,
+		"private conversation uploads cascade from artifacts(id); DeleteAccount collects their blob ids from blob_references before deleting",
+		"SELECT COUNT(*) FROM agent_attachments WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_version_assets": {reachCascade, "cascades from artifact_versions; retained payloads are included in blob_references",
 		"SELECT COUNT(*) FROM artifact_version_assets WHERE artifact_id = '" + deletedArtifact + "'"},
 	"artifact_versions": {reachCascade,
@@ -361,13 +364,17 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	require.NoError(t, err)
 	_, err = s.RequestArtifactConnection(ctx, member.ID, deletedArtifact, "basic", "Read my accounts")
 	require.NoError(t, err)
-	require.NoError(t, s.SaveTranscript(ctx, member.ID, Transcript{ArtifactID: deletedArtifact, SessionID: "sess-1", SessionFile: "{}\n"}))
+	require.NoError(t, s.StageAttachments(ctx, member.ID, deletedArtifact, "sess-1", []NewAttachment{{
+		ID: "member-attachment", Name: "member-note.txt", MIMEType: "text/plain", Size: 17, BlobID: "member-attachment-blob",
+	}}, time.Now().Add(time.Hour)))
+	require.NoError(t, s.SaveTranscript(ctx, member.ID, Transcript{ArtifactID: deletedArtifact, SessionID: "sess-1", SessionFile: "{}\n", AttachmentIDs: []string{"member-attachment"}}))
 	require.NoError(t, s.SetTranscriptThemeChoices(ctx, member.ID, deletedArtifact, "sess-1", "Theme", `[{"token":"token-1","look":"grove"}]`))
-	// The recorded lengths of the two blobs the artifact above names, so the
+	// The recorded lengths of the blobs the artifact above names, so the
 	// blob_sizes residue is asserted against rows that were really there.
 	require.NoError(t, s.RecordBlobSize(ctx, "member-body", 4096))
 	require.NoError(t, s.RecordBlobSize(ctx, "member-widget", 512))
 	require.NoError(t, s.RecordBlobSize(ctx, "member-asset-blob", 1048576))
+	require.NoError(t, s.RecordBlobSize(ctx, "member-attachment-blob", 17))
 
 	// One out-of-line asset (av-20fk), so deleting the account is proved to
 	// take the rows that name this person's vendored payloads with it.
@@ -419,10 +426,9 @@ func TestDeleteAccountLeavesNoRowOfTheAccountBehind(t *testing.T) {
 
 	blobIDs, err := fx.s.DeleteAccount(ctx, fx.member.ID)
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"member-body", "member-widget", "member-asset-blob"}, blobIDs,
+	assert.ElementsMatch(t, []string{"member-body", "member-widget", "member-asset-blob", "member-attachment-blob"}, blobIDs,
 		"the caller is handed every blob id it must now delete, collected before the rows naming them went — "+
-			"including the vendored payloads (av-20fk), which are the largest bytes an account holds and the "+
-			"ones nothing could name afterwards")
+			"including the vendored payloads (av-20fk) and private conversation attachments")
 
 	for name, tbl := range accountTables {
 		if tbl.residue == "" {

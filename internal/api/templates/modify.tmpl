@@ -56,6 +56,14 @@
        it does. */}}
   <form id="modify-compose" class="modify-field" autocomplete="off">
     <div id="modify-notes" class="modify-notes"></div>
+    {{/* Files picked or reused for the next change stay here until Send. The
+         disclosure says they are private references, not artifact assets. */}}
+    <div id="modify-attachments" class="modify-attachments-bar" hidden>
+      <div id="modify-attachment-list" class="modify-attachment-list" role="group" aria-label="{{msg "templates.modify.attachmentsAria"}}"></div>
+      <p id="modify-attachments-empty" class="modify-attachments-empty" hidden></p>
+      <button type="button" id="modify-clear-attachments" class="modify-attachments-clear" hidden>{{msg "templates.modify.clearFiles"}}</button>
+      <p id="modify-attachments-disclosure" class="modify-attachments-disclosure">{{msg "templates.modify.attachmentsDisclosure"}}</p>
+    </div>
     <div class="modify-field-row">
       <div class="modify-prompt">
         <textarea id="modify-request" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
@@ -63,10 +71,13 @@
       {{/* Offered while the pen is on and the draft is empty; the stylesheet decides. */}}
       {{template "helpTipButton" (helpTipButton "modify-pen-help" (msg "templates.modify.penAbout"))}}
       <div class="modify-field-actions">
+        <button type="button" class="modify-field-btn" id="modify-attach" aria-label="{{msg "templates.modify.attachFiles"}}" title="{{msg "templates.modify.attachFiles"}}" hidden><i class="ph ph-paperclip" aria-hidden="true"></i></button>
         <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="{{msg "templates.modify.sayChange"}}" title="{{msg "templates.modify.sayChange"}}" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
         <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="{{msg "templates.modify.send"}}" title="{{msg "templates.modify.send"}}" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
       </div>
     </div>
+    <input type="file" id="modify-file-input" class="modify-file-input" tabindex="-1" aria-hidden="true" multiple accept="image/png,image/jpeg,image/webp,text/plain,text/markdown,text/csv,application/json,.png,.jpg,.jpeg,.webp,.txt,.md,.markdown,.csv,.json">
+    <p id="modify-drop-hint" class="modify-drop-hint" hidden>{{msg "templates.modify.dropFiles"}}</p>
     {{/* A mark is a token: its number, in the same red circle the ink uses, and
          a removal control. The label is a button because tapping it writes the
          mark's name into the sentence. */}}
@@ -131,7 +142,7 @@
      The transcript is D's to fill, from the two templates below and the
      assistant's existing one: text through textContent, and only the
      authenticated server's Markdown through htmx. */}}
-{{define "modifyConversation"}}<section id="modify-conversation" class="modify-conversation" aria-labelledby="modify-conversation-heading">
+{{define "modifyConversation"}}<section id="modify-conversation" class="modify-conversation" aria-labelledby="modify-conversation-heading"{{if .ModifyAttachmentsEnabled}} data-attachments-enabled="true"{{end}}>
   {{/* No bar (Exh-xj41, device feedback): the conversation runs to the top
        edge and its few controls float over it. History on the left, the way
        out of Modify on the right, and between them only while a turn runs
@@ -215,8 +226,15 @@
     {{/* Said where the person writes, so a private conversation reads as
          one before anything is sent. modify-privacy.js shows it. */}}
     <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}}</span>{{template "helpTipButton" (helpTipButton "modify-private-help" (msg "templates.modify.privateAbout"))}}</p>
+    <div id="modify-reply-attachments" class="modify-attachments-bar modify-reply-attachments" hidden>
+      <div id="modify-reply-attachment-list" class="modify-attachment-list" role="group" aria-label="{{msg "templates.modify.attachmentsAria"}}"></div>
+      <p id="modify-reply-attachments-empty" class="modify-attachments-empty" hidden></p>
+      <button type="button" id="modify-reply-clear-attachments" class="modify-attachments-clear" hidden>{{msg "templates.modify.clearFiles"}}</button>
+      <p id="modify-reply-attachments-disclosure" class="modify-attachments-disclosure">{{msg "templates.modify.attachmentsDisclosure"}}</p>
+    </div>
+    <p id="modify-reply-drop-hint" class="modify-drop-hint" hidden>{{msg "templates.modify.dropFiles"}}</p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
-    <form id="modify-reply" class="modify-reply" autocomplete="off">
+    <form id="modify-reply" class="modify-reply" autocomplete="off"{{if .ModifyAttachmentsEnabled}} data-attachments-enabled="true"{{end}}>
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
       <div class="modify-prompt">
         {{with .ModifyConnection}}
@@ -236,6 +254,8 @@
         {{end}}
         <textarea id="modify-reply-text" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}"></textarea>
       </div>
+      <input type="file" id="modify-reply-file-input" class="modify-file-input" tabindex="-1" aria-hidden="true" multiple accept="image/png,image/jpeg,image/webp,text/plain,text/markdown,text/csv,application/json,.png,.jpg,.jpeg,.webp,.txt,.md,.markdown,.csv,.json">
+      <button type="button" class="btn modify-reply-attach" id="modify-reply-attach" aria-label="{{msg "templates.modify.attachFiles"}}" title="{{msg "templates.modify.attachFiles"}}" hidden><i class="ph ph-paperclip" aria-hidden="true"></i></button>
       <button type="submit" class="btn" aria-label="{{msg "templates.modify.sendReply"}}" title="{{msg "templates.modify.sendReply"}}"><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
     </form>
     {{/* Shown only when the agent cannot start for want of an API key: the key

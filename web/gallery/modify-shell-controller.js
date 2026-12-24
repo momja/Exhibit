@@ -43,7 +43,8 @@ export default class extends Controller {
       root,
       artifactId: root.dataset.artifactId,
       shell: this.shell,
-      session: this.services.session
+      session: this.services.session,
+      services: this.services
     });
     this.services.attachHistory(this.history);
     this.shell.attachHistory(this.history);

@@ -30,6 +30,17 @@ type TranscriptMessage struct {
 	// Images counts the pictures attached to something the user said. They are
 	// not shown: a session file carries them inline as base64.
 	Images int `json:"images,omitempty"`
+	// Attachments are the ordered conversation references stored against this
+	// user message. Only IDs are persisted; the API overlays authoritative
+	// metadata from the private attachment inventory.
+	Attachments []store.AttachmentSummary `json:"attachments,omitempty"`
+	// AttachmentsInherited marks a follow-up that carried the previous active
+	// set rather than a new selection.
+	AttachmentsInherited bool `json:"attachments_inherited,omitempty"`
+	// SubmissionID is the client request identity carried by the accepted row.
+	SubmissionID string `json:"submission_id,omitempty"`
+	// AttachmentFailure is a fixed safe failure code when projection failed.
+	AttachmentFailure string `json:"attachment_failure,omitempty"`
 	// Failed marks a tool that returned an error.
 	Failed bool `json:"failed,omitempty"`
 	// Unavailable marks a check that returned no report.
@@ -62,6 +73,15 @@ type piMessage struct {
 	ToolCallID string          `json:"toolCallId"`
 	IsError    bool            `json:"isError"`
 	Details    json.RawMessage `json:"details"`
+	EntryID    string          `json:"-"`
+}
+
+type referenceMessageMetadata struct {
+	Attachments  []string
+	SubmissionID string
+	Inherited    bool
+	Failure      string
+	HasBinding   bool
 }
 
 // piBlock is one content block of a message.
@@ -91,10 +111,23 @@ func ProjectSessionFile(file string) []TranscriptMessage {
 }
 
 func projectSessionFile(file string, committed []committedTheme) []TranscriptMessage {
+	messages, _ := parseSessionFile(file, committed)
+	return messages
+}
+
+// parseSessionFile parses one Pi session file once, producing both the safe
+// transcript projection and the ordered trusted attachment IDs from its exact
+// prefix. Custom attachment entries carry only IDs, anchored to the accepted
+// Pi user entry; metadata is resolved separately by the API.
+func parseSessionFile(file string, committed []committedTheme) ([]TranscriptMessage, []string) {
 	var msgs []piMessage
+	references := map[string]*referenceMessageMetadata{}
+	var attachmentIDs []string
+	seenIDs := map[string]bool{}
 	for _, line := range bytes.Split([]byte(file), []byte("\n")) {
 		var entry struct {
 			Type       string          `json:"type"`
+			ID         string          `json:"id"`
 			CustomType string          `json:"customType"`
 			Message    piMessage       `json:"message"`
 			Data       json.RawMessage `json:"data"`
@@ -116,11 +149,61 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 				token, _ := json.Marshal(data.Token)
 				msgs = append(msgs, piMessage{Role: "theme_request", ToolCallID: data.ToolCallID, Content: token})
 			}
+		case entry.Type == "custom" && entry.CustomType == referenceCustomType:
+			var data struct {
+				Anchor            string   `json:"anchor"`
+				SubmissionID      string   `json:"submission_id"`
+				Attachments       []string `json:"attachments"`
+				Inherited         bool     `json:"inherited"`
+				AttachmentFailure string   `json:"attachment_failure"`
+			}
+			if json.Unmarshal(entry.Data, &data) != nil || data.Anchor == "" {
+				continue
+			}
+			meta := references[data.Anchor]
+			if meta == nil {
+				meta = &referenceMessageMetadata{}
+				references[data.Anchor] = meta
+			}
+			ids := make([]string, 0, len(data.Attachments))
+			for _, id := range data.Attachments {
+				if id == "" || len(id) > 255 {
+					continue
+				}
+				ids = append(ids, id)
+				if !seenIDs[id] {
+					seenIDs[id] = true
+					attachmentIDs = append(attachmentIDs, id)
+				}
+			}
+			failure := ""
+			if data.AttachmentFailure != "" {
+				failure = safeReferenceFailureCode(data.AttachmentFailure)
+			}
+			if failure == "" {
+				meta.HasBinding = true
+				meta.Attachments = ids
+				meta.SubmissionID = data.SubmissionID
+				meta.Inherited = data.Inherited
+			} else {
+				if !meta.HasBinding && len(ids) == 0 {
+					meta.Attachments = []string{}
+					meta.Inherited = data.Inherited
+				}
+				if meta.SubmissionID == "" {
+					meta.SubmissionID = data.SubmissionID
+				}
+				meta.Failure = failure
+			}
 		case entry.Type == "message":
+			entry.Message.EntryID = entry.ID
 			msgs = append(msgs, entry.Message)
 		}
 	}
-	return project(msgs, committed)
+	if len(references) == 0 {
+		references = nil
+	}
+	return projectWithReferences(msgs, references, committed), attachmentIDs
 }
 
 // ProjectMessageDump is ProjectSessionFile for a conversation kept before
@@ -138,6 +221,10 @@ func messageDump(dump string) []piMessage {
 }
 
 func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
+	return projectWithReferences(msgs, nil, committed)
+}
+
+func projectWithReferences(msgs []piMessage, references map[string]*referenceMessageMetadata, committed []committedTheme) []TranscriptMessage {
 	out := []TranscriptMessage{}
 	// Match each result to the preceding call. Providers can reuse a tool ID
 	// in a later turn. Its reply must not replace an earlier outcome.
@@ -168,7 +255,18 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			out[call.row].projectResult(call.name, m)
 		case "user":
 			text, images := userContent(m.Content)
-			out = append(out, TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images})
+			row := TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images}
+			if meta := references[m.EntryID]; meta != nil {
+				summaries := make([]store.AttachmentSummary, 0, len(meta.Attachments))
+				for _, id := range meta.Attachments {
+					summaries = append(summaries, store.AttachmentSummary{ID: id})
+				}
+				row.Attachments = summaries
+				row.AttachmentsInherited = meta.Inherited
+				row.SubmissionID = meta.SubmissionID
+				row.AttachmentFailure = meta.Failure
+			}
+			out = append(out, row)
 		case "assistant":
 			var blocks []piBlock
 			if json.Unmarshal(m.Content, &blocks) != nil {

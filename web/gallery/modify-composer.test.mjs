@@ -162,17 +162,47 @@ function deferred() {
   return { promise, resolve };
 }
 
+function makeURLStub() {
+  const created = [];
+  const revoked = [];
+  return {
+    created, revoked,
+    URL: {
+      createObjectURL(blob) { created.push(blob); return "blob:test-" + created.length; },
+      revokeObjectURL(url) { revoked.push(url); }
+    }
+  };
+}
+
+function fakeFile(name, type, size = 5) {
+  return { name, type, size };
+}
+
+function textOf(node) {
+  let out = String(node?.textContent || "");
+  for (const child of node?.children || []) out += " " + textOf(child);
+  return out.replace(/\s+/g, " ").trim();
+}
+
 function mark(id, number, extra = {}) {
   return { id, number, generation: 3, versionSeq: 7, gesture: "arrow", rect: { x: 0, y: 0, width: 10, height: 10 },
     elements: [], detached: false, ...extra };
 }
 
-async function fixture({ secure = true, recognition = FakeRecognition, connectionId, ResizeObserver } = {}) {
+async function fixture({ secure = true, recognition = FakeRecognition, connectionId, ResizeObserver,
+  attachments = false, attachmentsEnabled = true } = {}) {
   FakeRecognition.instances = [];
+  const urlStub = makeURLStub();
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, createElement("div"));
     return elements.get(id);
+  };
+  const named = (tag, id) => {
+    const node = createElement(tag);
+    node.id = id;
+    elements.set(id, node);
+    return node;
   };
 
   // #modify-pill > #modify-compose (the field) and #modify-draft (what floats
@@ -213,6 +243,53 @@ async function fixture({ secure = true, recognition = FakeRecognition, connectio
   elements.set("modify-mic", micButton);
   elements.set("modify-send", sendButton);
   elements.set("modify-mark-chip", template);
+
+  let attachmentNodes = null;
+  if (attachments) {
+    const bar = named("div", "modify-attachments");
+    const list = named("div", "modify-attachment-list");
+    const empty = named("p", "modify-attachments-empty");
+    const clear = named("button", "modify-clear-attachments");
+    const disclosure = named("p", "modify-attachments-disclosure");
+    bar.appendChild(list);
+    bar.appendChild(empty);
+    bar.appendChild(clear);
+    bar.appendChild(disclosure);
+    form.appendChild(bar);
+    const attach = named("button", "modify-attach");
+    const input = named("input", "modify-file-input");
+    const dropHint = named("p", "modify-drop-hint");
+    row.appendChild(attach);
+    form.appendChild(input);
+    form.appendChild(dropHint);
+    const replyForm = named("form", "modify-reply");
+    const replyBar = named("div", "modify-reply-attachments");
+    const replyList = named("div", "modify-reply-attachment-list");
+    const replyEmpty = named("p", "modify-reply-attachments-empty");
+    const replyClear = named("button", "modify-reply-clear-attachments");
+    const replyDisclosure = named("p", "modify-reply-attachments-disclosure");
+    replyBar.appendChild(replyList);
+    replyBar.appendChild(replyEmpty);
+    replyBar.appendChild(replyClear);
+    replyBar.appendChild(replyDisclosure);
+    replyForm.appendChild(replyBar);
+    const replyAttach = named("button", "modify-reply-attach");
+    const replyInput = named("input", "modify-reply-file-input");
+    const replyDropHint = named("p", "modify-reply-drop-hint");
+    replyForm.appendChild(replyAttach);
+    replyForm.appendChild(replyInput);
+    replyForm.appendChild(replyDropHint);
+    const replyText = named("textarea", "modify-reply-text");
+    replyForm.appendChild(replyText);
+    if (attachmentsEnabled) {
+      form.dataset.attachmentsEnabled = "true";
+      replyForm.dataset.attachmentsEnabled = "true";
+    }
+    attachmentNodes = {
+      bar, list, empty, clear, attach, input, dropHint, replyForm,
+      replyBar, replyList, replyEmpty, replyClear, replyAttach, replyInput, replyDropHint, replyText
+    };
+  }
   const above = element("modify-draft");
   const status = element("modify-draft-status");
   const disclosure = element("modify-voice-disclosure");
@@ -227,6 +304,7 @@ async function fixture({ secure = true, recognition = FakeRecognition, connectio
 
   const storage = new Map();
   const page = loadPageScript([], {
+    URL: urlStub.URL,
     ...(ResizeObserver && { ResizeObserver }),
     SpeechRecognition: recognition,
     isSecureContext: secure,
@@ -294,6 +372,8 @@ async function fixture({ secure = true, recognition = FakeRecognition, connectio
   };
   return {
     ...page,
+    ...(attachmentNodes || {}),
+    urlStub,
     composer, marks, form, request, notes, row, micButton, sendButton, status, above, disclosure, template, connection,
     submissions, pens, openings, pulses, chips, caption, captionPart, cue,
     // A browser turns a press on the submit button into the form's submit
@@ -844,4 +924,311 @@ test("dispose stops dictation and deafens the manual controls", async () => {
   assert.equal(f.caption().hidden, true);
   await f.captionPart("stop").click();
   assert.equal(recognition.stopped, false);
+});
+
+// --------------------------------------------------------------- attachments
+
+test("the file picker is gated by the opt-in, and text paste stays untouched", async () => {
+  const off = await fixture({ attachments: true, attachmentsEnabled: false });
+  assert.equal(off.attach.hidden, true);
+  assert.equal(off.attach.disabled, true);
+  assert.equal(off.input.disabled, true);
+  const pasted = { type: "paste", clipboardData: { files: [fakeFile("shot.png", "image/png", 12)] } };
+  await off.request.dispatchEvent(pasted);
+  assert.notEqual(pasted.defaultPrevented, true, "uploads off: paste is not intercepted");
+  assert.equal(off.list.children.length, 0);
+
+  // Already active files stay readable and removable with uploads off.
+  off.composer.setAttachments({
+    attachments: [{ id: "a1", name: "shot.png", mime_type: "image/png", size: 12 }],
+    attachment_revision: 1
+  });
+  assert.equal(off.bar.hidden, false);
+  assert.equal(off.list.children.length, 1);
+  await off.list.children[0].children.at(-1).click();
+  assert.equal(off.list.children.length, 0);
+  off.composer.dispose();
+
+  const on = await fixture({ attachments: true });
+  assert.equal(on.attach.hidden, false);
+  assert.equal(on.attach.disabled, false);
+  await on.cue("Match this layout");
+  const textPaste = { type: "paste", clipboardData: { files: [] } };
+  await on.request.dispatchEvent(textPaste);
+  assert.notEqual(textPaste.defaultPrevented, true, "ordinary text paste is never prevented");
+  const filePaste = { type: "paste", clipboardData: { files: [fakeFile("shot.png", "image/png", 12)] } };
+  await on.request.dispatchEvent(filePaste);
+  assert.equal(filePaste.defaultPrevented, true);
+  assert.equal(on.list.children.length, 1);
+  assert.match(textOf(on.list.children[0]), /shot\.png/);
+  on.composer.dispose();
+});
+
+test("picked and dropped files show previews, keep metadata and release URLs once", async () => {
+  const f = await fixture({ attachments: true });
+  await f.cue("Make the header smaller");
+  f.input.files = [fakeFile("shot.png", "image/png", 2048), fakeFile("data.csv", "text/csv", 14),
+    fakeFile("other.png", "image/png", 64)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.list.children.length, 3);
+  assert.match(textOf(f.list.children[0]), /shot\.png/);
+  assert.match(textOf(f.list.children[0]), /2 KiB/);
+  assert.equal(f.list.children[0].children[0].src, "blob:test-1");
+  assert.match(textOf(f.list.children[1]), /data\.csv/);
+  assert.equal(f.list.children[2].children[0].src, "blob:test-2");
+
+  const drop = { type: "drop", dataTransfer: { files: [fakeFile("notes.md", "text/markdown", 30)] } };
+  await f.form.dispatchEvent(drop);
+  assert.equal(drop.defaultPrevented, true);
+  assert.equal(f.list.children.length, 4);
+  assert.equal(f.submissions.length, 0, "files stay in browser memory until Send");
+
+  await f.list.children[0].children.at(-1).click();
+  assert.deepEqual(f.urlStub.revoked, ["blob:test-1"], "removing a file releases its preview once");
+  await f.clear.click();
+  assert.equal(f.list.children.length, 0);
+  assert.deepEqual(f.urlStub.revoked.sort(), ["blob:test-1", "blob:test-2"]);
+  f.composer.dispose();
+  assert.equal(f.urlStub.revoked.length, 2);
+});
+
+test("file validation reports unsupported types and each limit", async () => {
+  const f = await fixture({ attachments: true });
+  await f.cue("Change it");
+  f.input.files = [fakeFile("archive.zip", "application/zip", 100)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.list.children.length, 0);
+  assert.equal(f.status.textContent, "Only PNG, JPEG, WebP, TXT, Markdown, CSV and JSON files can be attached.");
+
+  f.input.files = [fakeFile("huge.png", "image/png", 5 * 1024 * 1024 + 1)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.status.textContent, "Each image can be up to 5 MiB.");
+
+  f.input.files = [fakeFile("huge.txt", "text/plain", 64 * 1024 + 1)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.status.textContent, "Text files can add up to 64 KiB.");
+
+  f.input.files = Array.from({ length: 9 }, (_, i) => fakeFile(`f${i}.txt`, "text/plain", 1));
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.list.children.length, 8);
+  assert.equal(f.status.textContent, "You can attach up to 8 files.");
+  f.composer.dispose();
+});
+
+test("active saved files are followed explicitly, and removing or clearing edits the next selection", async () => {
+  const a1 = { id: "a1", name: "shot.png", mime_type: "image/png", size: 2048 };
+  const a2 = { id: "a2", name: "data.csv", mime_type: "text/csv", size: 14 };
+  const f = await fixture({ attachments: true });
+  f.composer.setAttachments({ attachments: [a1, a2], revision: 3 });
+  assert.equal(f.list.children.length, 2);
+  await f.cue("Use fewer files");
+
+  let captured = null;
+  f.setSubmit(draft => { captured = draft; return { kind: "rejected", message: "no" }; });
+  await f.composer.sendDraft();
+  assert.deepEqual(JSON.parse(JSON.stringify(captured.attachments)), [a1, a2],
+    "a follow-up explicitly includes the active saved selection");
+  assert.equal(captured.attachmentRevision, 3);
+
+  await f.list.children[0].children.at(-1).click();
+  await f.composer.sendDraft();
+  assert.deepEqual(JSON.parse(JSON.stringify(captured.attachments)), [a2]);
+  assert.equal(captured.attachmentRevision, 3);
+  f.composer.dispose();
+
+  const g = await fixture({ attachments: true });
+  g.composer.setAttachments({ attachments: [a1], revision: 1 });
+  await g.cue("Nothing new");
+  await g.clear.click();
+  assert.equal(g.empty.hidden, false);
+  assert.equal(g.empty.textContent, "No files will be sent with your next message.");
+  g.setSubmit(draft => { captured = draft; return { kind: "rejected", message: "no" }; });
+  await g.composer.sendDraft();
+  assert.deepEqual(JSON.parse(JSON.stringify(captured.attachments)), [], "clear is an explicit empty selection");
+  assert.equal(captured.attachmentRevision, 1);
+  g.composer.dispose();
+
+  const h = await fixture({ attachments: true });
+  h.composer.setAttachments({ attachments: [a1], revision: 1 });
+  await h.cue("New shot");
+  h.input.files = [fakeFile("new.png", "image/png", 10)];
+  await h.input.dispatchEvent({ type: "change" });
+  assert.equal(h.list.children.length, 1, "a new selection replaces the inherited active set");
+  assert.match(textOf(h.list.children[0]), /new\.png/);
+  await h.list.children[0].children.at(-1).click();
+  assert.match(textOf(h.list.children[0]), /shot\.png/, "removing every new file returns to the inherited set");
+  h.composer.dispose();
+});
+
+test("an unavailable active file blocks Send until it is removed", async () => {
+  const f = await fixture({ attachments: true });
+  f.composer.setAttachments({
+    attachments: [{ id: "a1", name: "gone.png", mime_type: "image/png", size: 10, unavailable: true }],
+    attachment_revision: 2
+  });
+  await f.cue("Use the logo");
+  assert.equal(f.sendButton.disabled, true);
+  assert.match(f.status.textContent, /no longer available/);
+  const blocked = await f.composer.sendDraft();
+  assert.equal(blocked.kind, "rejected");
+  assert.equal(f.submissions.length, 0);
+
+  await f.list.children[0].children.at(-1).click();
+  assert.equal(f.sendButton.disabled, false);
+  f.setSubmit(draft => { f.captured = draft; return { kind: "accepted" }; });
+  assert.equal((await f.composer.sendDraft()).kind, "accepted");
+  assert.deepEqual(JSON.parse(JSON.stringify(f.captured.attachments)), []);
+  f.composer.dispose();
+});
+
+test("server active changes do not overwrite an unsent draft; stale sends hold for review", async () => {
+  const f = await fixture({ attachments: true });
+  const a1 = { id: "a1", name: "one.png", mime_type: "image/png", size: 10 };
+  const a2 = { id: "a2", name: "two.csv", mime_type: "text/csv", size: 20 };
+  const a3 = { id: "a3", name: "three.txt", mime_type: "text/plain", size: 30 };
+  f.composer.setAttachments({ attachments: [a1, a2], revision: 2 });
+  await f.cue("Compare these");
+  await f.list.children[0].children.at(-1).click();
+
+  f.composer.setAttachments({ attachments: [a3], revision: 3 });
+  assert.match(textOf(f.list.children[0]), /two\.csv/, "the explicit draft is kept");
+  assert.equal(f.request.value, "Compare these");
+
+  let first = null;
+  f.setSubmit(draft => { first = draft; return { kind: "held", message: "The attached files changed." }; });
+  const held = await f.composer.sendDraft();
+  assert.equal(held.kind, "held");
+  assert.deepEqual(JSON.parse(JSON.stringify(first.attachments)), [a2]);
+  assert.equal(first.attachmentRevision, 2, "the stale draft was sent against the revision it was drafted at");
+  assert.match(f.list.children[0] && textOf(f.list.children[0]), /two\.csv/);
+  assert.equal(f.request.value, "Compare these");
+
+  let second = null;
+  f.setSubmit(draft => { second = draft; return { kind: "rejected", message: "no" }; });
+  await f.composer.sendDraft();
+  assert.equal(second.attachmentRevision, 3, "after review, the next explicit send uses the current revision");
+  assert.deepEqual(JSON.parse(JSON.stringify(second.attachments)), [a2]);
+  f.composer.dispose();
+});
+
+test("refusals keep files and queued drafts restore with previews kept alive until release", async () => {
+  const f = await fixture({ attachments: true });
+  await f.cue("Check this file");
+  f.input.files = [fakeFile("shot.png", "image/png", 12)];
+  await f.input.dispatchEvent({ type: "change" });
+
+  f.setSubmit(() => ({ kind: "rejected", message: "Try again." }));
+  await f.composer.sendDraft();
+  assert.equal(f.request.value, "Check this file");
+  assert.equal(f.list.children.length, 1);
+  assert.deepEqual(f.urlStub.revoked, [], "a refusal keeps the draft preview alive");
+
+  f.setSubmit(() => ({ kind: "queued" }));
+  await f.composer.sendDraft();
+  const queued = f.submissions.at(-1);
+  assert.equal(f.list.children.length, 0);
+  assert.deepEqual(f.urlStub.revoked, [], "the queue still owns the preview");
+  assert.equal(queued.attachments[0].name, "shot.png");
+
+  await f.cue("Something else");
+  f.input.files = [fakeFile("old.png", "image/png", 10)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.composer.restoreDraft(queued), false, "a newer draft is never overwritten");
+  await f.list.children[0].children.at(-1).click();
+  await f.cue("");
+  assert.equal(f.composer.restoreDraft(queued), true);
+  assert.equal(f.request.value, "Check this file");
+  assert.match(textOf(f.list.children[0]), /shot\.png/);
+  assert.equal(f.list.children[0].children[0].src, "blob:test-1");
+  assert.deepEqual(f.urlStub.revoked, ["blob:test-2"], "only the replaced local preview was released");
+  f.composer.dispose();
+  assert.deepEqual(f.urlStub.revoked.sort(), ["blob:test-1", "blob:test-2"]);
+
+  const g = await fixture({ attachments: true });
+  await g.cue("Accepted file");
+  g.input.files = [fakeFile("ok.png", "image/png", 8)];
+  await g.input.dispatchEvent({ type: "change" });
+  await g.composer.sendDraft();
+  assert.equal(g.list.children.length, 0);
+  assert.deepEqual(g.urlStub.revoked, ["blob:test-1"]);
+  g.composer.dispose();
+});
+
+test("a pending question keeps the attachment draft out of the answer field", async () => {
+  const f = await fixture({ attachments: true });
+  await f.cue("Pending change");
+  f.input.files = [fakeFile("shot.png", "image/png", 10)];
+  await f.input.dispatchEvent({ type: "change" });
+  f.composer.setRun({ phase: "asking" });
+  assert.equal(f.list.children.length, 1, "the draft selection is preserved");
+  assert.equal(f.replyBar.hidden, true, "the answer field is text-only while asking");
+  assert.equal(f.replyAttach.disabled, true);
+  f.composer.setRun({ phase: "idle" });
+  assert.equal(f.replyBar.hidden, false);
+  assert.equal(f.replyAttach.disabled, false);
+  assert.match(textOf(f.replyList.children[0]), /shot\.png/);
+  f.composer.dispose();
+});
+
+test("reusing saved summaries is explicit, drops saved choices on conversation switch, and honors removal", async () => {
+  const f = await fixture({ attachments: true });
+  await f.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "sess-a", previousSessionId: null }
+  });
+  f.composer.setAttachments({ attachments: [], revision: 1 });
+  await f.cue("Keep this");
+  f.input.files = [fakeFile("local.csv", "text/csv", 4)];
+  await f.input.dispatchEvent({ type: "change" });
+  const saved = { id: "att-b", name: "b.png", mime_type: "image/png", size: 20 };
+  assert.equal(f.composer.reuseAttachments([saved]), true);
+  assert.equal(f.list.children.length, 2);
+  assert.match(textOf(f.list.children[0]), /b\.png/);
+  assert.match(textOf(f.list.children[1]), /local\.csv/);
+
+  await f.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "sess-b", previousSessionId: "sess-a" }
+  });
+  f.composer.setAttachments({ attachments: [], revision: 0 });
+  assert.equal(f.list.children.length, 1, "saved choices belong to their conversation; local files stay");
+  assert.match(textOf(f.list.children[0]), /local\.csv/);
+  assert.equal(f.request.value, "Keep this");
+
+  const g = await fixture({ attachments: true });
+  g.composer.setAttachments({ attachments: [], revision: 1 });
+  assert.equal(g.composer.reuseAttachments([saved]), true);
+  await g.cue("Use this screenshot");
+  await g.document.dispatchEvent({
+    type: "jigsmith:attachment-removed",
+    detail: { attachmentId: "att-b" }
+  });
+  assert.match(g.status.textContent, /no longer available/);
+  assert.equal(g.sendButton.disabled, true);
+  assert.match(g.list.children[0].className, /is-unavailable/);
+  g.composer.dispose();
+
+  const off = await fixture({ attachments: true, attachmentsEnabled: false });
+  assert.equal(off.composer.reuseAttachments([saved]), false);
+  off.composer.dispose();
+});
+
+
+test("hasDraftAttachments reports explicit draft selections, not inherited active files", async () => {
+  const f = await fixture({ attachments: true });
+  const active = { id: "a1", name: "shot.png", mime_type: "image/png", size: 12 };
+  assert.equal(f.composer.hasDraftAttachments(), false);
+  f.composer.setAttachments({ attachments: [active], revision: 1 });
+  assert.equal(f.composer.hasDraftAttachments(), false, "an active follow-up is not a draft selection");
+  await f.cue("Use these");
+  f.input.files = [fakeFile("local.csv", "text/csv", 4)];
+  await f.input.dispatchEvent({ type: "change" });
+  assert.equal(f.composer.hasDraftAttachments(), true);
+  await f.list.children[0].children.at(-1).click();
+  assert.equal(f.composer.hasDraftAttachments(), false, "removing the only new file returns to the active set");
+  assert.equal(f.composer.reuseAttachments([active]), true);
+  assert.equal(f.composer.hasDraftAttachments(), true, "reusing saved files is an explicit draft selection");
+  await f.clear.click();
+  assert.equal(f.composer.hasDraftAttachments(), true, "clearing the inherited set is a draft choice");
+  f.composer.dispose();
 });

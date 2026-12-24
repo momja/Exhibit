@@ -32,13 +32,22 @@
 import { msg } from './messages.js';
 import { modalFor } from './modal.js';
 import { eventScope } from './event-scope.js';
+import { normalizeSummary } from './modify-attachments.js';
+import {
+  attachmentGroups, attachmentItems, attachmentsEnabledFor, createAttachmentViews,
+  elementsWithData, hasData, summaryFromElement
+} from './modify-conversation.js';
 
 const HISTORY_LIST_PATH = '/partials/agent-history?artifact=';
 const TRANSCRIPT_PATH = '/partials/agent-transcript?artifact=';
 const VIEW_SELECTOR = 'history-view';
 
-export function connectModifyHistory({ root, artifactId, shell = null, session = null }) {
+export function connectModifyHistory({ root, artifactId, shell = null, session = null, services = null }) {
   const byId = id => document.getElementById(id);
+  const attachmentViews = createAttachmentViews({
+    artifactId,
+    confirm: message => (typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(message) : false)
+  });
   const elements = {
     open: byId('modify-history-open'),
     close: byId('modify-history-close'),
@@ -57,6 +66,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   // place; liveScroll is where the live conversation was left, since History
   // and it share one scroll area.
   const state = { view: 'current', session: null, last: null, shown: null, liveScroll: null, request: 0, busy: false, disposed: false };
+  const selectedReuse = new Map();
   let historyRequest = null;
   let previewRequest = null;
   const scroller = () => elements.history?.closest?.('.modify-transcript') || null;
@@ -71,6 +81,125 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   const listUrl = () => HISTORY_LIST_PATH + encodeURIComponent(artifactId || '');
   const transcriptUrl = sessionId =>
     TRANSCRIPT_PATH + encodeURIComponent(artifactId || '') + '&session=' + encodeURIComponent(sessionId);
+
+  // --- attachments ----------------------------------------------------------
+  //
+  // History reads saved files with the same controls as the live transcript.
+  // Choosing "Use again" only stages an explicit selection here until Continue
+  // or Restore: reading changes no draft, and services applies the selection
+  // only to the conversation it belongs to.
+
+  function hasResume(view) {
+    return elementsWithData(view, 'resume').length > 0;
+  }
+
+  function reuseAllowed(view) {
+    if (!view || !attachmentsEnabledFor(view)) return false;
+    if (hasResume(view)) return true;
+    const live = services?.currentConversationId?.();
+    return Boolean(live && live === state.session);
+  }
+
+  function selectedSummaries(view) {
+    if (!view) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of attachmentItems(view)) {
+      const summary = summaryFromElement(item);
+      if (!summary || summary.unavailable || seen.has(summary.id) || !selectedReuse.has(summary.id)) continue;
+      seen.add(summary.id);
+      out.push(summary);
+    }
+    return out;
+  }
+
+  function lastSetSummaries(view) {
+    if (!view) return [];
+    const groups = attachmentGroups(view);
+    const group = groups[groups.length - 1];
+    if (!group) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of attachmentItems(group)) {
+      const summary = summaryFromElement(item);
+      if (!summary || summary.unavailable || seen.has(summary.id)) continue;
+      seen.add(summary.id);
+      out.push(summary);
+    }
+    return out;
+  }
+
+  function syncReuseControls(view) {
+    if (!view) return;
+    const allowed = state.view === 'transcript' && reuseAllowed(view);
+    for (const item of attachmentItems(view)) {
+      const summary = summaryFromElement(item);
+      const use = elementsWithData(item, 'attachmentUse')[0];
+      if (!use) continue;
+      const show = allowed && !!summary && !summary.unavailable;
+      use.hidden = !show;
+      if (show) use.removeAttribute?.('hidden');
+      else use.setAttribute?.('hidden', '');
+      use.setAttribute?.('aria-pressed', String(Boolean(show && summary && selectedReuse.has(summary.id))));
+    }
+    for (const choice of elementsWithData(view, 'reuseAttachment')) {
+      const id = choice.value || choice.dataset?.reuseAttachment;
+      choice.checked = selectedReuse.has(id);
+    }
+  }
+
+  function addReuseChooser(view) {
+    if (!view) return;
+    for (const old of elementsWithData(view, 'reuseChooser')) old.remove?.();
+    if (state.view !== 'transcript' || !reuseAllowed(view)) return;
+    const card = view.querySelector?.('#resume-card') || byId('resume-card');
+    if (!card) return;
+    const summaries = lastSetSummaries(view);
+    if (!summaries.length) return;
+    const doc = view.ownerDocument?.createElement ? view.ownerDocument
+      : (typeof document !== 'undefined' ? document : null);
+    if (!doc?.createElement) return;
+    const fieldset = doc.createElement('fieldset');
+    fieldset.className = 'history-reuse';
+    fieldset.setAttribute?.('data-reuse-chooser', '');
+    if (fieldset.dataset) fieldset.dataset.reuseChooser = '';
+    const legend = doc.createElement('legend');
+    legend.textContent = msg('modify.history.reuseLegend');
+    fieldset.appendChild(legend);
+    for (const summary of summaries) {
+      const label = doc.createElement('label');
+      label.className = 'history-reuse-choice';
+      const input = doc.createElement('input');
+      input.type = 'checkbox';
+      input.value = summary.id;
+      input.setAttribute?.('data-reuse-attachment', summary.id);
+      if (input.dataset) input.dataset.reuseAttachment = summary.id;
+      input.checked = selectedReuse.has(summary.id);
+      const name = doc.createElement('span');
+      name.textContent = summary.name;
+      label.appendChild(input);
+      label.appendChild(name);
+      fieldset.appendChild(label);
+    }
+    const first = card.firstElementChild || card.firstChild || card.children?.[0] || null;
+    if (typeof card.insertBefore === 'function') card.insertBefore(fieldset, first);
+    else card.appendChild(fieldset);
+  }
+
+  function toggleReuse(view, summary) {
+    if (!summary || summary.unavailable || !reuseAllowed(view)) return;
+    if (selectedReuse.has(summary.id)) selectedReuse.delete(summary.id);
+    else selectedReuse.set(summary.id, summary);
+    syncReuseControls(view);
+  }
+
+  function hydrateAttachments(view) {
+    if (!view) return;
+    const sessionId = state.session || view.dataset?.historySession || '';
+    if (sessionId) attachmentViews.hydrate(view, sessionId);
+    syncReuseControls(view);
+    addReuseChooser(view);
+  }
 
   // ------------------------------------------------------------ what is showing
   //
@@ -121,6 +250,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     state.session = found.session;
     state.last = { kind: found.kind, session: found.session };
     apply();
+    attachmentViews.clear();
+    hydrateAttachments(byId(VIEW_SELECTOR));
     setInert(elements.history, false);
     setFeedback('');
     focus(byId(VIEW_SELECTOR));
@@ -258,6 +389,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   async function load(url, next) {
     if (state.disposed) return false;
+    const sameTranscript = next.kind === 'transcript' && state.session === next.session;
+    if (!sameTranscript) selectedReuse.clear();
     const request = invalidateView();
     // A conversation that is not laid out (the person is on the artifact) has
     // no place to keep; it comes back at its newest turn instead.
@@ -289,6 +422,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       return false;
     }
     const card = button.closest?.('#resume-card') || null;
+    const view = byId(VIEW_SELECTOR);
+    const reuse = selectedSummaries(view);
     const request = state.request;
     const result = await resolveResume({
       conversationId,
@@ -309,6 +444,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
         // again, read from its newest turn, and History's own control is where
         // focus goes back to.
         unlock();
+        if (reuse.length) services?.reuseAttachments?.(state.session, reuse);
         showCurrent({ toNewest: true });
         focus(elements.open);
         return true;
@@ -422,8 +558,10 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     if (state.view === 'current') return false;
     state.view = 'current';
     state.shown = null;
+    selectedReuse.clear();
     // Anything still in flight no longer decides anything about this panel.
     invalidateView();
+    attachmentViews.clear();
     apply();
     // Back where it was left, or at its newest turn when it has just become a
     // different conversation.
@@ -453,6 +591,25 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   listen(elements.history, 'click', async event => {
     if (state.view === 'current' || elements.history.inert) return;
     const target = event.target;
+    const view = byId(VIEW_SELECTOR);
+    if (await attachmentViews.handleClick(event, {
+      root: view || elements.history,
+      sessionId: state.session,
+      onUse: summary => {
+        toggleReuse(view, summary);
+        if (view) syncReuseControls(view);
+      },
+      onRemoved: summary => {
+        selectedReuse.delete(summary.id);
+        setFeedback('');
+        const current = byId(VIEW_SELECTOR);
+        if (current) {
+          addReuseChooser(current);
+          syncReuseControls(current);
+        }
+      },
+      onError: message => setFeedback(message, { retry: false })
+    })) return;
     const resume = target?.closest?.('[data-resume]');
     if (resume) {
       await continueConversation(resume);
@@ -469,6 +626,45 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     }
   });
   listen(elements.history, 'htmx:before:request', beginVersionPreview);
+
+  listen(elements.history, 'change', event => {
+    let choice = event.target;
+    while (choice && !hasData(choice, 'reuseAttachment')) choice = choice.parentElement || choice.parent;
+    if (!choice) return;
+    const view = byId(VIEW_SELECTOR);
+    const id = choice.value || choice.dataset?.reuseAttachment;
+    const summary = attachmentItems(view).map(summaryFromElement).find(item => item?.id === id);
+    if (!summary || summary.unavailable) return;
+    if (choice.checked) selectedReuse.set(id, summary);
+    else selectedReuse.delete(id);
+    syncReuseControls(view);
+  });
+
+  listen(document, 'jigsmith:attachment-removed', event => {
+    const detail = event?.detail || {};
+    if (detail.artifactId !== artifactId) return;
+    const id = String(detail.attachmentId || '');
+    if (!id) return;
+    services?.reportAttachmentRemoval?.([id]);
+    if (state.view !== 'transcript') return;
+    if (detail.sessionId && state.session && detail.sessionId !== state.session) return;
+    selectedReuse.delete(id);
+    const view = byId(VIEW_SELECTOR);
+    if (!view) return;
+    attachmentViews.markUnavailable(view, id);
+    addReuseChooser(view);
+    syncReuseControls(view);
+  });
+
+  listen(document, 'jigsmith:attachment-reuse', event => {
+    const detail = event?.detail || {};
+    if (detail.artifactId !== artifactId) return;
+    const sessionId = detail.sessionId;
+    const summary = normalizeSummary(detail.summary);
+    if (!sessionId || !summary || summary.unavailable) return;
+    if (services?.currentConversationId?.() !== sessionId) return;
+    services.reuseAttachments?.(sessionId, summary);
+  });
 
   listen(elements.slot, 'click', event => {
     if (event.target?.closest?.('[data-action="close-version-viewer"]')) closeVersionPreview();
@@ -496,6 +692,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   function dispose() {
     state.disposed = true;
     invalidateView();
+    attachmentViews.dispose();
+    selectedReuse.clear();
     for (const off of listeners) off();
     listeners.length = 0;
     if (root?.dataset) {

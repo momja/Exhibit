@@ -56,6 +56,7 @@ Env vars, all optional except `AUTH_TOKEN`.
 | `MOBILE_DISABLE_ENROLLMENT` | `false` | Stop new [mobile enrollments](mobile.md) without interrupting existing grants |
 | `MOBILE_DISABLE_WRITES` | `false` | Pause new Home Screen actions. Reads and receipt checks remain available |
 | `MOBILE_LEGACY_PAIRING` | `false` | Permit short-lived operator codes on a private legacy instance without login |
+| `MODIFY_ATTACHMENTS_ENABLED` | `false` | Opt in to new Modify conversation file staging and sends (private PNG/JPEG/WebP and TXT/Markdown/CSV/JSON references). Fail-closed boolean; off hides the picker and refuses new file sends while History reading and removal remain available. Set only after deciding the image-screening policy in [§4.2](#42-screening-agent-messages-usage-policy-guardrail) |
 | `JIGSMITH_LEGACY_NO_LOGIN` | unset | Set to `1` only to suppress local account bootstrap for a protected, no-login legacy server. Everyone reaching it has owner access |
 | `DATA_DIR` | `./data` | Where the SQLite DB lives, and the artifact bodies too unless `BLOB_S3_BUCKET` is set |
 | `ADDR` | `:8080` | App listen address |
@@ -800,11 +801,16 @@ If the screen fails (the provider is down, or the model answers something
 unparseable), the message is blocked the same way, because a guardrail that
 lets messages through when it breaks is not one. The log records why.
 
-What it screens: each message's own words, not the artifact source attached
-to it, and not images. It screens against a built-in policy drafted from
-Anthropic's and OpenAI's prohibited uses (`internal/agent/ext/guard.ts`).
-Off-topic use is allowed; only prohibited content is blocked. It does not
-screen what the agent writes back, or what it saves into an artifact.
+What it screens: each message's own words and the contents of attached text
+files (TXT, Markdown, CSV, JSON), not the artifact source attached to it, and
+not images. It screens against a built-in policy drafted from Anthropic's and
+OpenAI's prohibited uses (`internal/agent/ext/guard.ts`). Off-topic use is
+allowed; only prohibited content is blocked. It does not screen what the agent
+writes back, or what it saves into an artifact. Image attachments are format,
+dimension, model-capability and context-budget validated but not usage-policy
+screened. Before enabling `MODIFY_ATTACHMENTS_ENABLED` on a hosted instance,
+make an explicit policy decision about unscreened image input; Private
+saved-data mode does not change this.
 
 ### 4.3 If `pi` is missing
 
@@ -1356,6 +1362,14 @@ A file two people's artifacts share is counted in full against each of them —
 that is what each would have to store on their own — while the disk holds it
 once. Per-owner figures answer "what is this person holding"; `on disk`
 answers "what is on this volume".
+
+Private Modify conversation files (opt-in) use the same blob accounting: staged
+and saved attachments appear in `blob_references`, count toward their owner's
+storage use and entitlement checks, and are reclaimed through the deletion queue
+on removal or artifact/account deletion. Migration 079 adds the attachment
+inventory table and updates `blob_references` automatically at startup with no
+existing-data action. The startup janitor releases expired staged uploads before
+live sessions start.
 
 **Upgrading an existing instance needs no action.** The first start after the
 upgrade measures the files already stored and records their lengths, logging

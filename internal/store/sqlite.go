@@ -289,6 +289,22 @@ func (s *SQLiteStore) ownsArtifact(ctx context.Context, ownerID int64, artifactI
 	return nil
 }
 
+// ownsArtifactTx is ownsArtifact inside a caller's transaction, so ownership
+// and every row the transaction touches commit or roll back together.
+func ownsArtifactTx(ctx context.Context, tx *sql.Tx, ownerID int64, artifactID string) error {
+	var ok bool
+	err := tx.QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM artifacts WHERE id=? AND owner_id=?)",
+		artifactID, ownerID).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // GetArtifact resolves an artifact within one owner's library. A row that
 // belongs to someone else is reported exactly like a row that never existed —
 // (nil, nil), which handlers render as 404 — so the API answers no questions
@@ -1062,12 +1078,18 @@ func (s *SQLiteStore) DeleteArtifact(ctx context.Context, ownerID int64, id stri
 	if err != nil {
 		return nil, err
 	}
+	attachmentBlobs, err := attachmentBlobIDs(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM artifacts WHERE id=? AND owner_id=?", id, ownerID); err != nil {
 		return nil, err
 	}
 	condemned := append([]string{body, widget}, versionBlobs...)
-	queued, err := enqueueUnreferencedBlobs(ctx, tx, append(condemned, assetBlobs...)...)
+	condemned = append(condemned, assetBlobs...)
+	condemned = append(condemned, attachmentBlobs...)
+	queued, err := enqueueUnreferencedBlobs(ctx, tx, condemned...)
 	if err != nil {
 		return nil, err
 	}

@@ -1523,9 +1523,92 @@ descriptors, sent with the prompt as `snippets` and read by the agent through
 captured by the render surface's own best-effort rasterizer and kept on the host
 until the prompt is admitted; images are sent as `images: [{data, mime_type}]`.
 `agentprompt.go` validates both routes (PNG/JPEG/GIF/WebP, at most 8, 5 MiB each
-and 16 MiB decoded in total), so an old client's attachment still works. There
-is no general file picker and no paste-to-attach flow: what a request is about is
-either said in words or marked on the artifact.
+and 16 MiB decoded in total), so an old client's attachment still works. The pen
+route, including its screenshot limits and persistence behavior, is unchanged;
+opt-in conversation files are separate and combine with marks in the same image
+limits.
+
+### Conversation files (Exh-b81t)
+
+**Opt-in.** `MODIFY_ATTACHMENTS_ENABLED=1` enables picking, pasting, dropping,
+queuing and sending files in owner Modify conversations. It is off by default
+and uses the fail-closed boolean parser; ordinary JSON prompts behave as before.
+Reading, previewing and confirmed removal in History stay available when it is
+off. New sends are refused with `attachments_disabled` only when they carry
+files or references.
+
+**Formats and limits.** Static PNG, JPEG or WebP images (metadata stripped and
+phone-photo orientation applied; animated, malformed, over 12,000 px per side
+or over 50 Mpx refused; WebP EXIF rotation refused) and UTF-8 TXT, Markdown,
+CSV or JSON (no NUL bytes). At most eight selected files; 5 MiB per image and
+16 MiB combined images including pen marks; 64 KiB combined text; 24 MiB
+multipart body; safe display names up to 255 bytes. File-aware prompts use the
+idle-only prompt route with multipart `request` JSON and `files` parts plus an
+explicit ordered `attachments` list of saved IDs or file indices. The revision
+must match the live active set; omitted or stale selections are refused with
+`attachment_changed` and the current snapshot, including ordinary JSON while a
+non-empty set is live. An explicit empty list clears the active set. Follow-ups
+send saved IDs only; no bytes are uploaded again.
+
+**Active set and projection.** The active set and its revision advance only on
+Pi's accepted user echo, not HTTP success. A new selection replaces the set, an
+identical ordered selection inherits without bumping the revision, and a clear
+leaves History intact. Pi's session file stores only a custom entry with ordered
+attachment IDs anchored to the accepted user entry (plus submission ID and
+inherited flag); transcript and History metadata comes from the store
+inventory, and missing/removed IDs render unavailable. On each provider request,
+the extension projects only the latest accepted set for this turn after source
+preparation: images onto a copy of the user message, text as clearly labelled
+untrusted tool results. Bytes stay out of the system prompt, raw session file,
+RPC events, transcript JSON and logs. Projection checks image-capable models and
+a conservative context budget; failure aborts visibly with a fixed safe category
+rather than omitting, truncating or downgrading a file.
+
+**Guard and exposure.** When a usage-policy guardrail is configured, it screens
+the person's words plus this send's text attachment contents; images are not
+screened (see [deployment](deployment.md#42-screening-agent-messages-usage-policy-guardrail)).
+A refused text screen releases staged uploads and leaves the active set
+unchanged. Private saved-data mode does not block files the owner deliberately
+sends; the provider still receives them on the send and on follow-ups that carry
+them, which can repeat input charges. Attachments are private conversation
+references, not artifact assets, versions, shares, exports or forks. Owner
+browser/operator routes scope downloads and removals by owner, artifact,
+conversation and ID with private no-store, nosniff and sandbox headers; agent
+credentials, MCP, public visitors, recipients and read-only principals are
+refused.
+
+**History, clear, remove and reuse.** Browsing History reads metadata and owner
+bytes only; it starts no Pi work and makes no provider call. Clearing the active
+set keeps the files in History. Removing a saved file is confirmed and tombstones
+its single inventory row for every use in that conversation, marks live,
+retained and History views unavailable, invalidates the active set and releases
+the blob; removal is refused while the file is reserved or in use by a live turn
+or pending save. Prior replies, provider submissions and artifact changes cannot
+be recalled. A fresh or resumed process and Restore and continue start with no
+active files; History offers explicit reuse (initially off) for the chosen
+continuation. Restoring changes artifact state only and never rewinds or
+publishes conversation files.
+
+**Request receipts.** File-aware sends carry `X-Jigsmith-Submission-ID` (128
+char-safe characters max, normally a random UUID per immutable draft). An exact
+retry reuses the ID and payload and returns the current disposition; a changed
+payload under the same ID conflicts. Receipts are in-memory per live process and
+stream (not durable across restart/resume), hold at most 128 IDs, retain no
+cached bodies or bytes, and fail closed when full. The reconnect ticket can
+report one receipt with the active set and cursor. Stop fences or aborts that
+ID; a replacement process never accepts an old stream ID.
+
+**Storage and migration 079.** `agent_attachments` holds opaque ID, owner scope
+through artifact, session, safe name, validated MIME type, size, blob ID, status
+(`staged`, `saved`, `unavailable`) and staging lease. New bytes go through the
+existing blob store, owner storage lock, blob locks, quota check and deletion
+queue; staged and saved rows are charged in `blob_references`. Staged uploads
+carry a 15-minute lease and the startup janitor releases expired ones before
+sessions start. `SaveTranscript` promotes the exact prefix's trusted IDs from
+staged to saved in the same transaction; a failed save preserves the previous
+snapshot, reports unsaved History and keeps accepted IDs protected. Artifact or
+account deletion collects attachment blob IDs before cascading rows. Migration
+079 adds the table and updates `blob_references`; existing data needs no action.
 
 ## Snippet mode (element → agent context)
 

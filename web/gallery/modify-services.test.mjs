@@ -23,7 +23,8 @@ const CONVERSATION_CSS = path.join(here, "modify-conversation.css");
 // The page as the server renders a conversation link with no agent behind it:
 // #modify-mode carries data-modify-history, and the pill's field and the
 // conversation's foot would be in the document if the stylesheet let them show.
-async function servicesPage({ storage, noAgent = true, modifyPrivate = false, privacyAnswer = null } = {}) {
+async function servicesPage({ storage, noAgent = true, modifyPrivate = false, privacyAnswer = null,
+  attachmentsEnabled = false, sessionAttachments = [], sessionRevision = 0 } = {}) {
   const posts = [];
   let revision = 0;
   const page = loadPageScript([], {
@@ -44,7 +45,8 @@ async function servicesPage({ storage, noAgent = true, modifyPrivate = false, pr
       let body = { version_seq: 1, id: "art-1" };
       if (route === "/api/agent/sessions") {
         body = { id: "session-1", artifact_id: "art-1", sse_ticket: "ticket-1",
-          private_state: modifyPrivate, privacy_revision: 0 };
+          private_state: modifyPrivate, privacy_revision: 0,
+          attachments: sessionAttachments, attachment_revision: sessionRevision };
       } else if (route.endsWith("/privacy")) {
         if (privacyAnswer) return privacyAnswer(options);
         body = { private_state: JSON.parse(options.body).private_state, privacy_revision: ++revision };
@@ -59,6 +61,7 @@ async function servicesPage({ storage, noAgent = true, modifyPrivate = false, pr
   // no agent.
   if (noAgent) root.dataset.modifyHistory = "true";
   if (modifyPrivate) root.dataset.modifyPrivate = "true";
+  if (attachmentsEnabled) root.dataset.attachmentsEnabled = "true";
   // testdom keeps no attributes; the toggle's pressed state is one.
   const toggle = page.byId("modify-private-toggle"), attributes = new Map();
   toggle.setAttribute = (name, value) => attributes.set(name, String(value));
@@ -345,3 +348,68 @@ test("the read-only page hides the reply form, the composer's field and Stop", a
   assert.match(css, /#modify-mode\[data-modify-history="true"\] #modify-pill \.modify-field[^{]*\{display:none\}/,
     "the composer's field and its Send are the pill's form");
 });
+
+test("the attachments interface follows active state, reuses only in-conversation and marks removals", async () => {
+  const saved = { id: "att-1", name: "shot.png", mime_type: "image/png", size: 10 };
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true,
+    sessionAttachments: [saved], sessionRevision: 2 });
+  assert.equal(await page.services.session.prepare(), true);
+  await page.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "session-1", previousSessionId: null }
+  });
+  assert.equal(page.services.currentConversationId(), "session-1");
+  const list = page.byId("modify-attachment-list");
+  assert.equal(list.children.length, 1, "the server's active file reaches the composer");
+
+  const other = { id: "att-2", name: "notes.txt", mime_type: "text/plain", size: 4 };
+  assert.equal(page.services.reuseAttachments("another-conversation", other), false,
+    "reuse refuses a different conversation");
+  assert.equal(page.services.reuseAttachments("session-1", other), true);
+  assert.match(textOf(list.children[0]), /notes\.txt/);
+
+  page.services.reportAttachmentRemoval(other.id);
+  assert.match(list.children[0].className, /is-unavailable/);
+  assert.match(page.byId("modify-draft-status").textContent, /no longer available/);
+  page.services.dispose();
+
+  const off = await servicesPage({ noAgent: false, sessionAttachments: [saved], sessionRevision: 2 });
+  assert.equal(await off.services.session.prepare(), true);
+  await off.document.dispatchEvent({
+    type: "jigsmith:agent-session-changed",
+    detail: { sessionId: "session-1", previousSessionId: null }
+  });
+  assert.equal(off.services.reuseAttachments("session-1", saved), false,
+    "reuse stays off while uploads are disabled");
+  off.services.dispose();
+});
+
+test("discard warning includes explicit draft files, including a file-only draft", async () => {
+  const page = await servicesPage({ noAgent: false, attachmentsEnabled: true });
+  assert.equal(await page.services.session.prepare(), true);
+  const input = page.byId("modify-file-input");
+  input.files = [{ name: "notes.txt", type: "text/plain", size: 5 }];
+  await input.dispatchEvent({ type: "change" });
+  assert.equal(page.services.composer.hasDraftAttachments(), true);
+  assert.equal(page.byId("modify-request").value, "");
+  const warnings = [];
+  page.window.confirm = message => { warnings.push(message); return false; };
+  const row = { dataset: { provider: "bearer", connectionRequest: "request-events" } };
+  const link = { href: "https://app.test/connections?artifact=art-1#connection-access",
+    closest: selector => selector === "a" ? link : row };
+  let prevented = false;
+  await page.byId("agent-connection-requests").dispatchEvent({
+    type: "click", target: link, preventDefault() { prevented = true; }
+  });
+  assert.equal(prevented, true);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /attached files/);
+  assert.doesNotMatch(warnings[0], /marks|queued/);
+  page.services.dispose();
+});
+
+function textOf(node) {
+  let out = String(node?.textContent || "");
+  for (const child of node?.children || []) out += " " + textOf(child);
+  return out.replace(/\s+/g, " ").trim();
+}

@@ -262,6 +262,7 @@ var appOriginGETOwnerScope = []pageOwnerRoute{
 	{route: "/api/artifacts/{artifactID}/versions", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/transcripts", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/artifacts/{artifactID}/transcripts/{sessionID}", why: "API group, covered by owner_scope_test.go"},
+	{route: "/api/artifacts/{artifactID}/transcripts/{sessionID}/attachments/{attachmentID}", scopedByHandler: true, coveredBy: "modify_files_test.go", why: "Owner-only private Modify conversation file bytes. TestModifyAttachmentRoutesOwnerHeadersDeletionAndLiveProtection proves owner, agent-grant, public and read-only refusals."},
 	{route: "/api/agent/key", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/collections/", why: "API group, covered by owner_scope_test.go"},
 	{route: "/api/tags/", why: "API group, covered by owner_scope_test.go"},

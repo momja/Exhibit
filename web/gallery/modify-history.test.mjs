@@ -16,6 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { loadPageScript, nativeDialog } from './testdom.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -34,7 +35,7 @@ async function htmxEvent(target, type, detail) {
 
 // Hold responses independently of abort so tests can deliver them out of order
 // and verify whether the before-swap guard allows the actual DOM replacement.
-function fakeHtmx(page, { fail = false, hold = false } = {}) {
+function fakeHtmx(page, { fail = false, hold = false, viewFor = null } = {}) {
   const calls = [];
   const pending = [];
   const state = { fail, failuresLeft: 0 };
@@ -59,11 +60,11 @@ function fakeHtmx(page, { fail = false, hold = false } = {}) {
       if (state.failuresLeft > 0) state.failuresLeft--;
       ctx.response = { status: failed ? 404 : 200 };
       if (!await htmxEvent(page.document, 'htmx:after:request', { ctx })) return;
-      const view = page.document.createElement('div');
+      const view = viewFor?.(url) || page.document.createElement('div');
       const transcript = url.includes('/agent-transcript?');
-      view.dataset.historyView = transcript ? 'transcript' : 'list';
-      view.dataset.historyArtifact = state.artifact || ARTIFACT;
-      if (transcript) view.dataset.historySession = new URL(url, 'http://jigsmith.test').searchParams.get('session');
+      if (!view.dataset.historyView) view.dataset.historyView = transcript ? 'transcript' : 'list';
+      if (!view.dataset.historyArtifact) view.dataset.historyArtifact = state.artifact || ARTIFACT;
+      if (transcript && !view.dataset.historySession) view.dataset.historySession = new URL(url, 'http://jigsmith.test').searchParams.get('session');
       const tasks = [{ type: 'main', target: options.target, fragment: { querySelector: () => view } }];
       if (await htmxEvent(page.document, 'htmx:before:swap', { ctx, tasks })) displayedView = view;
     }
@@ -91,7 +92,7 @@ function fakeShell() {
   return { calls, openConversation(options) { calls.push(options || {}); } };
 }
 
-async function fixture({ htmx = {}, session = fakeSession(), shell = fakeShell() } = {}) {
+async function fixture({ htmx = {}, session = fakeSession(), shell = fakeShell(), services = null, viewFor = null } = {}) {
   const timers = [];
   const page = loadPageScript([], {
     setTimeout: fn => { timers.push(fn); return timers.length; },
@@ -106,7 +107,7 @@ async function fixture({ htmx = {}, session = fakeSession(), shell = fakeShell()
   slot.children = [];
   slot.replaceChildren = (...children) => { slot.children = children; };
 
-  const records = fakeHtmx(page, htmx);
+  const records = fakeHtmx(page, { ...htmx, viewFor });
   page.context.htmx = records;
   page.window.htmx = records;
 
@@ -115,7 +116,8 @@ async function fixture({ htmx = {}, session = fakeSession(), shell = fakeShell()
     root,
     artifactId: ARTIFACT,
     shell,
-    session
+    session,
+    services
   });
 
   // A transcript that has not been written down yet is asked for again after a
@@ -631,4 +633,423 @@ test('a continued conversation is read from its newest turn', async () => {
   await page.history.click(target);
   assert.equal(reading(page), false);
   assert.equal(area.scrollTop, 2000);
+});
+
+
+// --- attachments in History and live transcript (Exh-b81t) -------------------
+
+const CONVERSATION_JS = path.join(here, 'modify-conversation.js');
+const CONVERSATION_CSS = path.join(here, 'modify-conversation.css');
+
+function makeNode(page, tag, { className = '', dataset = {}, attrs = {} } = {}) {
+  const node = page.document.createElement(tag);
+  node.className = className;
+  for (const name of className.split(/\s+/)) if (name) node.classList.add(name);
+  Object.assign(node.dataset, dataset);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  return node;
+}
+
+function attachmentItemNode(page, { id, name, mime = 'text/csv', size = 8, unavailable = false }) {
+  const item = makeNode(page, 'li', {
+    className: 'modify-attachment' + (unavailable ? ' is-unavailable' : ''),
+    dataset: {
+      attachmentItem: '', attachmentId: id, attachmentName: name,
+      attachmentMime: mime, attachmentSize: String(size), unavailable: unavailable ? 'true' : 'false'
+    }
+  });
+  const preview = makeNode(page, 'span', { className: 'modify-attachment-preview', dataset: { attachmentPreview: '' } });
+  const body = makeNode(page, 'span', { className: 'modify-attachment-body' });
+  const open = makeNode(page, 'button', { className: 'modify-attachment-open', dataset: { attachmentOpen: '' } });
+  const nameNode = makeNode(page, 'span', { className: 'modify-attachment-name' });
+  nameNode.textContent = name;
+  const sizeNode = makeNode(page, 'span', { className: 'modify-attachment-size', dataset: { attachmentSizeLabel: '' } });
+  open.appendChild(nameNode);
+  open.appendChild(sizeNode);
+  const unavailableNode = makeNode(page, 'span', { className: 'modify-attachment-unavailable', dataset: { attachmentUnavailable: '' } });
+  unavailableNode.hidden = !unavailable;
+  const actions = makeNode(page, 'span', { className: 'modify-attachment-actions', dataset: { attachmentActions: '' } });
+  const use = makeNode(page, 'button', { className: 'modify-attachment-use', dataset: { attachmentUse: '' } });
+  use.setAttribute('aria-pressed', 'false');
+  use.textContent = 'Use again';
+  const remove = makeNode(page, 'button', { className: 'modify-attachment-remove', dataset: { attachmentRemove: '' } });
+  remove.textContent = 'Remove';
+  actions.appendChild(use);
+  actions.appendChild(remove);
+  body.appendChild(open);
+  body.appendChild(unavailableNode);
+  body.appendChild(actions);
+  item.appendChild(preview);
+  item.appendChild(body);
+  return { item, preview, open, remove, use, unavailableNode };
+}
+
+function attachmentGroupNode(page, items, { inherited = false } = {}) {
+  const group = makeNode(page, 'div', {
+    className: 'modify-attachments' + (inherited ? ' is-inherited' : ''),
+    dataset: { attachments: '', inherited: inherited ? 'true' : 'false' }
+  });
+  if (inherited) {
+    const label = makeNode(page, 'span', { className: 'modify-attachments-inherited' });
+    label.textContent = 'Using earlier files';
+    group.appendChild(label);
+  }
+  const list = makeNode(page, inherited ? 'span' : 'ul', { className: inherited ? 'modify-attachment-chips' : 'modify-attachment-list' });
+  for (const item of items) list.appendChild(item);
+  group.appendChild(list);
+  return group;
+}
+
+function historyTranscriptView(page, { items = [], itemsB = null, card = null, button = null } = {}) {
+  const view = makeNode(page, 'div', {
+    className: 'history-view', dataset: { historyView: 'transcript', historyArtifact: ARTIFACT, historySession: 'sess-1' }
+  });
+  view.id = 'history-view';
+  const messages = makeNode(page, 'div', { className: 'history-messages' });
+  messages.id = 'history-messages';
+  const first = attachmentGroupNode(page, items);
+  messages.appendChild(first);
+  if (itemsB) messages.appendChild(attachmentGroupNode(page, itemsB));
+  view.appendChild(messages);
+  if (card) {
+    card.dataset.headSeq = card.dataset.headSeq || '1';
+    if (button) {
+      button.dataset.resume = button.dataset.resume || 'sess-1';
+      card.appendChild(button);
+    }
+    view.appendChild(card);
+  }
+  return view;
+}
+
+function historyServices(sessionId = 'sess-1') {
+  const calls = { reuse: [], remove: [] };
+  return {
+    calls,
+    currentConversationId: () => sessionId,
+    reuseAttachments(conversationId, summaries) {
+      calls.reuse.push({ conversationId, summaries });
+      return conversationId === sessionId;
+    },
+    reportAttachmentRemoval(ids) { calls.remove.push(ids); }
+  };
+}
+
+function hasClass(node, className) {
+  return Boolean(node?.classList?.contains?.(className) || String(node?.className || '').split(/\s+/).includes(className));
+}
+
+function descendant(page, node, className) {
+  if (hasClass(node, className)) return node;
+  for (const child of node.children || []) {
+    const found = descendant(page, child, className);
+    if (found) return found;
+  }
+  return null;
+}
+
+function descendants(page, node, className, out = []) {
+  if (hasClass(node, className)) out.push(node);
+  for (const child of node.children || []) descendants(page, child, className, out);
+  return out;
+}
+
+test('History stages an explicit multi-select reuse selection and applies it only after Continue', async () => {
+  const services = historyServices();
+  let page;
+  let view;
+  let one;
+  let two;
+  page = await fixture({
+    services,
+    viewFor: () => {
+      if (!view) {
+        one = attachmentItemNode(page, { id: 'att-1', name: 'shot.png', mime: 'image/png', size: 12 });
+        two = attachmentItemNode(page, { id: 'att-2', name: 'notes.csv', mime: 'text/csv', size: 8 });
+        view = historyTranscriptView(page, { items: [one.item, two.item] });
+        const card = page.byId('resume-card');
+        const button = page.byId('resume-continue');
+        button.dataset.resume = 'sess-1';
+        button.dataset.rollback = '0';
+        card.dataset.headSeq = '1';
+        card.appendChild(button);
+        view.appendChild(card);
+        page.document.querySelectorAll = selector => selector === '#resume-card [data-resume]' ? [button] : [];
+      }
+      return view;
+    }
+  });
+  page.byId('modify-conversation').dataset.attachmentsEnabled = 'true';
+  await page.handle.showTranscript('sess-1');
+
+  // Default off: no selection, no call to services, no draft change.
+  assert.deepEqual(services.calls.reuse, []);
+  const chooser = descendant(page, view, 'history-reuse');
+  assert.ok(chooser, 'the continue card offers the last accepted files');
+  const checks = descendants(page, chooser, 'history-reuse-choice')
+    .map(label => label.children.find(child => child.type === 'checkbox'));
+  assert.equal(checks.length, 2);
+  assert.equal(checks.every(box => box.checked === false), true);
+  assert.equal(one.use.getAttribute('aria-pressed'), 'false');
+
+  // Toggling one row control and one card checkbox is explicit multi-select,
+  // still passive until Continue.
+  await page.history.click(one.use);
+  checks[1].checked = true;
+  await page.history.dispatchEvent({ type: 'change', target: checks[1] });
+  assert.deepEqual(services.calls.reuse, []);
+  assert.equal(one.use.getAttribute('aria-pressed'), 'true');
+  assert.equal(checks[0].checked, true, 'the card checkbox follows the row control');
+  assert.equal(checks[1].checked, true);
+
+  const target = { closest: selector => selector === '[data-resume]' ? page.byId('resume-continue') : null };
+  await page.history.click(target);
+  assert.equal(services.calls.reuse.length, 1);
+  assert.equal(services.calls.reuse[0].conversationId, 'sess-1');
+  assert.deepEqual(JSON.parse(JSON.stringify(services.calls.reuse[0].summaries.map(summary => summary.id))), ['att-1', 'att-2']);
+  page.handle.dispose();
+});
+
+test('History hides use-again while uploads are disabled but keeps read and remove controls', async () => {
+  const page0 = loadPageScript([]);
+  const item = attachmentItemNode(page0, { id: 'att-1', name: 'notes.csv' });
+  const view = historyTranscriptView(page0, { items: [item.item] });
+  const services = historyServices();
+  let page;
+  page = await fixture({
+    services,
+    viewFor: () => {
+      const card = page.byId('resume-card');
+      const button = page.byId('resume-continue');
+      button.dataset.resume = 'sess-1';
+      card.appendChild(button);
+      view.appendChild(card);
+      return view;
+    }
+  });
+  await page.handle.showTranscript('sess-1');
+  assert.equal(item.use.hidden, true);
+  assert.equal(descendant(page, view, 'history-reuse'), null);
+  await page.history.click(item.use);
+  assert.deepEqual(services.calls.reuse, []);
+  assert.equal(item.remove.hidden, false, 'removal remains available when disabled');
+  const css = readFileSync(CONVERSATION_CSS, 'utf8');
+  assert.match(css, /#modify-mode:not\(\[data-attachments-enabled="true"\]\) #modify-conversation:not\(\[data-attachments-enabled="true"\]\)[^{]*\.modify-attachment-use/);
+  page.handle.dispose();
+});
+
+test('a confirmed History removal marks every occurrence unavailable and reports it to services', async () => {
+  const services = historyServices();
+  const calls = [];
+  let page;
+  let view;
+  let first;
+  let second;
+  page = await fixture({
+    services,
+    viewFor: () => {
+      if (!view) {
+        first = attachmentItemNode(page, { id: 'att-1', name: 'notes.csv' });
+        second = attachmentItemNode(page, { id: 'att-1', name: 'notes.csv' });
+        view = historyTranscriptView(page, { items: [first.item, second.item] });
+        const card = page.byId('resume-card');
+        view.appendChild(card);
+      }
+      return view;
+    }
+  });
+  page.window.confirm = () => true;
+  page.window.apiFetch = async (path, options = {}) => {
+    calls.push({ path, method: options.method || 'GET' });
+    return { ok: true, status: 200, json: async () => ({ attachment: { id: 'att-1', unavailable: true }, deleted: false }) };
+  };
+  await page.handle.showTranscript('sess-1');
+  await page.history.click(second.remove);
+  assert.deepEqual(calls, [{ path: '/api/artifacts/art-1/transcripts/sess-1/attachments/att-1', method: 'DELETE' }]);
+  assert.equal(first.item.classList.contains('is-unavailable'), true);
+  assert.equal(second.item.classList.contains('is-unavailable'), true);
+  assert.equal(first.item.dataset.unavailable, 'true');
+  assert.equal(first.open.hidden, true);
+  assert.equal(first.use.hidden, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(services.calls.remove)), [['att-1']]);
+  assert.equal(descendant(page, view, 'history-reuse'), null, 'a removed file is no longer offered for reuse');
+  page.handle.dispose();
+});
+
+test('History forwards a live reuse event only to the matching conversation', async () => {
+  const services = historyServices('sess-1');
+  const page = await fixture({ services });
+  const summary = { id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 12 };
+  await page.document.dispatchEvent({
+    type: 'jigsmith:attachment-reuse',
+    detail: { artifactId: ARTIFACT, sessionId: 'sess-other', summary }
+  });
+  assert.equal(services.calls.reuse.length, 0);
+  await page.document.dispatchEvent({
+    type: 'jigsmith:attachment-reuse',
+    detail: { artifactId: ARTIFACT, sessionId: 'sess-1', summary }
+  });
+  assert.equal(services.calls.reuse.length, 1);
+  assert.equal(services.calls.reuse[0].conversationId, 'sess-1');
+  assert.equal(services.calls.reuse[0].summaries.id, 'att-1');
+  page.handle.dispose();
+});
+
+test('live transcript echoes top-level attachment fields once and renders inherited files compactly', async () => {
+  const page = loadPageScript([], {});
+  page.byId('modify-mode').dataset.artifactId = ARTIFACT;
+  page.byId('modify-conversation').dataset.attachmentsEnabled = 'true';
+  const mod = await page.loadModule(CONVERSATION_JS);
+  const messages = page.byId('messages');
+  const transcript = mod.createTranscript({ messages });
+  await page.document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'sess-live' } });
+  const echo = {
+    type: 'message_end',
+    message: { role: 'user', content: 'look', timestamp: 10 },
+    attachments: [
+      { id: 'att-1', name: 'shot.png', mime_type: 'image/png', size: 12 },
+      { id: 'att-2', name: 'notes.csv', mime_type: 'text/csv', size: 8 }
+    ],
+    attachments_inherited: false,
+    submission_id: 'sub-1'
+  };
+  transcript.renderEvent(echo);
+  transcript.renderEvent({ ...echo });
+  assert.equal(descendants(page, messages, 'modify-message-user').length, 1, 'a replay updates the one bubble');
+  const group = descendant(page, messages, 'modify-attachments');
+  assert.ok(group);
+  const items = descendants(page, group, 'modify-attachment');
+  assert.deepEqual(items.map(item => item.dataset.attachmentId), ['att-1', 'att-2']);
+  assert.equal(descendants(page, group, 'modify-attachment-use').length, 2);
+  assert.equal(descendants(page, group, 'modify-attachment-remove').length, 2);
+
+  transcript.renderEvent({
+    type: 'message_end',
+    message: { role: 'user', content: 'carry', timestamp: 11 },
+    attachments: [{ id: 'att-2', name: 'notes.csv', mime_type: 'text/csv', size: 8 }],
+    attachments_inherited: true,
+    submission_id: 'sub-2'
+  });
+  const groups = descendants(page, messages, 'modify-attachments');
+  assert.equal(groups[1].classList.contains('is-inherited'), true);
+  assert.equal(descendants(page, groups[1], 'modify-attachment-use').length, 0, 'inherited files stay compact');
+  assert.equal(descendants(page, groups[1], 'modify-attachment-remove').length, 0);
+  transcript.dispose();
+});
+
+test('live transcript disables use again while uploads are off and reports failure wording', async () => {
+  const page = loadPageScript([], {});
+  page.byId('modify-mode').dataset.artifactId = ARTIFACT;
+  const mod = await page.loadModule(CONVERSATION_JS);
+  const messages = page.byId('messages');
+  const transcript = mod.createTranscript({ messages });
+  transcript.renderEvent({
+    type: 'message_end',
+    message: { role: 'user', content: 'look', timestamp: 1 },
+    attachments: [{ id: 'att-1', name: 'notes.csv', mime_type: 'text/csv', size: 8 }],
+    attachments_inherited: false
+  });
+  const group = descendant(page, messages, 'modify-attachments');
+  assert.equal(descendants(page, group, 'modify-attachment-use').length, 0, 'disabled flag offers no reuse control');
+  assert.equal(descendants(page, group, 'modify-attachment-remove').length, 1, 'read and remove stay available');
+  transcript.renderEvent({ type: 'extension_error', attachment_failure: 'context' });
+  transcript.renderEvent({ type: 'jigsmith_transcript_unsaved' });
+  const errors = descendants(page, messages, 'modify-message-error');
+  assert.match(errors[0].textContent, /Check for saved changes before retrying/);
+  assert.match(errors[1].textContent, /Newer work is unsaved/);
+  transcript.dispose();
+});
+
+test('live attachment actions use the owner-scoped route, confirm removal and emit reuse', async () => {
+  const page = loadPageScript([], {});
+  page.byId('modify-mode').dataset.artifactId = ARTIFACT;
+  const mod = await page.loadModule(CONVERSATION_JS);
+  const requests = [];
+  const events = [];
+  page.window.confirm = () => true;
+  page.window.apiFetch = async (path, options = {}) => {
+    requests.push({ path, method: options.method || 'GET' });
+    if (options.method === 'DELETE') return { ok: true, status: 200, json: async () => ({ attachment: { id: 'att-1', unavailable: true } }) };
+    return { ok: true, status: 200, blob: async () => ({}) };
+  };
+  page.document.addEventListener('jigsmith:attachment-reuse', event => events.push(event.detail));
+  const views = mod.createAttachmentViews({ artifactId: ARTIFACT, confirm: message => { events.push({ confirm: message }); return true; } });
+  const root = makeNode(page, 'div');
+  const one = attachmentItemNode(page, { id: 'att-1', name: 'notes.csv' });
+  const two = attachmentItemNode(page, { id: 'att-1', name: 'notes.csv' });
+  root.appendChild(one.item);
+  root.appendChild(two.item);
+  views.hydrate(root, 'sess-1');
+  let used = null;
+  await views.handleClick({ target: one.use, preventDefault() {} }, {
+    root, sessionId: 'sess-1', onUse: summary => { used = summary; }
+  });
+  assert.equal(used.id, 'att-1');
+  await views.handleClick({ target: two.remove, preventDefault() {} }, {
+    root, sessionId: 'sess-1'
+  });
+  assert.deepEqual(requests, [{ path: '/api/artifacts/art-1/transcripts/sess-1/attachments/att-1', method: 'DELETE' }]);
+  assert.equal(one.item.classList.contains('is-unavailable'), true);
+  assert.equal(two.item.classList.contains('is-unavailable'), true);
+  assert.match(events.find(event => event?.confirm)?.confirm || '', /notes\.csv/);
+});
+
+test('live attachment download fetches the owner route and reports a closed failure', async () => {
+  const page = loadPageScript([], {});
+  const mod = await page.loadModule(CONVERSATION_JS);
+  const requests = [];
+  const views = mod.createAttachmentViews({
+    artifactId: ARTIFACT,
+    fetch: async (path, options = {}) => {
+      requests.push({ path, method: options.method || 'GET' });
+      return { ok: false, status: 404, json: async () => ({ error: 'Gone' }) };
+    }
+  });
+  const root = makeNode(page, 'div');
+  const one = attachmentItemNode(page, { id: 'att-1', name: 'notes.csv' });
+  root.appendChild(one.item);
+  let error = '';
+  await views.handleClick({ target: one.open, preventDefault() {} }, {
+    root, sessionId: 'sess-1', onError: message => { error = message; }
+  });
+  assert.deepEqual(requests, [{ path: '/api/artifacts/art-1/transcripts/sess-1/attachments/att-1', method: 'GET' }]);
+  assert.equal(error, 'Gone');
+  views.dispose();
+});
+
+
+test('live image attachments share one lazy owner preview and revoke it on dispose', async () => {
+  const page = loadPageScript([], {});
+  const mod = await page.loadModule(CONVERSATION_JS);
+  const requests = [];
+  const revoked = [];
+  const originalCreate = URL.createObjectURL;
+  const originalRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:private-preview';
+  URL.revokeObjectURL = url => revoked.push(url);
+  try {
+    const views = mod.createAttachmentViews({
+      artifactId: ARTIFACT,
+      fetch: async path => {
+        requests.push(path);
+        return { ok: true, status: 200, blob: async () => new Blob(['png'], { type: 'image/png' }) };
+      }
+    });
+    const root = makeNode(page, 'div');
+    const one = attachmentItemNode(page, { id: 'att-1', name: 'shot.png', mime: 'image/png', size: 12 });
+    const two = attachmentItemNode(page, { id: 'att-1', name: 'shot.png', mime: 'image/png', size: 12 });
+    root.appendChild(one.item);
+    root.appendChild(two.item);
+    views.hydrate(root, 'sess-1');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(requests, ['/api/artifacts/art-1/transcripts/sess-1/attachments/att-1']);
+    assert.equal(one.preview.children.length, 1);
+    assert.equal(one.preview.children[0].src, 'blob:private-preview');
+    assert.equal(two.preview.children[0].src, 'blob:private-preview');
+    views.dispose();
+    assert.deepEqual(revoked, ['blob:private-preview']);
+  } finally {
+    URL.createObjectURL = originalCreate;
+    URL.revokeObjectURL = originalRevoke;
+  }
 });

@@ -43,7 +43,7 @@ import (
 	"github.com/momja/Jigsmith/internal/store"
 )
 
-//go:embed ext/jigsmith.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
+//go:embed ext/jigsmith.ts ext/codemode.ts ext/edit.ts ext/guard.ts ext/source-context.ts ext/attachments.ts ext/questions.ts ext/api-connectors.ts ext/permissions.ts ext/theme.ts ext/clock.ts ext/prompts/*.tmpl
 var extFS embed.FS
 
 // Config for the Manager.
@@ -187,6 +187,13 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	}
 	if err := os.WriteFile(filepath.Join(cfg.WorkRoot, "source-context.ts"), sourceContext, 0o644); err != nil {
 		return nil, fmt.Errorf("materialize source context: %w", err)
+	}
+	attachmentsSrc, err := extFS.ReadFile("ext/attachments.ts")
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(cfg.WorkRoot, "attachments.ts"), attachmentsSrc, 0o644); err != nil {
+		return nil, fmt.Errorf("materialize attachments extension: %w", err)
 	}
 	// The question tool imports the shared screen from guard.ts. Pi registers
 	// its direct-input hook only when a guardrail is configured (av-gust).
@@ -497,6 +504,8 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		// Where get_selection finds the elements the user picked (Prompt writes
 		// it): one definition of the path, so the two sides cannot disagree.
 		"JIGSMITH_SELECTION_FILE=" + filepath.Join(workDir, selectionFile),
+		// Where the attachment extension finds its one-use prompt bindings.
+		"JIGSMITH_ATTACHMENTS_DIR=" + filepath.Join(workDir, referenceDirName),
 		// Where get_current_time finds the person's time zone (Prompt writes it).
 		"JIGSMITH_TIME_ZONE_FILE=" + filepath.Join(workDir, timeZoneFile),
 		envKey + "=" + opts.APIKey,
@@ -577,6 +586,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 
 		transcriptBaseline: baseline,
 		mobile:             newMobileObserver(opts.MobileDeviceID, baseline),
+		hasReferences:      transcriptHasReferences(baseline, nil),
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -955,6 +965,8 @@ type Session struct {
 	hasAgentActions     bool
 	permissionPages     permissionPages
 	interactions        map[string]Interaction
+	submissions         map[string]*submissionReceipt
+	activeSubmission    string
 	committedThemes     []committedTheme // chosen looks, persisted beside the transcript
 	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
@@ -993,6 +1005,20 @@ type Session struct {
 	turnTimer *time.Timer
 
 	done chan struct{}
+
+	// Private conversation references (Exh-b81t). attachmentMu guards the
+	// active summaries/revision and staged prompt bindings; it is always
+	// acquired after s.mu, never while holding s.mu in a caller.
+	attachmentMu         sync.Mutex
+	activeReferences     []store.AttachmentSummary
+	attachmentRevision   uint64
+	pendingReferences    *stagedReferences
+	stagedReferences     map[string]*stagedReferences
+	acceptedReferenceIDs map[string]bool
+	// hasReferences remembers this conversation has used private references,
+	// so an unreadable or oversized settled prefix still reports unsaved
+	// History instead of failing silently.
+	hasReferences bool
 }
 
 // rpcResponse is one correlated Pi response plus the session's recorded usage
@@ -1008,6 +1034,23 @@ type rpcResponse struct {
 // ArtifactID is the artifact this session is scoped to, or "" while a
 // create-mode session has yet to save anything.
 func (s *Session) ArtifactID() string { return s.grant.Scope().ArtifactID }
+
+// Modify reports whether this is a browser Modify conversation on an existing
+// artifact, as opposed to a create session, one-shot job or native app session.
+func (s *Session) Modify() bool { return s.grant.Scope().Modify }
+
+// HasSubmissionReceipt reports whether this process holds a receipt for id,
+// including an unknown receipt from an ambiguous dispatch whose sequence is
+// still zero.
+func (s *Session) HasSubmissionReceipt(id string) bool {
+	if s == nil || id == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.submissions[id]
+	return ok
+}
 
 // ErrSessionEnded refuses a change to a conversation whose process has ended:
 // what continues it is a new session, which reads the kept record afresh.
@@ -1176,16 +1219,25 @@ type AttachmentState struct {
 	Running    bool
 	// Prepared reports that the original preparation lease is still unclaimed.
 	Prepared bool
+	// Attachments is the live active reference selection and its revision.
+	Attachments        []store.AttachmentSummary `json:"attachments"`
+	AttachmentRevision uint64                    `json:"attachment_revision"`
 }
 
 func (s *Session) AttachmentState() AttachmentState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	state, _ := s.TicketState("")
+	return state
+}
+
+func (s *Session) attachmentStateLocked() AttachmentState {
+	attachments, revision := s.attachmentStateSnapshotLocked()
 	return AttachmentState{
-		Transcript: s.attachmentSnapshotLocked(),
-		Sequence:   s.eventSequence,
-		Running:    s.streaming,
-		Prepared:   s.prepared && !s.promptInFlight && !s.stopping && !s.closed,
+		Transcript:         s.attachmentSnapshotLocked(),
+		Sequence:           s.eventSequence,
+		Running:            s.streaming,
+		Prepared:           s.prepared && !s.promptInFlight && !s.stopping && !s.closed,
+		Attachments:        attachments,
+		AttachmentRevision: revision,
 	}
 }
 
@@ -1297,14 +1349,14 @@ const sessionCwd = "/"
 // timeZone is the IANA zone the person's browser reported with this prompt, or
 // "" when it sent none; get_current_time reads it (Exh-yv8y).
 func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, false, nil)
+	return s.prompt(ctx, message, images, selection, timeZone, false, nil, nil, nil)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
 func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, true, nil)
+	return s.prompt(ctx, message, images, selection, timeZone, true, nil, nil, nil)
 }
 
 // PromptHeldTo sends a prompt only if the conversation is held to
@@ -1328,16 +1380,24 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 			return ErrPrivacyChanged
 		}
 		return nil
-	})
+	}, nil, nil)
 }
 
 // prompt sends one prompt. heldTo, when set, is checked as the prompt is
 // written to the agent, and a prompt it refuses is neither sent nor
 // published: a running turn goes on reading its own selection and labelling
 // its saves with its own prompt.
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error) error {
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error, sub *submissionRun, refs *referenceAdmission) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
+	if sub != nil {
+		s.mu.Lock()
+		waiting := sub.receipt.status != SubmissionPending || sub.receipt.stopRequested
+		s.mu.Unlock()
+		if waiting {
+			return ErrSubmissionStopped
+		}
+	}
 	if s.grant != nil && s.grant.Scope().Document != "" {
 		expected := GenerateWidgetPrompt
 		switch s.grant.Scope().Document {
@@ -1430,6 +1490,12 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		text += "\n\n" + notice
 	}
 
+	if refs != nil && refs.staged != nil {
+		if err := s.writeReferenceManifest(refs.staged, text); err != nil {
+			return err
+		}
+		text = referencePromptMarker(refs.staged.ref) + text
+	}
 	cmd := map[string]any{"type": "prompt", "message": text}
 	if len(images) > 0 {
 		cmd["images"] = images
@@ -1457,6 +1523,23 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
 		}
+		if sub != nil {
+			if sub.receipt.status != SubmissionPending || sub.receipt.stopRequested {
+				return ErrSubmissionStopped
+			}
+		}
+		if refs != nil && refs.staged != nil {
+			if err := s.admitReferences(refs.staged); err != nil {
+				return err
+			}
+		} else if err := s.rejectLegacyReferences(); err != nil {
+			return err
+		}
+		if sub != nil {
+			s.activeSubmission = sub.id
+			sub.receipt.dispatched = true
+			sub.dispatched = true
+		}
 		s.interactionsStopped = false
 		return nil
 	})
@@ -1472,7 +1555,30 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		return err
 	}
 	if !r.Success {
+		if sub != nil {
+			sub.rejected = true
+		}
 		return fmt.Errorf("prompt rejected: %s", r.Error)
+	}
+	if sub != nil {
+		s.mu.Lock()
+		blocked := s.guardBlocked
+		s.mu.Unlock()
+		if blocked {
+			sub.rejected = true
+			return ErrPromptBlocked
+		}
+	}
+	if refs != nil && refs.staged != nil {
+		if failure := s.stagedFailure(refs.staged); failure != "" {
+			if sub != nil {
+				sub.rejected = true
+			}
+			if failure == "stopped" {
+				return ErrSubmissionStopped
+			}
+			return ErrReferenceFailed
+		}
 	}
 	s.promptLanded(message)
 	return nil
@@ -1583,6 +1689,7 @@ func (s *Session) Abort(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.aborting = true
+	s.markActiveSubmissionStoppedLocked()
 	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
@@ -1705,6 +1812,10 @@ func (s *Session) handleLine(line []byte) {
 				s.broadcast([]byte(`{"type":"jigsmith_source_prepared"}`))
 				return
 			}
+			if s.handleReferenceSignal(message) {
+				s.noteReferencesSeen()
+				return
+			}
 		}
 	}
 	if verb, detail, ok := guardSignalOf(line); ok {
@@ -1727,6 +1838,10 @@ func (s *Session) handleLine(line []byte) {
 		return
 	}
 
+	publishMeta := eventMeta{}
+	var settleReceipt *submissionReceipt
+	var referenceEcho *referenceEcho
+	settleStatus := ""
 	switch probe.Type {
 	case "agent_start":
 		s.mu.Lock()
@@ -1735,6 +1850,7 @@ func (s *Session) handleLine(line []byte) {
 		s.settled = false
 		s.lastActive = time.Now()
 		s.mu.Unlock()
+		publishMeta.accept = true
 	case "message_update":
 		if u, ok := decodeUsage(probe.Usage); ok {
 			s.noteStreamingUsage(u)
@@ -1751,7 +1867,16 @@ func (s *Session) handleLine(line []byte) {
 			Usage        json.RawMessage `json:"usage"`
 		}
 		if json.Unmarshal(probe.Message, &msg) == nil {
+			if msg.Role == "user" {
+				publishMeta.attribute = true
+				publishMeta.accept = true
+				referenceEcho = s.acceptReferenceEcho()
+				if referenceEcho != nil {
+					s.noteReferencesSeen()
+				}
+			}
 			if msg.Role == "assistant" && msg.StopReason == "error" {
+				s.noteActiveSubmissionProviderError()
 				// Keep provider diagnostics server-side before hosted events are
 				// redacted. Log only the error, never the conversation payload.
 				slog.Error("agent provider request failed", slog.String("session_id", s.ID),
@@ -1777,12 +1902,19 @@ func (s *Session) handleLine(line []byte) {
 		s.clearTurnClock()
 	case "agent_settled":
 		s.expireInteractions("")
+		s.cleanupReferenceScratch()
 		s.mu.Lock()
 		s.finishDiagnosticsLocked(nil)
 		s.streaming = false
 		s.settled = true
 		s.lastActive = time.Now()
+		settleReceipt, settleStatus = s.takeSettlementSubmissionLocked()
 		s.mu.Unlock()
+		if settleReceipt != nil {
+			publishMeta.attribute = true
+			publishMeta.settle = settleReceipt
+			publishMeta.settleStatus = settleStatus
+		}
 		s.clearTurnClock()
 		// The settle is where the ledger is squared with Pi's own totals —
 		// usage sources that emit no event (tool-reported usage, cache
@@ -1814,7 +1946,7 @@ func (s *Session) handleLine(line []byte) {
 			case "home_widget_saved":
 				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
 					event, _ := json.Marshal(map[string]any{"type": "jigsmith_home_widget_saved", "artifactId": id})
-					s.broadcast(event)
+					s.publishEvent(event, eventMeta{attribute: true, accept: true})
 				}
 			case "connection_requested":
 				s.noteConnectionRequested(res.Details)
@@ -1822,7 +1954,10 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
-	sequence := s.broadcast(s.redact(line))
+	if referenceEcho != nil {
+		line = stampReferenceEcho(line, referenceEcho)
+	}
+	sequence := s.publishEvent(s.redact(line), publishMeta)
 	if probe.Type == "agent_settled" {
 		size := s.settledFileSize
 		s.settledFileSize = 0
@@ -1872,7 +2007,7 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 		"footprint":  details["footprint"],
 		"warnings":   details["warnings"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 // noteStateChanged asks the live preview to refresh after a committed
@@ -1888,7 +2023,7 @@ func (s *Session) noteStateChanged(details map[string]any) {
 		"action":     details["action"],
 		"key":        details["key"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 // noteWidgetSaved is the set_widget counterpart (av-fafu). It stays a distinct
@@ -1907,7 +2042,7 @@ func (s *Session) noteWidgetSaved(details map[string]any) {
 		"widgetUrl":  details["widgetUrl"],
 		"unapproved": details["unapproved"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 func (s *Session) noteConnectionRequested(details map[string]any) {
@@ -1919,7 +2054,7 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 		"type": "jigsmith_connection_requested", "artifactId": artifactID,
 		"provider": details["provider"], "requestId": details["requestId"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 // persistTranscript stores the conversation with the artifact, tied to the
@@ -1935,9 +2070,19 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// A reference-bearing History can only promote the exact settled prefix.
+	// Without Pi's size boundary the file may already contain a later turn,
+	// so keep the previous snapshot and report the newer work as unsaved.
+	if size <= 0 && s.referencePrefix(nil, nil) {
+		s.broadcastTranscriptUnsaved()
+		return
+	}
 	file, err := readSessionFile(s.sessionFile, size)
 	if err != nil {
 		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		if s.referencePrefix(nil, nil) {
+			s.broadcastTranscriptUnsaved()
+		}
 		return
 	}
 	if file == "" {
@@ -1947,6 +2092,9 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	title := s.title
 	committedThemes := append([]committedTheme(nil), s.committedThemes...)
 	s.mu.Unlock()
+	// Parse the exact settled prefix once for both the projected transcript
+	// and the trusted ordered attachment IDs promoted with it.
+	messages, attachmentIDs := parseSessionFile(file, committedThemes)
 	var statePrivate *bool
 	if s.grant != nil {
 		statePrivate = s.grant.StateChoice()
@@ -1955,7 +2103,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// boundary can be paired with an SSE cursor.
 	var snapshot TranscriptSnapshot
 	if sequence > 0 && size > 0 {
-		snapshot = TranscriptSnapshot{Messages: projectSessionFile(file, committedThemes), Since: sequence}
+		snapshot = TranscriptSnapshot{Messages: messages, Since: sequence}
 	}
 	// The session's owner, not the artifact's: a transcript can only attach to
 	// an artifact this session's owner actually holds, so an artifact id the
@@ -1963,15 +2111,22 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	// instead of writing across the tenant boundary.
 	err = s.mgr.st.SaveTranscript(ctx, s.OwnerID, store.Transcript{
 		ArtifactID: artifactID, SessionID: s.ID, Title: title, SessionFile: file,
-		StatePrivate: statePrivate,
+		StatePrivate: statePrivate, AttachmentIDs: attachmentIDs,
 	})
 	if err == nil && len(committedThemes) > 0 {
 		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, encodeCommittedThemes(committedThemes))
 	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		if s.referencePrefix(messages, attachmentIDs) {
+			s.broadcastTranscriptUnsaved()
+		}
 		return
 	}
+	if transcriptHasReferences(messages, attachmentIDs) {
+		s.noteReferencesSeen()
+	}
+	s.markReferencesPersisted(attachmentIDs)
 	if sequence > 0 {
 		s.persistedSequence = sequence
 	}
@@ -1980,6 +2135,49 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 		s.settledTranscript = snapshot
 		s.mu.Unlock()
 	}
+}
+
+func transcriptHasReferences(messages []TranscriptMessage, attachmentIDs []string) bool {
+	if len(attachmentIDs) > 0 {
+		return true
+	}
+	for _, message := range messages {
+		if len(message.Attachments) > 0 || message.SubmissionID != "" || message.AttachmentFailure != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) noteReferencesSeen() {
+	s.attachmentMu.Lock()
+	s.hasReferences = true
+	s.attachmentMu.Unlock()
+}
+
+// referencePrefix reports whether the settled prefix carries private
+// references, including when the prefix could not be read.
+func (s *Session) referencePrefix(messages []TranscriptMessage, attachmentIDs []string) bool {
+	if transcriptHasReferences(messages, attachmentIDs) {
+		return true
+	}
+	s.attachmentMu.Lock()
+	seen := s.hasReferences || len(s.acceptedReferenceIDs) > 0 || len(s.activeReferences) > 0
+	s.attachmentMu.Unlock()
+	if seen {
+		return true
+	}
+	s.mu.Lock()
+	baseline := s.transcriptBaseline
+	settled := s.settledTranscript.Messages
+	s.mu.Unlock()
+	return transcriptHasReferences(baseline, nil) || transcriptHasReferences(settled, nil)
+}
+
+// broadcastTranscriptUnsaved tells live pages the latest History save failed,
+// carrying no error text, prompt, file or attachment payload.
+func (s *Session) broadcastTranscriptUnsaved() {
+	s.broadcast([]byte(`{"type":"jigsmith_transcript_unsaved"}`))
 }
 
 // maxSessionFileBytes bounds what is kept of one conversation. A session file
@@ -2031,29 +2229,7 @@ func readSessionContents(reader io.Reader, limit int64) (string, error) {
 }
 
 func (s *Session) broadcast(line []byte) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(line) > maxEventLineBytes {
-		return 0
-	}
-	// Own the retained bytes: a trimmed record may otherwise keep a much
-	// larger reader allocation alive than the byte budget accounts for.
-	s.eventSequence++
-	if s.mobile != nil {
-		s.mobile.observe(line)
-	}
-	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
-	s.backlog = append(s.backlog, event)
-	s.backlogBytes += len(line)
-	for len(s.backlog) > maxBacklog || s.backlogBytes > maxEventQueueBytes {
-		s.backlogBytes -= len(s.backlog[0].Data)
-		s.backlog[0] = StreamEvent{}
-		s.backlog = s.backlog[1:]
-	}
-	for sub := range s.subs {
-		sub.enqueue(event)
-	}
-	return event.Sequence
+	return s.publishEvent(line, eventMeta{})
 }
 
 // drainStderr surfaces pi's stderr in the server log.
@@ -2083,6 +2259,7 @@ func (s *Session) finish() {
 		s.mu.Unlock()
 		return
 	}
+	s.finishActiveSubmissionOnExitLocked()
 	s.closed = true
 	s.decisionsClosed = true
 	s.streaming = false
@@ -2167,21 +2344,23 @@ func paidByFor(platformPaid bool) string {
 	return store.PaidByUser
 }
 
-// MaterializeGuard writes the usage-policy screen (ext/guard.ts) and the
-// prompt templates it reads into dir, for another Pi extension that imports
-// it. The artifact inference worker screens platform-paid calls with the same
-// screen the agent uses (Exh-hwjg), so the two can never disagree about the
-// policy or how a verdict is reached.
+// MaterializeGuard writes the usage-policy screen (ext/guard.ts), its
+// relative import (ext/attachments.ts) and the prompt templates it reads into
+// dir, for another Pi extension that imports it. The artifact inference worker
+// screens platform-paid calls with the same screen the agent uses (Exh-hwjg),
+// so the two can never disagree about the policy or how a verdict is reached.
 func MaterializeGuard(dir string) error {
-	src, err := extFS.ReadFile("ext/guard.ts")
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "guard.ts"), src, 0o644); err != nil {
-		return fmt.Errorf("materialize guard: %w", err)
+	for _, name := range []string{"guard.ts", "attachments.ts"} {
+		src, err := extFS.ReadFile("ext/" + name)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), src, 0o644); err != nil {
+			return fmt.Errorf("materialize guard %s: %w", name, err)
+		}
 	}
 	return materializeExtPrompts(filepath.Join(dir, "prompts"))
 }

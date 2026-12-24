@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"time"
 )
 
@@ -441,13 +442,9 @@ func (s *Session) expireInteractions(toolCallID string) {
 	}
 }
 
-func (s *Session) interactionChanged(id string) {
-	interaction, ok := s.Interaction(id)
-	if !ok {
-		return
-	}
+func interactionEventFields(interaction Interaction) map[string]any {
 	fields := map[string]any{
-		"type": "jigsmith_interaction", "requestId": id, "kind": interaction.Kind,
+		"type": "jigsmith_interaction", "requestId": interaction.ID, "kind": interaction.Kind,
 		"state": interaction.State, "revision": interaction.Revision,
 		"blocking": interaction.Blocking, "pending": interaction.Pending(),
 		"deliveryPending": interaction.DeliveryPending,
@@ -458,6 +455,31 @@ func (s *Session) interactionChanged(id string) {
 	if interaction.Kind == InteractionTheme && interaction.Theme != nil && interaction.Theme.Look != "" {
 		fields["committed"] = true
 	}
-	event, _ := json.Marshal(fields)
-	s.broadcast(event)
+	return fields
+}
+
+// pendingInteractionEventsLocked snapshots the unresolved waiters as the same
+// jigsmith_interaction events the live stream publishes. Caller holds s.mu.
+func (s *Session) pendingInteractionEventsLocked() []map[string]any {
+	events := make([]map[string]any, 0)
+	ids := make([]string, 0, len(s.interactions))
+	for id, interaction := range s.interactions {
+		if interaction.Pending() {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		events = append(events, interactionEventFields(s.interactions[id]))
+	}
+	return events
+}
+
+func (s *Session) interactionChanged(id string) {
+	interaction, ok := s.Interaction(id)
+	if !ok {
+		return
+	}
+	event, _ := json.Marshal(interactionEventFields(interaction))
+	s.publishEvent(event, eventMeta{attribute: true, accept: true})
 }

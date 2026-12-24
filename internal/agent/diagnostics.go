@@ -140,7 +140,7 @@ func (s *Session) RequestDiagnostics(ctx context.Context) (*PreviewDiagnostics, 
 	event, _ := json.Marshal(map[string]any{
 		"type": "jigsmith_diagnostics_requested", "request_id": req.id, "privacy_revision": revision,
 	})
-	s.broadcast(event)
+	s.publishEvent(event, eventMeta{attribute: true, accept: true})
 	select {
 	case snapshot := <-req.result:
 		// A completed save has already advanced the session revision,

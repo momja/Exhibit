@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"strconv"
 
@@ -329,26 +330,27 @@ func main() {
 		Connections: connectionService,
 		Store:       st,
 
-		Blob:                    bl,
-		AppOrigin:               appOrigin,
-		RenderOrigin:            renderOrigin,
-		MCPURL:                  os.Getenv("MCP_URL"),
-		Mobile:                  api.MobileConfigFromEnv(),
-		AuthToken:               authToken,
-		Agent:                   agentMgr,
-		AgentCredentials:        agentCreds,
-		Secrets:                 box,
-		MockEnabled:             mockLLMURL != "",
-		PlatformAgentKey:        platformAgentKey,
-		Identity:                identity,
-		LocalCredential:         localCredential,
-		LocalUsers:              localUsers > 0,
-		Public:                  publicMode,
-		Entitlements:            entitlements,
-		EmbedOrigins:            embedOrigins,
-		ShareAttributionEnabled: api.ShareAttributionFromEnv(),
-		Chromium:                browser,
-		MaxRequestBodyBytes:     maxBodyBytes,
+		Blob:                     bl,
+		AppOrigin:                appOrigin,
+		RenderOrigin:             renderOrigin,
+		MCPURL:                   os.Getenv("MCP_URL"),
+		Mobile:                   api.MobileConfigFromEnv(),
+		AuthToken:                authToken,
+		Agent:                    agentMgr,
+		AgentCredentials:         agentCreds,
+		Secrets:                  box,
+		MockEnabled:              mockLLMURL != "",
+		ModifyAttachmentsEnabled: api.ModifyAttachmentsFromEnv(),
+		PlatformAgentKey:         platformAgentKey,
+		Identity:                 identity,
+		LocalCredential:          localCredential,
+		LocalUsers:               localUsers > 0,
+		Public:                   publicMode,
+		Entitlements:             entitlements,
+		EmbedOrigins:             embedOrigins,
+		ShareAttributionEnabled:  api.ShareAttributionFromEnv(),
+		Chromium:                 browser,
+		MaxRequestBodyBytes:      maxBodyBytes,
 	}
 	if hostedLogin != nil {
 		routerConfig.AuthToken = os.Getenv("AUTH_TOKEN")
@@ -366,6 +368,13 @@ func main() {
 		routerConfig.Actions = worker
 	}
 	router := api.NewRouter(routerConfig)
+	// Abandoned private Modify staging is reclaimed before any live session
+	// can exist, protecting nothing and never touching saved History rows.
+	if n, err := router.ExpireModifyAttachmentStagingAtStartup(context.Background(), time.Now().UTC()); err != nil {
+		slog.Warn("expire abandoned Modify attachment staging", slog.String("err", err.Error()))
+	} else if n > 0 {
+		slog.Info("expired abandoned Modify attachment staging", slog.Int("count", n))
+	}
 	if hostedLogin != nil {
 		go router.RetryHostedAccountDeletions(context.Background())
 	}
