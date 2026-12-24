@@ -5813,6 +5813,60 @@ for (const [status, failure] of [
   });
 }
 
+for (const status of [409, 422]) {
+  test(`a generic ${status} after an uncertain send preserves the submission id and frozen wire`, async () => {
+    const requests = [];
+    const bodies = [];
+    let prompts = 0;
+    const h = await harness({
+      withOutcome: true,
+      rootDataset: { intent: "modify", surface: "artifact" },
+      responses: {
+        create: () => json(201, {
+          id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+          attachments: [], attachment_revision: 0
+        }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          bodies.push(call.body.get("request"));
+          if (prompts === 1) throw new TypeError("network down after server accepted");
+          if (prompts === 2) return json(status, { error: "Wait for the current change to finish." });
+          return json(202, {
+            accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+          }, { "X-Exhibit-Submission-Replayed": "true" });
+        },
+        ticket: () => json(201, {
+          sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 0,
+          turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+        })
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["payload"], "retry-status.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Keep my identity through a generic status", [{
+      name: "retry-status.csv", mimeType: "text/csv", file
+    }], { id: "draft-generic-status" });
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+    await h.settle();
+    const refused = await h.session.submit(snapshot);
+    await h.settle();
+    assert.equal(refused.kind, "rejected");
+    const retry = await h.session.submit(snapshot);
+    await h.settle();
+    await h.settle();
+    assert.equal(retry.kind, "accepted");
+    assert.equal(retry.replayed, true);
+    assert.equal(requests.length, 3);
+    assert.equal(new Set(requests.map(request => request.submission_id)).size, 1,
+      `a generic ${status} after an uncertain send never rotates the pending submission id`);
+    assert.equal(new Set(bodies).size, 1, "the complete wire request stays frozen across the refusal");
+    assert.equal(h.finished.at(-1)?.outcome, "done");
+    h.dispose();
+  });
+}
+
 test("a state-only attachment turn never offers version Undo against another tab's save", async () => {
   const answer = deferred();
   let head = 7;
@@ -5981,6 +6035,223 @@ test("attachment multi-save turns count body, widget and Home Screen versions to
   assert.equal(result.artifactSaveCount, 3);
   assert.equal(result.complete, true);
   assert.equal(h.page.byId("modify-undo").hidden, false);
+  h.dispose();
+});
+
+test("ordinary no-op saves do not count a later foreign version toward Undo", async () => {
+  let head = 7;
+  const preview = deferred();
+  let previewAsked = false;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    adapter: () => { previewAsked = true; return preview.promise; },
+    responses: {
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      })
+    }
+  });
+  await h.session.submit(draft("Save without changing anything"));
+  h.echo("Save without changing anything");
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", versionCreated: false });
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, true);
+  assert.equal(result.artifactSaved, true, "a no-op save event still reports a save");
+  assert.equal(result.artifactSaveCount, 0, "a save that created no version does not count toward Undo");
+  assert.equal(previewAsked, true, "the preview still refreshes for the save event");
+
+  // Another tab records version 8 after this turn settled.
+  head = 8;
+  h.emit({
+    type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated",
+    turn_id: "turn-other", versionCreated: true
+  });
+  await h.settle();
+  preview.resolve("requested");
+  await h.settle();
+  await h.settle();
+
+  assert.equal(h.page.byId("modify-undo").hidden, true,
+    "the foreign version after settlement cannot be attributed to this no-op turn");
+  assert.equal(h.api.calls.some(call => call.path.endsWith("/versions")), false,
+    "zero version saves never asks for Undo versions");
+  h.dispose();
+});
+
+test("buffered attachment no-op saves do not count a later foreign version toward Undo", async () => {
+  const answer = deferred();
+  const preview = deferred();
+  let head = 7;
+  let previewAsked = false;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    adapter: () => { previewAsked = true; return preview.promise; },
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "noop.csv", { type: "text/csv" });
+  const sending = h.session.submit(fileDraft("No-op attachment save", [{
+    name: "noop.csv", mimeType: "text/csv", file
+  }], { id: "draft-noop-buffered" }));
+  await h.settle();
+
+  h.echo("No-op attachment save", 1, "turn-1");
+  h.emit({
+    type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated",
+    turn_id: "turn-1", versionCreated: false
+  });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  assert.equal((await sending).kind, "accepted");
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, true);
+  assert.equal(result.artifactSaved, true);
+  assert.equal(result.artifactSaveCount, 0, "the buffered no-op save creates no version");
+  assert.equal(previewAsked, true, "the buffered save still refreshes the preview");
+
+  // Another tab records version 8 after this turn settled.
+  head = 8;
+  h.emit({
+    type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated",
+    turn_id: "turn-other", versionCreated: true
+  });
+  await h.settle();
+  preview.resolve("requested");
+  await h.settle();
+  await h.settle();
+
+  assert.equal(h.page.byId("modify-undo").hidden, true,
+    "the later foreign version cannot be attributed to the buffered no-op turn");
+  assert.equal(h.api.calls.some(call => call.path.endsWith("/versions")), false,
+    "zero version saves never asks for Undo versions");
+  h.dispose();
+});
+
+test("ordinary mixed actual and no-op saves count only versions that were created", async () => {
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      })
+    }
+  });
+  await h.session.submit(draft("Save the body but not the widget"));
+  h.echo("Save the body but not the widget");
+  h.emit({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", versionCreated: true });
+  h.emit({ type: "exhibit_widget_saved", artifactId: "art-1", versionCreated: false });
+  h.emit({ type: "exhibit_home_widget_saved", artifactId: "art-1", versionCreated: false });
+  head = 8;
+  h.emit({ type: "agent_settled" });
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, true);
+  assert.equal(result.artifactSaved, true);
+  assert.equal(result.widgetSaved, true);
+  assert.equal(result.homeWidgetSaved, true);
+  assert.equal(result.artifactSaveCount, 1,
+    "only the body save created a version; no-op widget and Home Screen saves do not count");
+  assert.equal(h.page.byId("modify-undo").hidden, false);
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  h.dispose();
+});
+
+test("buffered attachment mixed actual and no-op saves count only versions that were created", async () => {
+  const answer = deferred();
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "mixed.csv", { type: "text/csv" });
+  const sending = h.session.submit(fileDraft("Mixed attachment versions", [{
+    name: "mixed.csv", mimeType: "text/csv", file
+  }], { id: "draft-mixed-buffered" }));
+  await h.settle();
+
+  h.echo("Mixed attachment versions", 1, "turn-1");
+  h.emit({
+    type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated",
+    turn_id: "turn-1", versionCreated: false
+  });
+  h.emit({
+    type: "exhibit_widget_saved", artifactId: "art-1",
+    turn_id: "turn-1", versionCreated: true
+  });
+  h.emit({
+    type: "exhibit_home_widget_saved", artifactId: "art-1",
+    turn_id: "turn-1", versionCreated: false
+  });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  head = 8;
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  assert.equal((await sending).kind, "accepted");
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, true);
+  assert.equal(result.artifactSaved, true);
+  assert.equal(result.widgetSaved, true);
+  assert.equal(result.homeWidgetSaved, true);
+  assert.equal(result.artifactSaveCount, 1,
+    "only the widget save created a version; buffered no-op saves do not count");
+  assert.equal(h.page.byId("modify-undo").hidden, false);
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
   h.dispose();
 });
 

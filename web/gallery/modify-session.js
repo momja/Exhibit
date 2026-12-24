@@ -813,12 +813,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     };
   }
 
-  // Admission refusals that the server only produces after it has looked up
-  // this submission's idempotency record. Anything else — including a 400 or
-  // 413 from reading/parsing a multipart body before the submission ID is
-  // checked — cannot prove the original submission was not accepted, so the
-  // identity and frozen wire request must survive until the server names a
-  // definitive disposition.
+  // Admission refusals the server only produces after it has looked up this
+  // submission's idempotency record. Anything else — including a 400 or 413
+  // from reading/parsing a multipart body, or a generic 409/422 after an earlier
+  // uncertain send — cannot prove the original submission was not accepted, so
+  // the identity and frozen wire request must survive until the server names a
+  // definite refusal.
   const DEFINITIVE_ADMISSION_REFUSAL_CODES = new Set([
     'attachment_guard_refused',
     'attachment_input_unavailable',
@@ -835,30 +835,17 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     'storage_quota_exceeded'
   ]);
 
-  function explicitSubmissionDisposition(response, failure) {
-    let header = '';
-    try {
-      header = String(response?.headers?.get?.('X-Exhibit-Submission-Disposition') || '')
-        .trim().toLowerCase();
-    } catch { /* a response without readable headers has no explicit disposition */ }
-    const body = typeof failure?.submission_disposition === 'string'
-      ? failure.submission_disposition.trim().toLowerCase() : '';
-    return header || body;
-  }
-
-  function isDefinitiveSubmissionRefusal(response, failure) {
+  function isDefinitiveSubmissionRefusal(response, failure, { afterUncertain = false } = {}) {
     const status = Number(response?.status);
     if (!(status >= 400 && status < 500)) return false;
-    const disposition = explicitSubmissionDisposition(response, failure);
-    if (disposition === 'refused' || disposition === 'definitive') return true;
-    if (disposition === 'uncertain' || disposition === 'unknown') return false;
     const code = typeof failure?.code === 'string' ? failure.code.toLowerCase() : '';
     if (code === 'submission_conflict') return false;
     if (DEFINITIVE_ADMISSION_REFUSAL_CODES.has(code)) return true;
-    // The prompt admission handler answers busy/precondition conflicts (409)
-    // and handled-input refusals (422) only after the submission lookup. A
-    // parser failure before reconciliation is a 400/413, never these.
-    return status === 409 || status === 422;
+    // A first send's busy/precondition refusal (409) or handled-input refusal
+    // (422) is definitive. After a previous uncertain delivery, though, the
+    // same status does not prove the original never landed: only a named
+    // refusal above can retire its submission id.
+    return !afterUncertain && (status === 409 || status === 422);
   }
 
   function attachmentConflict(body) {
@@ -1171,6 +1158,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const pendingSubmission = ensureSubmission(entry);
     if (pendingSubmission && typeof pendingSubmission.then === 'function') await pendingSubmission;
+    const afterUncertainSend = Boolean(entry.retryOfUncertain
+      && uncertainSubmission?.logical === entry.logical);
     if (attachmentsHeld(entry)) {
       admitted = null;
       setPhase('idle');
@@ -1222,7 +1211,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (uncertain) {
       rememberUncertain(entry);
     } else if (response && !response.ok) {
-      if (isDefinitiveSubmissionRefusal(response, failure)) clearUncertain(entry);
+      if (isDefinitiveSubmissionRefusal(response, failure, { afterUncertain: afterUncertainSend })) clearUncertain(entry);
       else rememberUncertain(entry);
     }
     if (disposed || leaving || sessionId !== run.sessionId) {
@@ -1316,7 +1305,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
     const usedSubmissionId = entry.logical?.submissionId ?? entry.submissionId ?? null;
-    if (isDefinitiveSubmissionRefusal(response, failure)) {
+    if (isDefinitiveSubmissionRefusal(response, failure, { afterUncertain: afterUncertainSend })) {
       resetSubmissionAttempt(entry);
       run.logical = entry.logical;
     }
@@ -1816,16 +1805,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       || kind === 'home_widget_saved' || kind === 'state_changed' || kind === 'permission';
   }
 
-  // Body, widget and Home Screen widget saves each commit one artifact
-  // version. State edits and permissions do not create versions, so they must
-  // never count toward version Undo.
-  function recordVersionSave(run, kind) {
+  // A save event still refreshes the preview and reports its kind, but only a
+  // save that actually created a version counts toward version Undo. Older
+  // events omitted versionCreated and keep their version-creating meaning.
+  function recordVersionSave(run, kind, versionCreated = true) {
     if (!run) return;
     if (kind === 'artifact_saved') run.artifactSaved = true;
     else if (kind === 'widget_saved') run.widgetSaved = true;
     else if (kind === 'home_widget_saved') run.homeWidgetSaved = true;
     else return;
-    run.artifactSaveCount = (Number.isInteger(run.artifactSaveCount) ? run.artifactSaveCount : 0) + 1;
+    if (versionCreated !== false) {
+      run.artifactSaveCount = (Number.isInteger(run.artifactSaveCount) ? run.artifactSaveCount : 0) + 1;
+    }
   }
 
   function isForeignWorkKind(kind) {
@@ -1847,11 +1838,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           failed: ev.messages?.findLast?.(item => item.role === 'assistant')?.stopReason === 'error'
         };
       case 'exhibit_artifact_saved':
-        return { kind: 'artifact_saved', matches: ev.artifactId === artifact };
+        return {
+          kind: 'artifact_saved', matches: ev.artifactId === artifact,
+          versionCreated: ev.versionCreated !== false
+        };
       case 'exhibit_widget_saved':
-        return { kind: 'widget_saved', matches: !ev.artifactId || ev.artifactId === artifact };
+        return {
+          kind: 'widget_saved', matches: !ev.artifactId || ev.artifactId === artifact,
+          versionCreated: ev.versionCreated !== false
+        };
       case 'exhibit_home_widget_saved':
-        return { kind: 'home_widget_saved', matches: ev.artifactId === artifact };
+        return {
+          kind: 'home_widget_saved', matches: ev.artifactId === artifact,
+          versionCreated: ev.versionCreated !== false
+        };
       case 'exhibit_state_changed':
         return { kind: 'state_changed', matches: !ev.artifactId || ev.artifactId === artifact };
       case 'exhibit_interaction':
@@ -1942,13 +1942,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (!run.reconciling || run.reconcileProvenRunning) run.failure = true;
         break;
       case 'artifact_saved':
-        if (record.matches) recordVersionSave(run, 'artifact_saved');
+        if (record.matches) recordVersionSave(run, 'artifact_saved', record.versionCreated);
         break;
       case 'widget_saved':
-        if (record.matches) recordVersionSave(run, 'widget_saved');
+        if (record.matches) recordVersionSave(run, 'widget_saved', record.versionCreated);
         break;
       case 'home_widget_saved':
-        if (record.matches) recordVersionSave(run, 'home_widget_saved');
+        if (record.matches) recordVersionSave(run, 'home_widget_saved', record.versionCreated);
         break;
       case 'state_changed':
         if (record.matches) run.stateChanged = true;
@@ -2872,20 +2872,20 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           notifyPage('exhibit:artifact-saved');
         }
         if (!isAttachmentRun(admitted) && admitted?.echoMatched && ev.artifactId === artifact) {
-          recordVersionSave(admitted, 'artifact_saved');
+          recordVersionSave(admitted, 'artifact_saved', ev.versionCreated !== false);
         }
         break;
       case 'exhibit_widget_saved':
         if (!isAttachmentRun(admitted) && admitted?.echoMatched
             && (!ev.artifactId || ev.artifactId === artifact)) {
-          recordVersionSave(admitted, 'widget_saved');
+          recordVersionSave(admitted, 'widget_saved', ev.versionCreated !== false);
         }
         break;
       case 'exhibit_home_widget_saved':
         if (ev.artifactId === artifact) {
           notifyPage('exhibit:home-widget-saved');
           if (!isAttachmentRun(admitted) && admitted?.echoMatched) {
-            recordVersionSave(admitted, 'home_widget_saved');
+            recordVersionSave(admitted, 'home_widget_saved', ev.versionCreated !== false);
           }
         }
         break;
