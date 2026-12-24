@@ -93,6 +93,7 @@ const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
+const COVERAGE_TIMEOUT_MS = 10000;
 const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
@@ -460,6 +461,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       submissionRevision: 0,
       submissionBaseKey: '',
       submissionSession: null,
+      submissionStream: null,
+      submissionFiles: [],
+      submissionWire: null,
       retryOfUncertain: false,
       baselineSeq: null,
       watchStartSeq: null,
@@ -536,41 +540,87 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (logical && uncertainSubmission?.logical === logical) uncertainSubmission = null;
   }
 
-  function ensureSubmission(entry) {
-    const logical = entry.logical || (entry.logical = newLogicalState());
-    if (!usesMultipart(entry)) {
-      logical.submissionPrepared = true;
-      entry.submissionId = null;
-      entry.retryOfUncertain = false;
-      return;
+  function readFileBytes(file) {
+    if (!file || typeof file.arrayBuffer !== 'function') return Promise.resolve(null);
+    return Promise.resolve(file.arrayBuffer())
+      .then(buffer => new Uint8Array(buffer), () => null);
+  }
+
+  function sameBytes(left, right) {
+    if (left === right) return true;
+    if (!left || !right || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index++) {
+      if (left[index] !== right[index]) return false;
     }
-    const parts = submissionKeyParts(entry);
-    const baseKey = JSON.stringify(parts);
-    if (logical.submissionPrepared && logical.submissionBaseKey === baseKey) {
+    return true;
+  }
+
+  function snapshotSubmissionFiles(files) {
+    return (files || []).map(item => ({
+      id: item.id, name: item.name, mimeType: item.mimeType, size: item.size,
+      file: item.file, bytes: null
+    }));
+  }
+
+  function submissionFilesState(entry, logical) {
+    const current = entry?.request?.files || [];
+    const saved = Array.isArray(logical?.submissionFiles) ? logical.submissionFiles : [];
+    if (current.length !== saved.length) return false;
+    let needsBytes = false;
+    for (let index = 0; index < current.length; index++) {
+      const item = current[index];
+      const original = saved[index];
+      if (item.id !== original.id || item.name !== original.name
+          || item.mimeType !== original.mimeType || item.size !== original.size) {
+        return false;
+      }
+      if (item.file !== original.file) needsBytes = true;
+    }
+    return needsBytes ? 'read' : true;
+  }
+
+  async function submissionFilesMatch(entry, logical) {
+    const current = entry?.request?.files || [];
+    const saved = Array.isArray(logical?.submissionFiles) ? logical.submissionFiles : [];
+    if (current.length !== saved.length) return false;
+    for (let index = 0; index < current.length; index++) {
+      const item = current[index];
+      const original = saved[index];
+      if (item.id !== original.id || item.name !== original.name
+          || item.mimeType !== original.mimeType || item.size !== original.size) {
+        return false;
+      }
+      if (item.file === original.file) continue;
+      if (!original.bytes) original.bytes = await readFileBytes(original.file);
+      const bytes = await readFileBytes(item.file);
+      if (!original.bytes || !bytes || !sameBytes(bytes, original.bytes)) return false;
+    }
+    return true;
+  }
+
+  function bindSubmission(entry, logical, { reused = false } = {}) {
+    if (reused) {
+      const memo = uncertainSubmission;
+      entry.logical = logical;
+      logical.submissionPrepared = true;
+      logical.submissionSession = logical.submissionSession || sessionId || null;
+      if (memo?.logical === logical) memo.session = memo.session || sessionId || null;
+      logical.retryOfUncertain = true;
       entry.submissionId = logical.submissionId;
       entry.attachmentRevision = logical.submissionRevision;
-      entry.retryOfUncertain = Boolean(logical.retryOfUncertain);
-      if (!logical.submissionSession && sessionId) logical.submissionSession = sessionId;
-      if (uncertainSubmission?.logical === logical && !uncertainSubmission.session && sessionId) {
-        uncertainSubmission.session = sessionId;
-      }
-      return;
-    }
-    const memo = uncertainSubmission;
-    const changedSession = Boolean(memo?.session && sessionId && memo.session !== sessionId);
-    const reuse = Boolean(memo && !changedSession && memo.baseKey === baseKey);
-    if (reuse) {
-      entry.logical = memo.logical;
-      const reused = memo.logical;
-      reused.submissionPrepared = true;
-      reused.submissionSession = reused.submissionSession || sessionId || null;
-      memo.session = memo.session || sessionId || null;
-      reused.retryOfUncertain = true;
-      entry.submissionId = reused.submissionId;
-      entry.attachmentRevision = reused.submissionRevision;
       entry.retryOfUncertain = true;
       return;
     }
+    entry.submissionId = logical.submissionId;
+    entry.attachmentRevision = logical.submissionRevision;
+    entry.retryOfUncertain = Boolean(logical.retryOfUncertain);
+    if (!logical.submissionSession && sessionId) logical.submissionSession = sessionId;
+    if (uncertainSubmission?.logical === logical && !uncertainSubmission.session && sessionId) {
+      uncertainSubmission.session = sessionId;
+    }
+  }
+
+  function createSubmission(entry, logical, baseKey) {
     uncertainSubmission = null;
     const revision = Number.isFinite(entry.attachmentRevision)
       ? entry.attachmentRevision
@@ -580,10 +630,92 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     logical.submissionRevision = revision;
     logical.submissionBaseKey = baseKey;
     logical.submissionSession = sessionId || null;
+    logical.submissionStream = streamId || null;
+    logical.submissionFiles = snapshotSubmissionFiles(entry.request.files || []);
+    logical.submissionWire = null;
     logical.retryOfUncertain = false;
     entry.submissionId = logical.submissionId;
     entry.attachmentRevision = revision;
     entry.retryOfUncertain = false;
+  }
+
+  function ensureSubmission(entry) {
+    const logical = entry.logical || (entry.logical = newLogicalState());
+    if (!usesMultipart(entry)) {
+      logical.submissionPrepared = true;
+      entry.submissionId = null;
+      entry.retryOfUncertain = false;
+      return;
+    }
+    const baseKey = JSON.stringify(submissionKeyParts(entry));
+    if (logical.submissionPrepared && logical.submissionBaseKey === baseKey) {
+      const state = submissionFilesState(entry, logical);
+      if (state === true) {
+        bindSubmission(entry, logical);
+        return;
+      }
+      if (state === 'read') {
+        return submissionFilesMatch(entry, logical).then(matches => {
+          if (matches) { bindSubmission(entry, logical); return; }
+          logical.submissionPrepared = false;
+          logical.submissionWire = null;
+          createSubmission(entry, logical, baseKey);
+        });
+      }
+      // The same logical entry cannot silently change bytes under one id.
+      logical.submissionPrepared = false;
+      logical.submissionWire = null;
+    }
+    const memo = uncertainSubmission;
+    const changedSession = Boolean(memo?.session && sessionId && memo.session !== sessionId);
+    const changedStream = Boolean(memo?.logical?.submissionWire?.streamId && streamId
+      && memo.logical.submissionWire.streamId !== streamId);
+    if (memo && !changedSession && !changedStream && memo.baseKey === baseKey) {
+      const state = submissionFilesState(entry, memo.logical);
+      if (state === true) {
+        bindSubmission(entry, memo.logical, { reused: true });
+        return;
+      }
+      if (state === 'read') {
+        return submissionFilesMatch(entry, memo.logical).then(matches => {
+          if (matches) {
+            bindSubmission(entry, memo.logical, { reused: true });
+            return;
+          }
+          createSubmission(entry, logical, baseKey);
+        });
+      }
+    }
+    createSubmission(entry, logical, baseKey);
+  }
+
+  function freezeSubmissionWire(entry, query, expected) {
+    const logical = entry.logical;
+    if (!logical) return null;
+    if (logical.submissionWire) return logical.submissionWire;
+    const payload = {
+      ...entry.request.body,
+      time_zone: browserTimeZone(),
+      ...expected,
+      submission_id: entry.submissionId,
+      attachment_revision: entry.attachmentRevision
+    };
+    if (entry.request.attachmentIds !== undefined) payload.attachment_ids = entry.request.attachmentIds;
+    const savedFiles = Array.isArray(logical.submissionFiles) ? logical.submissionFiles : [];
+    const files = (entry.request.files || []).map((item, index) => {
+      const saved = savedFiles[index];
+      return {
+        name: saved?.name ?? item.name,
+        file: saved?.file ?? item.file
+      };
+    });
+    logical.submissionWire = {
+      streamId: streamId || '',
+      query: String(query),
+      payload: JSON.stringify(payload),
+      files
+    };
+    return logical.submissionWire;
   }
 
   function attachmentFingerprint(list) {
@@ -672,13 +804,26 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       message: body.message,
       snippets: body.snippets,
       connection_id: body.connection_id || '',
-      images: (body.images || []).map(image => [image.mime_type, String(image.data || '').length, String(image.data || '').slice(0, 24)]),
+      images: (body.images || []).map(image => [image.mime_type, String(image.data || '')]),
       attachmentIds: entry.request.attachmentIds ?? null,
       inherited: entry.request.attachmentIds === undefined,
       attachments: (entry.frozenAttachments || []).map(summary => [summary.id, summary.name, summary.mime_type, summary.size, Boolean(summary.unavailable)]),
       privacyIntent: typeof entry.privacyIntent === 'boolean' ? entry.privacyIntent : null,
       files: (entry.request.files || []).map(item => [item.id, item.name, item.mimeType, item.size])
     };
+  }
+
+  // Only a refusal that is explicitly about this request reaching the
+  // production handler proves the original submission left no side effect.
+  // Authentication, rate-limit, timeout and fingerprint-conflict answers can
+  // be produced before the original delivery's disposition is known, so the
+  // identity and frozen wire request must survive them.
+  function isDefinitiveSubmissionRefusal(status, failure) {
+    if (!(status >= 400 && status < 500)) return false;
+    if (status === 401 || status === 402 || status === 403 || status === 407
+        || status === 408 || status === 429) return false;
+    if (failure?.code === 'submission_conflict') return false;
+    return true;
   }
 
   function attachmentConflict(body) {
@@ -917,7 +1062,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       display: entry.display,
       sessionId,
       startSeq: Number.isFinite(logical.baselineSeq) ? logical.baselineSeq : headSeq,
-      artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
+      artifactSaved: false, artifactSaveCount: 0,
+      widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
       complete: coverageIntact(logical), echoMatched: false, external: false, gapped: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false,
@@ -927,6 +1073,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       reconcileProvenRunning: false, reconcileForeignRunning: false,
       reconcileTicketPending: false, proofPending: false,
       reconcileResponseOutcome: '', reconcileResponseRunningTurnId: '',
+      foldTerminalSeen: false, settleThisPass: null,
+      coverageTargetSeq: 0, pendingTerminalOutcome: '', pendingTerminalTicketPending: false,
+      coverageTimer: null, authoritativeRefresh: false,
       submissionId: entry.submissionId || '', attachmentAware: usesMultipart(entry),
       logical, processedEventSeq: logical.watchStartSeq, externalNoticed: false,
       streamId: ''
@@ -985,7 +1134,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (entry.logical.submissionSession === null && sessionId) {
       entry.logical.submissionSession = sessionId;
     }
-    ensureSubmission(entry);
+    const pendingSubmission = ensureSubmission(entry);
+    if (pendingSubmission && typeof pendingSubmission.then === 'function') await pendingSubmission;
     if (attachmentsHeld(entry)) {
       admitted = null;
       setPhase('idle');
@@ -1017,17 +1167,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           : (typeof FormData === 'function' ? FormData : null);
         if (!FormDataCtor) throw new Error(msg("modify.sendFailed"));
         const form = new FormDataCtor();
-        const payload = {
-          ...entry.request.body,
-          time_zone: zone,
-          ...expected,
-          submission_id: entry.submissionId,
-          attachment_revision: entry.attachmentRevision
-        };
-        if (entry.request.attachmentIds !== undefined) payload.attachment_ids = entry.request.attachmentIds;
-        form.append('request', JSON.stringify(payload));
-        for (const item of entry.request.files || []) form.append('files', item.file, item.name);
-        run.submission = apiFetch(sessionPath() + '/prompt?' + query, {
+        const wire = freezeSubmissionWire(entry, query, expected);
+        form.append('request', wire.payload);
+        for (const item of wire.files || []) form.append('files', item.file, item.name);
+        run.submission = apiFetch(sessionPath() + '/prompt?' + (wire.query || query), {
           method: 'POST', body: form,
           headers: { 'X-Exhibit-Submission-ID': entry.submissionId }
         });
@@ -1039,16 +1182,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     } catch {
       uncertain = true;
     }
+    let failure = null;
+    if (response && !response.ok) failure = await response.json().catch(() => ({}));
     if (uncertain) {
       rememberUncertain(entry);
-    } else if (response && response.status >= 400 && response.status < 500) {
-      // A definitive client-fault refusal has no side effect to replay; the
-      // id must not pin a later intentional retry to that cached answer.
-      clearUncertain(entry);
-    } else if (response && !response.ok && response.status >= 500) {
-      // A server failure may leave the send's outcome uncertain; keep the
-      // exact id so a retry replays or reconciles rather than duplicates.
-      rememberUncertain(entry);
+    } else if (response && !response.ok) {
+      if (isDefinitiveSubmissionRefusal(response.status, failure)) clearUncertain(entry);
+      else rememberUncertain(entry);
     }
     if (disposed || leaving || sessionId !== run.sessionId) {
       if (response?.ok) clearUncertain(entry);
@@ -1140,9 +1280,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       finishRun(run);
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
-    const failure = await response.json().catch(() => ({}));
     const usedSubmissionId = entry.logical?.submissionId ?? entry.submissionId ?? null;
-    if (response.status >= 400 && response.status < 500) {
+    if (isDefinitiveSubmissionRefusal(response.status, failure)) {
       resetSubmissionAttempt(entry);
       run.logical = entry.logical;
     }
@@ -1385,6 +1524,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function finishRun(run) {
     if (!run || run.finished) return;
     run.finished = true;
+    clearRunCoverageTimer(run);
+    run.coverageTargetSeq = 0;
+    run.pendingTerminalOutcome = '';
+    run.pendingTerminalTicketPending = false;
     if (admitted === run) admitted = null;
     const outcome = run.outcome || (run.stopRequested ? 'stopped' : run.failure ? 'failed' : 'done');
     const complete = run.complete && coverageIntact(run.logical)
@@ -1394,11 +1537,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       sessionId: run.sessionId,
       startSeq: run.startSeq,
       artifactSaved: run.artifactSaved,
+      artifactSaveCount: run.artifactSaveCount,
       widgetSaved: run.widgetSaved,
       homeWidgetSaved: run.homeWidgetSaved,
       stateChanged: run.stateChanged,
       permissionSaved: !!run.permissionSaved,
       themeSaved: run.themeSaved,
+      ...(run.authoritativeRefresh ? { authoritativeRefresh: true } : {}),
       outcome,
       complete,
       anchor: run.anchor || transcript.anchor()
@@ -1512,9 +1657,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return;
       }
       const sequence = Number(event.lastEventId);
+      const previousSequence = lastSequence;
       if (sequence > 0) {
         if (sequence <= lastSequence) return;
         lastSequence = sequence;
+        if (sequence > previousSequence + 1) {
+          const covered = admitted;
+          if (covered && !covered.finished && isAttachmentRun(covered)) {
+            markRunCoverage(covered, 'ambiguous');
+            covered.authoritativeRefresh = true;
+            if (covered.coverageTargetSeq > 0) failPendingCoverage('ambiguous');
+          }
+        }
       }
       if (attachment) {
         // Retention passed the prefix's cursor between the ticket and this
@@ -1528,11 +1682,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // a fresh state before making this conversation writable.
         if (observing && sequence > observedThrough) reconnectEvents({ quiet: true });
         else completeObservedReplay();
+        advanceRunCoverage();
         return;
       }
       if (sequence > 0) attachmentRows = null;
       handleEvent(payload, sequence);
       completeObservedReplay();
+      advanceRunCoverage();
     };
     source.onmessage = receive;
     if (attachmentRows !== null) source.addEventListener?.('exhibit_attachment', receive);
@@ -1547,10 +1703,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function noteStreamGap() {
     markPendingCoverage('gapped');
     const run = admitted;
-    if (run && !run.finished) { run.complete = false; run.gapped = true; }
+    if (run && !run.finished) {
+      run.complete = false;
+      run.gapped = true;
+      if (isAttachmentRun(run)) run.authoritativeRefresh = true;
+    }
     if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.heldAfterDisconnect") });
     if (!gapReported) transcript.addNotice(msg("modify.session.lostTheConnectionToTheAgent"));
     gapReported = true;
+    failPendingCoverage('gapped');
     publishRun();
   }
 
@@ -1647,6 +1808,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         ? run.processedEventSeq : run.logical.watchStartSeq;
       if (!Number.isFinite(processed) || droppedEventSequence > processed) {
         markRunCoverage(run, 'ambiguous');
+        run.authoritativeRefresh = true;
       }
     }
     for (const logical of pendingStartedLogicals()) {
@@ -1702,7 +1864,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         }
         break;
       case 'settled':
-        observeAttachmentSettle(run, record.rawOutcome);
+        run.reconcileSettleSeen = true;
+        run.foldTerminalSeen = true;
+        run.settleThisPass = record;
         break;
       case 'agent_end':
         if (record.failed && (!run.reconciling || run.reconcileProvenRunning)) run.failure = true;
@@ -1711,7 +1875,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         if (!run.reconciling || run.reconcileProvenRunning) run.failure = true;
         break;
       case 'artifact_saved':
-        if (record.matches) run.artifactSaved = true;
+        if (record.matches) {
+          run.artifactSaved = true;
+          run.artifactSaveCount += 1;
+        }
         break;
       case 'widget_saved':
         if (record.matches) run.widgetSaved = true;
@@ -1747,9 +1914,92 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return;
     }
     if (record.kind === 'agent_end' || record.kind === 'failure' || isEffectKind(record.kind)) {
-      if (unambiguousEchoBoundary(run)) applyAttachmentEvent(run, record);
+      if (run.foldTerminalSeen) markRunCoverage(run, 'ambiguous');
+      else if (unambiguousEchoBoundary(run)) applyAttachmentEvent(run, record);
       else markRunCoverage(run, 'ambiguous');
     }
+  }
+
+  function clearRunCoverageTimer(run) {
+    if (run?.coverageTimer) {
+      clearTimeout(run.coverageTimer);
+      run.coverageTimer = null;
+    }
+  }
+
+  function armRunCoverageTimeout(run) {
+    if (!run || run.finished || run.coverageTimer) return;
+    run.coverageTimer = setTimeout(() => {
+      run.coverageTimer = null;
+      if (!run || run.finished || admitted !== run) return;
+      run.authoritativeRefresh = true;
+      markRunCoverage(run, 'ambiguous');
+      concludePendingAttachmentTerminal(run);
+    }, COVERAGE_TIMEOUT_MS);
+  }
+
+  function concludePendingAttachmentTerminal(run) {
+    if (!run || run.finished) return;
+    const outcome = exactTerminalOutcome(run.pendingTerminalOutcome);
+    if (!outcome) {
+      finishAttachmentUnverified(run);
+      return;
+    }
+    const ticketPending = run.pendingTerminalTicketPending;
+    run.coverageTargetSeq = 0;
+    run.pendingTerminalOutcome = '';
+    run.pendingTerminalTicketPending = false;
+    clearRunCoverageTimer(run);
+    finishAttachmentTurn(run, outcome, { ticketPending });
+  }
+
+  function requestAttachmentTerminal(run, outcome, { ticketPending = false, requiredSeq = 0 } = {}) {
+    if (!run || run.finished) return;
+    const normalized = exactTerminalOutcome(outcome);
+    if (!normalized) {
+      finishAttachmentUnverified(run);
+      return;
+    }
+    const required = Number.isFinite(requiredSeq) ? Math.max(0, requiredSeq) : 0;
+    const target = Math.max(run.coverageTargetSeq || 0, required);
+    if (target > lastSequence) {
+      run.coverageTargetSeq = target;
+      run.pendingTerminalOutcome = normalized;
+      run.pendingTerminalTicketPending = ticketPending;
+      run.complete = run.complete && coverageIntact(run.logical);
+      run.reconciling = true;
+      run.stopBlocked = true;
+      armRunCoverageTimeout(run);
+      if (admitted === run) {
+        renderControls();
+        publishRun();
+      }
+      return;
+    }
+    run.coverageTargetSeq = 0;
+    run.pendingTerminalOutcome = '';
+    run.pendingTerminalTicketPending = false;
+    clearRunCoverageTimer(run);
+    finishAttachmentTurn(run, normalized, { ticketPending });
+  }
+
+  function advanceRunCoverage() {
+    const run = admitted;
+    if (!run || run.finished || run.coverageTargetSeq <= 0) return;
+    if (lastSequence < run.coverageTargetSeq) return;
+    processRunEvents(run);
+    if (run.finished) return;
+    if (run.coverageTargetSeq > 0 && lastSequence >= run.coverageTargetSeq) {
+      concludePendingAttachmentTerminal(run);
+    }
+  }
+
+  function failPendingCoverage(flag = 'ambiguous') {
+    const run = admitted;
+    if (!run || run.finished || run.coverageTargetSeq <= 0) return;
+    run.authoritativeRefresh = true;
+    markRunCoverage(run, flag);
+    concludePendingAttachmentTerminal(run);
   }
 
   function processRunEvents(run) {
@@ -1760,13 +2010,33 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     if (droppedEventSequence > run.processedEventSeq) {
       markRunCoverage(run, 'ambiguous');
+      run.authoritativeRefresh = true;
       run.processedEventSeq = droppedEventSequence;
     }
+    run.settleThisPass = null;
     for (const record of recentEvents) {
       if (record.seq <= run.processedEventSeq) continue;
       run.processedEventSeq = record.seq;
       applyRunRecord(run, record);
-      if (run.finished) break;
+      if (run.finished) return;
+    }
+    if (run.pendingTerminalOutcome) {
+      if (lastSequence >= run.coverageTargetSeq) concludePendingAttachmentTerminal(run);
+      return;
+    }
+    const settle = run.settleThisPass;
+    run.settleThisPass = null;
+    if (!settle) return;
+    const outcome = exactTerminalOutcome(settle.rawOutcome);
+    if (outcome) {
+      requestAttachmentTerminal(run, outcome, {
+        requiredSeq: run.coverageTargetSeq || 0,
+        ticketPending: Boolean(run.reconcileTicketPending && (run.acceptedReplay || run.replayed))
+      });
+    } else {
+      // A settlement without an exact terminal outcome is never guessed as
+      // success. Ask for this exact turn's fresh server outcome instead.
+      void requestAttachmentProof(run);
     }
   }
 
@@ -1875,21 +2145,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     finishRun(run);
   }
 
-  function observeAttachmentSettle(run, rawOutcome) {
-    if (!run || run.finished) return;
-    run.reconcileSettleSeen = true;
-    const outcome = exactTerminalOutcome(rawOutcome);
-    if (outcome) {
-      finishAttachmentTurn(run, outcome, {
-        ticketPending: Boolean(run.reconcileTicketPending && (run.acceptedReplay || run.replayed))
-      });
-      return;
-    }
-    // A settlement without an exact terminal outcome is never guessed as
-    // success. Ask for this exact turn's fresh server outcome instead.
-    void requestAttachmentProof(run);
-  }
-
   function applyAttachmentTicketSnapshot(run, data) {
     if (!run || run.finished) return;
     const ticketTurnId = replayTurnID(data?.turn_id);
@@ -1904,11 +2159,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       ? replayTurnID(data.running_turn_id) : run.reconcileResponseRunningTurnId;
     run.reconcileOutcome = outcome;
     run.reconcileRunningTurnId = runningTurnId;
+    const rawTicketSeq = Number(data?.stream_sequence);
+    const ticketSeq = data?.stream_sequence !== undefined && data?.stream_sequence !== null
+      && Number.isFinite(rawTicketSeq) ? Math.max(0, rawTicketSeq) : 0;
     noteForeignRunning(run, runningTurnId);
     processRunEvents(run);
     if (run.finished) return;
     if (outcome === 'done' || outcome === 'failed' || outcome === 'stopped') {
-      finishAttachmentTurn(run, outcome, { ticketPending: false });
+      requestAttachmentTerminal(run, outcome, { ticketPending: false, requiredSeq: ticketSeq });
       return;
     }
     if (outcome === 'running' && runningTurnId === run.turnId) {
@@ -2497,7 +2755,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         transcript.dropOpenAssistant();
         transcript.addNotice(msg("modify.session.someEarlierLiveUpdatesAreNo"));
         markPendingCoverage('gapped');
-        if (admitted && !admitted.finished) { admitted.complete = false; admitted.gapped = true; }
+        if (admitted && !admitted.finished) {
+          admitted.complete = false;
+          admitted.gapped = true;
+          if (isAttachmentRun(admitted)) admitted.authoritativeRefresh = true;
+        }
+        failPendingCoverage('gapped');
         // What was lost may include a turn's start. A watching page assumes one
         // is running until a settle says otherwise, so a reload never sends
         // into it.
@@ -2783,7 +3046,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     if (admitted) {
       if (slot) return { kind: 'rejected', message: msg("modify.session.oneChangeIsAlreadyWaitingRemove") };
-      ensureSubmission(entry);
+      const pending = ensureSubmission(entry);
+      if (pending && typeof pending.then === 'function') await pending;
       fillSlot(entry, { held: false });
       return { kind: 'queued' };
     }
@@ -2791,7 +3055,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // A fresh send that could not be admitted leaves its draft in the composer:
     // putting a second copy in the queue row would fork the same request in two
     // places, and the composer's copy is the one the person can edit.
-    ensureSubmission(entry);
+    const pendingSubmission = ensureSubmission(entry);
+    if (pendingSubmission && typeof pendingSubmission.then === 'function') await pendingSubmission;
     const result = await admit(entry);
     publishRun();
     return result;
@@ -3285,6 +3550,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (disposed) return;
     onPageHide({ disposing: true });
     disposed = true;
+    clearRunCoverageTimer(admitted);
     for (const remove of listeners) remove();
     listeners.length = 0;
     for (const { controller, timeout } of privacyRequests) {

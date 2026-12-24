@@ -569,6 +569,12 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       .sort((a, b) => a.seq - b.seq);
     if (!saved.length) return null;
     if (!versions.some(version => version.seq === baselineSeq)) return null;
+    // The interval must contain exactly the versions this turn reported
+    // saving. Another tab in the same conversation shares session_id, so its
+    // later save can only be told apart by the count this turn observed.
+    const expectedSaves = Number.isInteger(result.artifactSaveCount) && result.artifactSaveCount > 0
+      ? result.artifactSaveCount : 1;
+    if (saved.length !== expectedSaves) return null;
     const ours = saved.every((version, index) =>
       version.origin === 'agent' &&
       version.session_id === result.sessionId &&
@@ -602,14 +608,17 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // An incomplete stream (a reconnect, an uncertain admission, a foreign
     // prompt) proves nothing about what did not arrive. Ask the artifact
     // instead of claiming a result, refresh it where this page marks the
-    // artifact, and otherwise offer the reload if it moved on.
+    // artifact, and otherwise offer the reload if it moved on. A reconciliation
+    // whose event coverage timed out or gapped also refreshes authoritatively
+    // even when the head cannot be checked.
+    const authoritative = result.authoritativeRefresh === true;
     let movedOn = false;
     let refreshedIncomplete = false;
-    if (!complete && typeof baselineSeq === 'number') {
+    if ((!complete && typeof baselineSeq === 'number') || authoritative) {
       const head = await readHead();
       if (result !== lastResult) return;
-      movedOn = head !== null && head > baselineSeq;
-      if (movedOn && marksTheArtifact()) {
+      movedOn = typeof baselineSeq === 'number' && head !== null && head > baselineSeq;
+      if ((movedOn || authoritative) && marksTheArtifact()) {
         await catchUpWithSavedChange();
         if (result !== lastResult) return;
         refreshedIncomplete = true;
@@ -618,7 +627,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
     if (result.artifactSaved === true) {
       if (!refreshedIncomplete) await catchUpWithSavedChange();
-    } else if (movedOn && !refreshedIncomplete) {
+    } else if ((movedOn || authoritative) && !refreshedIncomplete) {
       pendingSource = true;
       syncStale();
       offerLoadUpdate();
@@ -629,7 +638,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     // place where the artifact listens.
     if (result.stateChanged === true) requestPreview('state');
 
-    if (result === lastResult && anySaved(result) && complete && !movedOn) {
+    if (result === lastResult && anySaved(result) && complete && !movedOn && !authoritative) {
       const offer = await findUndoOffer(result, baselineSeq);
       if (result !== lastResult) return;
       undoOffer = offer;

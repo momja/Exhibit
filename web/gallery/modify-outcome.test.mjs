@@ -1438,3 +1438,58 @@ test("a request for another artifact is not this page's to answer", async () => 
   assert.equal(detail.response, null);
   assert.equal(page.frame.src, "");
 });
+
+test("a later same-session save hides Undo unless the turn observed exactly that many saves", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(9)),
+      route(VERSIONS_URL, versionsOf(
+        { seq: 7, origin: "user", session: "" },
+        { seq: 8, origin: "agent", session: "s1", current: false },
+        { seq: 9, origin: "agent", session: "s1", current: true }
+      ))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 1, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, true,
+    "a second same-session version cannot be attributed to this turn");
+});
+
+test("two saves reported by the same turn still offer Undo over both versions", async () => {
+  const { outcome, byId } = await mount({
+    routes: [
+      route(HEAD_URL, artifactAt(9)),
+      route(VERSIONS_URL, versionsOf(
+        { seq: 7, origin: "user", session: "" },
+        { seq: 8, origin: "agent", session: "s1", current: false },
+        { seq: 9, origin: "agent", session: "s1", current: true }
+      ))
+    ]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename twice" });
+  await outcome.showResult(done({ artifactSaved: true, artifactSaveCount: 2, startSeq: 7 }));
+
+  assert.equal(byId("modify-undo").hidden, false);
+});
+
+test("an authoritative incomplete refresh requests the update even when the head did not move", async () => {
+  const { outcome, byId, requests } = await mount({
+    intent: "modify",
+    adapter: () => "requested",
+    routes: [route(HEAD_URL, artifactAt(7))]
+  });
+
+  await outcome.beforeSend({ id: "d1", text: "rename" });
+  await outcome.showResult(done({
+    complete: false, artifactSaved: false, authoritativeRefresh: true, startSeq: 7
+  }));
+
+  assert.deepEqual(requests.map(request => request.kind), ["source"],
+    "unproven coverage still reloads the saved document");
+  assert.equal(byId("modify-undo").hidden, true);
+  assert.notEqual(byId("modify-status").textContent, "Finished. Nothing was saved.");
+});

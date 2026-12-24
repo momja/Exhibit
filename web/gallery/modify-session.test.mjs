@@ -266,6 +266,11 @@ async function harness(options = {}) {
     return source;
   };
   const emit = event => stream().deliver(event);
+  const coverTo = sequence => {
+    for (let id = 1; id <= sequence; id++) {
+      stream().deliver({ type: 'exhibit_source_prepared' }, { id });
+    }
+  };
   const echo = (text, timestamp = 1, turnId = 'turn-1') => emit({
     type: 'message_end',
     message: {
@@ -290,7 +295,7 @@ async function harness(options = {}) {
   return {
     page, api, streams, ticks, runs, finished, ready, restored, admitted, swaps,
     observerEnds, externalChanges, previewRequests, outcome, savedButton, messages,
-    session, settle,
+    session, settle, coverTo,
     reply, questionCards, queueRow, stopHidden, emit, echo, stream,
     setFinishedGate(gate) { finishedGate = gate; },
     lastRun: () => runs[runs.length - 1],
@@ -3930,6 +3935,8 @@ test("a retry with a delayed response hides Stop and ignores a foreign identical
   }, { "X-Exhibit-Submission-Replayed": "true" }));
   const replay = await retrying;
   await h.settle();
+  h.coverTo(3);
+  await h.settle();
   assert.equal(replay.kind, "accepted");
   assert.equal(replay.replayed, true);
   assert.equal(tickets.length, 1);
@@ -3991,6 +3998,8 @@ test("a delayed replay ticket waits for its exact turn snapshot and queued work 
     attachments: [], attachment_revision: 0
   }));
   const replay = await retrying;
+  await h.settle();
+  h.coverTo(3);
   await h.settle();
   assert.equal(replay.kind, "accepted");
   assert.equal(h.finished.at(-1)?.outcome, "done");
@@ -4415,6 +4424,8 @@ for (const outcome of ["failed", "stopped"]) {
     }));
     const replay = await retrying;
     await h.settle();
+    h.coverTo(4);
+    await h.settle();
     assert.equal(replay.kind, "accepted");
     assert.equal(h.finished.at(-1)?.outcome, outcome, "the exact ticket corrects the earlier running snapshot");
     assert.equal(h.finished.at(-1)?.complete, false);
@@ -4541,6 +4552,8 @@ for (const outcome of ["failed", "stopped"]) {
     }));
     const replay = await retrying;
     await h.settle();
+    h.coverTo(4);
+    await h.settle();
     assert.equal(replay.kind, "accepted");
     assert.equal(h.finished.at(-1)?.outcome, outcome);
     assert.equal(h.finished.at(-1)?.complete, false);
@@ -4594,6 +4607,8 @@ test("a settlement without a terminal outcome waits for exact ticket proof inste
   h.emit({ type: "agent_settled", turn_id: "turn-1" });
   await h.settle();
   assert.equal(h.api.tickets().length, 1, "the page asked for this exact turn's outcome");
+  h.coverTo(3);
+  await h.settle();
   assert.equal(h.finished.at(-1)?.outcome, "failed");
   assert.equal(h.finished.at(-1)?.complete, false);
   h.dispose();
@@ -5076,4 +5091,665 @@ test("an unavailable attachment manifest keeps the draft and retires its submiss
       "a handled input before acceptance retires its submission id");
     h.dispose();
   }
+});
+
+// --- delayed/reordered outcomes, frozen retries and replay coverage --------
+
+test("a foreign same-session save after the matching settlement suppresses delayed completion and Undo", async () => {
+  const answer = deferred();
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 9, origin: "agent", session_id: "session-1", current: true },
+          { seq: 8, origin: "agent", session_id: "session-1", current: false },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "same.csv", { type: "text/csv" });
+  const sending = h.session.submit(fileDraft("Save version eight", [{
+    name: "same.csv", mimeType: "text/csv", file
+  }], { id: "draft-delayed-foreign" }));
+  await h.settle();
+  assert.equal((await h.session.submit({ ...draft("Queued after"), id: "draft-queued-after" })).kind, "queued");
+
+  // This turn saves v8 and settles. Another tab in the same conversation
+  // saves v9 and settles after that matching settlement, while the HTTP 202
+  // is still delayed.
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Save version eight" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  h.stream().deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" }, { id: 2 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" }, { id: 3 });
+  head = 8;
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Other tab" }], timestamp: 2, turn_id: "turn-other" }
+  }, { id: 4 });
+  h.stream().deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-other" }, { id: 5 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-other", turn_outcome: "done" }, { id: 6 });
+  head = 9;
+  await h.settle();
+
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  assert.equal((await sending).kind, "accepted");
+  await h.settle();
+  await h.settle();
+
+  const local = h.finished.find(result => result.draftId === "draft-delayed-foreign");
+  assert.equal(local.outcome, "done");
+  assert.equal(local.artifactSaved, true);
+  assert.equal(local.artifactSaveCount, 1);
+  assert.equal(local.startSeq, 7);
+  assert.equal(local.complete, false, "foreign work after the matching settlement is still in the interval");
+  assert.equal(h.api.prompts().length, 1, "the queued change did not advance");
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.page.byId("modify-undo").hidden, true, "Undo cannot revert the same-session foreign save");
+  assert.equal(h.api.calls.some(call => call.path.endsWith("/versions")), false,
+    "an unsafe baseline never asks for Undo versions");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  h.dispose();
+});
+
+test("a foreign same-session save after the matching settlement suppresses replay completion and Undo", async () => {
+  const requests = [];
+  let prompts = 0;
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 9, origin: "agent", session_id: "session-1", current: true },
+          { seq: 8, origin: "agent", session_id: "session-1", current: false },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, { accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: "" },
+          { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 3,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "replay.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Replay with later foreign save", [{
+    name: "replay.csv", mimeType: "text/csv", file
+  }], { id: "draft-replay-foreign" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Replay with later foreign save" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  h.stream().deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" }, { id: 2 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" }, { id: 3 });
+  head = 8;
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Other tab" }], timestamp: 2, turn_id: "turn-other" }
+  }, { id: 4 });
+  h.stream().deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-other" }, { id: 5 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-other", turn_outcome: "done" }, { id: 6 });
+  head = 9;
+  await h.settle();
+
+  const retry = await h.session.submit(snapshot);
+  await h.settle();
+  await h.settle();
+  assert.equal(retry.kind, "accepted");
+  assert.equal(retry.replayed, true);
+  assert.equal(requests[0].submission_id, requests[1].submission_id);
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.artifactSaved, true);
+  assert.equal(result.complete, false, "the foreign save after the matching settlement invalidates completion");
+  assert.equal(h.page.byId("modify-undo").hidden, true);
+  assert.equal(h.api.calls.some(call => call.path.endsWith("/versions")), false);
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  h.dispose();
+});
+
+for (const status of [401, 408, 429]) {
+  test(`a ${status} reconciliation refusal preserves the original submission identity and wire`, async () => {
+    const requests = [];
+    const bodies = [];
+    let prompts = 0;
+    const h = await harness({
+      withOutcome: true,
+      rootDataset: { intent: "modify", surface: "artifact" },
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          bodies.push(call.body.get("request"));
+          if (prompts === 1) throw new TypeError("network down after server accepted");
+          if (prompts === 2) return json(status, { error: "Refused before the original disposition is known." });
+          return json(202, {
+            accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+          }, { "X-Exhibit-Submission-Replayed": "true" });
+        },
+        ticket: () => json(201, {
+          sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 0,
+          turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+        })
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["payload"], "retry.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Keep my identity", [{
+      name: "retry.csv", mimeType: "text/csv", file
+    }], { id: "draft-status" });
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+    await h.settle();
+    const refused = await h.session.submit(snapshot);
+    await h.settle();
+    assert.equal(refused.kind, "rejected");
+    const retry = await h.session.submit(snapshot);
+    await h.settle();
+    await h.settle();
+    assert.equal(retry.kind, "accepted");
+    assert.equal(retry.replayed, true);
+    assert.equal(requests.length, 3);
+    assert.equal(new Set(requests.map(request => request.submission_id)).size, 1,
+      "authentication, timeout and rate-limit refusals never rotate a pending submission id");
+    assert.equal(new Set(bodies).size, 1, "the complete wire request stays frozen across refusals");
+    assert.equal(h.finished.at(-1)?.outcome, "done");
+    h.dispose();
+  });
+}
+
+test("a submission conflict preserves the frozen identity for the next exact retry", async () => {
+  const requests = [];
+  const bodies = [];
+  let prompts = 0;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        bodies.push(call.body.get("request"));
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        if (prompts === 2) return json(409, { code: "submission_conflict", error: "The submission body did not match." });
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 0,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["payload"], "conflict.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Conflict then retry", [{
+    name: "conflict.csv", mimeType: "text/csv", file
+  }], { id: "draft-conflict" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+  assert.equal((await h.session.submit(snapshot)).kind, "rejected");
+  await h.settle();
+  const retry = await h.session.submit(snapshot);
+  await h.settle();
+  await h.settle();
+  assert.equal(retry.kind, "accepted");
+  assert.equal(retry.replayed, true);
+  assert.equal(requests.length, 3);
+  assert.equal(new Set(requests.map(request => request.submission_id)).size, 1);
+  assert.equal(new Set(bodies).size, 1, "the retry after conflict sends the original complete payload");
+  h.dispose();
+});
+
+test("an uncertain retry freezes its original time zone, privacy, images and file bytes", async () => {
+  const requests = [];
+  const privacy = privacyStub(false);
+  let prompts = 0;
+  const h = await harness({
+    privacy,
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    marks: { getState: () => ({ generation: 1, versionSeq: 7, marks: [{ id: "m1", generation: 1, versionSeq: 7 }] }) },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request, files } = multipartBody(call);
+        requests.push({ request, files, body: call.body.get("request") });
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 0,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  const setTimeZone = zone => {
+    h.page.context.Intl = {
+      DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) })
+    };
+  };
+  setTimeZone("Europe/Oslo");
+  await h.session.prepare();
+  const image = "A".repeat(96);
+  const file = new File(["frozen bytes"], "frozen.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Freeze the wire", [{
+    name: "frozen.csv", mimeType: "text/csv", file
+  }], { id: "draft-frozen" });
+  snapshot.marks = [{
+    id: "m1", number: 1, generation: 1, versionSeq: 7, gesture: "point",
+    rect: { x: 0, y: 0, width: 10, height: 10 }, elements: [], detached: false, note: "",
+    image: { data: image, mimeType: "image/png" }
+  }];
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+
+  setTimeZone("Europe/London");
+  const retry = await h.session.submit(snapshot);
+  await h.settle();
+  await h.settle();
+  assert.equal(retry.kind, "accepted");
+  assert.equal(retry.replayed, true);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].request.submission_id, requests[1].request.submission_id);
+  assert.equal(requests[0].request.time_zone, "Europe/Oslo");
+  assert.equal(requests[1].request.time_zone, "Europe/Oslo",
+    "a changed environment time zone cannot mutate the original wire request");
+  assert.equal(requests[0].request.expect_private_state, false);
+  assert.equal(requests[1].request.expect_private_state, false);
+  assert.equal(requests[0].request.images[0].data, image);
+  assert.equal(requests[1].request.images[0].data, image);
+  assert.equal(requests[0].body, requests[1].body);
+  assert.equal(await requests[0].files[0].text(), "frozen bytes");
+  assert.equal(await requests[1].files[0].text(), "frozen bytes");
+  h.dispose();
+});
+
+test("changing file contents or image bytes under the same metadata starts a new submission", async () => {
+  // File bytes with identical name, type, size and draft identity.
+  const fileRequests = [];
+  let filePrompts = 0;
+  const filesHarness = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        filePrompts++;
+        const { request, files } = multipartBody(call);
+        fileRequests.push({ request, files });
+        if (filePrompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, { accepted: true, turn_id: "turn-2" });
+      }
+    }
+  });
+  await filesHarness.session.prepare();
+  const firstFile = new File(["aaaa"], "same.csv", { type: "text/csv" });
+  const baseDraft = fileDraft("Same metadata", [{
+    name: "same.csv", mimeType: "text/csv", file: firstFile
+  }], { id: "draft-contents" });
+  assert.equal((await filesHarness.session.submit(baseDraft)).kind, "held");
+  await filesHarness.settle();
+  const secondFile = new File(["bbbb"], "same.csv", { type: "text/csv" });
+  const changed = { ...baseDraft, files: [{ ...baseDraft.files[0], file: secondFile }] };
+  assert.equal((await filesHarness.session.submit(changed)).kind, "accepted");
+  assert.equal(fileRequests.length, 2);
+  assert.notEqual(fileRequests[1].request.submission_id, fileRequests[0].request.submission_id,
+    "changed file bytes are not the original frozen request");
+  assert.equal(await fileRequests[0].files[0].text(), "aaaa");
+  assert.equal(await fileRequests[1].files[0].text(), "bbbb");
+  filesHarness.dispose();
+
+  // Image data with the same length and leading bytes but different content.
+  const imageRequests = [];
+  let imagePrompts = 0;
+  const imageHarness = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        imagePrompts++;
+        const { request } = multipartBody(call);
+        imageRequests.push(request);
+        if (imagePrompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, { accepted: true, turn_id: "turn-3" });
+      }
+    }
+  });
+  await imageHarness.session.prepare();
+  const firstImage = markedDraft([{ data: "A".repeat(96), mimeType: "image/png" }]);
+  firstImage.id = "draft-image-contents";
+  firstImage.attachmentIds = [];
+  firstImage.attachmentSummaries = [];
+  assert.equal((await imageHarness.session.submit(firstImage)).kind, "held");
+  await imageHarness.settle();
+  const changedImage = {
+    ...firstImage,
+    marks: firstImage.marks.map(mark => ({
+      ...mark, image: { data: "A".repeat(80) + "B".repeat(16), mimeType: "image/png" }
+    }))
+  };
+  assert.equal((await imageHarness.session.submit(changedImage)).kind, "accepted");
+  assert.equal(imageRequests.length, 2);
+  assert.notEqual(imageRequests[1].submission_id, imageRequests[0].submission_id);
+  assert.equal(imageRequests[1].images[0].data, "A".repeat(80) + "B".repeat(16));
+  imageHarness.dispose();
+});
+
+test("changing privacy after an uncertain send does not reuse the old submission or expectation", async () => {
+  const requests = [];
+  const privacy = privacyStub(false);
+  let prompts = 0;
+  const h = await harness({
+    privacy,
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, { accepted: true, turn_id: "turn-2" });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "privacy.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Privacy switch", [{
+    name: "privacy.csv", mimeType: "text/csv", file
+  }], { id: "draft-privacy-retry" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+  privacy.intended = true;
+  assert.equal((await h.session.submit(snapshot)).kind, "accepted");
+  assert.equal(requests.length, 2);
+  assert.notEqual(requests[1].submission_id, requests[0].submission_id);
+  assert.equal(requests[0].expect_private_state, false);
+  assert.equal(requests[1].expect_private_state, true);
+  h.dispose();
+});
+
+test("a replay ticket ahead of SSE waits for its authoritative stream sequence and keeps save effects", async () => {
+  let head = 7;
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 4,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "replay-save.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Replay save", [{
+    name: "replay-save.csv", mimeType: "text/csv", file
+  }], { id: "draft-replay-save" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+
+  // The browser already consumed the matching user echo at SSE sequence 1.
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Replay save" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  await h.settle();
+  head = 8;
+  const finishedBefore = h.finished.length;
+
+  const replay = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(replay.kind, "accepted");
+  assert.equal(replay.replayed, true);
+  assert.equal(requests[0].submission_id, requests[1].submission_id);
+  assert.equal(h.finished.length, finishedBefore,
+    "a terminal ticket cannot finish before replay reaches its stream_sequence");
+
+  // Sequences 2-4 carry the save, agent end and settlement. They arrive after
+  // the ticket and must still be attributed to this exact replayed turn.
+  h.stream().deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" }, { id: 2 });
+  h.stream().deliver({ type: "agent_end", willRetry: false, messages: [] }, { id: 3 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" }, { id: 4 });
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, true);
+  assert.equal(result.artifactSaved, true, "the save replayed after the ticket was not lost");
+  assert.equal(result.artifactSaveCount, 1);
+  assert.equal(h.page.byId("modify-status").textContent, "Change saved");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  assert.equal(h.page.byId("modify-undo").hidden, false, "the proven own save still offers Undo");
+  h.dispose();
+});
+
+test("a stalled replay stream times out to an incomplete authoritative refresh", async () => {
+  let head = 7;
+  let prompts = 0;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => {
+        prompts++;
+        multipartBody(call);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 4,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "stalled.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Stalled replay", [{
+    name: "stalled.csv", mimeType: "text/csv", file
+  }], { id: "draft-stalled" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Stalled replay" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  await h.settle();
+
+  const replay = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(replay.kind, "accepted");
+  assert.equal((await h.session.submit({ ...draft("Queued after stalled"), id: "draft-after-stalled" })).kind, "queued");
+  await h.settle();
+  assert.equal(h.finished.length, 1, "only the original uncertain attempt has finished so far");
+
+  await h.ticks.advance(10_000);
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, false, "unproven replay coverage stays incomplete");
+  assert.equal(result.artifactSaved, false);
+  assert.equal(result.authoritativeRefresh, true);
+  assert.notEqual(h.page.byId("modify-status").textContent, "Finished. Nothing was saved.");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"),
+    "an incomplete replay refreshes the artifact authoritatively even when its head read is stale");
+  assert.equal(h.page.byId("modify-undo").hidden, true);
+  assert.equal(h.api.prompts().length, 2, "the queued change did not advance on unproven coverage");
+  assert.equal(h.queueRow.hidden(), false);
+  h.dispose();
+});
+
+test("a reconnecting replay stream falls back to incomplete coverage and refresh", async () => {
+  let head = 7;
+  let prompts = 0;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, { versions: [] }),
+      prompt: call => {
+        prompts++;
+        multipartBody(call);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 4,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "reconnect.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Reconnect replay", [{
+    name: "reconnect.csv", mimeType: "text/csv", file
+  }], { id: "draft-reconnect" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Reconnect replay" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  await h.settle();
+
+  const replay = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(replay.kind, "accepted");
+  h.stream().fail();
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.complete, false);
+  assert.equal(result.authoritativeRefresh, true);
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  assert.equal(h.page.byId("modify-undo").hidden, true);
+  h.dispose();
+});
+
+test("a missed SSE sequence during replay stays incomplete and does not claim nothing was saved", async () => {
+  let head = 7;
+  let prompts = 0;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => {
+        prompts++;
+        multipartBody(call);
+        if (prompts === 1) throw new TypeError("network down after server accepted");
+        return json(202, {
+          accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      },
+      ticket: () => json(201, {
+        sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 4,
+        turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "missed.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Missed sequence", [{
+    name: "missed.csv", mimeType: "text/csv", file
+  }], { id: "draft-missed" });
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  await h.settle();
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Missed sequence" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  await h.settle();
+  head = 8;
+  const replay = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(replay.kind, "accepted");
+
+  h.stream().deliver({ type: "exhibit_artifact_saved", artifactId: "art-1", action: "updated", turn_id: "turn-1" }, { id: 2 });
+  await h.settle();
+  // Sequence 3 is missing, so sequence 4 cannot prove complete coverage.
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" }, { id: 4 });
+  await h.settle();
+  await h.settle();
+
+  const result = h.finished.at(-1);
+  assert.equal(result.complete, false);
+  assert.equal(result.artifactSaved, true, "the save that did arrive is still kept");
+  assert.equal(result.authoritativeRefresh, true);
+  assert.equal(h.page.byId("modify-status").textContent, "Some changes were saved");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  assert.equal(h.page.byId("modify-undo").hidden, true);
+  h.dispose();
 });
