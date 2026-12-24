@@ -163,7 +163,7 @@ final class LibrarySession {
         let origin: Origin
         if let customAddress {
             guard let server = Origin(customAddress) else {
-                message = String(localized: "Enter an HTTPS address without a path, like https://jigsmith.example.com.")
+                message = String(localized: "Enter an HTTPS address without a path, like https://example.org.")
                 return
             }
             origin = server

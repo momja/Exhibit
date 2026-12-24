@@ -106,7 +106,7 @@
     "Drafts stay on this device. Preview sends a copy to Jigsmith but does not save it. Access changes need a new review." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Los borradores se guardan en este dispositivo. La vista previa envía una copia a Jigsmith sin guardarla. Los cambios de acceso necesitan una revisión nueva." } } } },
     "Edit Home Screen" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Editar pantalla de inicio" } } } },
     "Empty message" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Mensaje vacío" } } } },
-    "Enter an HTTPS address without a path, like https://jigsmith.example.com." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Introduce una dirección HTTPS sin ruta, como https://jigsmith.example.com." } } } },
+    "Enter an HTTPS address without a path, like https://example.org." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Introduce una dirección HTTPS sin ruta, como https://example.org." } } } },
     "Enter the 16-character pairing code from your server operator." : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Introduce el código de enlace de 16 caracteres que te ha dado quien administra el servidor." } } } },
     "Entry limit · %lld" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Límite de registros · %lld" } } } },
     "Every %lld h" : { "localizations" : { "es" : { "stringUnit" : { "state" : "translated", "value" : "Cada %lld h" } } } },
