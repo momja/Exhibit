@@ -1066,13 +1066,17 @@ Date.now = function() { return now; };
 var parentWin = { postMessage: function(msg, target) { posted.push({ msg: msg, target: target }); } };
 var rootStyle = {}, root = { style: { setProperty: function(k, v) { rootStyle[k] = v; } } };
 var metaContent = null, metaName = 'jigsmith-bar';
+// A whole document's metas in order, for a test that needs more than one.
+var metas = null;
 var document = {
   readyState: 'complete',
   documentElement: root,
   scrollingElement: { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 },
+  // As in a browser, a selector list matches whichever element comes first.
   querySelector: function(sel) {
-    if (!sel.split(', ').includes('meta[name="' + metaName + '"]') || metaContent === null) return null;
-    return { getAttribute: function() { return metaContent; } };
+    var found = (metas || (metaContent === null ? [] : [[metaName, metaContent]]))
+      .find(function(meta) { return sel.split(', ').includes('meta[name="' + meta[0] + '"]'); });
+    return found ? { getAttribute: function() { return found[1]; } } : null;
   },
   addEventListener: function(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); }
 };
@@ -1509,6 +1513,22 @@ console.log(JSON.stringify({ mode: sent()[0].mode, old: rootStyle['--exhibit-bar
 `)
 	if got["mode"] != "overlay" || got["old"] != "64px" || got["now"] != "64px" {
 		t.Errorf("got %v, want overlay and 64px under both names", got)
+	}
+}
+
+func TestBarScriptPrefersTheNewMetaWhateverTheOrder(t *testing.T) {
+	for _, metas := range []string{
+		`[['exhibit-bar', 'band'], ['jigsmith-bar', 'overlay']]`,
+		`[['jigsmith-bar', 'overlay'], ['exhibit-bar', 'band']]`,
+	} {
+		got := barHarness(t, `
+metas = `+metas+`;
+run();
+console.log(JSON.stringify({ mode: sent()[0].mode }));
+`)
+		if got["mode"] != "overlay" {
+			t.Errorf("%s: mode %q, want the jigsmith-bar one", metas, got["mode"])
+		}
 	}
 }
 

@@ -66,6 +66,9 @@ import (
 // All five moved when Exhibit became Jigsmith and every render gained the
 // window.exhibit alias (Exh-i55c). The three with an icon link also got the new
 // icon, and the two with the bar script learned to accept its old names.
+// Before that shipped, all five moved once more when the alias's available()
+// began rejecting under the old error name, and the two with the bar script
+// when it began preferring its new meta name.
 var artifactChannelPattern = regexp.MustCompile(`var ARTIFACT_CHANNEL = "([^"]+)";`)
 
 func TestLegacyDocumentBytes(t *testing.T) {
@@ -81,11 +84,11 @@ func TestLegacyDocumentBytes(t *testing.T) {
 		"version":                  serveVersion(vr, "abc", 1, versionToken("abc", 1, 1)),
 	}
 	want := map[string]string{
-		"artifact-and-direct-open": "e66309cdd86d75cab8d68dd1bd85df74dbc0ec6bff20936411aa32a3befde9fb",
-		"widget":                   "1e5c73ed1faed62c3eaad5c091d883596f1653f40c453c13c4cec131b5b0a03d",
-		"share-widget":             "e0b3b841cda7fd129694c5acd3aa3f93d667617015885823c819898e01ce2f30",
-		"share":                    "23fbe2da7f8533af19778571a01798a005ab3a4c949c57caae25c7bf4f0bdacf",
-		"version":                  "7996b87114f0c2f41c56c00cff7f433b4dc8762f82a334c664cc25d3618d1f73",
+		"artifact-and-direct-open": "0c9324b16c247b81619ec797344d9a09ecee86bc6495b3ba4f8cf33fb69ee2d6",
+		"widget":                   "5102cbfde83056cb37ef2f9a7dedb0acd7248958e2272d533b07a926bcfe125b",
+		"share-widget":             "d4fbef4a3909a6abb7f40c158baee804dc821a0903f700c8877ffbfccc868f6e",
+		"share":                    "f5feef5cb0f7819819304cf02baf90ec9f788bcf44a22722344162ed10a12f4d",
+		"version":                  "f8808e63b19ffbeac3197313ce25069fd25e69ab52f161ab1d07c9d34f7fa3e2",
 	}
 	for name, response := range cases {
 		body := response.Body.String()

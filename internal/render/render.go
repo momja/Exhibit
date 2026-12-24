@@ -1870,7 +1870,8 @@ const barScript = `
       // default band, where the page ends above the bar. Only an exact match
       // opts in: a misspelling must leave the artifact uncovered.
       var announceMode = function() {
-        var meta = document.querySelector('meta[name="jigsmith-bar"], meta[name="exhibit-bar"]');
+        var meta = document.querySelector('meta[name="jigsmith-bar"]') ||
+          document.querySelector('meta[name="exhibit-bar"]');
         var content = meta ? String(meta.getAttribute('content') || '').trim() : '';
         var mode = content === 'overlay' ? 'overlay' : 'band';
         if (mode === 'overlay') {

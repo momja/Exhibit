@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/momja/Jigsmith/internal/connectors"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
 )
@@ -21,7 +22,7 @@ func (ro *Router) bindRuntimePrompt(w http.ResponseWriter, r *http.Request, id, 
 		return false
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	w.Header().Set(promptRevisionHeader, revision)
+	exhibitcompat.SetHeader(w.Header(), promptRevisionHeader, revision)
 	return true
 }
 

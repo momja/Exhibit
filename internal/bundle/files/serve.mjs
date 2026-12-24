@@ -13,6 +13,9 @@ import zlib from "node:zlib";
 import {fileURLToPath} from "node:url";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
+// As in the Go runner: a variable from before the rename to Jigsmith is read
+// when the new one is unset or empty (Exh-i55c).
+const setting = name => process.env[`JIGSMITH_${name}`] || process.env[`EXHIBIT_${name}`];
 const manifest = JSON.parse(fs.readFileSync(path.join(directory, "jigsmith.json"), "utf8"));
 if (manifest.format !== "jigsmith-relay" || manifest.format_version !== 1 || manifest.files?.page !== "index.html" || manifest.files?.state !== "state.json") throw new Error(__JIGSMITH_MESSAGE__("runtime.bundle.serve.unsupportedJigsmithRelayBundle"));
 function normalizeOrigin(value) {
@@ -230,7 +233,7 @@ function scrubResponse(connection, response) {
 function clearConnectionCache(origin) {
   for (const [key,saved] of cache) if (saved.origin === origin) cache.delete(key);
 }
-for (const input of JSON.parse(process.env.JIGSMITH_CONNECTIONS || "[]")) { const connection = prepareConnection(input); connections.set(connection.origin, connection); }
+for (const input of JSON.parse(setting("CONNECTIONS") || "[]")) { const connection = prepareConnection(input); connections.set(connection.origin, connection); }
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[char]));
 const json = value => JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
@@ -400,7 +403,8 @@ server.listen(port, host, () => {
   const displayHost = host.includes(":") ? `[${host}]` : host;
   allowedHosts.add(`${displayHost}:${boundPort}`.toLowerCase());
   if (["127.0.0.1", "::1", "0.0.0.0", "::"].includes(host)) for (const alias of ["127.0.0.1", "localhost", "[::1]"]) allowedHosts.add(`${alias}:${boundPort}`);
-  if (process.env.JIGSMITH_PUBLIC_HOST) allowedHosts.add(process.env.JIGSMITH_PUBLIC_HOST.toLowerCase());
+  const publicHost = setting("PUBLIC_HOST");
+  if (publicHost) allowedHosts.add(publicHost.toLowerCase());
   const url = `http://${host === "127.0.0.1" ? "localhost" : displayHost}:${boundPort}/`;
   console.log(__JIGSMITH_MESSAGE__("runtime.bundle.runnerStarted").replace(/\{(title|url)\}/g, (_, name) => name === "title" ? JSON.stringify(manifest.title) : url));
 });

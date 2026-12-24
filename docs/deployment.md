@@ -993,9 +993,9 @@ both are present.
 |---|---|
 | `EXHIBIT_*` variables | Read when the `JIGSMITH_*` variable is unset or empty |
 | `/exhibit-mcp` in the image | Links to `/jigsmith-mcp` |
-| Sign-in cookies | Accepted until they expire |
+| Sign-in cookies | Accepted until they expire or you sign out |
 | `exhibit-ui-v1`, `exhibit-actions`, `exhibit-handlers`, `exhibitActions`, `exhibit-bar`, `--exhibit-bar` and `window.exhibit` in artifacts | Work like the new names, with no planned end |
-| Exported bundles with `exhibit.json` | Run with `jigsmith-run` |
+| Exported bundles with `exhibit.json` | Run with `jigsmith-run`. Their own `serve.mjs` still reads only `EXHIBIT_*` variables |
 
 Three things need care:
 

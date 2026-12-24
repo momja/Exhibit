@@ -324,6 +324,31 @@ func TestLocalLogoutRevokesImmediately(t *testing.T) {
 	assert.Contains(t, w.Header().Get("Location"), "/auth/login")
 }
 
+// A browser that signed in before and after the rename holds two sessions
+// under two cookie names, and signing out ends both (Exh-i55c).
+func TestLogoutRevokesTheSessionFromBeforeTheRename(t *testing.T) {
+	ro, st := newLocalLoginRouter(t)
+	old, current := runLocalLogin(t, ro), runLocalLogin(t, ro)
+	require.NotEqual(t, old.Value, current.Value)
+
+	req := httptest.NewRequest("POST", "/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "exhibit_session", Value: old.Value})
+	req.AddCookie(current)
+	w := httptest.NewRecorder()
+	ro.ServeHTTP(w, req)
+	require.Equal(t, http.StatusFound, w.Code)
+
+	for _, session := range []*http.Cookie{old, current} {
+		_, err := st.GetSession(context.Background(), session.Value)
+		assert.ErrorIs(t, err, store.ErrNotFound)
+	}
+	for _, name := range []string{sessionCookieName, "exhibit_session"} {
+		cleared := cookiesFrom(w)[name]
+		require.NotNil(t, cleared, name)
+		assert.Negative(t, cleared.MaxAge, name)
+	}
+}
+
 // --- the page ----------------------------------------------------------
 
 // What is offered must match what is configured: no dead SSO button on an

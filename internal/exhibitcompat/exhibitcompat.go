@@ -46,13 +46,20 @@ func Getenv(name string) string {
 	return ""
 }
 
-// CookieName is the name a Jigsmith cookie had before, so that clearing one
-// clears both. It is empty for a cookie that never had another name.
-func CookieName(name string) string {
+// CookieNames lists the names a browser may hold a cookie under, the current
+// one first. Whatever ends a cookie's use, such as signing out, covers each.
+func CookieNames(name string) []string {
 	if suffix, ok := strings.CutPrefix(name, cookiePrefix); ok {
-		return oldCookiePrefix + suffix
+		return []string{name, oldCookiePrefix + suffix}
 	}
-	return ""
+	return []string{name}
+}
+
+// SetHeader sets a response header that page or app code reads, also under its
+// old name for one that was loaded or installed before the upgrade.
+func SetHeader(h http.Header, name, value string) {
+	h.Set(name, value)
+	h.Set(strings.Replace(name, "Jigsmith-", "Exhibit-", 1), value)
 }
 
 // Requests presents old cookies and headers under their new names, so handlers
@@ -96,7 +103,9 @@ const Script = `
   (function() {
     function ai(method) {
       return function(request) {
-        return window.jigsmith.ai[method](request).catch(function(e) {
+        var result = window.jigsmith.ai[method](request);
+        if (!result || typeof result.catch !== 'function') return result;
+        return result.catch(function(e) {
           if (e && e.name === 'JigsmithAIError') e.name = 'ExhibitAIError';
           throw e;
         });
@@ -104,7 +113,7 @@ const Script = `
     }
     window.exhibit = {
       ai: {
-        available: function() { return window.jigsmith.ai.available(); },
+        available: ai('available'),
         complete: ai('complete'),
         decide: ai('decide')
       },

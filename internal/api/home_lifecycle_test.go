@@ -38,6 +38,7 @@ func TestHomeBrowserHandoff(t *testing.T) {
 	w = f.call(g, "GET", path+"/projection", nil)
 	require.Equal(t, 409, w.Code)
 	require.Equal(t, "review", w.Header().Get("Jigsmith-Widget-Status"))
+	require.Equal(t, "review", w.Header().Get("Exhibit-Widget-Status"), "read by the app from before the rename (Exh-i55c)")
 }
 
 func TestHomeLegacyBrowserHandoff(t *testing.T) {
@@ -135,6 +136,7 @@ func TestHomeSuspensionAndRateLimit(t *testing.T) {
 	blocked := f.call(g, "POST", path+"/actions", cmd)
 	require.Equal(t, 403, blocked.Code)
 	require.Equal(t, "paused", blocked.Header().Get("Jigsmith-Widget-Status"))
+	require.Equal(t, "paused", blocked.Header().Get("Exhibit-Widget-Status"))
 	require.NotContains(t, f.call(g, "GET", path+"/projection", nil).Body.String(), "action_ref")
 	f.ro.cfg.Mobile.StopWrites = false
 	f.command(g, path, 3)

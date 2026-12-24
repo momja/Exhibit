@@ -405,9 +405,12 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 		ro.renderClerkLogin(w, r, "logout")
 		return
 	}
-	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
-			slog.Warn("revoke session", slog.String("err", err.Error()))
+	// A browser from before the rename may hold a second, different session.
+	for _, name := range exhibitcompat.CookieNames(sessionCookieName) {
+		if c, err := r.Cookie(name); err == nil && c.Value != "" {
+			if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
+				slog.Warn("revoke session", slog.String("err", err.Error()))
+			}
 		}
 	}
 	ro.clearCookie(w, sessionCookieName)
@@ -565,10 +568,7 @@ func (ro *Router) playsDescent(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (ro *Router) clearCookie(w http.ResponseWriter, name string) {
-	for _, name := range []string{name, exhibitcompat.CookieName(name)} {
-		if name == "" {
-			continue
-		}
+	for _, name := range exhibitcompat.CookieNames(name) {
 		http.SetCookie(w, &http.Cookie{
 			Name:     name,
 			Value:    "",

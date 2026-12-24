@@ -24,6 +24,12 @@ import (
 
 func runNode(t *testing.T, app *Bundle, hook string, reuseDirectory ...string) string {
 	t.Helper()
+	return runNodeWith(t, nil, app, hook, reuseDirectory...)
+}
+
+// runNodeWith starts the runner with env added, overriding runNode's defaults.
+func runNodeWith(t *testing.T, env []string, app *Bundle, hook string, reuseDirectory ...string) string {
+	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("Node is not installed")
@@ -44,6 +50,7 @@ func runNode(t *testing.T, app *Bundle, hook string, reuseDirectory ...string) s
 	command := exec.Command(node, args...)
 	command.Dir = dir
 	command.Env = append(os.Environ(), "PORT=0", "HOST=127.0.0.1", "JIGSMITH_CONNECTIONS=[]", "JIGSMITH_PUBLIC_HOST=")
+	command.Env = append(command.Env, env...)
 	stdout, err := command.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +302,44 @@ https.request=(url,options,callback)=>{const fixture=new URL(%q);fixture.pathnam
 
 func TestNodeLocalConnectionResponseReuseAndQuotaSafety(t *testing.T) {
 	exerciseLocalConnectionSafety(t, "node")
+}
+
+// A deployment from before the rename configures the runner with EXHIBIT_*
+// names, which the new ones override unless empty, as in the Go runner
+// (Exh-i55c).
+func TestNodeRunnerAcceptsTheOldVariableNames(t *testing.T) {
+	app := New("Node example", "<!doctype html><title>x</title>", nil, []string{"https://api.example"},
+		[]ConnectionRequirement{{Name: "Provider", Kind: "bearer", Origin: "https://api.example"}})
+	old := []string{
+		`EXHIBIT_CONNECTIONS=[{"origin":"https://api.example","kind":"bearer","secret":"old-secret"}]`,
+		"EXHIBIT_PUBLIC_HOST=old.example",
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	status := func(base, host string) int {
+		response := localRequest(t, client, base, host, "GET", "/", "", "", "")
+		response.Body.Close()
+		return response.StatusCode
+	}
+	connectPage := func(base string) string {
+		return bodyText(t, localRequest(t, client, base, strings.TrimPrefix(base, "http://"), "GET", "/__jigsmith/connect", "", "", ""))
+	}
+	const disconnect = `value="disconnect"`
+
+	base := runNodeWith(t, append(old, "JIGSMITH_CONNECTIONS="), app, "")
+	if got := status(base, "old.example"); got != 200 {
+		t.Errorf("old public host answered %d", got)
+	}
+	if !strings.Contains(connectPage(base), disconnect) {
+		t.Error("old connections variable was ignored")
+	}
+
+	base = runNodeWith(t, append(old, "JIGSMITH_PUBLIC_HOST=new.example"), app, "")
+	if status(base, "new.example") != 200 || status(base, "old.example") != 403 {
+		t.Error("the new public host did not replace the old one")
+	}
+	if strings.Contains(connectPage(base), disconnect) {
+		t.Error("the new connections variable did not replace the old one")
+	}
 }
 
 // The Node runner themes its own toolbar and Connections form from the look's

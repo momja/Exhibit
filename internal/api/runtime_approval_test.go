@@ -56,7 +56,9 @@ func TestRuntimePromptsCannotOverrideReview(t *testing.T) {
 				}
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &state))
 				require.Equal(t, wantReview, state.ReviewRequired, w.Body.String())
-				return w.Header().Get("X-Jigsmith-Prompt-Revision")
+				revision := w.Header().Get("X-Jigsmith-Prompt-Revision")
+				require.Equal(t, revision, w.Header().Get("X-Exhibit-Prompt-Revision"), "a tab from before the rename reads this one (Exh-i55c)")
+				return revision
 			}
 			approve := func(rev string) int { return call(method, save, payload, rev).Code }
 			original := inspect(false)
