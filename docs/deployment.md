@@ -997,7 +997,7 @@ both are present.
 | `exhibit-ui-v1`, `exhibit-actions`, `exhibit-handlers`, `exhibitActions`, `exhibit-bar`, `--exhibit-bar` and `window.exhibit` in artifacts | Work like the new names, with no planned end |
 | Exported bundles with `exhibit.json` | Run with `jigsmith-run`. Their own `serve.mjs` still reads only `EXHIBIT_*` variables |
 
-Three things need care:
+Four things need care:
 
 - **The secret.** To rename `EXHIBIT_SECRET`, set `JIGSMITH_SECRET` to exactly
   the same value before removing the old one. A different value cannot decrypt
@@ -1007,8 +1007,16 @@ Three things need care:
   renaming that directory starts an empty library beside the old one. Set
   `COMPOSE_PROJECT_NAME` to the old directory name (in lower case) to keep
   using the same volume.
-- **The iOS app.** It has a new bundle identifier, so it installs beside the
-  old app. Sign in and add widgets again, then revoke the old device in Settings.
+- **Open tabs.** Reload tabs that were open during the upgrade. Until then,
+  agent question and permission cards do not appear, connections fail in a
+  refreshed preview, and Duplicate and Star do nothing on newly loaded cards.
+  Nothing saved is lost. A question or permission request made in such a tab
+  after the upgrade appears on reload while the agent is still waiting. The
+  restart itself ends any that was already waiting, so ask the agent again.
+- **The iOS app.** The old app keeps working while `APP_ORIGIN` stays the same;
+  if it changes, connect the app again. The new app has a new bundle identifier,
+  so it installs beside the old one. To move to it, sign in and add widgets
+  again, then revoke the old device in Settings.
 
 ### 5.3 Optional remote MCP service
 
