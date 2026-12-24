@@ -703,8 +703,8 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	// looking at it and 'own' inlines each viewer's own. It is the same
 	// function the write path resolves through, which is what keeps a shared
 	// artifact from being read off one set of rows and written to another. The
-	// store refuses if the mode is no longer the one this handler resolved
-	// the artifact: the rows could be ones the viewer may not see, or ones the
+	// store refuses if the mode is no longer the one on the artifact this handler
+	// read: the rows could be ones the viewer may not see, or ones the
 	// protections chosen above do not cover.
 	//
 	// A version view is the exception to all of the above and the simplest case:

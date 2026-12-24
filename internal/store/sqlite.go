@@ -32,7 +32,8 @@ type SQLiteStore struct {
 	// every read that decides a write.
 	db *sql.DB
 
-	// reads serves every other read on query-only connections. WAL lets them
+	// reads serves the reads that pages, renders and polls wait on, on
+	// query-only connections. Other reads may still use db. WAL lets these
 	// run beside each other and beside the writer, so a slow query does not
 	// hold up the rest. Each query sees every commit that finished before it
 	// started, which is what makes a revoked session or grant take effect at

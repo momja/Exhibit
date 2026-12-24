@@ -44,12 +44,13 @@ to avoid revealing existence. Use separate viewer queries for grants (§7).
 Keep `Unscoped` reads inside the renderer, where the token, share link or
 asset ID supplies authority.
 
-The store has two connection pools. `db` is one connection for every write,
-and for any read that decides a write inside the store. `reads` is a small
-query-only pool for other reads, so a slow listing does not hold up a session
-check, render or save. A read there sees every commit that finished before it
-started. Put a new read on `reads` when a page, render or poll waits on it.
-Retaining connection data policies is the one exception: `GetStateAsViewer` and
+The store has two connection pools. `db` is one connection for every write, and
+for any read that decides a write inside the store. `reads` is a small
+query-only pool for the reads people wait on, so a slow listing does not hold
+up a session check, render or save. A read there sees every commit that
+finished before it started. Put a new read on `reads` when a page, render or
+poll waits on it; other reads may stay on `db`. Retaining connection data
+policies is the one exception: `GetStateAsViewer` and
 `RetainSharedConnectionDataPolicies` ask `reads` whether there is anything to
 retain, then decide again inside a transaction on `db`.
 

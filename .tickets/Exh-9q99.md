@@ -76,3 +76,7 @@ Max approved a one-time exception to the GPT-6.3-Astra review: a fresh Claude se
 - Public links were refused after a mode switch, although they show the owner's rows in either mode. They now render.
 - The architecture docs and comments now say when a transaction belongs on the read pool.
 - A page can still miss its protections if a first grant or two mode switches land mid-render. main has the same gap; tracked in Exh-u325.
+
+**2026-12-24T19:31:32Z**
+
+The same reviewer approved cf96984b after the fixes above. This last commit only corrects comments and docs, and makes the snapshot test also run the owner's switch before the data policy query.

@@ -48,28 +48,32 @@ func TestRecipientReadDoesNotStraddleSwitchToPrivateState(t *testing.T) {
 }
 
 // Most artifacts have no data policy, so their reads never reach the writer.
-// Here the owner goes private and saves between the recipient's access check
-// and the read of the rows.
+// Here the owner goes private and saves after the recipient's access check,
+// ahead of each query that follows it.
 func TestRecipientReadUsesTheSnapshotThatAuthorizedIt(t *testing.T) {
-	f := newSharedFixture(t, ShareStateShared)
-	ctx := t.Context()
-	switched := false
-	pool := f.s.reads
-	f.s.reads = sql.OpenDB(hookedReads{pool: pool, beforeQuery: func(query string) {
-		if switched || !strings.Contains(query, "FROM artifact_state") {
-			return
-		}
-		switched = true
-		require.NoError(t, f.s.UpdateArtifact(ctx, alice, f.artifactID, map[string]any{"share_state_mode": ShareStateOwn}))
-		_, err := f.s.db.ExecContext(ctx, "UPDATE artifact_state SET value='private' WHERE artifact_id=? AND user_id=?", f.artifactID, alice)
-		require.NoError(t, err)
-	}})
-	t.Cleanup(func() { require.NoError(t, pool.Close()) })
+	for _, table := range []string{"artifact_connection_data_policies", "artifact_state"} {
+		t.Run("before "+table, func(t *testing.T) {
+			f := newSharedFixture(t, ShareStateShared)
+			ctx := t.Context()
+			switched := false
+			pool := f.s.reads
+			f.s.reads = sql.OpenDB(hookedReads{pool: pool, beforeQuery: func(query string) {
+				if switched || !strings.Contains(query, "FROM "+table) {
+					return
+				}
+				switched = true
+				require.NoError(t, f.s.UpdateArtifact(ctx, alice, f.artifactID, map[string]any{"share_state_mode": ShareStateOwn}))
+				_, err := f.s.db.ExecContext(ctx, "UPDATE artifact_state SET value='private' WHERE artifact_id=? AND user_id=?", f.artifactID, alice)
+				require.NoError(t, err)
+			}})
+			t.Cleanup(func() { require.NoError(t, pool.Close()) })
 
-	state, err := f.s.GetStateAsViewer(ctx, ViewerID(bob), f.artifactID)
-	require.NoError(t, err)
-	require.True(t, switched, "the owner's switch did not run")
-	require.Equal(t, map[string]string{"seed": "value"}, state)
+			state, err := f.s.GetStateAsViewer(ctx, ViewerID(bob), f.artifactID)
+			require.NoError(t, err)
+			require.True(t, switched, "the owner's switch did not run")
+			require.Equal(t, map[string]string{"seed": "value"}, state)
+		})
+	}
 }
 
 // hookedReads opens connections that call beforeQuery ahead of each query.
