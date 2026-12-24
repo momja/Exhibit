@@ -154,7 +154,7 @@
     }
     var sender = pageUser || current;
     var sent = elapsed();
-    var response = await fetch(path, opts);
+    var response = await fetchUnderBothNames(path, opts);
     if (response.status !== 401 || !sender) return response;
     var token;
     try {
@@ -170,6 +170,16 @@
     if (current && current !== sender) return sessionChanged();
     var headers = Object.assign({}, opts.headers);
     headers[SESSION_USER] = sender;
+    return fetchUnderBothNames(path, Object.assign({}, opts, { headers: headers }));
+  }
+
+  // A server rolled back to before the Jigsmith rename reads only the old
+  // header names, and skips the check a missing header asks for.
+  function fetchUnderBothNames(path, opts) {
+    var headers = Object.assign({}, opts.headers);
+    Object.keys(opts.headers).forEach(function(name) {
+      if (name.startsWith('X-Jigsmith-')) headers[name.replace('Jigsmith', 'Exhibit')] = opts.headers[name];
+    });
     return fetch(path, Object.assign({}, opts, { headers: headers }));
   }
 

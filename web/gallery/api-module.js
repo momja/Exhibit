@@ -44,5 +44,9 @@ export function viewerFetch(path, options = {}) {
   headers.set('Accept', 'application/json');
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   if (typeof TOKEN === 'string' && TOKEN) headers.set('Authorization', 'Bearer ' + TOKEN);
+  // Old names too, for a server rolled back to before the rename (see api.js).
+  for (const [name, value] of [...headers]) {
+    if (name.startsWith('x-jigsmith-')) headers.set(name.replace('jigsmith', 'exhibit'), value);
+  }
   return fetch(path, { ...options, headers, credentials: 'same-origin' });
 }

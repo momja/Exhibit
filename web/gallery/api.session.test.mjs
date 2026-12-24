@@ -18,6 +18,7 @@ import { msg } from "./messages.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const API_JS = path.join(here, "../../internal/api/assets/gallery/api.js");
+const STATE_API_JS = path.join(here, "../../internal/api/assets/gallery/state-api.js");
 const STATE_URL = "/api/artifacts/art-1/state";
 
 const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -47,7 +48,7 @@ function hostedSession(getToken = async () => token("user_a")) {
 // requests go out with cookie.
 function loadPage(globals, { cookie = "__session=" + token("user_a"), user = "user_a" } = {}) {
   const pageUser = { content: user };
-  return loadPageScript([API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals },
+  return loadPageScript([API_JS, STATE_API_JS], { TOKEN: "", READ_ONLY: false, STATE_WRITABLE: true, atob, DOMException, msg, Response, ...globals },
     {}, { cookie, querySelector: (selector) => selector === 'meta[name="clerk-session-user"]' ? pageUser : null });
 }
 const SENDER = "X-Jigsmith-Session-User";
@@ -71,6 +72,23 @@ test("a request refused for an expired hosted session renews it and is sent once
     "the same request, with the same body, goes again");
   assert.deepEqual([first.opts.headers[SENDER], again.opts.headers[SENDER]], ["user_a", "user_a"],
     "naming the page's user, so the server refuses it as anyone else");
+});
+
+test("a conditional delete names its headers both ways, for a server rolled back past the rename", async () => {
+  const net = network([401]);
+  const session = hostedSession();
+  const { window } = loadPage({ fetch: net.fetch, JigsmithClerk: session.JigsmithClerk });
+  const remove = { method: "DELETE", headers: { "X-Jigsmith-State-Match": "1" }, body: '{"expected":{"value":"3"}}' };
+
+  await window.JigsmithState.write(window.apiStateFetch, window.JigsmithState.deleteURL("art-1", "water"), remove, 2);
+
+  assert.equal(net.sent.length, 2, "the resend after a renewal carries them as well");
+  for (const { opts } of net.sent) {
+    for (const [name, value] of [["State-Match", "1"], ["Version", "2"], ["Session-User", "user_a"]]) {
+      assert.equal(opts.headers["X-Jigsmith-" + name], value);
+      assert.equal(opts.headers["X-Exhibit-" + name], value);
+    }
+  }
 });
 
 test("requests refused together share one renewal", async () => {
