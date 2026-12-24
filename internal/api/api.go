@@ -61,6 +61,7 @@ type Store interface {
 	store.TagStore
 	store.StateStore
 	store.AgentStore
+	store.AttachmentStore
 	store.InferenceStore
 	store.ShareStore
 	store.StorageAccountingStore
@@ -102,6 +103,10 @@ type Config struct {
 	AgentCredentials *agentscope.Registry
 	Secrets          *secrets.Box
 	MockEnabled      bool
+	// ModifyAttachmentsEnabled is the opt-in switch for staging and sending
+	// private Modify files. Reading and removing existing files stays available
+	// whatever it says; zero (off) is the default.
+	ModifyAttachmentsEnabled bool
 	// PlatformAgentKey is the credential this instance runs agent sessions
 	// on when it supplies one itself (av-siqf). Nil — the default — is BYOK:
 	// each owner's own key out of agent_keys, exactly as before. Non-nil is
@@ -220,6 +225,8 @@ type Router struct {
 	// A reset and a frame state write must not interleave between policy
 	// validation and mutation. Deployment is one binary and one SQLite file.
 	connectionDataMu sync.Mutex
+	// modifyAttachments holds in-flight upload reservations and runtime hooks.
+	modifyAttachments modifyAttachmentState
 }
 
 // compressibleTypes is the explicit set of response content types worth
@@ -788,6 +795,8 @@ func (ro *Router) setupRoutes() {
 				// it.
 				r.Get("/transcripts", ro.listTranscripts)
 				r.Get("/transcripts/{sessionID}", ro.getTranscript)
+				r.Get("/transcripts/{sessionID}/attachments/{attachmentID}", ro.getModifyAttachment)
+				r.Delete("/transcripts/{sessionID}/attachments/{attachmentID}", ro.deleteModifyAttachment)
 			})
 		})
 
