@@ -367,6 +367,30 @@ describe("prompt-bound manifests", () => {
 		writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1 }));
 		return { dir, manifestPath: join(dir, "manifest.json") };
 	}
+	it("signals an unavailable immutable manifest for its exact admission without spending a screen", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-missing-prompt-"));
+		const manifestPath = join(dir, "manifest.json");
+		writeFileSync(manifestPath, JSON.stringify({ version: 1 }));
+		const previous = { ...process.env };
+		try {
+			Object.assign(process.env, {
+				EXHIBIT_ATTACHMENTS_FILE: manifestPath,
+				EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "guard-key",
+			});
+			let handler: any = null;
+			guard({ on: (event: string, h: any) => { if (event === "input") handler = h; } } as any);
+			const registry = chatRegistry("ALLOW");
+			const notes: string[] = [];
+			const ctx = { notes, modelRegistry: registry, ui: { notify: (msg: string) => notes.push(msg) } };
+			const result = await handler({ type: "input", text: "<!--exhibit-attachment-binding:missing-ref-->please help", source: "rpc" }, ctx);
+			assert.deepEqual(result, { action: "handled" });
+			assert.equal(registry.calls.length, 0, "a missing manifest never spends a screen call");
+			assert.ok(notes.includes(GUARD_SIGNAL + "error attachment manifest unavailable admission=missing-ref"));
+		} finally {
+			process.env = previous;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 	it("screens only the exact immutable manifest named by the leading marker and strips the marker", async () => {
 		const env = { ...process.env };
 		const a = fixture("ref-a", "A words", "A_FILE_MARKER");

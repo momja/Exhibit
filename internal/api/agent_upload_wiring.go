@@ -215,6 +215,13 @@ func (ro *Router) deliverAgentPrompt(w http.ResponseWriter, r *http.Request, s *
 			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusConflict, "attachment_stopped",
 				messages.Text(loc, "server.api.agentUpload.attachmentStopped"), err))
 			return
+		case errors.Is(err, agent.ErrAttachmentInputUnavailable):
+			ro.writeAgentUploadError(w, r, newAgentUploadError(http.StatusUnprocessableEntity, "attachment_input_unavailable",
+				messages.Text(loc, "server.api.agentUpload.attachmentInputUnavailable"), err))
+			return
+		case errors.Is(err, agent.ErrPromptInputUnavailable):
+			writeError(w, http.StatusUnprocessableEntity, messages.Text(loc, "server.api.agent.promptInputUnavailable"))
+			return
 		case errors.Is(err, agent.ErrQuestionPending):
 			writeError(w, http.StatusConflict, messages.Text(loc, "server.agent.answerQuestions"))
 			return
@@ -265,6 +272,7 @@ func agentPromptRefusalDefinite(err error) bool {
 	for _, sentinel := range []error{
 		agent.ErrPrivacyUnknown, agent.ErrPrivacyChanged, agent.ErrAttachmentsChanged,
 		agent.ErrAttachmentGuardRefused, agent.ErrAttachmentStoppedBeforeAcceptance,
+		agent.ErrAttachmentInputUnavailable, agent.ErrPromptInputUnavailable,
 		agent.ErrQuestionPending, agent.ErrPermissionPending, agent.ErrConnectorPending,
 		agent.ErrInteractionStopping, agent.ErrPromptWhileRunning,
 	} {

@@ -286,6 +286,10 @@
     "message": "resume_session_id needs artifact_id",
     "description": "API error: continuing a conversation requires naming its tool. Keep the field names as is."
   },
+  "server.api.agent.promptInputUnavailable": {
+    "message": "The agent couldn’t read this message before it started. Your draft is still here; try sending it again.",
+    "description": "API error when the server could not hand a message to the agent process before any turn started. The draft remains in the composer."
+  },
   "server.api.agent.privacyChanged": {
     "message": "Private mode changed before this message reached the agent, so it wasn’t sent. Check the Private button and send it again.",
     "description": "API error: a message to the agent was refused because the conversation's setting for keeping the artifact's saved data private was not what the person's page showed when they sent it."
@@ -522,6 +526,10 @@
   "server.api.agentUpload.artifactRequired": {
     "message": "Files can only be attached to a conversation on an existing artifact.",
     "description": "Error when a create-mode agent conversation tries to upload or reuse conversation attachments before it has an artifact."
+  },
+  "server.api.agentUpload.attachmentInputUnavailable": {
+    "message": "The attached files couldn’t be read before sending. Your draft is still here; try sending it again.",
+    "description": "Error when the server could not read a message's attached files before the agent accepted it. The files are not sent and the draft remains in the composer."
   },
   "server.api.agentUpload.attachmentGuardRefused": {
     "message": "This message and its files were refused by this instance's usage policy, so they were not sent.",

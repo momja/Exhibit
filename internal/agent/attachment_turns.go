@@ -60,6 +60,19 @@ func (s *Session) AttachmentTurnSnapshot(turnID string) (outcome string, running
 	return outcome, s.currentTurnID
 }
 
+// addAttachmentEffectTurnID stamps an attributable outcome effect with the
+// current attachment turn's identity. Legacy turns have no attachment turn
+// identity, so their events are left byte-for-byte unchanged. The caller must
+// not hold attachmentMu.
+func (s *Session) addAttachmentEffectTurnID(fields map[string]any) {
+	s.attachmentMu.Lock()
+	turnID := s.currentTurnID
+	s.attachmentMu.Unlock()
+	if turnID != "" {
+		fields["turn_id"] = turnID
+	}
+}
+
 func (s *Session) rememberAttachmentRefLocked(ref, turnID string) {
 	if ref == "" || turnID == "" {
 		return

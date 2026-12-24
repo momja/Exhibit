@@ -1023,6 +1023,10 @@ type Session struct {
 	// response arrives; promptMu guarantees there is only one prompt it can
 	// belong to.
 	guardBlocked bool
+	// guardInputFailed records that the guard extension could not read the
+	// prompt's attachment manifest or attached text, rather than refusing its
+	// content. This is a pre-acceptance input failure, not a policy verdict.
+	guardInputFailed bool
 
 	// Usage accounting (av-2yws). usageCur is the cumulative usage of the
 	// assistant response in flight (Pi reports it per response, streaming);
@@ -1487,6 +1491,7 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	steer := s.streaming
 	s.lastActive = time.Now()
 	s.guardBlocked = false
+	s.guardInputFailed = false
 	s.mu.Unlock()
 	// The artifact versions the agent writes while answering this are labelled
 	// with it (api.versionProvenance reads it off the grant). Published as the
@@ -1613,6 +1618,9 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	var r struct {
 		Success bool   `json:"success"`
 		Error   string `json:"error"`
+		Data    struct {
+			Disposition string `json:"disposition"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(resp, &r); err != nil {
 		if delivered && admission != nil && !s.closedOrStopping() {
@@ -1629,6 +1637,7 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	}
 	s.mu.Lock()
 	blocked := s.guardBlocked
+	inputFailed := s.guardInputFailed
 	s.mu.Unlock()
 	if blocked {
 		s.promptLanded(message)
@@ -1636,6 +1645,16 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 			return ErrAttachmentGuardRefused
 		}
 		return nil
+	}
+	if inputFailed || r.Data.Disposition == "handled" {
+		// Pi's input hook handled the prompt without starting a turn. The
+		// pending manifest and staged files belong to nobody now; the deferred
+		// cleanup releases them so the next submission is not blocked.
+		cleanupStaged = true
+		if admission != nil {
+			return ErrAttachmentInputUnavailable
+		}
+		return ErrPromptInputUnavailable
 	}
 	// The extension now owns the one-use pending set: it binds the accepted
 	// user entry or explicitly fails and cleans up.
@@ -2031,7 +2050,9 @@ func (s *Session) handleLine(line []byte) {
 				s.noteWidgetSaved(res.Details)
 			case "home_widget_saved":
 				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
-					event, _ := json.Marshal(map[string]any{"type": "exhibit_home_widget_saved", "artifactId": id})
+					fields := map[string]any{"type": "exhibit_home_widget_saved", "artifactId": id}
+					s.addAttachmentEffectTurnID(fields)
+					event, _ := json.Marshal(fields)
 					s.broadcast(event)
 				}
 			case "connection_requested":
@@ -2086,7 +2107,7 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 			slog.String("session_id", s.ID))
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"type":       "exhibit_artifact_saved",
 		"artifactId": artifactID,
 		"action":     details["action"],
@@ -2094,7 +2115,9 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 		"renderUrl":  details["renderUrl"],
 		"footprint":  details["footprint"],
 		"warnings":   details["warnings"],
-	})
+	}
+	s.addAttachmentEffectTurnID(fields)
+	ev, _ := json.Marshal(fields)
 	s.broadcast(ev)
 }
 
@@ -2105,12 +2128,14 @@ func (s *Session) noteStateChanged(details map[string]any) {
 	if artifactID == "" {
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"type":       "exhibit_state_changed",
 		"artifactId": artifactID,
 		"action":     details["action"],
 		"key":        details["key"],
-	})
+	}
+	s.addAttachmentEffectTurnID(fields)
+	ev, _ := json.Marshal(fields)
 	s.broadcast(ev)
 }
 
@@ -2124,12 +2149,14 @@ func (s *Session) noteWidgetSaved(details map[string]any) {
 	if artifactID == "" {
 		return
 	}
-	ev, _ := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"type":       "exhibit_widget_saved",
 		"artifactId": artifactID,
 		"widgetUrl":  details["widgetUrl"],
 		"unapproved": details["unapproved"],
-	})
+	}
+	s.addAttachmentEffectTurnID(fields)
+	ev, _ := json.Marshal(fields)
 	s.broadcast(ev)
 }
 

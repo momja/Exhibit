@@ -123,12 +123,33 @@ func (s *Session) handleGuardSignal(verb, detail string) {
 	switch verb {
 	case "blocked", "error":
 		clean, admission := splitGuardAdmission(detail)
-		s.noteGuardBlockedAdmission(admission, verb+" "+guardSafeSignalDetail(verb, clean))
+		safeDetail := verb + " " + guardSafeSignalDetail(verb, clean)
+		if guardSignalIsInputUnavailable(verb, clean) {
+			s.noteGuardInputUnavailableAdmission(admission, safeDetail)
+			return
+		}
+		s.noteGuardBlockedAdmission(admission, safeDetail)
 	case "usage":
 		s.noteGuardUsage(detail)
 	default:
 		slog.Warn("unknown guardrail signal", slog.String("session_id", s.ID), slog.String("verb", "unknown"))
 	}
+}
+
+// guardSignalIsInputUnavailable distinguishes a manifest or attached-text read
+// failure from a policy refusal. The guard failed closed before screening, so
+// the prompt was handled without a verdict; report it as unavailable input so
+// callers keep the draft without displaying a policy-block message.
+func guardSignalIsInputUnavailable(verb, detail string) bool {
+	if verb != "error" {
+		return false
+	}
+	switch detail {
+	case "attachment manifest unavailable", "attachment manifest invalid", "attachment manifest unreadable",
+		"attached text unavailable", "attached text too large":
+		return true
+	}
+	return false
 }
 
 // splitGuardAdmission separates the extension's optional admission ref from a
@@ -253,24 +274,12 @@ func (s *Session) noteGuardBlocked(detail string) {
 // pending set was released or superseded, so it must neither mark the next
 // prompt blocked nor clear its staged files.
 func (s *Session) noteGuardBlockedAdmission(admissionRef, detail string) {
-	if admissionRef != "" {
-		matched := s.discardUnboundPendingAttachmentsMatching(admissionRef)
-		if !matched {
-			s.attachmentMu.Lock()
-			matched = s.plainPromptRef == admissionRef
-			s.attachmentMu.Unlock()
-		}
-		if !matched {
-			slog.Warn("ignored superseded guardrail refusal",
-				slog.String("session_id", s.ID),
-				slog.Int64("owner_id", s.OwnerID),
-				slog.String("detail", sanitizeGuardBlockedDetail(detail)))
-			return
-		}
-	} else {
-		// Legacy/plain prompts have no admission ref; release any unbound
-		// staged set as before so it cannot become the next turn's manifest.
-		s.discardUnboundPendingAttachments()
+	if !s.guardAdmissionMatches(admissionRef) {
+		slog.Warn("ignored superseded guardrail refusal",
+			slog.String("session_id", s.ID),
+			slog.Int64("owner_id", s.OwnerID),
+			slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+		return
 	}
 	s.mu.Lock()
 	s.guardBlocked = true
@@ -284,4 +293,44 @@ func (s *Session) noteGuardBlockedAdmission(admissionRef, detail string) {
 		"message": GuardrailBlockedReply,
 	})
 	s.broadcast(ev)
+}
+
+// noteGuardInputUnavailableAdmission records a fail-closed manifest or text
+// read failure for its exact live prompt. It deliberately sets no policy
+// block and publishes no guard-blocked notice: the prompt simply never
+// started, and the API returns the distinct attachment input error.
+func (s *Session) noteGuardInputUnavailableAdmission(admissionRef, detail string) {
+	if !s.guardAdmissionMatches(admissionRef) {
+		slog.Warn("ignored superseded guardrail input failure",
+			slog.String("session_id", s.ID),
+			slog.Int64("owner_id", s.OwnerID),
+			slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+		return
+	}
+	s.mu.Lock()
+	s.guardInputFailed = true
+	s.mu.Unlock()
+	slog.Warn("agent prompt input unavailable to the usage-policy guardrail",
+		slog.String("session_id", s.ID),
+		slog.Int64("owner_id", s.OwnerID),
+		slog.String("detail", sanitizeGuardBlockedDetail(detail)))
+}
+
+// guardAdmissionMatches ties a guard signal to the prompt currently being
+// screened, releasing an unbound pending set when it matches. A signal from a
+// stopped or superseded prompt never disturbs the next admission.
+func (s *Session) guardAdmissionMatches(admissionRef string) bool {
+	if admissionRef == "" {
+		// Legacy/plain prompts have no admission ref; release any unbound
+		// staged set as before so it cannot become the next turn's manifest.
+		s.discardUnboundPendingAttachments()
+		return true
+	}
+	matched := s.discardUnboundPendingAttachmentsMatching(admissionRef)
+	if !matched {
+		s.attachmentMu.Lock()
+		matched = s.plainPromptRef == admissionRef
+		s.attachmentMu.Unlock()
+	}
+	return matched
 }

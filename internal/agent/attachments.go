@@ -107,6 +107,16 @@ var ErrAttachmentsChanged = errors.New("the conversation's active attachments ch
 // are already released; legacy prompts keep their existing accepted response.
 var ErrAttachmentGuardRefused = errors.New("the attachment request was refused by the usage-policy guard")
 
+// ErrPromptInputUnavailable means Pi handled a prompt without starting a turn
+// because its input could not be read (for example an unreadable prompt
+// manifest). No user row was accepted and no model request was made.
+var ErrPromptInputUnavailable = errors.New("the prompt input was unavailable before the turn started")
+
+// ErrAttachmentInputUnavailable is the attachment-aware form of
+// ErrPromptInputUnavailable. Staged files and the pending manifest are
+// released, and the caller can preserve and retry the draft.
+var ErrAttachmentInputUnavailable = fmt.Errorf("%w: attachment input", ErrPromptInputUnavailable)
+
 // ErrAttachmentStoppedBeforeAcceptance means Stop cancelled an attachment-aware
 // prompt while Pi was still screening it, before the extension bound the
 // accepted user row. The staged files are released and the caller can restore

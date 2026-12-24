@@ -458,6 +458,7 @@ func (s *Session) interactionChanged(id string) {
 	if interaction.Kind == InteractionTheme && interaction.Theme != nil && interaction.Theme.Look != "" {
 		fields["committed"] = true
 	}
+	s.addAttachmentEffectTurnID(fields)
 	event, _ := json.Marshal(fields)
 	s.broadcast(event)
 }

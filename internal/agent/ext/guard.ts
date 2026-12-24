@@ -495,7 +495,14 @@ export default function (pi: ExtensionAPI) {
 		} catch (err) {
 			const ref = markerRef || (err instanceof GuardScreenError ? err.admission : "");
 			const current = marker ? promptManifestCurrent(manifestPath, marker.ref) : (!ref || guardAdmissionCurrent(manifestPath, ref));
-			if (current) {
+			// A marked prompt's manifest failure must reach the host even when
+			// the file is gone (promptManifestCurrent cannot prove it belongs to
+			// this admission). The host matches the admission reference, so a
+			// retired prompt's late error is ignored rather than blamed on the
+			// next admission; a genuinely unavailable manifest becomes the
+			// distinct attachment-input failure instead of a silent handled
+			// prompt with no turn.
+			if (current || Boolean(markerRef)) {
 				ctx.ui.notify(`${GUARD_SIGNAL}error ${guardAdmissionDetail(guardErrorCategory(err), ref)}`, "error");
 			}
 			return { action: "handled" };
