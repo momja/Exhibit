@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installAttachments, ATTACHMENTS_ENTRY } from "./attachments.ts";
+import { installAttachments, estimateRequestTokens, ATTACHMENTS_ENTRY } from "./attachments.ts";
 
 const model = { api: "openai-completions", provider: "test", id: "m", input: ["text", "image"], contextWindow: 128000, maxTokens: 8192 };
 const imageBytes = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]);
@@ -472,5 +472,95 @@ test("the effective request budget counts system tools, history, marks and attac
 		assert.ok(withHistory.notices.some((notice) => notice === "exhibit_attachments:failed ref-1 context"));
 	} finally {
 		withHistory.cleanup();
+	}
+});
+
+test("token estimates use conservative UTF-8 byte bounds for text and keep image base64 separate", () => {
+	const denseAscii = "a1".repeat(24000);
+	const denseMultilingual = "文本数据😀".repeat(2800);
+	assert.ok(
+		estimateRequestTokens([{ role: "user", content: denseAscii }]) >= Buffer.byteLength(denseAscii, "utf8"),
+		"dense ASCII counts at least one token per UTF-8 byte",
+	);
+	assert.ok(
+		estimateRequestTokens([{ role: "user", content: denseMultilingual }]) >= Buffer.byteLength(denseMultilingual, "utf8"),
+		"multilingual text counts UTF-8 bytes rather than UTF-16 code units",
+	);
+	const systemTools = {
+		role: "system",
+		content: "",
+		sections: { preamble: "p".repeat(1000), tools: "<tools>read_attachment</tools>" },
+		toolsAdded: [{ name: "read_attachment", description: "d".repeat(1000), parameters: { type: "object" } }],
+	};
+	assert.ok(estimateRequestTokens([systemTools]) >= 2000, "system prompt and tool declarations share the request budget");
+	const imageBase64 = "A".repeat(200000);
+	const imageTokens = estimateRequestTokens([
+		{ role: "user", content: [{ type: "image", data: imageBase64, mimeType: "image/png" }] },
+	]);
+	assert.ok(imageTokens < 4096, "image base64 is not counted as text");
+	assert.ok(estimateRequestTokens([{ role: "user", content: "small" }]) < 200, "ordinary text stays small");
+});
+
+test("dense ASCII and multilingual attachments are refused before dispatch while ordinary requests fit", async () => {
+	const denseTexts = [
+		{ label: "dense ASCII", text: "a1".repeat(24000) },
+		{ label: "dense multilingual", text: "文本数据😀".repeat(2800) },
+	];
+	for (const { label, text } of denseTexts) {
+		const f = fixture();
+		try {
+			const bytes = Buffer.from(text, "utf8");
+			assert.ok(bytes.length <= 64 << 10, label + " fixture fits the documented text limit");
+			writeFileSync(join(f.dir, "files/text.bin"), bytes);
+			f.writeManifest({
+				version: 1,
+				pending: {
+					ref: "ref-1", turn_id: "turn-1", inherited: false,
+					attachments: [{ id: "att-dense", name: "dense.txt", mime_type: "text/plain", size: bytes.length, kind: "text", file: "files/text.bin" }],
+				},
+			});
+			f.ctx.model = { ...model, input: ["text"], contextWindow: 40000, maxTokens: 1000 };
+			const message = f.user("u1", 10);
+			const result = await f.emit({ messages: [message] });
+			assert.equal(result, undefined, label);
+			assert.equal(f.aborted, 1, label);
+			assert.ok(f.notices.some((notice) => notice === "exhibit_attachments:failed ref-1 context"), label);
+			const entries = f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY);
+			assert.equal(entries.length, 2, label);
+			assert.deepEqual(entries[1].data, {
+				anchor: "u1", turn_id: "turn-1", inherited: false, attachments: [], attachment_failure: "context",
+			}, label);
+		} finally {
+			f.cleanup();
+		}
+	}
+	const accepted = fixture();
+	try {
+		accepted.ctx.model = { ...model, input: ["text", "image"], contextWindow: 40000, maxTokens: 1000 };
+		const message = accepted.user("u1", 10);
+		const result = await accepted.emit({ messages: [message] });
+		assert.equal(accepted.aborted, 0);
+		assert.ok(result.messages.some((item: any) => item.role === "toolResult" && item.content[0].text.includes("CSV_MARKER_ONE")));
+	} finally {
+		accepted.cleanup();
+	}
+	const withImage = fixture();
+	try {
+		const largeImage = Buffer.alloc(24 << 10, 7);
+		writeFileSync(join(withImage.dir, "files/img.bin"), largeImage);
+		withImage.writeManifest({
+			version: 1,
+			pending: {
+				ref: "ref-1", turn_id: "turn-1", inherited: false,
+				attachments: [{ id: "att-img", name: "large.png", mime_type: "image/png", size: largeImage.length, kind: "image", file: "files/img.bin" }],
+			},
+		});
+		withImage.ctx.model = { ...model, input: ["text", "image"], contextWindow: 12000, maxTokens: 1000 };
+		const message = withImage.user("u1", 10);
+		const result = await withImage.emit({ messages: [message] });
+		assert.equal(withImage.aborted, 0, "a valid image is not rejected for its base64 size");
+		assert.equal(result.messages[0].content[1].data, largeImage.toString("base64"));
+	} finally {
+		withImage.cleanup();
 	}
 });

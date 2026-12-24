@@ -380,7 +380,8 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 
 	// Give Pi enough user-authored history to exceed the retained tail, then
 	// compact explicitly and ensure the next attachment set still projects.
-	require.NoError(t, s.PromptIdle(context.Background(), strings.Repeat("User-authored background for compaction. ", 3500), nil, nil, ""))
+	// Multiple user turns let compaction drop older history while the
+	// conservative text budget still leaves room for the retained tail.
 	waitSettle := func() {
 		deadline := time.Now().Add(15 * time.Second)
 		for time.Now().Before(deadline) {
@@ -394,7 +395,10 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 		}
 		t.Fatal("long prompt did not settle")
 	}
-	waitSettle()
+	for range 4 {
+		require.NoError(t, s.PromptIdle(context.Background(), strings.Repeat("background", 2000), nil, nil, ""))
+		waitSettle()
+	}
 	response, err := s.roundTrip(context.Background(), map[string]any{"type": "compact"})
 	require.NoError(t, err)
 	var compactResult struct {
@@ -1008,6 +1012,9 @@ func newPiWithModels(t *testing.T, models string) string {
 	return script
 }
 
+// The small model leaves room for Pi's real system prompt, tool declarations
+// and output reserve under the extension's conservative UTF-8 byte budget while
+// still refusing oversized and token-dense documents.
 func attachmentTestModels(mockURL, textID, smallID string) string {
 	return fmt.Sprintf(`{
   "providers": {
@@ -1026,7 +1033,7 @@ func attachmentTestModels(mockURL, textID, smallID string) string {
           "id": %q, "name": "Attachment small context", "reasoning": false,
           "input": ["text", "image"],
           "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
-          "contextWindow": 24000, "maxTokens": 1000
+          "contextWindow": 64000, "maxTokens": 1000
         }
       ]
     }
@@ -1119,37 +1126,64 @@ func TestRealPiAttachmentModelCapabilityAndContextAdmission(t *testing.T) {
 	require.Equal(t, 1, provider.agentCount(), "a fitting attachment reaches the provider")
 	assert.Contains(t, provider.agentRequest(t, 0), "SMALL_MARKER")
 
-	oversized := bytes.Repeat([]byte("o"), 60<<10)
-	attachBig := ResolvedAttachment{ID: "att-big", Name: "big.csv", MimeType: "text/csv", Size: int64(len(oversized)), Data: oversized}
-	stageRealAttachmentUploads(t, m, small.ID, attachBig)
-	events, unsubscribe, _ = small.Subscribe()
-	// Drain replay so only this failed turn is checked.
-	small.mu.Lock()
-	replay = len(small.backlog)
-	small.mu.Unlock()
-	for i := 0; i < replay; i++ {
-		<-events
+	rejectContext := func(attachment ResolvedAttachment, turnID, prompt string) {
+		t.Helper()
+		stageRealAttachmentUploads(t, m, small.ID, attachment)
+		events, unsubscribe, _ := small.Subscribe()
+		defer unsubscribe()
+		// Drain replay so only this failed turn is checked.
+		small.mu.Lock()
+		replayCount := len(small.backlog)
+		small.mu.Unlock()
+		for i := 0; i < replayCount; i++ {
+			<-events
+		}
+		require.NoError(t, small.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+			true, prompt, nil, nil, "", AttachmentAdmission{TurnID: turnID, Attachments: []ResolvedAttachment{attachment}}))
+		waitForRealPiFailure(t, events)
+		assert.Equal(t, 1, provider.agentCount(), "an oversized or token-dense attachment never reaches the provider")
+		assert.Equal(t, "failed", small.AttachmentTurnOutcome(turnID))
 	}
-	const contextFailureTurn = "context-refusal-turn"
-	require.NoError(t, small.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
-		true, "too large", nil, nil, "", AttachmentAdmission{TurnID: contextFailureTurn, Attachments: []ResolvedAttachment{attachBig}}))
-	waitForRealPiFailure(t, events)
-	unsubscribe()
-	assert.Equal(t, 1, provider.agentCount(), "an oversized attachment never reaches the provider")
-	assert.Equal(t, "failed", small.AttachmentTurnOutcome(contextFailureTurn))
+	oversized := bytes.Repeat([]byte("o"), 60<<10)
+	rejectContext(ResolvedAttachment{ID: "att-big", Name: "big.csv", MimeType: "text/csv", Size: int64(len(oversized)), Data: oversized}, "context-refusal-turn", "too large")
+	// Alternating letters and digits defeat length/4 estimates: byte-level
+	// tokenizers can emit up to one token per UTF-8 byte.
+	denseASCII := bytes.Repeat([]byte("a1"), 24000)
+	rejectContext(ResolvedAttachment{ID: "att-dense-ascii", Name: "dense.txt", MimeType: "text/plain", Size: int64(len(denseASCII)), Data: denseASCII}, "dense-ascii-refusal-turn", "token-dense ascii")
+	denseMultilingual := []byte(strings.Repeat("文本数据😀", 2800))
+	rejectContext(ResolvedAttachment{ID: "att-dense-multilingual", Name: "multilingual.txt", MimeType: "text/plain", Size: int64(len(denseMultilingual)), Data: denseMultilingual}, "dense-multilingual-refusal-turn", "token-dense multilingual")
 	small.persistTranscript("artifact", 0, 0)
 	keptSmall, err := m.st.GetTranscript(ctx, 7, "artifact", small.ID)
 	require.NoError(t, err)
 	require.NotNil(t, keptSmall)
-	var contextRow *TranscriptMessage
+	failedRows := map[string]bool{
+		"context-refusal-turn":            false,
+		"dense-ascii-refusal-turn":        false,
+		"dense-multilingual-refusal-turn": false,
+	}
 	for _, row := range ProjectSessionFile(keptSmall.SessionFile) {
-		if row.TurnID == contextFailureTurn {
-			copy := row
-			contextRow = &copy
+		if _, ok := failedRows[row.TurnID]; ok {
+			assert.Equal(t, "context", row.AttachmentFailure)
+			failedRows[row.TurnID] = true
 		}
 	}
-	require.NotNil(t, contextRow)
-	assert.Equal(t, "context", contextRow.AttachmentFailure)
+	for turnID, found := range failedRows {
+		assert.True(t, found, turnID)
+	}
+
+	// A maximum-size ordinary text attachment still fits a shipping 128k model
+	// with its actual Pi system prompt, tool declarations and output reserve.
+	shipping, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "openai", Model: "attachment-text-only", APIKey: "test"})
+	require.NoError(t, err)
+	const maxMarker = "SHIPPING_MAX_MARKER\n"
+	maxText := append([]byte(maxMarker), bytes.Repeat([]byte("a1"), (64<<10-len(maxMarker))/2)...)
+	attachMax := ResolvedAttachment{ID: "att-max", Name: "max.txt", MimeType: "text/plain", Size: int64(len(maxText)), Data: maxText}
+	stageRealAttachmentUploads(t, m, shipping.ID, attachMax)
+	require.NoError(t, shipping.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "maximum ordinary attachment", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachMax}}))
+	settle(shipping)
+	require.Equal(t, 2, provider.agentCount(), "a max-size valid attachment still fits the shipping 128k model")
+	assert.Contains(t, provider.agentRequest(t, 1), "SHIPPING_MAX_MARKER")
 }
 
 // Guard diagnostics must not log attachment content echoed by a broken screen

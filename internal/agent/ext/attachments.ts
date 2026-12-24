@@ -237,11 +237,24 @@ function hasImageContent(messages: any[]): boolean {
 	return found;
 }
 
+// estimateRequestTokens gives a conservative upper bound for one provider
+// request. Tokenizers split text into pieces no smaller than one byte, so the
+// token count cannot exceed its UTF-8 byte length; counting bytes (including
+// field names) avoids the false confidence of dividing character count by
+// four. Images keep their bounded image estimate and their base64 payload is
+// never counted as text.
 export function estimateRequestTokens(messages: any[]): number {
 	let tokens = 0;
+	const skippedKeys = new Set([
+		"usage", "timestamp", "id", "toolCallId", "api", "provider", "model", "stopReason", "responseId",
+	]);
 	const visit = (value: any) => {
 		if (typeof value === "string") {
-			tokens += Math.ceil(value.length / 4);
+			tokens += Buffer.byteLength(value, "utf8");
+			return;
+		}
+		if (typeof value === "number" || typeof value === "boolean") {
+			tokens += 1;
 			return;
 		}
 		if (Array.isArray(value)) {
@@ -255,12 +268,13 @@ export function estimateRequestTokens(messages: any[]): number {
 			return;
 		}
 		for (const [key, child] of Object.entries(value)) {
-			if (["usage", "timestamp", "id", "toolCallId", "api", "provider", "model", "stopReason", "responseId"].includes(key)) continue;
+			if (skippedKeys.has(key)) continue;
+			tokens += Buffer.byteLength(key, "utf8");
 			visit(child);
 		}
 	};
 	for (const message of messages) {
-		tokens += 8;
+		tokens += 16;
 		visit(message);
 	}
 	return tokens;
