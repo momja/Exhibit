@@ -620,6 +620,45 @@ test("a theme change in Use mode waits for a deliberate Load update", async () =
   assert.deepEqual(requests.map(request => request.kind), ["theme"]);
 });
 
+test("a manual source load consumes the queued theme notification it carries", async () => {
+  const { outcome, document, byId, requests } = await mount({
+    intent: "use",
+    adapter: () => "requested"
+  });
+  await outcome.showResult(done({ artifactSaved: true }));
+  assert.equal(byId("modify-load-update").hidden, false);
+  assert.equal(byId("modify-load-update").textContent, "Load update");
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.deepEqual(requests, [], "the pending source update covers the theme save");
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["source"]);
+  assert.equal(byId("modify-load-update").hidden, true, "no redundant second Load update");
+});
+
+test("a disposed controller cannot replace the frame on a manual load", async () => {
+  let release;
+  const { outcome, document, byId } = await mount({
+    intent: "use",
+    adapter: () => new Promise(resolve => { release = () => resolve("requested"); })
+  });
+  let allowed = null;
+  document.addEventListener("exhibit:modify-preview-request", event => {
+    if (event.detail.kind === "theme") allowed = event.detail.canReplace;
+  });
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.equal(byId("modify-load-update").hidden, false);
+  const loading = byId("modify-load-update").click();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(typeof release, "function");
+  assert.equal(allowed(), true);
+  outcome.dispose();
+  assert.equal(allowed(), false, "a disposed controller passes no replacement permission");
+  release();
+  await loading;
+});
+
 test("a theme-only save says the theme was saved without reloading the artifact", async () => {
   const { outcome, requests, byId } = await mount({ intent: "modify", adapter: () => "requested" });
 

@@ -234,8 +234,9 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     const timed = dismissTimer !== null || (manual && !undoOffer && run.phase === 'idle');
     clearDismiss();
     const actualKind = kind === 'theme' && pendingSource ? 'source' : kind;
+    if (actualKind === 'source') themeCheckQueued = false;
     lastRefreshKind = actualKind;
-    const allowed = manual ? null : () => !disposed && marksTheArtifact();
+    const allowed = () => !disposed && (manual || marksTheArtifact());
     const request = requestPreview(actualKind, allowed);
     pendingRefresh = request;
     const answer = await request;

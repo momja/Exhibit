@@ -1,11 +1,8 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
-	"time"
 
 	"github.com/momja/Exhibit/internal/store"
 )
@@ -21,13 +18,15 @@ const themeRequestEntry = "exhibit_theme_request"
 // A committed outcome is keyed by the dialog's unique token, not a provider
 // tool-call id that can be reused across calls.
 type committedTheme struct {
-	Token string
-	Look  string
+	Token    string
+	Look     string
+	Position int // 1-based display insertion index; 0 is an older record appended at end
 }
 
 type storedThemeChoice struct {
-	Token string `json:"token"`
-	Look  string `json:"look"`
+	Token    string `json:"token"`
+	Look     string `json:"look"`
+	Position int    `json:"position,omitempty"`
 }
 
 // encodeCommittedThemes is the metadata stored beside Pi's session file. The
@@ -38,7 +37,7 @@ func encodeCommittedThemes(outcomes []committedTheme) string {
 		if !validThemeToken(outcome.Token) || !validThemeLook(outcome.Look) {
 			continue
 		}
-		stored = append(stored, storedThemeChoice{Token: outcome.Token, Look: outcome.Look})
+		stored = append(stored, storedThemeChoice{Token: outcome.Token, Look: outcome.Look, Position: outcome.Position})
 	}
 	b, err := json.Marshal(stored)
 	if err != nil {
@@ -65,7 +64,7 @@ func decodeCommittedThemes(raw string) []committedTheme {
 	out := make([]committedTheme, 0, len(stored))
 	for _, item := range stored {
 		if validThemeToken(item.Token) && validThemeLook(item.Look) {
-			out = append(out, committedTheme{Token: item.Token, Look: item.Look})
+			out = append(out, committedTheme{Token: item.Token, Look: item.Look, Position: item.Position})
 		}
 	}
 	return out
@@ -119,35 +118,6 @@ func validThemeToken(token string) bool {
 		}
 	}
 	return true
-}
-
-// persistCommittedThemeChoices writes the committed history metadata right
-// away, independent of whether Pi settles before Stop can kill it.
-func (s *Session) persistCommittedThemeChoices() {
-	if s.mgr == nil || s.mgr.st == nil || s.grant == nil {
-		return
-	}
-	artifactID := s.ArtifactID()
-	if artifactID == "" {
-		return
-	}
-	// Same lock as persistTranscript: each snapshot is taken under s.mu and
-	// written before the next can, so an older save never replaces newer
-	// committed choices.
-	s.persistMu.Lock()
-	defer s.persistMu.Unlock()
-	s.mu.Lock()
-	choices := encodeCommittedThemes(append([]committedTheme(nil), s.committedThemes...))
-	title := s.title
-	s.mu.Unlock()
-	if choices == "[]" {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, choices); err != nil {
-		slog.Warn("persist theme choices", slog.String("session_id", s.ID), slog.String("err", err.Error()))
-	}
 }
 
 func validThemeLook(look string) bool {

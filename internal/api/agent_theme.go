@@ -35,10 +35,9 @@ func (ro *Router) agentThemeAction(w http.ResponseWriter, r *http.Request, s *ag
 			return
 		}
 		err := s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionTheme,
-			func(ctx context.Context, _ agent.Interaction) (agent.InteractionCompletion, error) {
-				if err := ro.saveLibraryLook(ctx, store.OwnerID(s.OwnerID), req.Look); err != nil {
-					return agent.InteractionCompletion{}, err
-				}
+			func(context.Context, agent.Interaction) (agent.InteractionCompletion, error) {
+				// The session commits the library look and history record in one
+				// store transaction before marking the decision committed.
 				return agent.ThemeCompletion(req.Look)
 			})
 		if writeInteractionResult(w, r, err) {

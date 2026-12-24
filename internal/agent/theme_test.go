@@ -138,6 +138,7 @@ type capturedTranscriptStore struct {
 	saved   *store.Transcript
 	choices string
 	title   string
+	look    string
 }
 
 func (c *capturedTranscriptStore) SaveTranscript(_ context.Context, _ int64, transcript store.Transcript) error {
@@ -153,6 +154,10 @@ func (c *capturedTranscriptStore) SetTranscriptThemeChoices(_ context.Context, _
 		c.saved.ThemeChoices = choices
 	}
 	return nil
+}
+func (c *capturedTranscriptStore) SetLibraryLookAndThemeChoices(_ context.Context, _ store.OwnerID, _, _, title, look, choices string) error {
+	c.look = look
+	return c.SetTranscriptThemeChoices(context.Background(), 0, "", "", title, choices)
 }
 func (c *capturedTranscriptStore) GetTranscript(context.Context, int64, string, string) (*store.Transcript, error) {
 	if c.saved != nil {
@@ -215,9 +220,12 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 		func(context.Context, Interaction) (InteractionCompletion, error) {
 			return ThemeCompletion(store.LookGrove)
 		}), ErrInteractionDeliveryPending)
-	// The committed choice is durable before Pi settles or Stop can kill it.
+	// The committed choice is durable before Pi settles or Stop can kill it,
+	// written in the same transaction as the library preference.
+	assert.Equal(t, store.LookGrove, capture.look)
 	assert.Contains(t, capture.choices, `"token":"token-theme-1"`)
 	assert.Contains(t, capture.choices, `"look":"grove"`)
+	assert.Contains(t, capture.choices, `"position":1`)
 	// History can already read the committed outcome without waiting for Pi.
 	early, err := capture.GetTranscript(context.Background(), 1, "artifact-1", "session-theme")
 	require.NoError(t, err)
@@ -266,22 +274,34 @@ func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {
 	// A partial Pi file may have the tool call but not yet its custom token.
 	unresolved := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{}}]}}
 `
+	// An unverified token must not rewrite an unresolved call (it could be an
+	// earlier aborted call reusing the provider id).
 	rows = projectSessionFile(unresolved, []committedTheme{{Token: "missing", Look: store.LookGrove}})
-	require.Len(t, rows, 1, "the committed outcome completes the unresolved call once")
-	require.NotNil(t, rows[0].Theme)
-	assert.Equal(t, store.LookGrove, rows[0].Theme.Look)
-	assert.False(t, rows[0].Theme.Cancelled)
-
-	// A resolved cancelled call stays cancelled; an unmatched committed choice
-	// remains a separate durable outcome rather than rewriting that call.
-	resolved := unresolved + `{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"cancelled","expired":false}}}
-`
-	rows = projectSessionFile(resolved, []committedTheme{{Token: "missing", Look: store.LookGrove}})
 	require.Len(t, rows, 2)
 	require.NotNil(t, rows[0].Theme)
-	assert.True(t, rows[0].Theme.Cancelled)
+	assert.True(t, rows[0].Theme.Cancelled, "the uncorrelated call stays closed")
 	require.NotNil(t, rows[1].Theme)
 	assert.Equal(t, store.LookGrove, rows[1].Theme.Look)
+
+	// A stored position keeps an unmatched older choice before later turns
+	// and their matched choices.
+	withLaterTurn := `{"type":"message","message":{"role":"user","content":"old"}}
+{"type":"message","message":{"role":"user","content":"new"}}
+{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"new","name":"choose_theme","arguments":{}}]}}
+{"type":"custom","customType":"exhibit_theme_request","data":{"toolCallId":"new","token":"new-token"}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"new","details":{"exhibit":"theme_chosen","status":"selected","theme":"iris"}}}
+`
+	rows = projectSessionFile(withLaterTurn, []committedTheme{
+		{Token: "old-missing", Look: store.LookGrove, Position: 2},
+		{Token: "new-token", Look: store.LookIris},
+	})
+	require.Len(t, rows, 4)
+	assert.Equal(t, "old", rows[0].Text)
+	require.NotNil(t, rows[1].Theme)
+	assert.Equal(t, store.LookGrove, rows[1].Theme.Look, "older unmatched choice stays before the new turn")
+	assert.Equal(t, "new", rows[2].Text)
+	require.NotNil(t, rows[3].Theme)
+	assert.Equal(t, store.LookIris, rows[3].Theme.Look)
 }
 
 func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
@@ -326,6 +346,7 @@ func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
 	close(release)
 	require.ErrorIs(t, <-result, ErrInteractionDeliveryPending)
 	<-removed
+	assert.Equal(t, store.LookGrove, capture.look)
 	assert.Contains(t, capture.choices, `"look":"grove"`, "the committed choice is written before teardown releases the identity")
 	_, err = os.Stat(s.workDir)
 	assert.True(t, os.IsNotExist(err), "scratch is removed only after the decision persisted")

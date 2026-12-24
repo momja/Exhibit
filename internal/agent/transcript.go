@@ -146,9 +146,6 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 	pending := map[string]pendingTool{}
 	themeRowsByCall := map[string][]int{}
 	themeRowsByToken := map[string]int{}
-	var themeRows []int
-	themeResolved := map[int]bool{}
-	themeBound := map[int]bool{}
 	for _, m := range msgs {
 		switch m.Role {
 		case "theme_request":
@@ -158,9 +155,7 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			}
 			var token string
 			if json.Unmarshal(m.Content, &token) == nil && validThemeToken(token) {
-				row := rows[len(rows)-1]
-				themeRowsByToken[token] = row
-				themeBound[row] = true
+				themeRowsByToken[token] = rows[len(rows)-1]
 			}
 		case "toolResult":
 			call, ok := pending[m.ToolCallID]
@@ -169,9 +164,6 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			}
 			delete(pending, m.ToolCallID)
 			out[call.row].projectResult(call.name, m)
-			if call.name == "choose_theme" && out[call.row].Role == "theme" {
-				themeResolved[call.row] = true
-			}
 		case "user":
 			text, images := userContent(m.Content)
 			out = append(out, TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images})
@@ -189,10 +181,8 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 				case "toolCall":
 					if b.Name == "choose_theme" {
 						request := ThemeRequest{Cancelled: true, Expired: true}
-						row := len(out)
-						themeRowsByCall[b.ID] = append(themeRowsByCall[b.ID], row)
-						themeRows = append(themeRows, row)
-						pending[b.ID] = pendingTool{row: row, name: b.Name}
+						pending[b.ID] = pendingTool{row: len(out), name: b.Name}
+						themeRowsByCall[b.ID] = append(themeRowsByCall[b.ID], len(out))
 						out = append(out, TranscriptMessage{Role: "theme", Theme: &request})
 						continue
 					}
@@ -219,33 +209,40 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 		}
 	}
 	applied := map[int]bool{}
+	// Unmatched outcomes keep their recorded display position instead of
+	// rewriting an earlier call or moving an older choice behind later turns.
+	inserts := make([][]TranscriptMessage, len(out)+1)
+	inserted := false
 	for _, outcome := range committed {
 		if row, ok := themeRowsByToken[outcome.Token]; ok {
 			if !applied[row] {
 				out[row].Theme = &ThemeRequest{Look: outcome.Look}
 				applied[row] = true
-				themeResolved[row] = true
 			}
 			continue
 		}
-		// Pi may not have written its tool call or custom token yet when the
-		// choice committed. Use the still-unresolved theme row if it did, or
-		// keep the durable choice as a standalone history row.
-		row := -1
-		for i := len(themeRows) - 1; i >= 0; i-- {
-			candidate := themeRows[i]
-			if !themeResolved[candidate] && !themeBound[candidate] && !applied[candidate] {
-				row = candidate
-				break
+		at := len(out)
+		if outcome.Position > 0 {
+			at = outcome.Position - 1
+			if at < 0 {
+				at = 0
+			}
+			if at > len(out) {
+				at = len(out)
 			}
 		}
-		if row >= 0 {
-			out[row].Theme = &ThemeRequest{Look: outcome.Look}
-			applied[row] = true
-			themeResolved[row] = true
-		} else {
-			out = append(out, TranscriptMessage{Role: "theme", Theme: &ThemeRequest{Look: outcome.Look}})
+		inserts[at] = append(inserts[at], TranscriptMessage{Role: "theme", Theme: &ThemeRequest{Look: outcome.Look}})
+		inserted = true
+	}
+	if inserted {
+		merged := make([]TranscriptMessage, 0, len(out)+len(committed))
+		for i := 0; i <= len(out); i++ {
+			merged = append(merged, inserts[i]...)
+			if i < len(out) {
+				merged = append(merged, out[i])
+			}
 		}
+		out = merged
 	}
 	return out
 }

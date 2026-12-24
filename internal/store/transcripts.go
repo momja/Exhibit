@@ -83,26 +83,31 @@ func (s *SQLiteStore) SetTranscriptThemeChoices(ctx context.Context, ownerID int
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx,
+	if err := setTranscriptThemeChoicesExec(ctx, tx, artifactID, sessionID, title, choices); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setTranscriptThemeChoicesExec(ctx context.Context, exec sqlExecer, artifactID, sessionID, title, choices string) error {
+	_, err := exec.ExecContext(ctx,
 		`INSERT INTO agent_transcripts (artifact_id, session_id, title, version_seq)
 		 VALUES (?, ?, ?, COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), 0))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
-		     title=CASE WHEN agent_transcripts.title = '' THEN excluded.title ELSE agent_transcripts.title END`,
+		     title=CASE WHEN agent_transcripts.title = '' THEN excluded.title ELSE agent_transcripts.title END,
+		     updated_at=datetime('now')`,
 		artifactID, sessionID, title, artifactID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx,
+	_, err = exec.ExecContext(ctx,
 		`INSERT INTO agent_transcript_theme_choices (artifact_id, session_id, theme_choices, updated_at)
 		 VALUES (?, ?, ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
 		     theme_choices=excluded.theme_choices,
 		     updated_at=excluded.updated_at`,
 		artifactID, sessionID, choices)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
 
 // SetTranscriptStatePrivate records a choice the conversation makes between

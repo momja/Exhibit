@@ -123,6 +123,7 @@ type agentStore interface {
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
 	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
 	SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, title, choices string) error
+	SetLibraryLookAndThemeChoices(ctx context.Context, ownerID store.OwnerID, artifactID, sessionID, title, look, choices string) error
 	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (store.UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (store.UsageTotals, error)

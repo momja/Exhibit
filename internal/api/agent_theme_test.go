@@ -135,6 +135,10 @@ func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {
 	h := newPiHarness(t)
 	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
 	defer unsubscribe()
+	// Keep Pi's closing response unanswered so Close always ends the session
+	// before it can settle and save a transcript.
+	release := h.llm.holdResponses()
+	defer release()
 	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
 	w := doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": "studio"})
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())

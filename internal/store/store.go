@@ -646,6 +646,7 @@ type ArtifactStore interface {
 	// SetLibraryLook upserts an owner's library-default look. Empty clears
 	// it back to inherit. Rejects anything ValidLook rejects.
 	SetLibraryLook(ctx context.Context, ownerID OwnerID, look string) error
+	SetLibraryLookAndThemeChoices(ctx context.Context, ownerID OwnerID, artifactID, sessionID, title, look, choices string) error
 	// ReplaceArtifactSnapshot atomically switches the body, asset generation,
 	// search text and timestamp, and queues superseded blobs for deletion.
 	// All new blobs must already be stored. An empty SourceBlobID keeps the

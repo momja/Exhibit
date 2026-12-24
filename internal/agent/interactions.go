@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/momja/Exhibit/internal/store"
 )
 
 // Interaction is a server-owned live waiter. Kind adapters own its domain data
@@ -222,8 +224,55 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	if completion.kind != expectedKind || (completion.state != InteractionCompleted && completion.state != InteractionCancelled) || completion.value == "" || (redeliver && !completion.committed) {
 		return ErrInvalidInteractionAction
 	}
-	themeCommitted := false
 	if completion.committed && !redeliver {
+		themeDecided := completion.theme != nil && validThemeLook(completion.theme.Look)
+		var nextTheme *ThemeRequest
+		var nextChoices []committedTheme
+		if themeDecided {
+			// Keep the library preference and its History record in one store
+			// transaction, serialized with transcript saves and teardown.
+			s.persistMu.Lock()
+			s.mu.Lock()
+			nextTheme = cloneThemeRequest(completion.theme)
+			if current := s.interactions[id]; current.Theme != nil {
+				nextTheme.ID, nextTheme.ToolCallID, nextTheme.Token = current.Theme.ID, current.Theme.ToolCallID, current.Theme.Token
+			}
+			choices := append([]committedTheme(nil), s.committedThemes...)
+			title := s.title
+			artifactID := ""
+			if s.grant != nil {
+				artifactID = s.ArtifactID()
+			}
+			stored := s.mgr != nil && s.mgr.st != nil && s.grant != nil
+			s.mu.Unlock()
+			var persistErr error
+			if validThemeToken(nextTheme.Token) {
+				position := 1
+				if stored && artifactID != "" {
+					persistCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					transcript, getErr := s.mgr.st.GetTranscript(persistCtx, s.OwnerID, artifactID, s.ID)
+					cancel()
+					if getErr != nil {
+						persistErr = getErr
+					} else if transcript != nil {
+						position = len(Messages(transcript)) + 1
+					}
+				}
+				if persistErr == nil {
+					choices = append(choices, committedTheme{Token: nextTheme.Token, Look: nextTheme.Look, Position: position})
+				}
+			}
+			if persistErr == nil && stored {
+				persistCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				persistErr = s.mgr.st.SetLibraryLookAndThemeChoices(persistCtx, store.OwnerID(s.OwnerID), artifactID, s.ID, title, nextTheme.Look, encodeCommittedThemes(choices))
+				cancel()
+			}
+			if persistErr != nil {
+				s.persistMu.Unlock()
+				return persistErr
+			}
+			nextChoices = choices
+		}
 		s.mu.Lock()
 		// A saved decision outlives its waiter. Even if the tool ended during
 		// the commit, record the fact without reopening delivery or saving
@@ -236,21 +285,16 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		revision = interaction.Revision
 		// Keep the committed theme choice on the live waiter so recovery
 		// reports what this interaction decided, not a later preference change.
-		if completion.theme != nil {
-			theme := cloneThemeRequest(completion.theme)
-			if interaction.Theme != nil {
-				theme.ID, theme.ToolCallID, theme.Token = interaction.Theme.ID, interaction.Theme.ToolCallID, interaction.Theme.Token
-			}
-			interaction.Theme = theme
-			if validThemeToken(theme.Token) && theme.Look != "" {
-				s.committedThemes = append(s.committedThemes, committedTheme{Token: theme.Token, Look: theme.Look})
-				themeCommitted = true
+		if nextTheme != nil {
+			interaction.Theme = nextTheme
+			if nextChoices != nil && validThemeToken(nextTheme.Token) {
+				s.committedThemes = nextChoices
 			}
 		}
 		s.interactions[id] = interaction
 		s.mu.Unlock()
-		if themeCommitted {
-			s.persistCommittedThemeChoices()
+		if themeDecided {
+			s.persistMu.Unlock()
 		}
 		if err != nil {
 			s.interactionChanged(id)
