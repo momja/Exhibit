@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -38,7 +37,6 @@ const (
 	maxReferenceTextBytes        = 64 << 10
 	maxReferenceImageBytes       = 5 << 20
 	maxReferenceTotalImageBytes  = 16 << 20
-	maxReferenceEntryBytes       = 16 << 20
 	maxReferenceTotalBytes       = 32 << 20
 	maxReferenceFailureCodeRunes = 32
 )
@@ -259,13 +257,13 @@ func (s *Session) stageReferences(submissionID string, refs *ReferenceSet) (*sta
 
 	filesDir := filepath.Join(s.attachmentsDir(), referenceFilesDir)
 	if err := os.MkdirAll(filesDir, 0o700); err != nil {
-		s.discardStagedReferences(st, true)
+		s.discardStagedReferences(st)
 		return nil, fmt.Errorf("create attachment scratch: %w", err)
 	}
 	for i, file := range refs.Files {
 		full := filepath.Join(s.attachmentsDir(), filepath.FromSlash(entries[i].File))
 		if err := os.WriteFile(full, file.Data, 0o600); err != nil {
-			s.discardStagedReferences(st, true)
+			s.discardStagedReferences(st)
 			return nil, fmt.Errorf("stage attachment: %w", err)
 		}
 	}
@@ -279,6 +277,18 @@ func (s *Session) stageReferences(submissionID string, refs *ReferenceSet) (*sta
 	return st, nil
 }
 
+func (s *Session) removeReferenceFiles(st *stagedReferences) {
+	if st == nil {
+		return
+	}
+	removeReferenceFile(s.referenceManifestPath(st.ref))
+	for _, entry := range st.entries {
+		removeReferenceFile(filepath.Join(s.attachmentsDir(), filepath.FromSlash(entry.File)))
+	}
+}
+
+// removeStagedReferenceFiles is the late-write fence: a stage that finished
+// writing after its submission was stopped removes the files again.
 func (s *Session) removeStagedReferenceFiles(st *stagedReferences) {
 	if st == nil {
 		return
@@ -292,10 +302,7 @@ func (s *Session) removeStagedReferenceFiles(st *stagedReferences) {
 		delete(s.stagedReferences, st.ref)
 	}
 	s.attachmentMu.Unlock()
-	removeReferenceFile(s.referenceManifestPath(st.ref))
-	for _, entry := range st.entries {
-		removeReferenceFile(filepath.Join(s.attachmentsDir(), filepath.FromSlash(entry.File)))
-	}
+	s.removeReferenceFiles(st)
 }
 
 // cancelReferencesForSubmission releases any staged prompt for submissionID
@@ -319,10 +326,7 @@ func (s *Session) cancelReferencesForSubmission(submissionID string) {
 	}
 	s.attachmentMu.Unlock()
 	for _, st := range matches {
-		removeReferenceFile(s.referenceManifestPath(st.ref))
-		for _, entry := range st.entries {
-			removeReferenceFile(filepath.Join(s.attachmentsDir(), filepath.FromSlash(entry.File)))
-		}
+		s.removeReferenceFiles(st)
 	}
 }
 
@@ -412,7 +416,7 @@ func removeReferenceFile(path string) {
 	}
 }
 
-func (s *Session) discardStagedReferences(st *stagedReferences, removeManifest bool) {
+func (s *Session) discardStagedReferences(st *stagedReferences) {
 	if st == nil {
 		return
 	}
@@ -429,12 +433,7 @@ func (s *Session) discardStagedReferences(st *stagedReferences, removeManifest b
 	if already {
 		return
 	}
-	if removeManifest {
-		removeReferenceFile(s.referenceManifestPath(st.ref))
-	}
-	for _, entry := range st.entries {
-		removeReferenceFile(filepath.Join(s.attachmentsDir(), filepath.FromSlash(entry.File)))
-	}
+	s.removeReferenceFiles(st)
 }
 
 func (s *Session) cleanupReferenceScratch() {
@@ -466,10 +465,7 @@ func (s *Session) cleanupReferenceScratch() {
 	}
 	s.attachmentMu.Unlock()
 	for _, st := range discard {
-		removeReferenceFile(s.referenceManifestPath(st.ref))
-		for _, entry := range st.entries {
-			removeReferenceFile(filepath.Join(dir, filepath.FromSlash(entry.File)))
-		}
+		s.removeReferenceFiles(st)
 	}
 	// Remove leftover scratch and one-use manifests from turns that already
 	// echoed, without disturbing a newer prompt that is still staging.
@@ -616,10 +612,7 @@ func (s *Session) handleReferenceSignal(message string) bool {
 	}
 	s.attachmentMu.Unlock()
 	if remove != nil {
-		removeReferenceFile(s.referenceManifestPath(remove.ref))
-		for _, entry := range remove.entries {
-			removeReferenceFile(filepath.Join(s.attachmentsDir(), filepath.FromSlash(entry.File)))
-		}
+		s.removeReferenceFiles(remove)
 	}
 	ev, _ := json.Marshal(map[string]any{
 		"type":               "extension_error",
@@ -649,27 +642,19 @@ func (s *Session) afterReferencePrompt(st *stagedReferences, run *submissionRun,
 	if echoed {
 		return
 	}
-	if failed {
-		s.discardStagedReferences(st, true)
-		return
-	}
+	// Only a dispatched HTTP caller losing its own context keeps the staged
+	// files for Pi's accepted echo; every refused, stopped, failed or
+	// definitely-undelivered prompt releases them now.
 	if err == nil {
-		if cleaned || result.Status == SubmissionRefused || result.Status == SubmissionStopped || result.Status == SubmissionFailed {
-			s.discardStagedReferences(st, true)
+		if cleaned || failed || result.Status == SubmissionRefused || result.Status == SubmissionStopped || result.Status == SubmissionFailed {
+			s.discardStagedReferences(st)
 		}
 		return
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		if !run.dispatched || result.Status == SubmissionRefused || result.Status == SubmissionStopped {
-			s.discardStagedReferences(st, true)
-		}
-		return
+	callerLostContext := errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	if failed || !callerLostContext || !run.dispatched || result.Status == SubmissionRefused || result.Status == SubmissionStopped {
+		s.discardStagedReferences(st)
 	}
-	if strings.Contains(err.Error(), "timed out waiting for pi response") || strings.Contains(err.Error(), "agent process exited") {
-		s.discardStagedReferences(st, true)
-		return
-	}
-	s.discardStagedReferences(st, true)
 }
 
 func (s *Session) attachmentStateSnapshotLocked() ([]store.AttachmentSummary, uint64) {
@@ -793,70 +778,4 @@ func (m *Manager) AttachmentInUse(ownerID int64, artifactID, sessionID, attachme
 		return false
 	}
 	return s.attachmentInUse(attachmentID)
-}
-
-func (s *Session) protectedReferenceIDsLocked() []string {
-	var ids []string
-	seen := map[string]bool{}
-	add := func(id string) {
-		if id != "" && !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	for _, st := range s.stagedReferences {
-		if st.cleaned {
-			continue
-		}
-		for _, entry := range st.entries {
-			add(entry.ID)
-		}
-	}
-	for id := range s.acceptedReferenceIDs {
-		add(id)
-	}
-	for _, summary := range s.activeReferences {
-		add(summary.ID)
-	}
-	return ids
-}
-
-func (m *Manager) protectedAttachmentIDs(include func(*Session) bool) []string {
-	if m == nil {
-		return nil
-	}
-	m.mu.Lock()
-	sessions := make([]*Session, 0, len(m.sessions))
-	for _, s := range m.sessions {
-		if include(s) {
-			sessions = append(sessions, s)
-		}
-	}
-	m.mu.Unlock()
-	seen := map[string]bool{}
-	for _, s := range sessions {
-		s.attachmentMu.Lock()
-		for _, id := range s.protectedReferenceIDsLocked() {
-			seen[id] = true
-		}
-		s.attachmentMu.Unlock()
-	}
-	out := make([]string, 0, len(seen))
-	for id := range seen {
-		out = append(out, id)
-	}
-	sort.Strings(out)
-	return out
-}
-
-// ProtectedAttachmentIDs returns attachment IDs a live session of ownerID
-// still protects from staging expiry.
-func (m *Manager) ProtectedAttachmentIDs(ownerID int64) []string {
-	return m.protectedAttachmentIDs(func(s *Session) bool { return s.OwnerID == ownerID })
-}
-
-// AllProtectedAttachmentIDs returns every live session's protected IDs for a
-// process-wide startup or janitor sweep.
-func (m *Manager) AllProtectedAttachmentIDs() []string {
-	return m.protectedAttachmentIDs(func(*Session) bool { return true })
 }

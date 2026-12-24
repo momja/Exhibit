@@ -165,6 +165,12 @@ func (s *Session) noteGuardUsage(detail string) {
 // renders. The signal's detail goes to the operator's log only.
 func (s *Session) noteGuardBlocked(detail string) {
 	s.mu.Lock()
+	// A delayed screen answer for a submission Stop already cancelled must
+	// not replace its stopped outcome or surface a refusal for it.
+	if r := s.submissions[s.activeSubmission]; r != nil && r.stopRequested {
+		s.mu.Unlock()
+		return
+	}
 	s.guardBlocked = true
 	s.mu.Unlock()
 	slog.Warn("agent prompt blocked by the usage-policy guardrail",

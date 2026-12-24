@@ -65,10 +65,6 @@ function promptDigest(text: string): string {
 	return createHash("sha256").update(text).digest("hex");
 }
 
-function promptManifestPath(dir: string, ref: string): string {
-	return resolve(dir, PROMPT_MANIFEST_PREFIX + ref + ".json");
-}
-
 interface ManifestEntry {
 	id: string;
 	name: string;
@@ -82,12 +78,6 @@ interface ManifestPending {
 	inherited: boolean;
 	attachments: ManifestEntry[];
 }
-interface Manifest {
-	version: number;
-	prompt_ref: string;
-	prompt_digest: string;
-	pending: ManifestPending;
-}
 interface AttachmentSummary {
 	id: string;
 	name: string;
@@ -100,7 +90,6 @@ type PreparedAttachment =
 interface PromptBinding {
 	ref: string;
 	rest: string;
-	manifestPath: string;
 }
 interface BoundSet {
 	ref: string;
@@ -109,7 +98,6 @@ interface BoundSet {
 	userContentHash: string;
 	submissionID: string;
 	inherited: boolean;
-	summaries: AttachmentSummary[];
 	attachments: PreparedAttachment[];
 }
 
@@ -165,7 +153,24 @@ function validatePending(pending: any): ManifestPending {
 	return { submission_id: pending.submission_id, inherited: pending.inherited, attachments: entries };
 }
 
-function parseManifestText(text: string, ref: string, rest: string): { manifest: Manifest; entries: ManifestEntry[] } {
+interface ReadManifest {
+	pending: ManifestPending;
+	entries: ManifestEntry[];
+	path: string;
+}
+
+function readManifest(dir: string, ref: string, rest: string): ReadManifest {
+	if (!dir) throw new AttachmentError("manifest");
+	const path = resolve(dir, PROMPT_MANIFEST_PREFIX + ref + ".json");
+	let text: string;
+	try {
+		const info = statSync(path);
+		if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) throw new AttachmentError("manifest");
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		if (error instanceof AttachmentError) throw error;
+		throw new AttachmentError("manifest");
+	}
 	let parsed: any;
 	try {
 		parsed = JSON.parse(text);
@@ -177,32 +182,14 @@ function parseManifestText(text: string, ref: string, rest: string): { manifest:
 		throw new AttachmentError("manifest");
 	}
 	const pending = validatePending(parsed.pending);
-	const manifest: Manifest = {
-		version: 1,
-		prompt_ref: ref,
-		prompt_digest: parsed.prompt_digest,
-		pending,
-	};
-	return { manifest, entries: pending.attachments };
+	return { pending, entries: pending.attachments, path };
 }
 
-function readManifest(dir: string, ref: string, rest: string): { manifest: Manifest; entries: ManifestEntry[]; path: string } {
-	if (!dir) throw new AttachmentError("manifest");
-	const path = promptManifestPath(dir, ref);
-	let info: ReturnType<typeof statSync>;
-	try {
-		info = statSync(path);
-	} catch {
-		throw new AttachmentError("manifest");
-	}
-	if (!info.isFile() || info.size > MAX_MANIFEST_BYTES) throw new AttachmentError("manifest");
-	let text: string;
-	try {
-		text = readFileSync(path, "utf8");
-	} catch {
-		throw new AttachmentError("manifest");
-	}
-	return { ...parseManifestText(text, ref, rest), path };
+function scratchPath(dir: string, file: string, code: "manifest" | "projection"): string {
+	const full = resolve(dir, file);
+	const rel = relative(dir, full);
+	if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new AttachmentError(code);
+	return full;
 }
 
 export function guardPromptAttachments(text: string): { rest: string; attachedText: string } | null {
@@ -210,14 +197,11 @@ export function guardPromptAttachments(text: string): { rest: string; attachedTe
 	if (!marker) return null;
 	const dir = process.env.EXHIBIT_ATTACHMENTS_DIR || "";
 	const { entries } = readManifest(dir, marker.ref, marker.rest);
-	const base = dir;
 	const pieces: string[] = [];
 	const decoder = new TextDecoder("utf-8", { fatal: true });
 	for (const entry of entries) {
 		if (entry.kind !== "text") continue;
-		const full = resolve(base, entry.file);
-		const rel = relative(base, full);
-		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new AttachmentError("manifest");
+		const full = scratchPath(dir, entry.file, "manifest");
 		let info: ReturnType<typeof statSync>;
 		try {
 			info = statSync(full);
@@ -267,9 +251,7 @@ async function loadAttachments(entries: ManifestEntry[], dir: string): Promise<P
 	const decoder = new TextDecoder("utf-8", { fatal: true });
 	const scratch: string[] = [];
 	for (const entry of entries) {
-		const full = resolve(dir, entry.file);
-		const rel = relative(dir, full);
-		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new AttachmentError("projection");
+		const full = scratchPath(dir, entry.file, "projection");
 		let info: { isFile(): boolean; size: number };
 		try {
 			info = await stat(full);
@@ -417,12 +399,11 @@ function toolCallID(binding: BoundSet, index: number): string {
 function textProjection(binding: BoundSet, model: any): any[] {
 	const textEntries = binding.attachments
 		.map((attachment, index) => ({ attachment, index }))
-		.filter(({ attachment }) => attachment.kind === "text");
+		.filter((entry): entry is { attachment: PreparedAttachment & { kind: "text" }; index: number } => entry.attachment.kind === "text");
 	if (textEntries.length === 0) return [];
 	const calls = textEntries.map(({ index }) => ({ id: toolCallID(binding, index) }));
 	const out = [syntheticAssistant(calls, model, binding.userTimestamp)];
 	for (const { attachment, index } of textEntries) {
-		if (attachment.kind !== "text") continue;
 		out.push({
 			role: "toolResult",
 			toolCallId: toolCallID(binding, index),
@@ -518,6 +499,7 @@ export function installAttachments(pi: ExtensionAPI, options: {
 	};
 
 	const failBinding = (ctx: any, anchor: string, submissionID: string, inherited: boolean, code: string, ref: string) => {
+		current = null;
 		const safe = safeFailureCode(code);
 		try {
 			pi.appendEntry(ATTACHMENTS_ENTRY, {
@@ -546,7 +528,7 @@ export function installAttachments(pi: ExtensionAPI, options: {
 			if (!marker) return { action: "continue" };
 			ref = marker.ref;
 			readManifest(dir, marker.ref, marker.rest);
-			promptBindings.push({ ref: marker.ref, rest: marker.rest, manifestPath: promptManifestPath(dir, marker.ref) });
+			promptBindings.push({ ref: marker.ref, rest: marker.rest });
 			return guardConfigured() ? { action: "continue" } : { action: "transform", text: marker.rest };
 		} catch (error) {
 			notifyFailure(ctx, ref, errorCode(error));
@@ -581,7 +563,6 @@ export function installAttachments(pi: ExtensionAPI, options: {
 		}
 		if (selected < 0) {
 			if (staleMatched) {
-				current = null;
 				failBinding(ctx, latestUser.id, "", false, "manifest", "-");
 				return;
 			}
@@ -589,16 +570,14 @@ export function installAttachments(pi: ExtensionAPI, options: {
 			return;
 		}
 		const binding = promptBindings.splice(selected, 1)[0];
-		let loaded: ReturnType<typeof readManifest>;
+		let loaded: ReadManifest;
 		try {
 			loaded = readManifest(dir, binding.ref, binding.rest);
 		} catch (error) {
-			current = null;
 			failBinding(ctx, latestUser.id, "", false, errorCode(error), binding.ref);
 			return;
 		}
 		if (consumed.has(binding.ref)) {
-			current = null;
 			failBinding(ctx, latestUser.id, "", false, "manifest", binding.ref);
 			return;
 		}
@@ -606,10 +585,7 @@ export function installAttachments(pi: ExtensionAPI, options: {
 		try {
 			await unlink(loaded.path);
 		} catch { /* the manifest is consumed in memory regardless */ }
-		const pending = loaded.manifest.pending;
-		const summaries: AttachmentSummary[] = pending.attachments.map((entry) => ({
-			id: entry.id, name: entry.name, mime_type: entry.mime_type, size: entry.size,
-		}));
+		const pending = loaded.pending;
 		try {
 			pi.appendEntry(ATTACHMENTS_ENTRY, {
 				anchor: latestUser.id,
@@ -618,7 +594,6 @@ export function installAttachments(pi: ExtensionAPI, options: {
 				inherited: pending.inherited,
 			});
 		} catch {
-			current = null;
 			failBinding(ctx, latestUser.id, pending.submission_id, pending.inherited, "persist", binding.ref);
 			return;
 		}
@@ -629,14 +604,12 @@ export function installAttachments(pi: ExtensionAPI, options: {
 			userContentHash: contentHash(latestUser.message?.content),
 			submissionID: pending.submission_id,
 			inherited: pending.inherited,
-			summaries,
 			attachments: [],
 		};
 		current = bound;
 		try {
 			bound.attachments = await loadAttachments(pending.attachments, dir);
 		} catch (error) {
-			current = null;
 			failBinding(ctx, latestUser.id, pending.submission_id, pending.inherited, errorCode(error), binding.ref);
 		}
 	});
@@ -648,18 +621,15 @@ export function installAttachments(pi: ExtensionAPI, options: {
 		try {
 			projected = projectMessages(event?.messages ?? [], binding, ctx.model);
 		} catch {
-			current = null;
 			failBinding(ctx, binding.anchor, binding.submissionID, binding.inherited, "projection", binding.ref);
 			return;
 		}
 		if (!projected.changed) {
-			current = null;
 			failBinding(ctx, binding.anchor, binding.submissionID, binding.inherited, "projection", binding.ref);
 			return;
 		}
 		const refusal = validateEffectiveAttachmentRequest(projected.messages, ctx.model);
 		if (refusal) {
-			current = null;
 			failBinding(ctx, binding.anchor, binding.submissionID, binding.inherited, refusal, binding.ref);
 			return;
 		}
