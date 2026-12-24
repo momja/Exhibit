@@ -279,7 +279,8 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictJSON(w, r, &req) {
 		return
 	}
-	if req.Client != mobileClient || req.Issuer != ro.cfg.AppOrigin || req.Resource != ro.cfg.AppOrigin+mobileRoot {
+	callback := mobileCallbackOf(req.Client)
+	if callback == "" || req.Issuer != ro.cfg.AppOrigin || req.Resource != ro.cfg.AppOrigin+mobileRoot {
 		writeError(w, 400, messages.Text(requestLocale(r), "server.api.mobile.wrongClient"))
 		return
 	}
@@ -306,7 +307,7 @@ func (ro *Router) mobileToken(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case ro.mobileMode() == "browser" && req.Grant == "authorization_code":
 		c, ok := ro.mobile.codes.redeem(req.Code)
-		if !ok || req.Redirect != mobileCallback || c.redirectURI != req.Redirect || c.clientID != req.Client || c.resource != req.Resource || !pkceVerifies(req.Verifier, c.challenge) {
+		if !ok || req.Redirect != callback || c.redirectURI != req.Redirect || c.clientID != req.Client || c.resource != req.Resource || !pkceVerifies(req.Verifier, c.challenge) {
 			mobileError(w, r, store.ErrMobileDenied)
 			return
 		}

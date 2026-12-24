@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 )
 
@@ -19,12 +20,28 @@ const (
 	mobileConsentPath = "/mobile/authorize"
 )
 
+// mobileCallbackOf is the only callback a client may use, and "" for a client
+// Jigsmith does not know. The app from before the rename keeps its own pair.
+func mobileCallbackOf(client string) string {
+	switch client {
+	case mobileClient:
+		return mobileCallback
+	case exhibitcompat.MobileClient:
+		return exhibitcompat.MobileCallback
+	}
+	return ""
+}
+
 func validMobileLabel(label string) bool { return label == "iPhone" || label == "iPad" }
 
 func (ro *Router) validMobileRequest(q url.Values) bool {
-	required := map[string]string{"client_id": mobileClient, "redirect_uri": mobileCallback, "response_type": "code",
+	callback := mobileCallbackOf(q.Get("client_id"))
+	if callback == "" {
+		return false
+	}
+	required := map[string]string{"redirect_uri": callback, "response_type": "code",
 		"resource": ro.cfg.AppOrigin + mobileRoot, "issuer": ro.cfg.AppOrigin, "code_challenge_method": "S256"}
-	if len(q) != len(required)+3 {
+	if len(q) != len(required)+4 {
 		return false
 	}
 	for k, v := range q {
@@ -101,10 +118,11 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, html)
 		return
 	}
+	client, callback := q.Get("client_id"), q.Get("redirect_uri") // a pair validMobileRequest accepted
 	response := url.Values{"state": {q.Get("state")}, "iss": {ro.cfg.AppOrigin}}
 	if r.PostForm.Get("decision") == "allow" {
-		code, err := ro.mobile.codes.issue(oauthCode{ownerID: owner, clientID: mobileClient, label: q.Get("device"),
-			redirectURI: mobileCallback, challenge: q.Get("code_challenge"), resource: q.Get("resource")})
+		code, err := ro.mobile.codes.issue(oauthCode{ownerID: owner, clientID: client, label: q.Get("device"),
+			redirectURI: callback, challenge: q.Get("code_challenge"), resource: q.Get("resource")})
 		if err != nil {
 			writeError(w, 429, messages.Text(requestLocale(r), "server.api.mobileconsent.wait"))
 			return
@@ -113,5 +131,5 @@ func (ro *Router) mobileConsent(w http.ResponseWriter, r *http.Request) {
 	} else {
 		response.Set("error", "access_denied")
 	}
-	http.Redirect(w, r, mobileCallback+"?"+response.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, callback+"?"+response.Encode(), http.StatusSeeOther)
 }

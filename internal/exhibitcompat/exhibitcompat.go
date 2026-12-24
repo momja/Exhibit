@@ -28,6 +28,17 @@ const (
 // opened. History is read from those bytes, so it has no planned end.
 const ThemeRequestEntry = "exhibit_theme_request"
 
+// The iOS app from before the rename identifies itself with this pair. It has no
+// planned end either: nothing updates an app that is already installed.
+const (
+	MobileClient   = "com.momja.Exhibit"
+	MobileCallback = "com.momja.exhibit:/authorize"
+)
+
+// HandshakeStateParam carries a credential in the URL of a sign-in that was in
+// flight during the upgrade. Only logging needs to know it, to redact it.
+const HandshakeStateParam = "__exhibit_hs"
+
 const (
 	envPrefix, oldEnvPrefix       = "JIGSMITH_", "EXHIBIT_"
 	headerPrefix, oldHeaderPrefix = "X-Jigsmith-", "X-Exhibit-"
