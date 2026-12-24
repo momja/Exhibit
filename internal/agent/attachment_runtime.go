@@ -69,15 +69,23 @@ func (s *Session) attachmentInUse(attachmentID string) bool {
 		}
 	}
 	// A pending transcript save reads the exact accepted prefix, which may
-	// name any staged or active file in this conversation. The save holds
-	// persistMu across its read and commit; a privacy write uses the same
-	// gate and is brief, so treating the gate as busy is the conservative
-	// answer for removal.
-	if !s.persistMu.TryLock() {
+	// name any staged or active file in this conversation. The save holds the
+	// persistence gate across its read and commit; a privacy or theme write uses
+	// the same gate and is brief, so treating the gate as busy is the
+	// conservative answer for removal.
+	s.mu.Lock()
+	if s.persistGate == nil {
+		s.persistGate = make(chan struct{}, 1)
+	}
+	gate := s.persistGate
+	s.mu.Unlock()
+	select {
+	case gate <- struct{}{}:
+		<-gate
+		return false
+	default:
 		return true
 	}
-	s.persistMu.Unlock()
-	return false
 }
 
 // PromptBlockedByGuardrail reports whether the prompt that just returned was

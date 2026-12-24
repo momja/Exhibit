@@ -2671,6 +2671,28 @@ test("a theme choice is saved without pretending the artifact version changed", 
   h.dispose();
 });
 
+test('a theme choice saved by an attachment-aware run counts only for its own turn', async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: 'session-1', sse_ticket: 'ticket-1', attachments: [], attachment_revision: 0 })
+    }
+  });
+  const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+  const result = await h.session.submit(fileDraft("Make it warmer", [{ name: "notes.txt", mimeType: "text/plain", file }]));
+  assert.equal(result.kind, "accepted");
+  h.echo("Make it warmer");
+  h.emit({ type: "agent_start" });
+  h.emit({ type: "exhibit_interaction", kind: "theme", blocking: true, requestId: "t1",
+    pending: false, state: "completed", turn_id: "other-turn" });
+  h.emit({ type: "exhibit_interaction", kind: "theme", blocking: true, requestId: "t1",
+    pending: false, state: "completed", turn_id: "turn-1" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished[0].themeSaved, true);
+  assert.equal(h.finished[0].artifactSaved, false);
+  h.dispose();
+});
+
 test('a direct theme save notice suppresses its later SSE notice', async () => {
   const h = await harness();
   await h.session.submit(draft('Change the theme'));

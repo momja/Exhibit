@@ -1802,7 +1802,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function isEffectKind(kind) {
     return kind === 'artifact_saved' || kind === 'widget_saved'
-      || kind === 'home_widget_saved' || kind === 'state_changed' || kind === 'permission';
+      || kind === 'home_widget_saved' || kind === 'state_changed'
+      || kind === 'permission' || kind === 'theme';
   }
 
   // A save event still refreshes the preview and reports its kind, but only a
@@ -1855,6 +1856,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       case 'exhibit_state_changed':
         return { kind: 'state_changed', matches: !ev.artifactId || ev.artifactId === artifact };
       case 'exhibit_interaction':
+        if (ev.kind === 'theme') {
+          if (ev.state !== 'completed' && ev.deliveryPending !== true && ev.committed !== true) return null;
+          return { kind: 'theme', saved: true };
+        }
         if (ev.kind !== 'permission') return null;
         return {
           kind: 'permission',
@@ -1955,6 +1960,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'permission':
         if (record.saved) run.permissionSaved = true;
+        break;
+      case 'theme':
+        if (record.saved) run.themeSaved = true;
         break;
     }
   }
@@ -2863,7 +2871,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // before the refresh policy decides whether automatic loading is
         // allowed (Use mode must wait for a deliberate Load update).
         if (ev.kind === 'theme' && (ev.state === 'completed' || ev.deliveryPending === true || ev.committed === true)) {
-          if (admitted?.echoMatched) admitted.themeSaved = true;
+          if (!isAttachmentRun(admitted) && admitted?.echoMatched) admitted.themeSaved = true;
           announceSavedTheme(ev.requestId);
         }
         break;
