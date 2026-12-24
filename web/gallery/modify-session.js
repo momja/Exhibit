@@ -90,6 +90,7 @@ const TRIMMED_NOTE = '(Some marked context was trimmed to fit this request.)';
 const EVENTS_RETRY_MS = 1000;
 const EVENTS_RETRY_MAX_MS = 15000;
 const TICKET_REFRESH_TIMEOUT_MS = 10000;
+const PROMPT_TIMEOUT_MS = 60000;
 const PRIVACY_CHANGE_TIMEOUT_MS = 10000;
 const QUESTION_MOUNT_TIMEOUT_MS = 8000;
 const QUESTION_POLL_MS = 80;
@@ -367,6 +368,54 @@ function submissionReplayed(response) {
   }
 }
 
+// One deadline covers response headers and, when a caller asks for it, the
+// response body too. Prompt success is read from headers alone; tickets and
+// error replies read their JSON under the same bound. Settling here also frees
+// the caller if fetch ignores the abort.
+function boundedRequest(url, options, { timeoutMs, readBody = response => !response?.ok }) {
+  const controller = new AbortController();
+  let response = null;
+  let settled = false;
+  let timer = null;
+  let resolveRequest;
+  const promise = new Promise(resolve => { resolveRequest = resolve; });
+  const finish = result => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    resolveRequest(result);
+  };
+  timer = setTimeout(() => {
+    controller.abort();
+    finish({ response, data: null });
+  }, timeoutMs);
+  void (async () => {
+    try {
+      response = await apiFetch(url, { ...options, signal: controller.signal });
+    } catch {
+      finish({ response: null, data: null });
+      return;
+    }
+    if (settled) return;
+    if (!response) { finish({ response: null, data: null }); return; }
+    const wantsBody = typeof readBody === 'function' ? readBody(response) : Boolean(readBody);
+    if (!wantsBody) { finish({ response, data: null }); return; }
+    try {
+      const data = await response.json();
+      finish({ response, data: data && typeof data === 'object' ? data : null });
+    } catch {
+      finish({ response, data: null });
+    }
+  })();
+  return {
+    promise,
+    cancel() {
+      controller.abort();
+      finish({ response, data: null });
+    }
+  };
+}
+
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
   onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
   privacy, readDiagnostics }) {
@@ -410,6 +459,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let phase = 'idle';            // idle | sending | working | asking
   let admitted = null;           // the request this page sent and has not seen settle
   let slot = null;               // { draft, request, display, held, reason }
+  let admittingEntry = null;     // queued entry whose prompt is awaiting headers
   let uncertainSubmission = null; // { id, signature, wire, sessionId, streamId }
   let stageLabel = '';
   let leaving = false;
@@ -556,7 +606,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (ui.stop) ui.stop.hidden = observing || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
     // Send on a held row waits for the request in flight; a button that would
     // do nothing is not offered.
-    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted || observing || !!switching;
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted || observing || !!switching || !!admittingEntry;
   }
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
@@ -566,15 +616,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // actions the person has once it is no longer going to send itself.
   function renderSlot() {
     const held = !!slot?.held;
+    const admitting = !!(slot && admittingEntry);
     if (ui.queue) {
       ui.queue.hidden = !slot;
       ui.queue.dataset.held = String(held);
     }
     if (ui.queuePrompt) ui.queuePrompt.textContent = slot?.display || '';
     if (ui.queueStatus) {
-      ui.queueStatus.textContent = !slot ? '' : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
+      ui.queueStatus.textContent = !slot ? '' : admitting ? msg("modify.sending")
+        : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
     }
-    if (ui.queueRestore) ui.queueRestore.hidden = !held;
+    if (ui.queueRestore) ui.queueRestore.hidden = !held || admitting;
+    if (ui.queueRemove) ui.queueRemove.disabled = admitting;
     renderControls();
   }
 
@@ -599,15 +652,27 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (typeof onAdmitted === 'function') onAdmitted(draft);
   }
 
-  // Send a request that has been waiting in the slot. It is no longer the
-  // queue's once admission starts, so the row goes first and comes back only
-  // if admission could not accept it.
+  // Send a request that has been waiting in the slot. The entry stays reserved
+  // in the slot until its answer proves acceptance, so a delayed or lost answer
+  // cannot leave a newer draft where this one used to be.
   async function admitSlot(entry) {
-    releaseSlot();
-    const result = await admit(entry);
+    if (admittingEntry) return { kind: 'held', message: UNCERTAIN_STATUS };
+    admittingEntry = entry;
+    renderSlot();
+    let result;
+    try {
+      result = await admit(entry);
+    } finally {
+      if (admittingEntry === entry) admittingEntry = null;
+    }
     if (disposed || leaving) return result;
-    if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
-    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
+    if (result.kind === 'accepted') {
+      if (slot) releaseSlot();
+      releaseSlotMarks(entry.draft);
+    } else {
+      fillSlot(entry, { held: true, reason: result.message });
+    }
+    renderSlot();
     publishRun();
     return result;
   }
@@ -668,7 +733,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       startSeq: headSeq,
       artifactSaved: false, widgetSaved: false, homeWidgetSaved: false, stateChanged: false,
       themeSaved: false, permissionSaved: false,
-      complete: true, echoMatched: false, external: false,
+      complete: true, echoMatched: false, submissionPositive: false, submissionSeen: false, external: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false
     };
     return admitted;
@@ -697,26 +762,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       since: String(lastSequence),
       submission_id: run.submissionId
     });
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
-    let response = null;
-    try {
-      response = await apiFetch(sessionPath(run.sessionId) + '/ticket?' + query,
-        { method: 'POST', signal: controller.signal });
-    } catch {
-      // No answer leaves this send uncertain; never treat it as a refusal.
-    } finally {
-      clearTimeout(timeout);
-    }
+    const request = boundedRequest(sessionPath(run.sessionId) + '/ticket?' + query,
+      { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: response => !!response?.ok });
+    const { response, data } = await request.promise;
     if (!response?.ok || disposed || leaving || sessionId !== run.sessionId) return null;
-    const data = await response.json().catch(() => null);
     if (!data?.submission || data.submission.id !== run.submissionId) return null;
     return data;
   }
 
   function applySubmissionTicket(run, submission) {
-    if (!run || run.finished || !run.submissionId || submission?.id !== run.submissionId) return null;
+    if (!run || !run.submissionId || submission?.id !== run.submissionId) return null;
     const status = String(submission.status || '').toLowerCase();
+    if (isAdmittedSubmissionStatus(status)) run.submissionPositive = true;
+    if (run.finished) return status;
     if (isTerminalSubmissionStatus(status)) {
       if (admitted === run) {
         run.complete = false;
@@ -792,23 +850,24 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const body = attachmentDraft
       ? freezeSubmissionWire(entry).body
       : JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected });
-    let response = null;
-    let uncertain = false;
-    try {
-      run.submission = apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', ...(headers ? { headers } : {}), body });
-      response = await run.submission;
-    } catch {
-      uncertain = true;
-    }
+    const request = boundedRequest(sessionPath() + '/prompt?' + query,
+      { method: 'POST', ...(headers ? { headers } : {}), body }, { timeoutMs: PROMPT_TIMEOUT_MS });
+    run.submission = request.promise.then(result => result.response);
+    const promptResult = await request.promise;
+    const response = promptResult.response;
+    const failure = promptResult.data || {};
+    const uncertain = !response;
     if (disposed || leaving || sessionId !== run.sessionId) {
       return response?.ok ? { kind: 'accepted' } : rejectedSwitch(PAGE_CLOSING);
     }
     if (attachmentDraft) {
-      if (response?.ok) {
-        rememberSession(run.sessionId);
+      const markAccepted = () => {
         clearUncertainSubmission(entry);
+        rememberSession(run.sessionId);
         if (admitted === run && phase === 'sending') setPhase('working');
+      };
+      if (response?.ok) {
+        markAccepted();
         const status = submissionStatusOf(response);
         if (!run.finished && (isTerminalSubmissionStatus(status) || submissionReplayed(response))) {
           const resolved = await refreshSubmissionStatus(run);
@@ -818,10 +877,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         }
         return { kind: 'accepted' };
       }
+      if (run.submissionPositive) {
+        markAccepted();
+        return { kind: 'accepted' };
+      }
       const status = response ? submissionStatusOf(response) : '';
       if (response && status === 'refused') {
         resetSubmissionIntent(entry);
-        const failure = await response.json().catch(() => ({}));
         if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
           reportPrivacy(failure);
           return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
@@ -837,15 +899,19 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // A lost answer, unmarked 5xx/4xx or unknown disposition is uncertain.
       // Keep the draft and queue held, ask the existing ticket what the live
       // stream knows, and never dispatch a second prompt automatically.
-      run.complete = false;
-      run.outcome = 'unknown';
-      if (entry.submissionWire) rememberUncertainSubmission(entry, run);
+      rememberUncertainSubmission(entry, run);
       if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
       const resolved = await refreshSubmissionStatus(run);
       if (disposed || leaving || sessionId !== run.sessionId) {
         return rejectedSwitch(PAGE_CLOSING);
       }
       if (slot && !slot.held) holdQueuedSlot(HELD_STATUS);
+      if (run.submissionSeen) {
+        // Positive matching SSE evidence arrived while the ticket was in
+        // flight; a later failure or timeout must not downgrade it.
+        markAccepted();
+        return { kind: 'accepted' };
+      }
       if (resolved === 'refused') {
         resetSubmissionIntent(entry);
         if (admitted === run) {
@@ -857,17 +923,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return rejectedSwitch(msg("modify.session.thePreviousChangeWasNotAccepted"));
       }
       if (isAdmittedSubmissionStatus(resolved)) {
-        clearUncertainSubmission(entry);
-        rememberSession(run.sessionId);
+        run.complete = false;
+        if (!run.finished) run.outcome = 'unknown';
+        markAccepted();
         if (isTerminalSubmissionStatus(resolved) && admitted === run && !run.finished) {
           applySubmissionTicket(run, { id: entry.submissionId, status: resolved });
         }
         return { kind: 'accepted' };
       }
+      run.complete = false;
+      run.outcome = 'unknown';
       transcript.addNotice(UNCERTAIN_STATUS);
       if (admitted === run) {
-        run.complete = false;
-        run.outcome = 'unknown';
         finishRun(run);
       } else if (slot && !slot.held) {
         holdQueuedSlot(UNCERTAIN_STATUS);
@@ -892,7 +959,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       finishRun(run);
       return { kind: 'held', message: UNCERTAIN_STATUS };
     }
-    const failure = await response.json().catch(() => ({}));
     if (failure.code === 'privacy_changed' && admitted === run && !disposed && !leaving) {
       // The conversation is held to something the toggle did not show when the
       // person sent this: show what it is, and keep the request.
@@ -1123,7 +1189,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   }
 
   async function maybeAutoAdmit() {
-    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle') return;
+    if (disposed || leaving || !slot || slot.held || admitted || phase !== 'idle' || admittingEntry) return;
     const refusal = admissionRefusal();
     if (refusal) {
       holdQueuedSlot(refusal);
@@ -1162,7 +1228,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function closeEvents() {
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
-    if (ticketController) { ticketController.abort(); ticketController = null; }
+    if (ticketController) { ticketController.cancel(); ticketController = null; }
     if (eventSource) { eventSource.close(); eventSource = null; }
   }
 
@@ -1265,17 +1331,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       retryTimer = null;
       if (!sessionId) return;
       const watching = sessionId;
-      const controller = new AbortController();
-      ticketController = controller;
-      const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
-      let response = null;
-      try {
-        response = await apiFetch(sessionPath(watching) + '/ticket' + ticketQuery(),
-          { method: 'POST', signal: controller.signal });
-      } catch { /* offline, aborted or timed out: try again with more backoff */ }
-      const data = response?.ok ? await response.json().catch(() => ({})) : null;
-      clearTimeout(timeout);
-      if (ticketController !== controller || sessionId !== watching) return;
+      const request = boundedRequest(sessionPath(watching) + '/ticket' + ticketQuery(),
+        { method: 'POST' }, { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: response => !!response?.ok });
+      ticketController = request;
+      const { response, data } = await request.promise;
+      if (ticketController !== request || sessionId !== watching) return;
       ticketController = null;
       if (!response || !response.ok) {
         // 404 means the session is gone (closed or reaped), and 409 that the
@@ -1549,6 +1609,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
+    if (admitted && admitted.submissionId && ev?.submission_id === admitted.submissionId) {
+      admitted.submissionPositive = true;
+      admitted.submissionSeen = true;
+    }
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
     const userText = echo === null ? undefined : matchEcho(echo, ev);
     document.dispatchEvent(new CustomEvent('jigsmith:agent-event', { detail: { sessionId, event: ev } }));
@@ -1966,7 +2030,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         query.set('submission_id', run.submissionId);
       }
       const suffix = run.submissionId ? '?' + query : '';
-      await apiFetch(sessionPath() + '/abort' + suffix, { method: 'POST' });
+      const request = boundedRequest(sessionPath() + '/abort' + suffix, { method: 'POST' },
+        { timeoutMs: TICKET_REFRESH_TIMEOUT_MS, readBody: false });
+      const { response } = await request.promise;
+      if (!response) throw new Error('abort failed');
     } catch {
       if (!disposed && !leaving && admitted === run) {
         transcript.addError(msg("modify.session.couldNotReachTheAgentTo"));
@@ -2327,14 +2394,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function wireQueue() {
     listen(ui.queueRemove, 'click', () => {
-      if (!slot || observing) return;
+      if (!slot || observing || admittingEntry) return;
       const removed = slot;
       releaseSlot();
       releaseSlotMarks(removed.draft);
       publishRun();
     });
     listen(ui.queueRestore, 'click', () => {
-      if (!slot || observing) return;
+      if (!slot || observing || admittingEntry) return;
       const entry = slot;
       const restored = typeof onRestoreDraft === 'function' ? onRestoreDraft(entry.draft) : undefined;
       if (restored === false) {
@@ -2345,7 +2412,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     });
     listen(ui.queueSend, 'click', async () => {
-      if (!slot || admitted || observing || admissionRefusal()) return;
+      if (!slot || admitted || observing || admittingEntry || admissionRefusal()) return;
       // Sending it again is sending it now, under the toggle as it stands.
       slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);

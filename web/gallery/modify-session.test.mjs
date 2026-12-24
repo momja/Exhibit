@@ -274,8 +274,9 @@ function acceptedSubmission(status = 'accepted') {
 
 function deferred() {
   let resolve;
-  const promise = new Promise(yes => { resolve = yes; });
-  return { promise, resolve };
+  let reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
 }
 
 // History's saved transcript: server-rendered message elements the panel was
@@ -3012,5 +3013,283 @@ test('a trimmed reconnect resolves an attached run through the existing ticket a
   assert.equal(h.queueRow.hidden(), false);
   assert.equal(h.queueRow.sendHidden(), false, 'the held change waits for the person');
   assert.equal(h.api.prompts().length, 1, 'the queued change never advances automatically');
+  h.dispose();
+});
+
+
+// --- bounded submission requests and late evidence (Exh-b81t) ---------------
+
+test('an attached prompt whose headers never arrive times out and is held as uncertain', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => new Promise(() => {}),
+    ticket: () => json(201, { sse_ticket: 'ticket-2' })
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Never answers')).then(result => { settled = result; return result; });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  assert.ok(id);
+  assert.equal(settled, null, 'no headers have arrived yet');
+
+  await h.ticks.advance(60000);
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'held');
+  assert.match(result.message, /may not have reached/);
+  assert.equal(h.finished[0].outcome, 'unknown');
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.api.prompts().length, 1);
+  const ticket = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === id);
+  assert.ok(ticket, 'the lost answer refreshes through the ticket');
+  assert.equal(new URLSearchParams(ticket.query).get('stream_id'), 'stream-1');
+  assert.ok(notices(h).some(text => /may not have reached/.test(text)));
+  assert.equal(h.ticks.pending(), 0);
+  h.dispose();
+});
+
+for (const loss of ['reject', 'timeout']) {
+  for (const evidence of ['echo', 'settled']) {
+    test(`a late prompt ${loss} after matching ${evidence} stays accepted`, async () => {
+      const gate = deferred();
+      const h = await harness({ responses: {
+        create: () => json(201, {
+          id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+        }),
+        prompt: () => gate.promise,
+        ticket: call => {
+          const query = new URLSearchParams(call.query);
+          if (query.get('submission_id')) return json(503, { error: 'unavailable' });
+          return json(201, { sse_ticket: 'ticket-2' });
+        }
+      } });
+      let settled = null;
+      const pending = h.session.submit(attachedDraft('Change the heading')).then(result => { settled = result; return result; });
+      await h.settle();
+      const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+      assert.ok(id);
+
+      h.emit({ type: 'message_end', message: { role: 'user', content: 'Change the heading', timestamp: 11 }, submission_id: id });
+      if (evidence === 'settled') h.emit({ type: 'agent_settled', submission_id: id });
+      await h.settle();
+      if (evidence === 'settled') {
+        assert.equal(h.finished.length, 1);
+        assert.equal(h.finished[0].outcome, 'done');
+        assert.equal(h.finished[0].complete, true);
+        assert.equal(h.lastRun().phase, 'idle');
+      } else {
+        assert.equal(h.finished.length, 0);
+        assert.equal(h.lastRun().phase, 'sending');
+      }
+
+      if (loss === 'reject') gate.reject(new Error('network down'));
+      else await h.ticks.advance(60000);
+      await h.settle();
+      const result = await pending;
+      assert.equal(result.kind, 'accepted');
+      assert.equal(settled.kind, 'accepted');
+      assert.equal(h.api.prompts().length, 1);
+      assert.equal(notices(h).some(text => /may not have reached/.test(text)), false,
+        'positive matching SSE evidence is not downgraded by the late loss');
+      assert.equal(h.api.tickets().some(call => new URLSearchParams(call.query).get('submission_id') === id), false,
+        'matching evidence needs no ticket refresh');
+
+      if (evidence === 'echo') {
+        assert.equal(h.lastRun().phase, 'working');
+        h.emit({ type: 'agent_settled', submission_id: id });
+        await h.settle();
+      }
+      assert.equal(h.finished.length, 1);
+      assert.equal(h.finished[0].outcome, 'done');
+      assert.equal(h.finished[0].complete, true);
+      assert.equal(h.ticks.pending(), 0);
+      h.dispose();
+    });
+  }
+}
+
+test('matching SSE evidence arriving during a ticket wait is not downgraded by an unknown ticket', async () => {
+  const ticketGate = deferred();
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) return ticketGate.promise;
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Second evidence')).then(result => { settled = result; return result; });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  assert.ok(id);
+  assert.equal(settled, null, 'the ticket refresh is still pending');
+
+  h.emit({ type: 'message_end', message: { role: 'user', content: 'Second evidence', timestamp: 11 }, submission_id: id });
+  h.emit({ type: 'agent_settled', submission_id: id });
+  await h.settle();
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, 'done');
+  assert.equal(h.finished[0].complete, true);
+
+  ticketGate.resolve(json(503, { error: 'unavailable' }));
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'accepted');
+  assert.equal(notices(h).some(text => /may not have reached/.test(text)), false);
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].complete, true);
+  h.dispose();
+});
+
+test('a refusal with a stalled body still refuses within the prompt deadline', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => ({
+      ok: false,
+      status: 409,
+      headers: { get: name => String(name).toLowerCase() === 'x-exhibit-submission-status' ? 'refused' : null },
+      json: () => new Promise(() => {})
+    })
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Refuse me')).then(result => { settled = result; return result; });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  assert.ok(id);
+  assert.equal(settled, null, 'the refusal body read is still pending');
+
+  await h.ticks.advance(60000);
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'rejected');
+  assert.match(result.message, /could not accept/);
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.equal(h.api.tickets().some(call => new URLSearchParams(call.query).get('submission_id') === id), false,
+    'a definitive refusal does not ask the ticket');
+  assert.equal(h.ticks.pending(), 0);
+
+  h.api.set('prompt', () => acceptedSubmission());
+  const next = await h.session.submit(attachedDraft('Refuse me'));
+  assert.equal(next.kind, 'accepted');
+  assert.notEqual(h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'], id,
+    'a definitive refusal allows a new submission id');
+  h.dispose();
+});
+
+test('a submission ticket body read is bounded by the ticket deadline', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => Promise.reject(new Error('network down')),
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) {
+        return {
+          ok: true,
+          status: 201,
+          headers: { get: () => null },
+          json: () => new Promise(() => {})
+        };
+      }
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  let settled = null;
+  const pending = h.session.submit(attachedDraft('Lost answer')).then(result => { settled = result; return result; });
+  await h.settle();
+  const id = h.api.promptHeaders()[0]['X-Exhibit-Submission-ID'];
+  assert.ok(id);
+  const ticket = h.api.tickets().find(call => new URLSearchParams(call.query).get('submission_id') === id);
+  assert.ok(ticket);
+  assert.equal(settled, null, 'the ticket response body is still pending');
+
+  await h.ticks.advance(10000);
+  await h.settle();
+  const result = await pending;
+  assert.equal(result.kind, 'held');
+  assert.equal(h.finished[0].outcome, 'unknown');
+  assert.equal(h.finished[0].complete, false);
+  assert.ok(notices(h).some(text => /may not have reached/.test(text)));
+  assert.equal(h.ticks.pending(), 0);
+  h.dispose();
+});
+
+for (const [kind, makeDraft] of [['ordinary', () => draft('Plain answer')], ['attached', () => attachedDraft('Attached answer')]]) {
+  test(`a ${kind} prompt resolves on 202 headers without waiting for its body`, async () => {
+    let bodyRead = false;
+    const h = await harness({ responses: {
+      create: () => json(201, {
+        id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+      }),
+      prompt: () => ({
+        ok: true,
+        status: 202,
+        headers: { get: name => String(name).toLowerCase() === 'x-exhibit-submission-status' ? 'accepted' : null },
+        json: () => { bodyRead = true; return new Promise(() => {}); }
+      })
+    } });
+    const result = await h.session.submit(makeDraft());
+    assert.equal(result.kind, 'accepted');
+    assert.equal(bodyRead, false, 'a success body is never read');
+    assert.equal(h.ticks.pending(), 0, 'the prompt deadline is cleared when its headers arrive');
+    h.dispose();
+  });
+}
+
+test('a queued attached entry is not lost while its headers wait for a newer draft', async () => {
+  const secondGate = deferred();
+  let promptCalls = 0;
+  const h = await harness({ responses: {
+    create: () => json(201, {
+      id: 'session-1', artifact_id: 'art-1', sse_ticket: 'ticket-1', stream_id: 'stream-1'
+    }),
+    prompt: () => {
+      promptCalls++;
+      if (promptCalls === 1) return json(202, { accepted: true });
+      return secondGate.promise;
+    },
+    ticket: call => {
+      const query = new URLSearchParams(call.query);
+      if (query.get('submission_id')) return json(503, { error: 'unavailable' });
+      return json(201, { sse_ticket: 'ticket-2' });
+    }
+  } });
+  assert.equal((await h.session.submit(draft('First ordinary'))).kind, 'accepted');
+  assert.equal((await h.session.submit(attachedDraft('Queued attached'))).kind, 'queued');
+  h.echo('First ordinary');
+  h.emit({ type: 'agent_settled' });
+  await h.settle();
+  await h.settle();
+  assert.equal(h.api.prompts().length, 2, 'the queued attached send left');
+  const secondId = h.api.promptHeaders()[1]['X-Exhibit-Submission-ID'];
+  assert.ok(secondId);
+  assert.equal(h.queueRow.hidden(), false, 'the queued entry stays reserved while its headers wait');
+  assert.equal(h.queueRow.prompt(), 'Queued attached');
+
+  const newer = await h.session.submit(attachedDraft('Newer attached'));
+  assert.equal(newer.kind, 'rejected');
+  assert.match(newer.message, /already waiting/);
+  assert.equal(h.api.prompts().length, 2, 'the newer draft cannot displace or send the queued entry');
+  assert.equal(h.queueRow.prompt(), 'Queued attached');
+
+  secondGate.reject(new Error('network down'));
+  await h.settle();
+  await h.settle();
+  assert.equal(h.queueRow.hidden(), false);
+  assert.equal(h.queueRow.prompt(), 'Queued attached');
+  assert.equal(h.queueRow.status(), 'The request may not have reached the agent. Check the conversation before sending it again.');
+  assert.equal(h.queueRow.restoreHidden(), false);
+  await h.queueRow.restore();
+  assert.equal(h.restored.at(-1).text, 'Queued attached');
+  assert.equal(h.api.prompts().length, 2);
   h.dispose();
 });
