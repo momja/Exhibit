@@ -632,3 +632,300 @@
    status would read as a caption on the saved conversation. Stop stays: a run can still be
    stopped from here. */
 #modify-mode[data-modify-reading-history="true"] .modify-conversation-sub{display:none}
+
+
+/* --- attachments in messages and History (Exh-b81t) -----------------------
+ * One ordered list of image previews and named file chips per user message,
+ * live and saved alike. Explicit files get a preview and actions; inherited
+ * ones stay a compact reminder so the original message keeps the previews.
+ * Every value inside a message bubble was untrusted file-name data and is
+ * textContent, never markup. */
+#modify-conversation .modify-attachments {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	margin-top: 8px;
+	white-space: normal;
+}
+#modify-conversation .modify-attachments[hidden],
+#modify-conversation .modify-attachments [hidden] {
+	display: none !important;
+}
+#modify-conversation .modify-attachments-inherited {
+	color: var(--color-muted);
+	font-size: var(--text-helper);
+	line-height: var(--line-helper);
+}
+#modify-conversation .modify-attachment-list,
+#modify-conversation .modify-attachment-chips {
+	list-style: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+}
+#modify-conversation .modify-attachment-chips {
+	align-items: center;
+	gap: 4px;
+}
+#modify-mode:not([data-attachments-enabled="true"]) .modify-attachment-use,
+#modify-mode:not([data-attachments-enabled="true"]) .history-reuse {
+	display: none !important;
+}
+#modify-conversation .modify-attachment {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	max-width: 100%;
+	padding: 6px;
+	border: 1px solid var(--color-hairline-strong);
+	border-radius: var(--radius-md);
+	background: var(--color-panel);
+	color: var(--color-ink);
+	font-size: var(--text-helper);
+	line-height: 1.3;
+}
+#modify-conversation .modify-attachment.is-inherited {
+	padding: 3px 9px;
+	border-radius: var(--radius-pill);
+	border-color: var(--color-hairline);
+	background: var(--color-subtle);
+	color: var(--color-muted);
+}
+#modify-conversation .modify-attachment.is-inherited .modify-attachment-preview {
+	display: none;
+}
+#modify-conversation .modify-attachment.is-unavailable {
+	border-style: dashed;
+	color: var(--color-muted);
+}
+#modify-conversation .modify-attachment-preview {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 56px;
+	height: 56px;
+	overflow: hidden;
+	border-radius: var(--radius-sm);
+	background: var(--color-subtle);
+	color: var(--color-muted);
+}
+#modify-conversation .modify-attachment-preview > .ph {
+	font-size: 1.25rem;
+}
+#modify-conversation .modify-attachment-thumb {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+#modify-conversation .modify-attachment-preview.is-failed {
+	background: var(--color-danger-soft, var(--color-subtle));
+}
+#modify-conversation .modify-attachment-body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+}
+#modify-conversation .modify-attachment.is-inherited .modify-attachment-body {
+	flex-direction: row;
+	align-items: baseline;
+	gap: 5px;
+	flex-wrap: wrap;
+}
+#modify-conversation .modify-attachment-open {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	max-width: 100%;
+	min-height: var(--modify-hit);
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+#modify-conversation .modify-attachment-open:is(:hover, :focus-visible) .modify-attachment-name {
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+#modify-conversation .modify-attachment-open:focus-visible {
+	outline: 2px solid var(--brand-blue);
+	outline-offset: 2px;
+}
+#modify-conversation .modify-attachment-name {
+	font-weight: 600;
+	color: var(--color-ink);
+	overflow-wrap: anywhere;
+}
+#modify-conversation .modify-attachment.is-inherited .modify-attachment-name {
+	font-weight: 500;
+	color: inherit;
+}
+#modify-conversation .modify-attachment-size {
+	color: var(--color-muted);
+	font-size: var(--text-helper);
+}
+#modify-conversation .modify-attachment-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+#modify-conversation .modify-attachment-use,
+#modify-conversation .modify-attachment-remove {
+	position: static;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: auto;
+	height: auto;
+	min-height: 36px;
+	padding: 0 10px;
+	border: 1px solid var(--color-field-border);
+	border-radius: var(--radius-pill);
+	background: var(--color-panel);
+	color: var(--color-link);
+	font: inherit;
+	font-size: var(--text-helper);
+	cursor: pointer;
+}
+#modify-conversation .modify-attachment-remove::before {
+	content: none;
+}
+#modify-conversation .modify-attachment-use[aria-pressed="true"] {
+	border-color: var(--color-accent);
+	background: var(--color-accent-tint);
+	color: var(--color-accent-tint-ink);
+}
+#modify-conversation .modify-attachment-remove {
+	color: var(--color-muted);
+}
+#modify-conversation .modify-attachment-use:is(:hover, :focus-visible),
+#modify-conversation .modify-attachment-remove:is(:hover, :focus-visible) {
+	border-color: var(--color-accent);
+	color: var(--color-ink);
+}
+#modify-conversation .modify-attachment-use:focus-visible,
+#modify-conversation .modify-attachment-remove:focus-visible {
+	outline: 2px solid var(--brand-blue);
+	outline-offset: 2px;
+}
+#modify-conversation .modify-attachment-unavailable {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--color-danger-ink);
+	font-size: var(--text-helper);
+}
+#modify-conversation .modify-attachment.is-inherited .modify-attachment-unavailable {
+	color: var(--color-muted);
+}
+@media (pointer: coarse) {
+	#modify-conversation .modify-attachment-use,
+	#modify-conversation .modify-attachment-remove {
+		min-height: var(--modify-hit);
+	}
+}
+
+/* The conversation's reply field gets the same file strip as the pill's field
+   so active files and a picked draft are visible where a follow-up is typed. */
+#modify-conversation .modify-reply-attachments {
+	padding: var(--space-3) var(--space-6) 0;
+}
+#modify-conversation .modify-reply-attachments .modify-active-attachment,
+#modify-conversation .modify-reply-attachments .modify-draft-file {
+	min-height: 36px;
+	padding: 2px 2px 2px 9px;
+	border: 1px solid var(--color-hairline-strong);
+	border-radius: var(--radius-pill);
+	background: var(--color-subtle);
+	color: var(--color-ink-soft);
+	font-size: var(--text-helper);
+}
+#modify-conversation .modify-reply-attachments .modify-attachment-remove {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: var(--color-muted);
+}
+#modify-conversation .modify-reply-attachments .modify-attachments-clear {
+	min-height: 32px;
+	padding: 0 10px;
+	border: 1px solid var(--color-field-border);
+	border-radius: var(--radius-pill);
+	background: var(--color-panel);
+	color: var(--color-link);
+	font: inherit;
+	font-size: var(--text-helper);
+	cursor: pointer;
+}
+#modify-conversation .modify-drop-hint {
+	margin: 0;
+	padding: var(--space-2) var(--space-6) 0;
+	color: var(--color-ink-soft);
+	font-size: var(--text-helper);
+}
+#modify-conversation .modify-queue-files {
+	margin: 2px 0 0;
+	color: var(--color-muted);
+	font-size: var(--text-helper);
+	overflow-wrap: anywhere;
+}
+#modify-conversation .modify-queue-files[hidden] {
+	display: none;
+}
+@media (max-width: 767px) {
+	#modify-conversation .modify-reply-attachments {
+		padding: var(--space-3) var(--space-5) 0;
+	}
+	#modify-conversation .modify-drop-hint {
+		padding: var(--space-2) var(--space-5) 0;
+	}
+}
+
+/* The last set offered for reuse in the continue card, initially off. */
+#modify-conversation .history-reuse {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+	width: 100%;
+	margin: var(--space-2) 0;
+	padding: var(--space-3) var(--space-4);
+	border: 1px solid var(--color-field-border);
+	border-radius: var(--radius-md);
+	background: var(--color-subtle);
+}
+#modify-conversation .history-reuse legend {
+	padding: 0;
+	font-size: var(--text-helper);
+	font-weight: 600;
+	color: var(--color-ink-soft);
+}
+#modify-conversation .history-reuse-choice {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	min-height: var(--modify-hit);
+	font-size: var(--text-helper);
+	color: var(--color-ink);
+	cursor: pointer;
+}
+#modify-conversation .history-reuse-choice input {
+	flex: none;
+	width: 18px;
+	height: 18px;
+}

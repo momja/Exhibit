@@ -699,6 +699,38 @@
     "message": "An agent can be tricked into suggesting a harmful site. A familiar name does not prove the site is safe.",
     "description": "Warning on the connection card about misleading domain names."
   },
+  "templates.agentConversation.attachmentUnavailable": {
+    "message": "Unavailable",
+    "description": "Shown in place of an attached file in a saved Modify conversation whose content is no longer available."
+  },
+  "templates.agentConversation.attachments": {
+    "message": "Attached files",
+    "description": "Accessible label of the ordered list of files attached to a message in a saved Modify conversation."
+  },
+  "templates.agentConversation.downloadAttachment": {
+    "message": "Download {name}",
+    "description": "Accessible label of the button that downloads an attached file in a saved Modify conversation. {name} is the file's display name."
+  },
+  "templates.agentConversation.inheritedAttachments": {
+    "message": "Using earlier files",
+    "description": "Label above the compact list of files a saved Modify message still carries from earlier in the conversation."
+  },
+  "templates.agentConversation.removeAttachment": {
+    "message": "Remove",
+    "description": "Visible label of the button that permanently removes an attached file from a saved Modify conversation."
+  },
+  "templates.agentConversation.removeAttachmentAria": {
+    "message": "Remove {name}",
+    "description": "Accessible label of the button that permanently removes an attached file from a saved Modify conversation. {name} is the file's display name."
+  },
+  "templates.agentConversation.useAttachmentAgain": {
+    "message": "Use again",
+    "description": "Visible label of the button that selects an attached file from a saved Modify conversation to accompany the next message."
+  },
+  "templates.agentConversation.useAttachmentAgainAria": {
+    "message": "Use {name} again",
+    "description": "Accessible label of the button that selects an attached file from a saved Modify conversation for the next message. {name} is the file's display name."
+  },
   "templates.agentConversation.continue": {
     "message": "Continue this conversation",
     "description": "Button in a saved agent conversation that continues it."
@@ -2967,6 +2999,26 @@
   "templates.login.username": {
     "message": "Username",
     "description": "Sign-in form label."
+  },
+  "templates.modify.attachFiles": {
+    "message": "Attach files",
+    "description": "Accessible label and tooltip of the button in Modify that opens the file picker for images or text files."
+  },
+  "templates.modify.attachmentsAria": {
+    "message": "Files for your next message",
+    "description": "Accessible label of the area in Modify showing the files that will accompany the next message."
+  },
+  "templates.modify.clearFiles": {
+    "message": "Clear files",
+    "description": "Button in Modify that stops using every attached file for the next message without deleting them from History."
+  },
+  "templates.modify.draftAttachmentsAria": {
+    "message": "Files to send with your next message",
+    "description": "Accessible label of the area in Modify showing newly picked files that have not been sent yet."
+  },
+  "templates.modify.dropFiles": {
+    "message": "Drop files to attach",
+    "description": "Hint shown over the Modify message field while files are dragged over it."
   },
   "templates.modify.backCurrent": {
     "message": "Back to current chat",

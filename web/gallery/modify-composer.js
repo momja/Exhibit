@@ -20,8 +20,13 @@
 // state and the pen handover are the shell's business, so all of that stays
 // outside.
 
-import { msg } from './messages.js';
+import { msg, formatBytes } from './messages.js';
 import { connectModifyVoice, dictationRecognition, REQUEST_TARGET } from './modify-voice.js';
+import {
+  MAX_ATTACHMENT_FILES, MAX_IMAGE_BYTES, MAX_IMAGE_TOTAL_BYTES, MAX_TEXT_BYTES,
+  attachmentFileDescriptor, normalizeSummaries, isImageAttachment, isTextAttachment,
+  createPreviewURL, releaseAttachmentFiles, fileArray
+} from './modify-attachments.js';
 
 const SEND_LABEL = msg("modify.composer.send");
 const QUEUE_LABEL = msg("modify.composer.queueChange");
@@ -37,6 +42,39 @@ const nextDraftId = () => 'draft-' + (++draftSerial);
 
 // pulseMark points the person's eye at the mark in the artifact (the shell's
 // light); marks.highlight asks the pen to outline it in the frame.
+function elementById(id) {
+  return typeof document !== 'undefined' && typeof document.getElementById === 'function'
+    ? document.getElementById(id)
+    : null;
+}
+
+function clearChildren(element) {
+  if (!element) return;
+  if (element.replaceChildren) element.replaceChildren();
+  else {
+    for (const child of [...(element.children || [])]) child.remove?.();
+    element.textContent = '';
+  }
+}
+
+function fileListFromClipboard(event) {
+  const data = event?.clipboardData;
+  if (!data) return [];
+  const files = fileArray(data.files);
+  if (files.length) return files;
+  const items = data.items ? Array.from(data.items) : [];
+  return items.filter(item => item?.kind === 'file').map(item => item.getAsFile?.()).filter(Boolean);
+}
+
+function fileListFromDrop(event) {
+  const data = event?.dataTransfer;
+  if (!data) return [];
+  const files = fileArray(data.files);
+  if (files.length) return files;
+  const items = data.items ? Array.from(data.items) : [];
+  return items.filter(item => item?.kind === 'file').map(item => item.getAsFile?.()).filter(Boolean);
+}
+
 export function connectModifyComposer({ root, marks, setPen, submit, openComposer, pulseMark }) {
   const composer = document.getElementById('modify-compose');
   const request = document.getElementById('modify-request');
@@ -55,6 +93,33 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   const captionWords = document.getElementById('modify-listening-text');
   const stopDictation = document.getElementById('modify-listening-stop');
   const cancelDictationSend = document.getElementById('modify-listening-cancel');
+  const replyForm = elementById('modify-reply');
+  const attachmentSurfaces = [
+    {
+      form: composer,
+      bar: elementById('modify-attachments'),
+      active: elementById('modify-active-attachments'),
+      draft: elementById('modify-draft-attachments'),
+      empty: elementById('modify-attachments-empty'),
+      clear: elementById('modify-clear-attachments'),
+      dropHint: elementById('modify-drop-hint'),
+      attach: elementById('modify-attach'),
+      input: elementById('modify-file-input'),
+      dragging: false
+    },
+    {
+      form: replyForm,
+      bar: elementById('modify-reply-attachments'),
+      active: elementById('modify-reply-active-attachments'),
+      draft: elementById('modify-reply-draft-attachments'),
+      empty: elementById('modify-reply-attachments-empty'),
+      clear: elementById('modify-reply-clear-attachments'),
+      dropHint: elementById('modify-reply-drop-hint'),
+      attach: elementById('modify-reply-attach'),
+      input: elementById('modify-reply-file-input'),
+      dragging: false
+    }
+  ].filter(surface => surface.bar || surface.active || surface.draft || surface.attach || surface.input || surface.form);
 
   const speech = dictationRecognition(window);
   const voice = connectModifyVoice({
@@ -72,6 +137,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // The draft: the words and the run's identity. The marks themselves belong to
   // the mark service; this module only shows them.
   let draftId = nextDraftId();
+  let attachmentIds;               // undefined inherits; [] clears; ids explicitly reuse
+  let attachmentSummaries = [];    // display metadata for an explicit selection
+  let autoCleared = false;         // picking files replaced an inherited set
+  let activeAttachments = [];      // the server's active set for the next message
+  let activeAttachmentRevision = 0;
+  let draftFiles = [];             // browser-memory files waiting to be sent
+  let draftFileSerial = 0;
+  let attachmentRenderSignature = null;
+  const knownAttachments = new Map();
   let connectionId = connection?.dataset.connectionId;
   let connectionField = null;
   let markState = { generation: null, versionSeq: null, resolving: false, marks: [] };
@@ -167,10 +241,367 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   autoGrow();
   paint();
 
+  // -------------------------------------------------------- the attachments
+  //
+  // The draft's own files live only here until a send takes them. The saved
+  // set is the conversation's active set, or an explicit selection of saved
+  // IDs when the person stopped using some, cleared them all, or reused files
+  // from History. Either way the composer shows the resulting set before Send.
+
+  function attachmentsEnabled() {
+    const modeRoot = root?.dataset?.attachmentsEnabled === 'true'
+      ? root
+      : root?.closest?.('#modify-mode') || elementById('modify-mode');
+    return modeRoot?.dataset?.attachmentsEnabled === 'true';
+  }
+
+  function effectiveSaved(snapshot = null) {
+    const ids = snapshot ? snapshot.attachmentIds : attachmentIds;
+    const summaries = snapshot ? (snapshot.attachmentSummaries || []) : attachmentSummaries;
+    if (ids === undefined) return activeAttachments;
+    return ids.map(id => {
+      const known = knownAttachments.get(id);
+      if (known) return known;
+      return summaries.find(item => item.id === id) || { id, name: id, mime_type: '', size: 0 };
+    });
+  }
+
+  function attachmentProblem(snapshot = draft()) {
+    const missing = effectiveSaved(snapshot).find(summary => summary.unavailable);
+    return missing ? msg('modify.composer.attachmentUnavailable', { name: missing.name }) : '';
+  }
+
+  function setAttachments(state = {}) {
+    const next = normalizeSummaries(Array.isArray(state) ? state : state?.attachments);
+    activeAttachments = next;
+    const revision = Number(state?.attachment_revision);
+    if (Number.isFinite(revision)) activeAttachmentRevision = revision;
+    for (const summary of next) knownAttachments.set(summary.id, summary);
+    renderAttachments();
+    paint();
+  }
+
+  function reuseAttachments(summaries) {
+    if (!attachmentsEnabled()) return false;
+    const normalized = normalizeSummaries(summaries).filter(summary => !summary.unavailable);
+    if (!normalized.length) return false;
+    attachmentIds = normalized.map(summary => summary.id);
+    attachmentSummaries = normalized;
+    for (const summary of normalized) knownAttachments.set(summary.id, summary);
+    autoCleared = false;
+    notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function hasDraftAttachments() {
+    return draftFiles.length > 0 || attachmentIds !== undefined;
+  }
+
+  function addFiles(list) {
+    if (disposed || sending || !attachmentsEnabled()) return false;
+    const picked = fileArray(list);
+    if (!picked.length) return false;
+    let accepted = 0;
+    let rejectedMessage = '';
+    for (const raw of picked) {
+      const descriptor = attachmentFileDescriptor(raw);
+      if (!descriptor) {
+        rejectedMessage = msg('modify.composer.unsupportedFile');
+        continue;
+      }
+      const baseSaved = attachmentIds === undefined ? [] : effectiveSaved();
+      if (baseSaved.length + draftFiles.length + 1 > MAX_ATTACHMENT_FILES) {
+        rejectedMessage = msg('modify.composer.tooManyFiles', { count: MAX_ATTACHMENT_FILES });
+        continue;
+      }
+      if (descriptor.kind === 'image') {
+        if (descriptor.size > MAX_IMAGE_BYTES) {
+          rejectedMessage = msg('modify.composer.imageTooLarge', { size: formatBytes(MAX_IMAGE_BYTES) });
+          continue;
+        }
+        const imageBytes = draftFiles.filter(item => item.kind === 'image').reduce((sum, item) => sum + item.size, 0)
+          + baseSaved.filter(isImageAttachment).reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+        if (imageBytes + descriptor.size > MAX_IMAGE_TOTAL_BYTES) {
+          rejectedMessage = msg('modify.composer.totalTooLarge', { size: formatBytes(MAX_IMAGE_TOTAL_BYTES) });
+          continue;
+        }
+      } else {
+        const textBytes = draftFiles.filter(item => item.kind === 'text').reduce((sum, item) => sum + item.size, 0)
+          + baseSaved.filter(isTextAttachment).reduce((sum, item) => sum + (Number(item.size) || 0), 0);
+        if (textBytes + descriptor.size > MAX_TEXT_BYTES) {
+          rejectedMessage = msg('modify.composer.textTooLarge', { size: formatBytes(MAX_TEXT_BYTES) });
+          continue;
+        }
+      }
+      if (accepted === 0 && attachmentIds === undefined) {
+        attachmentIds = [];
+        attachmentSummaries = [];
+        autoCleared = true;
+      }
+      const item = {
+        id: 'file-' + (++draftFileSerial),
+        name: descriptor.name,
+        mimeType: descriptor.mimeType,
+        size: descriptor.size,
+        kind: descriptor.kind,
+        file: descriptor.file,
+        previewUrl: descriptor.kind === 'image' ? createPreviewURL(descriptor.file) : ''
+      };
+      draftFiles.push(item);
+      accepted++;
+    }
+    if (accepted > 0) notice = rejectedMessage;
+    else if (rejectedMessage) notice = rejectedMessage;
+    renderAttachments();
+    paint();
+    return accepted > 0;
+  }
+
+  function removeDraftFile(fileId) {
+    if (sending) return false;
+    const index = draftFiles.findIndex(item => item.id === fileId);
+    if (index < 0) return false;
+    const [removed] = draftFiles.splice(index, 1);
+    releaseAttachmentFiles([removed]);
+    if (!draftFiles.length && autoCleared && Array.isArray(attachmentIds) && attachmentIds.length === 0) {
+      attachmentIds = undefined;
+      attachmentSummaries = [];
+      autoCleared = false;
+    }
+    notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function removeSavedAttachment(attachmentId) {
+    if (sending) return false;
+    const remaining = effectiveSaved().filter(summary => summary.id !== attachmentId);
+    attachmentIds = remaining.map(summary => summary.id);
+    attachmentSummaries = remaining;
+    autoCleared = false;
+    notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function clearAttachments() {
+    if (sending) return false;
+    releaseAttachmentFiles(draftFiles);
+    draftFiles = [];
+    if (attachmentIds !== undefined || activeAttachments.length) {
+      attachmentIds = [];
+      attachmentSummaries = [];
+    }
+    autoCleared = false;
+    notice = '';
+    renderAttachments();
+    paint();
+    return true;
+  }
+
+  function dropHintText(surface) {
+    if (surface.dropHint) surface.dropHint.hidden = !(surface.dragging && attachmentsEnabled() && !sending);
+    surface.form?.classList?.toggle?.('is-dragover', Boolean(surface.dragging && attachmentsEnabled() && !sending));
+  }
+
+  function renderSurface(surface, saved, enabled, sendingNow) {
+    const clearButton = surface.clear;
+    const empty = surface.empty;
+    if (surface.active) {
+      surface.active.setAttribute?.('aria-label', msg('modify.composer.activeFilesAria'));
+      clearChildren(surface.active);
+      for (const summary of saved) {
+        const chip = document.createElement('span');
+        chip.className = 'modify-active-attachment' + (summary.unavailable ? ' is-unavailable' : '');
+        chip.setAttribute?.('data-active-attachment-id', summary.id);
+        const icon = document.createElement('i');
+        icon.className = 'ph ' + (summary.unavailable ? 'ph-warning-circle' : isImageAttachment(summary) ? 'ph-image' : 'ph-file-arrow-down');
+        icon.setAttribute?.('aria-hidden', 'true');
+        chip.appendChild(icon);
+        const name = document.createElement('span');
+        name.className = 'modify-attachment-name';
+        name.textContent = summary.name;
+        chip.appendChild(name);
+        const size = document.createElement('span');
+        size.className = 'modify-attachment-size';
+        size.textContent = summary.unavailable ? msg('modify.attachments.unavailable') : formatBytes(summary.size);
+        chip.appendChild(size);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'modify-attachment-remove';
+        remove.setAttribute?.('data-active-attachment-remove', '');
+        remove.setAttribute?.('aria-label', msg('modify.composer.stopUsing', { name: summary.name }));
+        remove.disabled = sendingNow;
+        const glyph = document.createElement('i');
+        glyph.className = 'ph ph-x';
+        glyph.setAttribute?.('aria-hidden', 'true');
+        remove.appendChild(glyph);
+        on(remove, 'click', event => {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          removeSavedAttachment(summary.id);
+        });
+        chip.appendChild(remove);
+        surface.active.appendChild(chip);
+      }
+    }
+    if (surface.draft) {
+      surface.draft.setAttribute?.('aria-label', msg('modify.composer.draftFilesAria'));
+      clearChildren(surface.draft);
+      for (const item of draftFiles) {
+        const chip = document.createElement('span');
+        chip.className = 'modify-draft-file' + (sendingNow ? ' is-sending' : '');
+        chip.setAttribute?.('data-draft-file-id', item.id);
+        if (item.kind === 'image' && item.previewUrl) {
+          const image = document.createElement('img');
+          image.className = 'modify-draft-thumb';
+          image.src = item.previewUrl;
+          image.alt = '';
+          chip.appendChild(image);
+        } else {
+          const icon = document.createElement('i');
+          icon.className = 'ph ' + (item.kind === 'image' ? 'ph-image' : 'ph-file-arrow-down');
+          icon.setAttribute?.('aria-hidden', 'true');
+          chip.appendChild(icon);
+        }
+        const name = document.createElement('span');
+        name.className = 'modify-attachment-name';
+        name.textContent = item.name;
+        chip.appendChild(name);
+        const size = document.createElement('span');
+        size.className = 'modify-attachment-size';
+        size.textContent = formatBytes(item.size);
+        chip.appendChild(size);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'modify-attachment-remove';
+        remove.setAttribute?.('data-draft-file-remove', '');
+        remove.setAttribute?.('aria-label', msg('modify.composer.removeFile', { name: item.name }));
+        remove.disabled = sendingNow;
+        const glyph = document.createElement('i');
+        glyph.className = 'ph ph-x';
+        glyph.setAttribute?.('aria-hidden', 'true');
+        remove.appendChild(glyph);
+        on(remove, 'click', event => {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          removeDraftFile(item.id);
+        });
+        chip.appendChild(remove);
+        surface.draft.appendChild(chip);
+      }
+    }
+    const cleared = saved.length === 0 && draftFiles.length === 0 && attachmentIds !== undefined && activeAttachments.length > 0;
+    if (empty) {
+      empty.hidden = !cleared;
+      empty.textContent = cleared ? msg('modify.composer.filesCleared') : '';
+    }
+    if (clearButton) clearButton.hidden = sendingNow || (saved.length === 0 && draftFiles.length === 0);
+    dropHintText(surface);
+    if (surface.attach) {
+      surface.attach.hidden = !enabled;
+      surface.attach.disabled = !enabled || sendingNow;
+    }
+    if (surface.input) surface.input.disabled = !enabled || sendingNow;
+  }
+
+  function renderAttachments(force = false) {
+    if (disposed) return;
+    const enabled = attachmentsEnabled();
+    const saved = effectiveSaved();
+    const signature = JSON.stringify({
+      enabled, sending, dragging: attachmentSurfaces.map(surface => Boolean(surface.dragging)),
+      activeRevision: activeAttachmentRevision,
+      saved: saved.map(summary => [summary.id, summary.name, summary.mime_type, summary.size, Boolean(summary.unavailable)]),
+      selection: attachmentIds === undefined ? null : attachmentIds,
+      files: draftFiles.map(item => [item.id, item.name, item.size, item.kind, item.previewUrl || ''])
+    });
+    if (!force && signature === attachmentRenderSignature) return;
+    attachmentRenderSignature = signature;
+    for (const surface of attachmentSurfaces) {
+      const showBar = saved.length > 0 || draftFiles.length > 0 || (attachmentIds !== undefined && activeAttachments.length > 0);
+      if (surface.bar) {
+        surface.bar.hidden = !showBar;
+        surface.bar.setAttribute?.('aria-busy', String(sending));
+      }
+      renderSurface(surface, saved, enabled, sending);
+    }
+  }
+
+  function attachFileSurfaces() {
+    for (const surface of attachmentSurfaces) {
+      if (surface.attach && surface.input) {
+        listen(surface.attach, 'click', event => {
+          event.preventDefault?.();
+          if (!attachmentsEnabled() || sending) return;
+          surface.input.click?.();
+        });
+        listen(surface.input, 'change', () => {
+          const files = fileArray(surface.input.files);
+          if (files.length && attachmentsEnabled() && !sending) addFiles(files);
+          try { surface.input.value = ''; } catch { /* not a real input */ }
+        });
+      }
+      if (surface.clear) {
+        listen(surface.clear, 'click', event => {
+          event.preventDefault?.();
+          clearAttachments();
+        });
+      }
+      if (surface.form) {
+        const setDragging = state => {
+          if (surface.dragging === state) return;
+          surface.dragging = state;
+          renderAttachments();
+        };
+        listen(surface.form, 'dragenter', event => {
+          if (!fileListFromDrop(event).length && !Array.from(event?.dataTransfer?.types || []).includes('Files')) return;
+          if (attachmentsEnabled() && !sending) {
+            event.preventDefault?.();
+            setDragging(true);
+          }
+        });
+        listen(surface.form, 'dragover', event => {
+          if (!attachmentsEnabled() || sending) return;
+          if (!fileListFromDrop(event).length && !Array.from(event?.dataTransfer?.types || []).includes('Files')) return;
+          event.preventDefault?.();
+          if (event.dataTransfer) { try { event.dataTransfer.dropEffect = 'copy'; } catch { /* read-only */ } }
+          setDragging(true);
+        });
+        listen(surface.form, 'dragleave', event => {
+          if (!surface.dragging) return;
+          if (event?.relatedTarget && surface.form.contains?.(event.relatedTarget)) return;
+          setDragging(false);
+        });
+        listen(surface.form, 'drop', event => {
+          const files = fileListFromDrop(event);
+          setDragging(false);
+          if (!files.length) return;
+          event.preventDefault?.();
+          if (attachmentsEnabled() && !sending) addFiles(files);
+        });
+      }
+    }
+    const pasteFiles = event => {
+      const files = fileListFromClipboard(event);
+      if (!files.length || !attachmentsEnabled() || sending) return;
+      event.preventDefault?.();
+      addFiles(files);
+    };
+    listen(request, 'paste', pasteFiles);
+    if (reply && reply !== request) listen(reply, 'paste', pasteFiles);
+  }
+
+  attachFileSurfaces();
+
   // --------------------------------------------------------------- the draft
 
   function draft() {
-    return {
+    const snapshot = {
       id: draftId,
       text: request ? request.value.trim() : '',
       ...(connectionId && { connectionId }),
@@ -180,6 +611,12 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       frameGeneration: markState.generation,
       frameVersionSeq: markState.versionSeq
     };
+    if (draftFiles.length) snapshot.files = draftFiles;
+    if (attachmentIds !== undefined) {
+      snapshot.attachmentIds = [...attachmentIds];
+      snapshot.attachmentSummaries = effectiveSaved().map(summary => ({ ...summary }));
+    }
+    return snapshot;
   }
 
   function currentMarks() {
@@ -187,7 +624,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   }
 
   function draftIsEmpty() {
-    return !connectionId && draft().text === '';
+    return !connectionId && draftFiles.length === 0 && attachmentIds === undefined &&
+      (request ? String(request.value ?? '').trim() : '') === '';
   }
 
   // Words are the request. Marks are optional context, so their presence never
@@ -198,11 +636,15 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (run.phase === 'sending') return false;
     // The session (D) owns one queue slot; a second request waits for it.
     if (run.queued && run.phase !== 'idle') return false;
+    if (attachmentProblem(snapshot)) return false;
     return true;
   }
 
-  // Only what is worth a line: a mark that points at a document that has gone.
+  // Only what is worth a line: a missing attached file, or a mark that points
+  // at a document that has gone.
   function hint(snapshot) {
+    const unavailable = attachmentProblem(snapshot);
+    if (unavailable) return unavailable;
     const stale = snapshot.marks.find(mark => mark.detached);
     return stale ? msg("modify.composer.markOutdated", { number: stale.number }) : '';
   }
@@ -215,6 +657,8 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   async function sendDraft() {
     if (!sendable()) {
       paint();
+      const unavailable = attachmentProblem();
+      if (unavailable) return { kind: 'rejected', message: unavailable };
       return { kind: 'skipped', message: msg("modify.composer.thereIsNothingToSendYet") };
     }
     cancelSendWindow('');
@@ -247,7 +691,9 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       // The queued request takes its marks with it when it is finally sent, so
       // they stay in the pen here: they are what the marks gate will check, and
       // a reloaded preview would make them stale. Only the words that are no
-      // longer the person's next draft are cleared.
+      // longer the person's next draft are cleared; the queued slot keeps the
+      // file objects and their preview URLs alive until that request lands.
+      clearDraftAttachments({ submitted, release: false });
       clearWords(submitted);
       draftId = nextDraftId();
       notice = '';   // the queue card over the bar says it is waiting
@@ -265,8 +711,26 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   // state belongs to the pen, which is why a mark whose removal has not landed
   // yet simply stays on screen.
   function clearAccepted(submitted) {
+    clearDraftAttachments({ submitted, release: true });
     clearWords(submitted);
     for (const mark of submitted.marks) marks.remove?.(mark.id);
+  }
+
+  function clearDraftAttachments({ submitted = null, release = false } = {}) {
+    if (submitted?.files?.length) {
+      const sent = new Set(submitted.files);
+      const gone = draftFiles.filter(item => sent.has(item));
+      draftFiles = draftFiles.filter(item => !sent.has(item));
+      if (release) releaseAttachmentFiles(gone);
+    } else if (release && draftFiles.length) {
+      releaseAttachmentFiles(draftFiles);
+      draftFiles = [];
+    }
+    if (submitted && submitted.attachmentIds !== undefined) {
+      attachmentIds = undefined;
+      attachmentSummaries = [];
+      autoCleared = false;
+    }
   }
 
   function clearWords(submitted) {
@@ -539,6 +1003,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
       sendButton.disabled = !ready;
       sendButton.setAttribute('aria-disabled', String(!ready));
     }
+    renderAttachments();
     // A live region: rewrite it only when the words change, or a screen reader
     // may read the same sentence again on every keystroke.
     const line = sending ? msg("modify.sending") : (notice || hint(snapshot));
@@ -601,6 +1066,16 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     if (request) request.value = incoming.text ?? '';
     connectionId = incoming.connectionId;
     draftId = incoming.id ?? nextDraftId();
+    const incomingFiles = Array.isArray(incoming.files) ? incoming.files : [];
+    const kept = new Set(incomingFiles);
+    releaseAttachmentFiles(draftFiles.filter(item => !kept.has(item)));
+    draftFiles = incomingFiles;
+    attachmentIds = incoming.attachmentIds;
+    attachmentSummaries = normalizeSummaries(incoming.attachmentSummaries);
+    autoCleared = false;
+    for (const summary of attachmentSummaries) {
+      if (!knownAttachments.has(summary.id)) knownAttachments.set(summary.id, summary);
+    }
     notice = '';
     voiceNotice = '';
     autoGrow();
@@ -628,7 +1103,13 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     for (const chip of chipElements) chip.remove?.();
     chipElements = [];
     if (caption) caption.hidden = true;
+    releaseAttachmentFiles(draftFiles);
+    draftFiles = [];
   }
 
-  return { setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft, hasConnection: () => !!connectionId, dispose };
+  return {
+    setLayout, cancelDictation, setMarks, setRun, restoreDraft, sendDraft,
+    setAttachments, reuseAttachments, hasDraftAttachments,
+    hasConnection: () => !!connectionId, dispose
+  };
 }

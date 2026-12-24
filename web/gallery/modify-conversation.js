@@ -1,4 +1,5 @@
 import { msg } from './messages.js';
+import { renderAttachmentGroup } from './modify-attachments.js';
 
 /* The Modify conversation's transcript (Exh-64uv, package D).
  *
@@ -117,11 +118,12 @@ const NO_TRANSCRIPT = {
   anchor: () => null, dispose() {}
 };
 
-export function createTranscript({ messages }) {
+export function createTranscript({ messages, attachmentViews = null, sessionId = () => null }) {
   if (!messages) return NO_TRANSCRIPT;
   const shells = new Set();          // every node this module appended
   const toolRows = new Map();        // toolCallId -> { node, content, label, done }
   const echoedPrompts = new Set();   // stable keys of prompts already shown
+  const userBubbles = new Map();     // turn id or timestamp+text -> the one user bubble
   let assistant = null;              // the bubble streamed text is going into
   let serial = 0;
   let anchor = null;                 // the last node this render touched
@@ -157,14 +159,43 @@ export function createTranscript({ messages }) {
     return stamp + '\u0000' + text;
   }
 
+  function attachmentInto(entry, message) {
+    if (!Array.isArray(message?.attachments)) return;
+    for (const old of Array.from(entry.content?.children || []).filter(child => child.classList?.contains('modify-attachments'))) old.remove?.();
+    entry.attachments = renderAttachmentGroup(message.attachments, {
+      inherited: Boolean(message.inherited),
+      turnId: message.turn_id || ''
+    });
+    if (!entry.attachments) return;
+    entry.content?.appendChild?.(entry.attachments);
+    attachmentViews?.hydrate?.(entry.attachments, sessionId());
+  }
+
   function echoUser(message, displayText) {
     const text = withoutHostNotes(messageTextOf(message));
     if (!text) return;
-    const key = echoKey(message, text);
-    if (echoedPrompts.has(key)) return;
-    echoedPrompts.add(key);
+    const key = message?.turn_id ? 'turn:' + String(message.turn_id) : echoKey(message, text);
+    const legacyKey = echoKey(message, text);
+    const existing = userBubbles.get(key);
+    if (existing) {
+      attachmentInto(existing, message);
+      anchor = existing.id || anchor;
+      return;
+    }
+    if (echoedPrompts.has(legacyKey)) {
+      // A replay without a turn id still names the same echoed prompt. If it
+      // now carries accepted attachment metadata, draw it on the one bubble
+      // rather than adding a second one.
+      const match = [...userBubbles.values()].find(entry => entry.legacyKey === legacyKey);
+      if (match) attachmentInto(match, message);
+      return;
+    }
+    echoedPrompts.add(legacyKey);
     sealAssistant();
-    append('user', displayText || text);
+    const entry = append('user', displayText || text);
+    entry.legacyKey = legacyKey;
+    userBubbles.set(key, entry);
+    attachmentInto(entry, message);
   }
 
   function renderAssistantUpdate(ev) {
@@ -289,6 +320,7 @@ export function createTranscript({ messages }) {
     shells.clear();
     toolRows.clear();
     echoedPrompts.clear();
+    userBubbles.clear();
     assistant = null;
     anchor = null;
   }
@@ -306,6 +338,7 @@ export function createTranscript({ messages }) {
       shells.add(clone);
       anchor = clone.id || anchor;
       messages.appendChild(clone);
+      attachmentViews?.hydrate?.(clone, sessionId());
     }
   }
 
@@ -320,7 +353,10 @@ export function createTranscript({ messages }) {
       window.htmx.swap({ sourceElement: messages, target: messages, text: html, swap: 'afterbegin settle:0' });
     }
     const rows = [...(messages.children || [])].filter(node => !before.has(node));
-    for (const row of rows) shells.add(row);
+    for (const row of rows) {
+      shells.add(row);
+      attachmentViews?.hydrate?.(row, sessionId());
+    }
     return rows;
   }
 
@@ -350,6 +386,6 @@ export function createTranscript({ messages }) {
     clear,
     seed,
     anchor: () => anchor,
-    dispose() { shells.clear(); toolRows.clear(); echoedPrompts.clear(); }
+    dispose() { shells.clear(); toolRows.clear(); echoedPrompts.clear(); userBubbles.clear(); }
   };
 }

@@ -579,3 +579,225 @@
 		animation: none;
 	}
 }
+
+/* --------------------------------------------------------- attachments
+ * The files a Modify draft will carry (Exh-b81t): newly picked browser
+ * files, and the saved set that will accompany the next message. Both are
+ * chips above the words, and the picker button joins the field's actions only
+ * while the page permits new uploads; active files stay readable and removable
+ * when uploads are off. */
+.modify-attachments-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 6px 2px 2px;
+}
+
+.modify-attachments-bar[hidden],
+.modify-attachments-bar [hidden],
+.modify-drop-hint[hidden] {
+	display: none !important;
+}
+
+.modify-attachment-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+}
+
+.modify-attachment-group:empty {
+	display: none;
+}
+
+.modify-active-attachment,
+.modify-draft-file {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 100%;
+	min-height: 32px;
+	padding: 2px 2px 2px 8px;
+	border: 1px solid var(--color-hairline-strong);
+	border-radius: var(--radius-pill);
+	background: var(--color-subtle);
+	color: var(--color-ink-soft);
+	font-size: var(--text-helper);
+	line-height: 1.25;
+}
+
+.modify-active-attachment > .ph,
+.modify-draft-file > .ph {
+	flex: none;
+	font-size: 1rem;
+	color: var(--color-muted);
+}
+
+.modify-active-attachment.is-unavailable {
+	border-style: dashed;
+	border-color: var(--color-warn-tint-border, var(--color-hairline-strong));
+	color: var(--color-warn-ink, var(--color-ink-soft));
+}
+
+.modify-draft-file.is-sending {
+	opacity: 0.72;
+}
+
+.modify-draft-thumb {
+	flex: none;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: var(--color-field);
+}
+
+.modify-attachments-bar .modify-attachment-name {
+	max-width: 14rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--text-helper);
+	font-weight: 600;
+}
+
+.modify-attachments-bar .modify-attachment-size {
+	flex: none;
+	color: var(--color-muted);
+	font-size: var(--text-helper);
+}
+
+.modify-attachments-bar .modify-attachment-remove {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: none;
+	color: var(--color-muted);
+	font: inherit;
+	cursor: pointer;
+}
+
+.modify-attachments-bar .modify-attachment-remove .ph {
+	font-size: 0.875rem;
+}
+
+.modify-attachments-bar .modify-attachment-remove::before {
+	content: "";
+	position: absolute;
+	inset: -8px;
+}
+
+.modify-attachments-bar .modify-attachment-remove:is(:hover, :focus-visible) {
+	background: var(--color-hover-fill);
+	color: var(--color-ink);
+}
+
+.modify-attachments-bar .modify-attachment-remove:focus-visible {
+	outline: 2px solid var(--brand-blue);
+	outline-offset: -2px;
+}
+
+.modify-attachments-bar .modify-attachment-remove:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.modify-attachments-clear {
+	min-height: 32px;
+	padding: 0 10px;
+	border: 1px solid var(--color-field-border);
+	border-radius: var(--radius-pill);
+	background: var(--color-panel);
+	color: var(--color-link);
+	font: inherit;
+	font-size: var(--text-helper);
+	cursor: pointer;
+}
+
+.modify-attachments-clear:is(:hover, :focus-visible) {
+	border-color: var(--color-accent);
+}
+
+.modify-attachments-empty {
+	margin: 0;
+	color: var(--color-muted);
+	font-size: var(--text-helper);
+	line-height: var(--line-helper);
+}
+
+.modify-file-input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.modify-drop-hint {
+	margin: 0;
+	padding: 6px 10px;
+	border: 1px dashed var(--brand-blue);
+	border-radius: var(--radius-lg);
+	background: var(--color-accent-tint);
+	color: var(--color-accent-tint-ink);
+	font-size: var(--text-helper);
+}
+
+.is-dragover {
+	border-color: var(--brand-blue) !important;
+	box-shadow: 0 0 0 2px var(--brand-blue);
+}
+
+@media (pointer: coarse) {
+	.modify-attachments-clear,
+	.modify-attachments-bar .modify-attachment-remove {
+		min-height: var(--modify-hit);
+	}
+
+	.modify-attachments-bar .modify-attachment-remove {
+		width: var(--modify-hit);
+		height: var(--modify-hit);
+	}
+}
+
+@media (max-width: 759px) {
+	#modify-mode[data-intent="modify"] #modify-pill {
+		grid-template-areas:
+			"notes notes notes notes notes notes"
+			"text  text  text    text  text  text"
+			"done  pen   private .     mic   send";
+	}
+
+	#modify-mode[data-intent="modify"] #modify-pill:has(#modify-attachments:not([hidden])) {
+		grid-template-areas:
+			"attach attach attach attach attach attach"
+			"notes notes notes notes notes notes"
+			"text  text  text    text  text  text"
+			"done  pen   private .     mic   send";
+	}
+
+	#modify-attachments {
+		grid-area: attach;
+		padding: 2px 4px 0;
+	}
+
+	#modify-drop-hint {
+		grid-column: 1 / -1;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.modify-draft-file.is-sending {
+		opacity: 1;
+	}
+}

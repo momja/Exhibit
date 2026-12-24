@@ -32,13 +32,18 @@
 import { msg } from './messages.js';
 import { modalFor } from './modal.js';
 import { eventScope } from './event-scope.js';
+import { createAttachmentViews, summaryFromElement } from './modify-attachments.js';
 
 const HISTORY_LIST_PATH = '/partials/agent-history?artifact=';
 const TRANSCRIPT_PATH = '/partials/agent-transcript?artifact=';
 const VIEW_SELECTOR = 'history-view';
 
-export function connectModifyHistory({ root, artifactId, shell = null, session = null }) {
+export function connectModifyHistory({ root, artifactId, shell = null, session = null, reuseAttachments = null }) {
   const byId = id => document.getElementById(id);
+  const attachmentViews = createAttachmentViews({
+    artifactId,
+    confirm: message => window.confirm(message)
+  });
   const elements = {
     open: byId('modify-history-open'),
     close: byId('modify-history-close'),
@@ -55,8 +60,10 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   const versionModal = elements.dialog ? modalFor(elements.dialog) : null;
   // shown is the view last put on screen, so a reload of the same one keeps its
   // place; liveScroll is where the live conversation was left, since History
-  // and it share one scroll area.
+  // and it share one scroll area. selectedReuse holds the saved files chosen
+  // from this transcript for the next message; it starts off empty.
   const state = { view: 'current', session: null, last: null, shown: null, liveScroll: null, request: 0, busy: false, disposed: false };
+  const selectedReuse = new Map();
   let historyRequest = null;
   let previewRequest = null;
   const scroller = () => elements.history?.closest?.('.modify-transcript') || null;
@@ -79,6 +86,106 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   // header controls swap places. data-modify-reading-history is also what
   // modify-services.js reads to bring the current conversation back before a
   // send, so the words the send carries are not posted from behind a transcript.
+
+  const selectedSummaries = view => {
+    if (!view) return [];
+    const byId = new Map();
+    for (const item of Array.from(view.querySelectorAll?.('[data-attachment-item]') || [])) {
+      const summary = summaryFromElement(item);
+      if (summary && !summary.unavailable && selectedReuse.has(summary.id) && !byId.has(summary.id)) byId.set(summary.id, summary);
+    }
+    const ordered = [];
+    for (const id of selectedReuse.keys()) if (byId.has(id)) ordered.push(byId.get(id));
+    return ordered;
+  };
+
+  function reuseAllowed(view) {
+    if (!view) return false;
+    if (root?.dataset?.attachmentsEnabled !== 'true') return false;
+    if (view.querySelector?.('[data-resume]')) return true;
+    return Boolean(session?.currentConversationId?.() && session.currentConversationId() === state.session);
+  }
+
+  function syncReuseControls(view = byId(VIEW_SELECTOR)) {
+    if (!view) return;
+    const allowed = reuseAllowed(view);
+    for (const button of Array.from(view.querySelectorAll?.('[data-attachment-use]') || [])) {
+      const item = button.closest?.('[data-attachment-item]') || button.parentNode?.closest?.('[data-attachment-item]');
+      const summary = item ? summaryFromElement(item) : null;
+      if (!allowed || !summary || summary.unavailable) {
+        button.hidden = true;
+        continue;
+      }
+      button.hidden = false;
+      button.setAttribute?.('aria-pressed', String(Boolean(summary && selectedReuse.has(summary.id))));
+    }
+    for (const choice of Array.from(view.querySelectorAll?.('[data-reuse-attachment]') || [])) {
+      choice.checked = selectedReuse.has(choice.value || choice.getAttribute?.('value'));
+    }
+  }
+
+  function toggleReuse(view, summary) {
+    if (!summary || summary.unavailable) return;
+    if (selectedReuse.has(summary.id)) selectedReuse.delete(summary.id);
+    else selectedReuse.set(summary.id, summary);
+    syncReuseControls(view);
+  }
+
+  function lastSetSummaries(view) {
+    if (!view) return [];
+    const groups = Array.from(view.querySelectorAll?.('[data-attachments]') || []);
+    const withFiles = groups.filter(group => (group.querySelectorAll?.('[data-attachment-item]') || []).length > 0);
+    const group = withFiles[withFiles.length - 1];
+    if (!group) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of Array.from(group.querySelectorAll?.('[data-attachment-item]') || [])) {
+      const summary = summaryFromElement(item);
+      if (!summary || summary.unavailable || seen.has(summary.id)) continue;
+      seen.add(summary.id);
+      out.push(summary);
+    }
+    return out;
+  }
+
+  function addReuseChooser(view) {
+    const card = view?.querySelector?.('#resume-card');
+    if (!card || !card.querySelector?.('[data-resume]') || !reuseAllowed(view)) return;
+    const existing = card.querySelector?.('.history-reuse');
+    existing?.remove?.();
+    const summaries = lastSetSummaries(view);
+    if (!summaries.length) return;
+    const doc = view.ownerDocument || document;
+    if (!doc?.createElement) return;
+    const fieldset = doc.createElement('fieldset');
+    fieldset.className = 'history-reuse';
+    const legend = doc.createElement('legend');
+    legend.textContent = msg('modify.history.reuseLegend');
+    fieldset.appendChild(legend);
+    for (const summary of summaries) {
+      const label = doc.createElement('label');
+      label.className = 'history-reuse-choice';
+      const input = doc.createElement('input');
+      input.type = 'checkbox';
+      input.value = summary.id;
+      input.setAttribute?.('data-reuse-attachment', summary.id);
+      input.checked = selectedReuse.has(summary.id);
+      const name = doc.createElement('span');
+      name.textContent = summary.name;
+      label.appendChild(input);
+      label.appendChild(name);
+      fieldset.appendChild(label);
+    }
+    card.insertBefore?.(fieldset, card.firstChild) ?? card.appendChild?.(fieldset);
+  }
+
+  function hydrateAttachments(view) {
+    if (!view) return;
+    const sessionId = state.session || view.dataset?.historySession || '';
+    if (sessionId) attachmentViews.hydrate(view, sessionId);
+    syncReuseControls(view);
+    addReuseChooser(view);
+  }
 
   function apply() {
     const reading = state.view !== 'current';
@@ -121,6 +228,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     state.session = found.session;
     state.last = { kind: found.kind, session: found.session };
     apply();
+    hydrateAttachments(byId(VIEW_SELECTOR));
     setInert(elements.history, false);
     setFeedback('');
     focus(byId(VIEW_SELECTOR));
@@ -258,6 +366,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
 
   async function load(url, next) {
     if (state.disposed) return false;
+    const sameTranscript = next.kind === 'transcript' && state.session === next.session;
+    if (!sameTranscript) selectedReuse.clear();
     const request = invalidateView();
     // A conversation that is not laid out (the person is on the artifact) has
     // no place to keep; it comes back at its newest turn instead.
@@ -289,6 +399,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
       return false;
     }
     const card = button.closest?.('#resume-card') || null;
+    const view = byId(VIEW_SELECTOR);
+    const reuse = selectedSummaries(view);
     const request = state.request;
     const result = await resolveResume({
       conversationId,
@@ -309,6 +421,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
         // again, read from its newest turn, and History's own control is where
         // focus goes back to.
         unlock();
+        if (reuse.length) reuseAttachments?.(state.session, reuse);
         showCurrent({ toNewest: true });
         focus(elements.open);
         return true;
@@ -422,6 +535,7 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     if (state.view === 'current') return false;
     state.view = 'current';
     state.shown = null;
+    selectedReuse.clear();
     // Anything still in flight no longer decides anything about this panel.
     invalidateView();
     apply();
@@ -453,6 +567,18 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   listen(elements.history, 'click', async event => {
     if (state.view === 'current' || elements.history.inert) return;
     const target = event.target;
+    const view = byId(VIEW_SELECTOR);
+    if (await attachmentViews.handleClick(event, {
+      sessionId: state.session,
+      root: byId(VIEW_SELECTOR) || elements.history,
+      onUse: summary => toggleReuse(view, summary),
+      onRemoved: summary => {
+        selectedReuse.delete(summary.id);
+        setFeedback('');
+        syncReuseControls(byId(VIEW_SELECTOR));
+      },
+      onError: message => setFeedback(message, { retry: false })
+    })) return;
     const resume = target?.closest?.('[data-resume]');
     if (resume) {
       await continueConversation(resume);
@@ -469,6 +595,18 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
     }
   });
   listen(elements.history, 'htmx:before:request', beginVersionPreview);
+  listen(elements.history, 'change', event => {
+    const choice = event.target?.closest?.('[data-reuse-attachment]');
+    if (!choice) return;
+    const view = byId(VIEW_SELECTOR);
+    const item = Array.from(view?.querySelectorAll?.('[data-attachment-item]') || [])
+      .find(candidate => summaryFromElement(candidate)?.id === choice.value);
+    const summary = item ? summaryFromElement(item) : null;
+    if (!summary) return;
+    if (choice.checked) selectedReuse.set(summary.id, summary);
+    else selectedReuse.delete(summary.id);
+    syncReuseControls(view);
+  });
 
   listen(elements.slot, 'click', event => {
     if (event.target?.closest?.('[data-action="close-version-viewer"]')) closeVersionPreview();
@@ -496,6 +634,8 @@ export function connectModifyHistory({ root, artifactId, shell = null, session =
   function dispose() {
     state.disposed = true;
     invalidateView();
+    attachmentViews.dispose();
+    selectedReuse.clear();
     for (const off of listeners) off();
     listeners.length = 0;
     if (root?.dataset) {

@@ -69,6 +69,7 @@ func TestGalleryPageScriptSuite(t *testing.T) {
 		"modify-capture.test.mjs",
 		"modify-diagnostics.test.mjs",
 		"modify-composer.test.mjs",
+		"modify-attachments.test.mjs",
 		"modify-session.test.mjs",
 		"modify-outcome.test.mjs",
 		"modify-history.test.mjs",

@@ -49,6 +49,22 @@ export function formatDateTime(date) {
   return date.toLocaleString(intlLocale(locale()));
 }
 
+/** formatBytes phrases a byte count for someone reading the page, such as
+ * "5.4 MiB" or "123 B", using the locale's decimal separator. */
+export function formatBytes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  if (n < 1024) return formatNumber(Math.max(0, Math.round(n))) + ' B';
+  const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+  let div = 1024;
+  let exp = 0;
+  for (let m = Math.floor(n / 1024); m >= 1024 && exp < units.length - 1; m = Math.floor(m / 1024)) {
+    div *= 1024;
+    exp++;
+  }
+  return formatNumber(n / div, { maximumFractionDigits: 1, minimumFractionDigits: 0 }) + ' ' + units[exp];
+}
+
 function template(key, params) {
   const lang = locale();
   const entry = catalog(lang)[key];

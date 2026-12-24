@@ -5,6 +5,7 @@ import { connectModifySession } from './modify-session.js';
 import { connectModifyOutcome } from './modify-outcome.js';
 import { connectModifyPrivacy } from './modify-privacy.js';
 import { readPreviewDiagnostics } from './modify-diagnostics.js';
+import { releaseAttachmentFiles } from './modify-attachments.js';
 
 /* Where Modify's four feature modules are wired to each other (Exh-64uv,
  * design §5). The shell connects first, so each module can be handed a
@@ -71,7 +72,10 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     onRun: run => shell.setRun(run),
     onFinished: result => outcome.showResult(result),
     onRestoreDraft: draft => composer?.restoreDraft(draft),
+    onAttachments: state => composer?.setAttachments?.(state),
+    onReuseAttachments: summaries => composer?.reuseAttachments?.(summaries),
     hasConnection: () => composer?.hasConnection(),
+    hasDraftAttachments: () => composer?.hasDraftAttachments?.(),
     // Bring a new suggestion into view only while the person is modifying
     // this artifact. Keep History and the person's current reply undisturbed.
     onConnectionReady() {
@@ -95,6 +99,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     // has already dropped their notes.
     onAdmitted: draft => {
       for (const mark of Array.isArray(draft?.marks) ? draft.marks : []) marks.remove?.(mark.id);
+      releaseAttachmentFiles(draft?.files);
     }
   });
   composer = connectModifyComposer({
@@ -114,8 +119,13 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     // at it, never a keyboard on a phone.
     openComposer: () => shell.openComposer()
   });
+  composer.setAttachments?.(session.attachmentsState?.());
   return {
     marks, composer, session, outcome, privacy,
+    reuseAttachments(conversationId, summaries) {
+      if (session?.currentConversationId && session.currentConversationId() !== conversationId) return false;
+      return composer?.reuseAttachments?.(summaries) ?? false;
+    },
     attachHistory(connected) { history = connected; },
     dispose() {
       root.removeEventListener('help-tip:opened', stopListening);

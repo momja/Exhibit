@@ -55,6 +55,10 @@ import { formatList, msg } from './messages.js';
 import { apiFetch, apiEventSource } from './api-module.js';
 import { createSessionPreparation } from './session-preparation.js';
 import { createTranscript, messageTextOf } from './modify-conversation.js';
+import { requestID } from './request-id.js';
+import {
+  createAttachmentViews, normalizeSummaries, releaseAttachmentFiles
+} from './modify-attachments.js';
 
 // --- The prompt contract (design §3) ---------------------------------------
 // The person's words travel as `message`; each mark travels as its own
@@ -285,10 +289,17 @@ function buildModifyRequest(draft) {
   const images = buildImages(carried);
   const body = { message, images, snippets };
   if (draft.connectionId) body.connection_id = draft.connectionId;
+  const files = Array.isArray(draft?.files) ? draft.files.filter(item => item && item.file) : [];
+  let attachmentIds;
+  if (draft?.attachmentIds !== undefined) {
+    attachmentIds = Array.isArray(draft.attachmentIds) ? draft.attachmentIds.map(String) : [];
+  }
+  if (files.length && attachmentIds === undefined) attachmentIds = [];
+  const attachmentSummaries = normalizeSummaries(draft?.attachmentSummaries);
   return {
     ok: true,
     draft,
-    request: { draftId: draft?.id ?? null, message, body },
+    request: { draftId: draft?.id ?? null, message, body, files, attachmentIds, attachmentSummaries },
     display: spokenText(text, carried)
   };
 }
@@ -329,10 +340,18 @@ function browserTimeZone() {
 
 export function connectModifySession({ root, artifactId, beforeSend, onRun, onFinished,
   onRestoreDraft, hasConnection, onQuestionReady, onAdmitted, onObserverEnded, onExternalChange, onConnectionReady,
-  privacy, readDiagnostics }) {
+  onAttachments, onReuseAttachments, hasDraftAttachments, privacy, readDiagnostics }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById(id);
   const artifact = String(artifactId || '');
-  const transcript = createTranscript({ messages: find('messages') });
+  const attachmentViews = createAttachmentViews({
+    artifactId: artifact,
+    confirm: message => window.confirm(message)
+  });
+  const transcript = createTranscript({
+    messages: find('messages'),
+    attachmentViews,
+    sessionId: () => sessionId
+  });
   const ui = {
     connections: find('agent-connection-requests'),
     returnDraft: find('modify-return-draft'),
@@ -344,6 +363,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     savedConversation: find('modify-view-saved-conversation'),
     queue: find('modify-queue'),
     queuePrompt: find('modify-queue-prompt'),
+    queueFiles: find('modify-queue-files'),
     queueStatus: find('modify-queue-status'),
     queueRemove: find('modify-queue-remove'),
     queueRestore: find('modify-queue-restore'),
@@ -351,6 +371,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   };
 
   let sessionId = null;
+  let conversationId = null;    // the stored conversation's id, kept across a resumed process
+  let activeAttachments = [];
+  let attachmentRevision = 0;
+  let submissionMemo = null;    // { key, id } stable for an exact retry of one draft
+  const ATTACHMENTS_CHANGED = msg("modify.session.attachmentsChanged");
   // Owner of the stream: this page sends through it, or merely watches it.
   let observing = false;
   let observedRunning = false;
@@ -400,6 +425,108 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function sessionPath(id = sessionId) {
     return '/api/agent/sessions/' + encodeURIComponent(id);
+  }
+
+  function attachmentFingerprint(list) {
+    return JSON.stringify(normalizeSummaries(list).map(summary => [
+      summary.id, summary.name, summary.mime_type, summary.size, Boolean(summary.unavailable)
+    ]));
+  }
+
+  function publishAttachments() {
+    if (typeof onAttachments !== 'function') return;
+    onAttachments({
+      attachments: activeAttachments.map(summary => ({ ...summary })),
+      attachment_revision: attachmentRevision
+    });
+  }
+
+  function applyAttachmentList(list, revision, { reset = false } = {}) {
+    const next = normalizeSummaries(list);
+    const rev = Number(revision);
+    if (!reset && Number.isFinite(rev) && rev < attachmentRevision) return false;
+    const nextRevision = Number.isFinite(rev) ? rev : (reset ? 0 : attachmentRevision);
+    const changed = reset
+      || nextRevision !== attachmentRevision
+      || attachmentFingerprint(next) !== attachmentFingerprint(activeAttachments);
+    activeAttachments = next;
+    attachmentRevision = nextRevision;
+    if (changed) {
+      if (!reset) noteQueuedAttachmentChange();
+      publishAttachments();
+    } else if (reset) {
+      publishAttachments();
+    }
+    return changed;
+  }
+
+  function reportAttachments(source, { reset = false } = {}) {
+    if (!source || typeof source !== 'object') {
+      if (reset) applyAttachmentList([], 0, { reset: true });
+      return;
+    }
+    const hasList = Array.isArray(source.attachments);
+    const revision = Number(source.attachment_revision);
+    const hasRevision = Number.isFinite(revision);
+    if (reset) {
+      applyAttachmentList(hasList ? source.attachments : [], hasRevision ? revision : 0, { reset: true });
+      return;
+    }
+    if (!hasList && !hasRevision) return;
+    applyAttachmentList(hasList ? source.attachments : activeAttachments,
+      hasRevision ? revision : attachmentRevision, { reset: false });
+  }
+
+  function attachmentsState() {
+    return {
+      attachments: activeAttachments.map(summary => ({ ...summary })),
+      attachment_revision: attachmentRevision
+    };
+  }
+
+  function noteQueuedAttachmentChange() {
+    if (!slot || slot.held) return;
+    fillSlot(slot, { held: true, reason: ATTACHMENTS_CHANGED, review: true });
+    publishRun();
+  }
+
+  function usesMultipart(entry) {
+    return Boolean(entry?.request?.files?.length || entry?.request?.attachmentIds !== undefined);
+  }
+
+  function submissionKey(entry) {
+    const body = entry.request.body;
+    return JSON.stringify({
+      draftId: entry.request.draftId,
+      message: body.message,
+      snippets: body.snippets,
+      connection_id: body.connection_id || '',
+      images: (body.images || []).map(image => [image.mime_type, String(image.data || '').length, String(image.data || '').slice(0, 24)]),
+      attachmentIds: entry.request.attachmentIds,
+      files: (entry.request.files || []).map(item => [item.id, item.name, item.mimeType, item.size])
+    });
+  }
+
+  function rememberSubmission(entry) {
+    if (!usesMultipart(entry)) return null;
+    const key = submissionKey(entry);
+    if (!submissionMemo || submissionMemo.key !== key) {
+      submissionMemo = { key, id: requestID() };
+    }
+    entry.submissionId = submissionMemo.id;
+    return submissionMemo.id;
+  }
+
+  function attachmentConflict(body) {
+    if (!body || typeof body !== 'object') return false;
+    if (body.code === 'privacy_changed') return false;
+    const code = String(body.code || '').toLowerCase();
+    if (code.includes('attach')) return true;
+    return Array.isArray(body.attachments) && Number.isFinite(Number(body.attachment_revision));
+  }
+
+  function attachmentsHeld(entry) {
+    return entry.attachmentRevision !== attachmentRevision;
   }
 
   function closeSession(id) {
@@ -454,8 +581,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function renderControls() {
     if (ui.stop) ui.stop.hidden = observing || (phase !== 'sending' && phase !== 'working' && phase !== 'asking');
     // Send on a held row waits for the request in flight; a button that would
-    // do nothing is not offered.
-    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || !!admitted || observing || !!switching;
+    // do nothing is not offered. A change held because its files moved must be
+    // restored and reviewed before it can be sent, so Send is not offered on it.
+    if (ui.queueSend) ui.queueSend.hidden = !slot?.held || slot.attachmentReview || !!admitted || observing || !!switching;
   }
 
   // --- The queued / held slot (design §0.1 item 5, §2) ----------------------
@@ -463,6 +591,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // The row is the only place a waiting request can be read or acted on, so it
   // states everything about it: what it says, why it is waiting, and the two
   // actions the person has once it is no longer going to send itself.
+  function slotAttachmentNames(entry) {
+    if (Array.isArray(entry?.attachmentNames)) return entry.attachmentNames;
+    const names = [];
+    const draft = entry?.draft || {};
+    if (Array.isArray(draft.attachmentIds)) {
+      const summaries = Array.isArray(draft.attachmentSummaries) ? draft.attachmentSummaries : [];
+      for (const id of draft.attachmentIds) {
+        const summary = summaries.find(item => item.id === id);
+        names.push(summary?.name || id);
+      }
+    } else if (draft.attachmentIds === undefined && !(draft.files?.length)) {
+      for (const summary of activeAttachments) names.push(summary.name);
+    }
+    for (const item of draft.files || []) names.push(item.name);
+    return names;
+  }
+
   function renderSlot() {
     const held = !!slot?.held;
     if (ui.queue) {
@@ -470,6 +615,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       ui.queue.dataset.held = String(held);
     }
     if (ui.queuePrompt) ui.queuePrompt.textContent = slot?.display || '';
+    if (ui.queueFiles) {
+      const names = slot?.attachmentNames || [];
+      ui.queueFiles.hidden = names.length === 0;
+      ui.queueFiles.textContent = names.length ? formatList(names) : '';
+    }
     if (ui.queueStatus) {
       ui.queueStatus.textContent = !slot ? '' : held ? (slot.reason || HELD_STATUS) : QUEUED_STATUS;
     }
@@ -477,9 +627,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     renderControls();
   }
 
-  function fillSlot(entry, { held, reason }) {
-    slot = { draft: entry.draft, request: entry.request, display: entry.display,
-      privacyIntent: entry.privacyIntent, held, reason: reason || '' };
+  function fillSlot(entry, { held, reason, review = entry?.attachmentReview === true }) {
+    slot = {
+      draft: entry.draft, request: entry.request, display: entry.display,
+      privacyIntent: entry.privacyIntent, held, reason: reason || '',
+      attachmentReview: Boolean(review),
+      attachmentRevision: Number.isFinite(entry.attachmentRevision) ? entry.attachmentRevision : attachmentRevision,
+      attachmentNames: slotAttachmentNames(entry)
+    };
     renderSlot();
     publishRun();
   }
@@ -504,7 +659,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const result = await admit(entry);
     if (disposed || leaving) return result;
     if (result.kind === 'accepted') releaseSlotMarks(entry.draft);
-    else if (!slot) fillSlot(entry, { held: true, reason: result.message });
+    else if (!slot) fillSlot(entry, { held: true, reason: result.message, review: Boolean(result.review) });
     publishRun();
     return result;
   }
@@ -615,12 +770,39 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return rejectedSwitch(msg("modify.session.theConversationChangedTryAgain"));
     }
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
+    if (attachmentsHeld(entry)) {
+      admitted = null;
+      setPhase('idle');
+      publishRun();
+      return { kind: 'held', message: ATTACHMENTS_CHANGED, review: true };
+    }
+    if (usesMultipart(entry) && !entry.submissionId) rememberSubmission(entry);
     const expected = typeof entry.privacyIntent === 'boolean' ? { expect_private_state: entry.privacyIntent } : {};
     let response = null;
     let uncertain = false;
     try {
-      run.submission = apiFetch(sessionPath() + '/prompt?' + query,
-        { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: browserTimeZone(), ...expected }) });
+      const zone = browserTimeZone();
+      if (usesMultipart(entry)) {
+        const FormDataCtor = typeof window !== 'undefined' && typeof window.FormData === 'function'
+          ? window.FormData
+          : (typeof FormData === 'function' ? FormData : null);
+        if (!FormDataCtor) throw new Error(msg("modify.sendFailed"));
+        const form = new FormDataCtor();
+        const payload = {
+          ...entry.request.body,
+          time_zone: zone,
+          ...expected,
+          submission_id: entry.submissionId,
+          attachment_revision: entry.attachmentRevision
+        };
+        if (entry.request.attachmentIds !== undefined) payload.attachment_ids = entry.request.attachmentIds;
+        form.append('request', JSON.stringify(payload));
+        for (const item of entry.request.files || []) form.append('files', item.file, item.name);
+        run.submission = apiFetch(sessionPath() + '/prompt?' + query, { method: 'POST', body: form });
+      } else {
+        run.submission = apiFetch(sessionPath() + '/prompt?' + query,
+          { method: 'POST', body: JSON.stringify({ ...entry.request.body, time_zone: zone, ...expected }) });
+      }
       response = await run.submission;
     } catch {
       uncertain = true;
@@ -652,6 +834,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // person sent this: show what it is, and keep the request.
       reportPrivacy(failure);
       return holdUnsent(msg("modify.session.privacyChangeHeldThisMessage"));
+    }
+    if (attachmentConflict(failure) && admitted === run && !disposed && !leaving) {
+      // The conversation's attached files moved while this request was waiting.
+      // Show the authoritative set and hold the change for review; a retry has
+      // to start from the selection the person has seen.
+      reportAttachments(failure);
+      admitted = null;
+      setPhase('idle');
+      publishRun();
+      const missing = /unavailable|missing/i.test(String(failure.code || '') + ' ' + String(failure.error || ''));
+      return {
+        kind: 'held',
+        message: missing ? msg('modify.session.missingAttachment') : (failure.error || ATTACHMENTS_CHANGED),
+        review: true
+      };
     }
     if (admitted === run && !disposed && !leaving) {
       admitted = null;
@@ -1033,6 +1230,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       }
       if (!data.sse_ticket) { reconnectEvents(); return; }
       reportPrivacy(data);
+      reportAttachments(data);
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
@@ -1101,10 +1299,13 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function adoptSession(started) {
     const previous = sessionId;
     sessionId = started.id;
+    conversationId = started.id;
+    if (previous) submissionMemo = null;
     // A new conversation is the one a press made with none was for, so that
     // press carries on; one replacing another conversation starts over.
     if (previous) startPrivacyOver(started.private_state, started.privacy_revision);
     else reportPreparation(started);
+    reportAttachments(started, { reset: true });
     beginStream(started);
     if (remembered && remembered !== sessionId) rememberSession(null);
     clearQuestions();
@@ -1151,9 +1352,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     closeEvents();
     leaveObservation();
     sessionId = id;
+    conversationId = id;
+    submissionMemo = null;
     observing = true;
     reloadedOwn = reloaded;
     startPrivacyOver(attached.private_state, attached.privacy_revision);
+    reportAttachments(attached, { reset: true });
     observerEnded = null;
     watchedEnded = null;
     clearQuestions();
@@ -1185,13 +1389,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // The transcript is seeded from the server-rendered messages History was
   // showing — the authenticated render of what was persisted — so they are
   // cloned rather than rebuilt, and the new turn appends to them.
-  function adoptResumed(started, historyMessages) {
+  function adoptResumed(started, historyMessages, conversation = null) {
     const previous = sessionId;
     const owned = previous && !observing;
     closeEvents();
     leaveObservation();
     sessionId = started.id;
+    conversationId = conversation || started.id;
+    submissionMemo = null;
     startPrivacyOver(started.private_state, started.privacy_revision);
+    reportAttachments(started, { reset: true });
     beginStream(started);
     clearQuestions();
     transcript.clear();
@@ -1238,7 +1445,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (remembered === ended) rememberSession(null);
     leaveObservation();
     sessionId = null;
+    conversationId = null;
+    submissionMemo = null;
     startPrivacyOver();
+    reportAttachments({}, { reset: true });
     clearQuestions();
     document.dispatchEvent(new CustomEvent('exhibit:agent-session-changed',
       { detail: { sessionId: null, previousSessionId: ended } }));
@@ -1270,7 +1480,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const ended = sessionId;
     closeEvents();
     sessionId = null;
+    conversationId = null;
+    submissionMemo = null;
     startPrivacyOver();
+    reportAttachments({}, { reset: true });
     clearQuestions();
     const run = admitted;
     if (run) {
@@ -1353,6 +1566,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function bookkeep(ev, historical) {
     switch (ev.type) {
+      case 'exhibit_attachments':
+        reportAttachments(ev);
+        break;
       case 'exhibit_diagnostics_requested':
         void answerDiagnostics(ev);
         break;
@@ -1589,6 +1805,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // since the page was drawn.
       if (started && !sessionId && !observing && !disposed) {
         reportPreparation(started);
+        reportAttachments(started);
       }
       return !!started && !admissionRefusal();
     } catch (error) {
@@ -1605,13 +1822,16 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // What the person meant this to run under, as the toggle stood when they sent
     // it; a request that waits in the queue keeps it.
     entry.privacyIntent = privacy?.intended;
+    entry.attachmentRevision = attachmentRevision;
+    rememberSubmission(entry);
     // Watching somebody else's run, the one thing this page may still send is
     // an answer to the agent's own question (Exh-xj41 lead decision 2): the
     // question route is its own and cannot collide with the run. A reload of
     // this page's own conversation with no turn running is not watching: it
     // takes the conversation back here, because a trimmed replay may never
     // deliver the settle that would have done it (Exh-f6ok).
-    const attached = entry.draft.connectionId || entry.draft.marks?.length;
+    const attached = entry.draft.connectionId || entry.draft.marks?.length
+      || entry.request.files?.length || entry.request.attachmentIds !== undefined;
     if (observing && !reclaimReloaded()) {
       if (pendingQuestions.size && !attached) {
         return answerQuestion(entry);
@@ -1839,7 +2059,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           : msg("modify.session.theVersionWasRestoredButThe"));
       }
       preparedCandidates.delete(target);
-      adoptResumed({ ...candidate, sse_ticket: ticket }, historyMessages);
+      adoptResumed({ ...candidate, sse_ticket: ticket }, historyMessages, target);
       restoreConnectionDraft(target);
       return { kind: 'continued' };
     } finally {
@@ -1953,6 +2173,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (hasConnection?.()) losses.push(msg('modify.session.lossAttachment'));
     if (slot) losses.push(msg('modify.session.lossQueued'));
     if (find('modify-notes')?.hidden === false) losses.push(msg('modify.session.lossMarks'));
+    if (hasDraftAttachments?.()) losses.push(msg('modify.session.lossFiles'));
     if (earlierReply) losses.push(msg('modify.session.lossEarlierReply'));
     if (!losses.length) return true;
     return window.confirm(msg('modify.session.confirmReview', { losses: formatList(losses) }));
@@ -2032,7 +2253,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       publishRun();
     });
     listen(ui.queueSend, 'click', async () => {
-      if (!slot || admitted || observing || admissionRefusal()) return;
+      if (!slot || slot.attachmentReview || admitted || observing || admissionRefusal()) return;
       // Sending it again is sending it now, under the toggle as it stands.
       slot.privacyIntent = privacy?.intended;
       await admitSlot(slot);
@@ -2052,6 +2273,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     leaving = true;
     closeEvents();
     clearQuestions();
+    if (slot) releaseAttachmentFiles(slot.draft?.files);
     preparation.discard();
     // An unclaimed startup is closed, and so is a session nothing was sent
     // into. One the address names is left to the server's turn, idle and
@@ -2117,9 +2339,43 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       controller.abort();
     }
     privacyRequests.clear();
+    if (slot) releaseAttachmentFiles(slot.draft?.files);
+    attachmentViews.dispose();
     transcript.dispose();
   }
 
+  function wireAttachments() {
+    const list = find('messages');
+    listen(list, 'click', event => attachmentViews.handleClick(event, {
+      sessionId,
+      root: list,
+      onUse: summary => {
+        if (typeof onReuseAttachments === 'function') onReuseAttachments([summary]);
+      },
+      onError: message => transcript.addError(message)
+    }));
+    listen(document, 'exhibit:attachment-removed', event => {
+      const detail = event?.detail || {};
+      if (detail.artifactId !== artifact) return;
+      attachmentViews.markUnavailable(find('messages'), detail.attachmentId);
+      if (detail.sessionId && detail.sessionId !== conversationId && detail.sessionId !== sessionId) return;
+      const hasState = Array.isArray(detail.state?.attachments)
+        || Number.isFinite(Number(detail.state?.attachment_revision));
+      if (hasState) {
+        reportAttachments(detail.state);
+      } else if (activeAttachments.some(summary => summary.id === detail.attachmentId)) {
+        activeAttachments = activeAttachments.map(summary =>
+          summary.id === detail.attachmentId ? { ...summary, unavailable: true } : summary);
+        noteQueuedAttachmentChange();
+        publishAttachments();
+      }
+    });
+  }
+
+  wireAttachments();
   publishRun();
-  return { prepare, submit, attachExisting, resume, setPrivate, dispose };
+  return {
+    prepare, submit, attachExisting, resume, setPrivate, dispose,
+    attachmentsState, currentConversationId: () => conversationId
+  };
 }

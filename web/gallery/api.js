@@ -106,7 +106,10 @@
     var hasContentType = Object.keys(opts.headers).some(function(k) {
       return k.toLowerCase() === 'content-type';
     });
-    if (opts.body !== undefined && opts.body !== null && !hasContentType) {
+    // FormData sets its own multipart boundary; a caller uploading files must
+    // not be turned into JSON by the shared client.
+    var isFormData = typeof FormData !== 'undefined' && opts.body instanceof FormData;
+    if (opts.body !== undefined && opts.body !== null && !hasContentType && !isFormData) {
       opts.headers['Content-Type'] = 'application/json';
     }
     return fetchRenewingSession(path, opts);
