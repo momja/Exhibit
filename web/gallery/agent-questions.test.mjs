@@ -9,7 +9,7 @@ const json = (status, body = {}) => ({ ok: status < 400, status, json: async () 
 async function fixture({ responses = [json(204)], count = 1, multiSelect = false, getResponse = () => json(200), beforeSwap = async () => {} } = {}) {
   const calls = [], swaps = [], cards = new Map(), fields = [];
   let activeElement = null;
-  const status = { textContent: '' }, retry = { hidden: true }, progress = { textContent: '' };
+  const status = { textContent: '' }, retry = { hidden: true }, progress = { textContent: '', scrollIntoView() {} };
   const back = { hidden: true }, next = { hidden: count === 1 }, send = { hidden: count > 1 };
   const skipTrigger = { hidden: false, focus() { this.focused = true; activeElement = this; } };
   const confirmation = { hidden: true, querySelector: () => skipTrigger };
@@ -21,7 +21,7 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
     querySelector: () => status, querySelectorAll: selector => selector === 'input, textarea, button' ? fields : questions };
   const questions = Array.from({ length: count }, (_, index) => {
     const question = { hidden: index > 0, dataset: { questionId: 'q' + index, multiSelect: String(multiSelect) }, closest: () => form };
-    const legend = { scrollIntoView() {}, focus() { activeElement = this; } };
+    const legend = { focus() { activeElement = this; } };
     const text = { value: '', tagName: 'TEXTAREA', focus() { this.focused = true; activeElement = this; },
       closest: selector => selector === '[data-question-form]' ? form : question };
     const details = { open: false };
@@ -29,16 +29,15 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
       setAttribute(name, value) { this.pressed = value; }, getAttribute() { return this.pressed; },
       focus() { this.focused = true; activeElement = this; },
       closest: selector => selector === '[data-question-choice]' ? choices.find(c => c.value === value) : selector === '[data-question-id]' ? question : null }));
-    const send = { closest: selector => selector === '[data-question-answer]' ? send : selector === '[data-question-id]' ? question : null };
     question.setAttribute = (name, value) => { question[name] = value; };
     question.removeAttribute = name => { delete question[name]; };
     question.querySelector = selector => ({ textarea: text, details, legend })[selector] || choices[0];
     question.querySelectorAll = selector => selector.includes('aria-pressed') ? choices.filter(choice => choice.pressed === 'true') : choices;
-    Object.assign(question, { text, details, choices, send, legend });
-    fields.push(text, send, ...choices);
+    Object.assign(question, { text, details, choices, legend });
+    fields.push(text, ...choices);
     return question;
   });
-  fields.push(retry);
+  fields.push(retry, back, next, send, skipTrigger);
   const apiFetch = async (path, options = {}) => {
     calls.push({ path, ...options });
     if (options.method === 'GET') return getResponse();
@@ -128,6 +127,20 @@ test('plain Enter and IME never send; Ctrl+Enter is the primary button', async (
   assert.equal(p.calls.length, 0);
   await p.enter(0, { ctrlKey: true });
   assert.equal(JSON.parse(p.calls[0].body).answers[0].text, 'A monthly calendar');
+});
+
+test('holding the shortcut moves one question and never sends', async () => {
+  const p = await fixture({ count: 2 });
+  await p.type('First', 0);
+  await p.type('Second', 1);
+  await p.enter(0, { ctrlKey: true });
+  let prevented = false;
+  await p.enter(1, { ctrlKey: true, repeat: true, preventDefault() { prevented = true; } });
+  assert.equal(p.questions[1].hidden, false);
+  assert.equal(p.calls.length, 0);
+  assert.equal(prevented, true);
+  await p.enter(1, { ctrlKey: true });
+  assert.equal(p.calls.filter(call => call.method === 'POST').length, 1);
 });
 
 test('selecting an option replaces a custom single answer, and typing replaces the option', async () => {

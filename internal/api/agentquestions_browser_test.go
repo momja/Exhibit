@@ -31,7 +31,7 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 		if err := chromedp.Do(ctx, actions...); err != nil {
 			state, _ := chromedp.Run(context.WithoutCancel(ctx), chromedp.Evaluate[string](`JSON.stringify({url: location.href,
 				mode: {...document.querySelector('#modify-mode')?.dataset}, open: (() => { const b = document.querySelector('#modify-conversation-open'); if (!b) return null; const r = b.getBoundingClientRect(); return {hidden: b.hidden, disabled: b.disabled, w: r.width, h: r.height, display: getComputedStyle(b).display, vis: getComputedStyle(b).visibility}; })(),
-				messages: Array.from(document.querySelectorAll('#messages > *')).map(n => n.className + ': ' + n.textContent.slice(0, 60)),
+				messages: Array.from(document.querySelectorAll('#messages > *')).map(n => n.className + ': ' + n.textContent.trim().slice(0, 60)),
 				answers: [...document.querySelectorAll('[data-question-id]')].map(q => ({id: q.dataset.questionId, pressed: [...q.querySelectorAll('[aria-pressed=true]')].map(b => b.value), text: q.querySelector('textarea')?.value}))})`))
 			t.Fatalf("%v\nstate: %s", err, state)
 		}
@@ -129,17 +129,34 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 		run(chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode').dataset.surface === 'artifact'`))
 		check(`document.activeElement && document.activeElement !== document.body && document.querySelector('.question-skipped').getAttribute('role') === 'status'`)
 
-		// Nothing in a long question leaves the card, unbroken text included.
+		// Nothing in a long question leaves the card, unbroken text included,
+		// and moving between questions taller than the view starts each at its
+		// beginning.
+		showsLong := func(id string) {
+			t.Helper()
+			run(chromedp.Poll[chromedp.Void](fmt.Sprintf(`(() => {
+				const question = document.querySelector('[data-question-id=%q]');
+				const view = document.querySelector('.modify-transcript').getBoundingClientRect();
+				if (!question?.checkVisibility() || question.getBoundingClientRect().height <= view.height) return false;
+				const top = question.querySelector('legend').getBoundingClientRect().top;
+				return top >= view.top && top < view.bottom;
+			})()`, id)))
+			check(`(() => {
+				const card = document.querySelector('.agent-questions[data-pending="true"]');
+				const box = card.getBoundingClientRect();
+				return box.width > 0 && card.scrollWidth <= card.clientWidth && [...card.querySelectorAll('*')].every(element => {
+					const range = document.createRange();
+					range.selectNodeContents(element);
+					return [...range.getClientRects()].every(r => !r.width || (r.left >= box.left && r.right <= box.right));
+				});
+			})()`)
+		}
 		send("mock-ask-questions-long")
 		run(chromedp.Poll[chromedp.Void](`!!document.querySelector('[data-question-id="long"]')`))
-		check(`(() => {
-			const card = document.querySelector('.agent-questions[data-pending="true"]');
-			const box = card.getBoundingClientRect();
-			return card.scrollWidth <= card.clientWidth && [...card.querySelectorAll('*')].every(element => {
-				const range = document.createRange();
-				range.selectNodeContents(element);
-				return [...range.getClientRects()].every(r => !r.width || (r.left >= box.left && r.right <= box.right));
-			});
-		})()`)
+		showsLong("long")
+		run(chromedp.Click(chromedp.CSS(`[data-question-id="long"] [value="Simple list"]`)), next)
+		showsLong("long-again")
+		run(chromedp.Click(chromedp.CSS(`[data-action="agent-questions#back"]`)))
+		showsLong("long")
 	}
 }

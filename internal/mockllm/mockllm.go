@@ -400,19 +400,23 @@ func questionPlan(userText string) (turnPlan, bool) {
 	return turnPlan{kind: "tool", toolName: "ask_user", toolArgs: map[string]any{"questions": questions}}, true
 }
 
-// longQuestions is one question near the length ask_user allows, with an
-// unbroken address in its wording, a choice and a description, so a test can
-// check that the card contains all of it.
+// longQuestions is two questions near the length ask_user allows, each with
+// unbroken text in its wording, a choice and a description, so a test can check
+// that the card contains all of it and starts each question at its beginning.
 func longQuestions() []map[string]any {
-	address := "https://example.com/" + strings.Repeat("weekly-meal-plan", 11)
-	return []map[string]any{{
-		"id":       "long",
-		"question": strings.Repeat("Which of these plans suits the whole family best? ", 30) + address,
-		"options": []map[string]string{
-			{"label": address, "description": address},
-			{"label": "Simple list"},
-		},
-	}}
+	unbroken := strings.Repeat("m", 200)
+	questions := []map[string]any{}
+	for _, id := range []string{"long", "long-again"} {
+		questions = append(questions, map[string]any{
+			"id":       id,
+			"question": strings.Repeat("Which of these plans suits the whole family best? ", 30) + unbroken,
+			"options": []map[string]string{
+				{"label": unbroken, "description": unbroken},
+				{"label": "Simple list"},
+			},
+		})
+	}
+	return questions
 }
 
 var (

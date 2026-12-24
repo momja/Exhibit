@@ -79,16 +79,20 @@ export default class extends Controller {
       position: formatNumber(position + 1), total: formatNumber(last + 1),
     });
     // The whole card where it fits, and the start of the question regardless.
-    const wording = this.questionTargets[position].querySelector('legend');
-    wording.focus({ preventScroll: true });
+    // "Nearest" leaves an element taller than the view where it is, so the
+    // short line at the top of the card is what brings a long question's start in.
+    this.questionTargets[position].querySelector('legend').focus({ preventScroll: true });
     this.element.scrollIntoView({ block: 'nearest' });
-    wording.scrollIntoView({ block: 'nearest' });
+    this.progressTarget.scrollIntoView({ block: 'nearest' });
   }
 
   keyDown(event) {
     if (event.isComposing || event.keyCode === 229) return;
-    // Plain Enter writes a newline. The explicit shortcut is the primary button.
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) return this.advance(event);
+    // Plain Enter writes a newline. The explicit shortcut is the primary button,
+    // once per press: a held key must not run on through the set and send it.
+    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    if (!event.repeat) return this.advance(event);
   }
 
   skip() {
