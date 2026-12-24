@@ -1,4 +1,4 @@
-import { modalFor } from './modal.js';
+import { showHelpTipOnce } from './help-tip.js';
 
 // Compare privacy changes and preview errors on the same monotonic clock.
 import { diagnosticsTime } from './modify-diagnostics.js';
@@ -29,9 +29,8 @@ import { diagnosticsTime } from './modify-diagnostics.js';
  *
  * While private, the root carries data-private and the stylesheet and the edge
  * light give the whole of Modify its private look. The first time a person
- * turns it on in this browser, a dialog explains what it does and does not
- * keep from the agent; the conversation's note opens it again. `onExplain` runs
- * before it opens, for whatever must not carry on behind it.
+ * turns it on in this browser, a help tip explains what it does and does not
+ * keep from the agent; the conversation's note opens it again.
  *
  * What is not known is never shown as private. While the page asks a live
  * conversation what it is held to, `hold` makes the toggle neutral and
@@ -42,14 +41,12 @@ import { diagnosticsTime } from './modify-diagnostics.js';
  * revision and returns false. Only `settle` ends it, with an answer asked for
  * afterwards that is no older than anything reported meanwhile.
  */
-const EXPLAINED_KEY = 'exhibit.modify.private-explained';
 
-export function connectModifyPrivacy({ root, onChange, onExplain }) {
+export function connectModifyPrivacy({ root, onChange }) {
   const find = id => root?.querySelector?.('#' + id) || document.getElementById?.(id) || null;
   const button = find('modify-private-toggle');
   const note = find('modify-private-note');
-  const about = find('modify-private-about');
-  const dialog = find('modify-private-dialog');
+  const help = find('modify-private-help');
   const artifactDefault = root?.dataset?.modifyPrivate === 'true';
   let previewPeriod = root?.dataset?.previewPeriod;
   let preparationId;
@@ -79,24 +76,6 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     if (root?.dataset) root.dataset.private = String(shown);
   }
 
-  function explain(trigger) {
-    if (!dialog) return false;
-    onExplain?.();
-    return modalFor(dialog).show(trigger);
-  }
-
-  function explainOnce() {
-    try {
-      if (window.localStorage?.getItem(EXPLAINED_KEY) === 'shown') return;
-    } catch {
-      // Storage can be unavailable; explaining again is the safe side.
-    }
-    if (!explain(button)) return;
-    try { window.localStorage?.setItem(EXPLAINED_KEY, 'shown'); } catch { /* As above. */ }
-  }
-
-  const explainAgain = () => explain(about);
-
   // Private can end while its explanation is open, taking the note that opened
   // it: focus then goes to where the person types next rather than nowhere,
   // which is the open question's card while that replaces the reply field.
@@ -114,7 +93,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     busy = true;
     target = doubted || !enabled;
     render();
-    if (target) explainOnce();
+    if (target) showHelpTipOnce(help, button);
     try {
       await onChange?.(target);
     } finally {
@@ -171,8 +150,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
   }
 
   button?.addEventListener?.('click', toggle);
-  about?.addEventListener?.('click', explainAgain);
-  dialog?.addEventListener?.('modal:closed', keepFocus);
+  help?.addEventListener?.('modal:closed', keepFocus);
   render();
   return {
     get enabled() { return enabled; },
@@ -189,8 +167,7 @@ export function connectModifyPrivacy({ root, onChange, onExplain }) {
     dispose() {
       disposed = true;
       button?.removeEventListener?.('click', toggle);
-      about?.removeEventListener?.('click', explainAgain);
-      dialog?.removeEventListener?.('modal:closed', keepFocus);
+      help?.removeEventListener?.('modal:closed', keepFocus);
     }
   };
 }

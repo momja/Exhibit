@@ -1,6 +1,7 @@
 {{define "actionSettings"}}{{with .}}
   <summary data-action-settings-target="summary"
     data-artifact="{{.ID}}" data-source="{{.Source}}" data-approval="{{.Approval}}">{{template "panelCaret"}} {{msg "templates.actionSettings.title"}} <span class="text-sm muted">{{if not .Enabled}}{{msg "templates.actionSettings.disabled"}}{{else if .Active}}{{msg "templates.actionSettings.approved"}}{{else if .Protected}}{{msg "templates.actionSettings.paused"}}{{else}}{{msg "templates.actionSettings.reviewRequired"}}{{end}}</span></summary>
+  {{template "helpTipButton" (helpTipButton "actions-help" (msg "templates.actionSettings.about"))}}
   <div class="panel-body">
     {{if .Protected}}<p id="action-protected" class="form-help">{{msg "templates.actionSettings.protected"}}</p>{{end}}
     {{if not .Enabled}}<p>{{msg "templates.actionSettings.serverDisabled"}}</p>
@@ -39,3 +40,12 @@
     {{end}}
   </div>
 {{end}}{{end}}
+
+{{/* Outside the panel, which htmx swaps. */}}
+{{define "actionsHelp"}}{{template "helpTip" (helpTip "actions-help" "ph-check-square"
+  (msg "templates.actionSettings.helpTitle")
+  (msg "templates.actionSettings.helpIntro")
+  (msg "templates.actionSettings.helpBackup")
+  (helpTipPoint "ph-check-circle" (msg "templates.actionSettings.helpApproveTitle") (msg "templates.actionSettings.helpApproveCopy"))
+  (helpTipPoint "ph-robot" (msg "templates.actionSettings.helpAgentsTitle") (msg "templates.actionSettings.helpAgentsCopy"))
+  (helpTipPoint "ph-lock-key" (msg "templates.actionSettings.helpProtectTitle") (msg "templates.actionSettings.helpProtectCopy")))}}{{end}}

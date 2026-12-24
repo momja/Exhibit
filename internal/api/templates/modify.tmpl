@@ -60,6 +60,8 @@
       <div class="modify-prompt">
         <textarea id="modify-request" class="modify-request" rows="1" placeholder="{{msg "templates.modify.describePlaceholder"}}" aria-label="{{msg "templates.modify.describeAria"}}"></textarea>
       </div>
+      {{/* Offered while the pen is on and the draft is empty; the stylesheet decides. */}}
+      {{template "helpTipButton" (helpTipButton "modify-pen-help" (msg "templates.modify.penAbout"))}}
       <div class="modify-field-actions">
         <button type="button" class="modify-field-btn" id="modify-mic" aria-pressed="false" aria-label="{{msg "templates.modify.sayChange"}}" title="{{msg "templates.modify.sayChange"}}" hidden><i class="ph ph-microphone" aria-hidden="true"></i></button>
         <button type="submit" class="modify-field-btn modify-send" id="modify-send" aria-label="{{msg "templates.modify.send"}}" title="{{msg "templates.modify.send"}}" disabled><i class="ph ph-paper-plane-right" aria-hidden="true"></i></button>
@@ -212,7 +214,7 @@
     <p id="modify-draft-carry" class="modify-draft-carry" hidden><i class="ph ph-paint-brush-household" aria-hidden="true"></i><span id="modify-draft-carry-text"></span> <button type="button" class="modify-draft-carry-return" id="modify-draft-carry-return">{{msg "templates.modify.reviewMarks"}}</button></p>
     {{/* Said where the person writes, so a private conversation reads as
          one before anything is sent. modify-privacy.js shows it. */}}
-    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}} <button type="button" class="modify-private-about" id="modify-private-about">{{msg "templates.modify.privateAbout"}}</button></span></p>
+    <p id="modify-private-note" class="modify-private-note" hidden><i class="ph ph-eye-slash" aria-hidden="true"></i><span>{{msg "templates.modify.privateNote"}}</span>{{template "helpTipButton" (helpTipButton "modify-private-help" (msg "templates.modify.privateAbout"))}}</p>
     <p id="modify-reply-status" class="modify-reply-status" role="status"></p>
     <form id="modify-reply" class="modify-reply" autocomplete="off">
       <label class="modify-reply-label" id="modify-reply-label" for="modify-reply-text">{{msg "templates.modify.replyLabel"}}</label>
@@ -293,28 +295,25 @@
   </div>
 </dialog>{{end}}
 
-{{/* How private mode works (Exh-uf6a). modify-privacy.js opens it the first time
-     Private is turned on in this browser, and from the conversation's note at
-     any time after. It explains and decides nothing: the press that opened it
-     has already asked for the change. */}}
-{{define "modifyPrivateDialog"}}<dialog id="modify-private-dialog" class="modal-dialog modify-private-dialog" aria-labelledby="modify-private-title" data-controller="modal">
-  {{/* Focus opens on the heading, so a short screen starts at the top. */}}
-  <h2 id="modify-private-title" tabindex="-1" autofocus><i class="ph ph-eye-slash modify-private-emblem" aria-hidden="true"></i>{{msg "templates.modify.privateDialogTitle"}}</h2>
-  <p>{{msg "templates.modify.privateDialogIntro"}}</p>
-  <dl class="modify-private-facts">
-    <dt><i class="ph ph-eye-slash" aria-hidden="true"></i>{{msg "templates.modify.privateHiddenTitle"}}</dt>
-    <dd>{{msg "templates.modify.privateHiddenCopy"}}</dd>
-    <dt><i class="ph ph-paper-plane-right" aria-hidden="true"></i>{{msg "templates.modify.privateSentTitle"}}</dt>
-    <dd>{{msg "templates.modify.privateSentCopy"}}</dd>
-    <dt><i class="ph ph-code" aria-hidden="true"></i>{{msg "templates.modify.privateCodeTitle"}}</dt>
-    <dd>{{msg "templates.modify.privateCodeCopy"}}</dd>
-  </dl>
-  <p>{{msg "templates.modify.privateDialogScope"}}</p>
-  <div class="modal-actions">
-    <span class="spacer"></span>
-    <button type="button" class="btn" data-modal-dismiss>{{msg "templates.modify.privateDialogDone"}}</button>
-  </div>
-</dialog>{{end}}
+{{/* How private mode works (Exh-uf6a). modify-privacy.js shows it the first time
+     Private is turned on in this browser; the conversation's note opens it again. */}}
+{{define "modifyPrivateHelp"}}{{template "helpTip" (helpTip "modify-private-help" "ph-eye-slash"
+  (msg "templates.modify.privateHelpTitle")
+  (msg "templates.modify.privateHelpIntro")
+  (msg "templates.modify.privateHelpScope")
+  (helpTipPoint "ph-eye-slash" (msg "templates.modify.privateHiddenTitle") (msg "templates.modify.privateHiddenCopy"))
+  (helpTipPoint "ph-paper-plane-right" (msg "templates.modify.privateSentTitle") (msg "templates.modify.privateSentCopy"))
+  (helpTipPoint "ph-code" (msg "templates.modify.privateCodeTitle") (msg "templates.modify.privateCodeCopy")))}}{{end}}
+
+{{/* How the pen works (Exh-esty). The shell shows it the first time the pen is
+     turned on in this browser; the info icon in the message field opens it again. */}}
+{{define "modifyPenHelp"}}{{template "helpTip" (helpTip "modify-pen-help" "ph-pencil-simple-line"
+  (msg "templates.modify.penHelpTitle")
+  (msg "templates.modify.penHelpIntro")
+  (msg "templates.modify.penHelpLimit")
+  (helpTipPoint "ph-circle" (msg "templates.modify.penDrawTitle") (msg "templates.modify.penDrawCopy"))
+  (helpTipPoint "ph-chat-circle-text" (msg "templates.modify.penSayTitle") (msg "templates.modify.penSayCopy"))
+  (helpTipPoint "ph-pencil-simple-line" (msg "templates.modify.penOffTitle") (msg "templates.modify.penOffCopy")))}}{{end}}
 
 {{/* An earlier version, looked at before deciding to return to one (Exh-xj41).
      The card in a saved conversation says Preview vN; htmx swaps the existing
@@ -342,4 +341,4 @@
      can reach it too (the pill is hidden there). The shell measures the bar into
      --modify-bar-height so the row follows a field that grew. */}}
 <div id="modify-queue-row" class="modify-draft">{{template "modifyQueue" .}}</div>
-{{template "modifyUndoDialog" .}}{{template "modifyPrivateDialog" .}}{{template "modifyVersionDialog" .}}{{end}}
+{{template "modifyUndoDialog" .}}{{template "modifyPrivateHelp"}}{{template "modifyPenHelp"}}{{template "modifyVersionDialog" .}}{{end}}

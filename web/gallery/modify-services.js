@@ -58,9 +58,10 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
   // callbacks below reach it through this slot; attachHistory fills it.
   let history = null;
   let session = null;
-  const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled),
-    // A microphone left open behind the dialog could still send what it hears.
-    onExplain: () => composer?.cancelDictation() });
+  const privacy = connectModifyPrivacy({ root, onChange: enabled => session?.setPrivate(enabled) });
+  // A microphone left open behind a help tip could still send what it hears.
+  const stopListening = () => composer?.cancelDictation();
+  root.addEventListener('help-tip:opened', stopListening);
   session = connectModifySession({
     root,
     artifactId,
@@ -117,6 +118,7 @@ export function createModifyServices({ root, frame, artifactId, shell }) {
     marks, composer, session, outcome, privacy,
     attachHistory(connected) { history = connected; },
     dispose() {
+      root.removeEventListener('help-tip:opened', stopListening);
       composer.dispose();
       privacy.dispose();
       session.dispose();

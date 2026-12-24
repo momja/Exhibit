@@ -29,6 +29,7 @@
  */
 
 import { msg } from './messages.js';
+import { showHelpTipOnce } from './help-tip.js';
 import {
   DRAG_SLOP_PX, arrowMove, floatSize, parsePlacement, placementBox, pointerVelocity,
   releaseCorner, tuckEdgeAt, tuckFraction, untuck
@@ -185,6 +186,7 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     grabber: byId('#modify-grabber'),
     done: byId('#modify-done'),
     penToggle: byId('#modify-pen-toggle'),
+    penHelp: byId('#modify-pen-help'),
     request: byId('#modify-request'),
     enterTriggers: Array.from(root.querySelectorAll?.('[data-modify-enter]') || []),
     questionLoadError: byId('#interaction-load-error'),
@@ -1707,7 +1709,18 @@ export function connectModifyShell({ root, services: initialServices = null }) {
     });
   }
   listen(elements.done, 'click', () => exitModify());
-  listen(elements.penToggle, 'click', () => setPen(state.pen !== 'on'));
+  listen(elements.penToggle, 'click', () => {
+    setPen(state.pen !== 'on');
+    if (state.pen === 'on') showHelpTipOnce(elements.penHelp, elements.penToggle);
+  });
+  // A mark or a connection arriving behind the pen's help can hide the icon
+  // that opened it. Focus then stays by the pen, or in the conversation.
+  listen(elements.penHelp, 'modal:closed', () => {
+    // Until the next frame, focus can still read as inside the closed dialog.
+    const focused = document.activeElement;
+    if (focused !== document.body && focused?.getClientRects?.().length) return;
+    focus(state.surface === 'conversation' ? elements.conversationHeading : elements.penToggle);
+  });
   listen(elements.conversationOpen, 'click', () => openConversation({ source: 'manual' }));
   // The conversation's X is Done, not a way back to the artifact: the picture
   // is that, and one X meaning two things in two places was a trap.
