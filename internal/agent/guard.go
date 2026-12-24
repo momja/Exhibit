@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 )
 
@@ -59,8 +60,8 @@ type Guardrail struct {
 // booting without it is the failure nobody notices.
 func GuardrailFromEnv() (*Guardrail, error) {
 	g := &Guardrail{
-		Provider: strings.TrimSpace(os.Getenv("GUARDRAIL_PROVIDER")),
-		Model:    strings.TrimSpace(os.Getenv("GUARDRAIL_MODEL")),
+		Provider: exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("GUARDRAIL_PROVIDER"))),
+		Model:    exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("GUARDRAIL_MODEL"))),
 		APIKey:   strings.TrimSpace(os.Getenv("GUARDRAIL_API_KEY")),
 	}
 	if *g == (Guardrail{}) {

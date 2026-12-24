@@ -1013,10 +1013,13 @@ Four things need care:
   Nothing saved is lost. A question or permission request made in such a tab
   after the upgrade appears on reload while the agent is still waiting. The
   restart itself ends any that was already waiting, so ask the agent again.
+  A change the agent makes, such as a generated widget, may be saved but look
+  unconfirmed or timed out in such a tab. Reload and check before trying again.
 - **The iOS app.** The old app keeps working while `APP_ORIGIN` stays the same;
-  if it changes, connect the app again. The new app has a new bundle identifier,
-  so it installs beside the old one. To move to it, sign in and add widgets
-  again, then revoke the old device in Settings.
+  if it changes, connect the app again and choose each widget's tool again in
+  [**Edit Widget**](mobile.md). The new app has a new bundle identifier, so it
+  installs beside the old one. To move to it, sign in and add widgets again,
+  then revoke the old device in Settings.
 
 ### 5.3 Optional remote MCP service
 

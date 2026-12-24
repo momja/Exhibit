@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 )
 
@@ -61,7 +62,7 @@ func PlatformKeyFromEnv() (*PlatformKey, error) {
 	if key == "" {
 		return nil, nil
 	}
-	provider := strings.TrimSpace(os.Getenv("AGENT_PROVIDER"))
+	provider := exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("AGENT_PROVIDER")))
 	if provider == "" {
 		return nil, fmt.Errorf("AGENT_API_KEY is set but AGENT_PROVIDER is not")
 	}
@@ -70,7 +71,7 @@ func PlatformKeyFromEnv() (*PlatformKey, error) {
 	}
 	pk := &PlatformKey{
 		Provider: provider,
-		Model:    strings.TrimSpace(os.Getenv("AGENT_MODEL")),
+		Model:    exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("AGENT_MODEL"))),
 		APIKey:   key,
 	}
 	pk.logStartup()

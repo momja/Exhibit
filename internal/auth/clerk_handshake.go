@@ -16,6 +16,8 @@ import (
 	"github.com/clerk/clerk-sdk-go/v2"
 	"github.com/clerk/clerk-sdk-go/v2/jwks"
 	josejwt "github.com/go-jose/go-jose/v3/jwt"
+
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 )
 
 // Clerk's session token lives about a minute, and ClerkJS in an open page is
@@ -80,8 +82,9 @@ const handshakeCountCookie = "jigsmith_clerk_handshakes"
 var handshakeTokenCategories = map[string]bool{"": true, "cl_B7d4PD111AAA": true, "cl_I7d4PD111III": true}
 
 // handshakeURLParams are what the handshake appends to the page's URL on the
-// way back; none belong in the address bar afterward.
-var handshakeURLParams = []string{handshakeStateParam, handshakeNonceParam, handshakeTokenParam, "__clerk_help", devBrowserCookie}
+// way back; none belong in the address bar afterward. A return from before the
+// rename names its state differently, so it is only dropped, never completed.
+var handshakeURLParams = []string{handshakeStateParam, handshakeNonceParam, handshakeTokenParam, "__clerk_help", devBrowserCookie, exhibitcompat.HandshakeStateParam}
 
 // HandshakeRedirect sends a page request whose session token is missing or
 // lapsed to Clerk's handshake, when the browser is still signed in there, and

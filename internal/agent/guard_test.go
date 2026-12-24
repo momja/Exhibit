@@ -9,6 +9,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestGuardrailFromEnvAcceptsTheOldMockIDs(t *testing.T) {
+	t.Setenv("GUARDRAIL_PROVIDER", "exhibit-mock")
+	t.Setenv("GUARDRAIL_MODEL", "exhibit-mock-1")
+	t.Setenv("GUARDRAIL_API_KEY", "key")
+	g, err := GuardrailFromEnv()
+	require.NoError(t, err)
+	assert.Equal(t, "jigsmith-mock", g.Provider)
+	assert.Equal(t, "jigsmith-mock-1", g.Model)
+}
+
 func TestGuardrailFromEnv(t *testing.T) {
 	set := func(provider, model, key string) {
 		t.Setenv("GUARDRAIL_PROVIDER", provider)

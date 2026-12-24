@@ -1,12 +1,14 @@
 // Package exhibitcompat accepts the names Jigsmith used when it was called
 // Exhibit (Exh-i55c). Saved artifacts, exported bundles, browsers and
-// deployments still carry them. Everything here is read-only compatibility:
-// Jigsmith writes and documents only the new names.
+// deployments still carry them. Jigsmith reads the old names and documents
+// only the new ones. It writes an old name only where something from before the
+// rename still reads it, as with SetHeader and Script.
 //
 // docs/deployment.md lists what an operator can rename, and when.
 package exhibitcompat
 
 import (
+	"cmp"
 	"net/http"
 	"os"
 	"strings"
@@ -36,8 +38,18 @@ const (
 )
 
 // HandshakeStateParam carries a credential in the URL of a sign-in that was in
-// flight during the upgrade. Only logging needs to know it, to redact it.
+// flight during the upgrade. Such a sign-in is not completed: logging redacts
+// the parameter, and the Clerk handshake drops it from the address.
 const HandshakeStateParam = "__exhibit_hs"
+
+// The mock provider and its model were renamed with everything else.
+// Configuration and saved agent keys may still name them.
+var renamedModelIDs = map[string]string{"exhibit-mock": "jigsmith-mock", "exhibit-mock-1": "jigsmith-mock-1"}
+
+// ModelID is the current form of a provider or model ID.
+func ModelID(id string) string {
+	return cmp.Or(renamedModelIDs[id], id)
+}
 
 const (
 	envPrefix, oldEnvPrefix       = "JIGSMITH_", "EXHIBIT_"

@@ -13,6 +13,7 @@ import (
 	"github.com/momja/Jigsmith/internal/agent"
 	"github.com/momja/Jigsmith/internal/agentguidance"
 	"github.com/momja/Jigsmith/internal/api"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/inference"
 	"github.com/momja/Jigsmith/internal/secrets"
 	"github.com/momja/Jigsmith/internal/store"
@@ -49,7 +50,7 @@ func newInferenceService(st agentKeyReader, box *secrets.Box, platform *api.Plat
 	if platform != nil && caps.OwnerMicrosPerMonth == nil && caps.InstanceMicrosPerMonth == nil {
 		return nil, nil, fmt.Errorf("INFERENCE_ENABLED is set with AGENT_API_KEY but neither AGENT_SPEND_CAP_OWNER_CENTS nor AGENT_SPEND_CAP_INSTANCE_CENTS is: platform-paid artifact AI would be unbounded")
 	}
-	chatModel := strings.TrimSpace(os.Getenv("INFERENCE_MODEL"))
+	chatModel := exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("INFERENCE_MODEL")))
 	if platform != nil && chatModel == "" {
 		return nil, nil, fmt.Errorf("INFERENCE_ENABLED is set in platform mode but INFERENCE_MODEL is not")
 	}
@@ -64,7 +65,7 @@ func newInferenceService(st agentKeyReader, box *secrets.Box, platform *api.Plat
 	cfg := inference.Config{
 		Enabled:       true,
 		ChatModel:     chatModel,
-		DecisionModel: strings.TrimSpace(os.Getenv("INFERENCE_DECISION_MODEL")),
+		DecisionModel: exhibitcompat.ModelID(strings.TrimSpace(os.Getenv("INFERENCE_DECISION_MODEL"))),
 		Ledger:        st,
 		Caps:          inference.SpendCaps{OwnerMicrosPerMonth: caps.OwnerMicrosPerMonth, InstanceMicrosPerMonth: caps.InstanceMicrosPerMonth},
 		Runtime:       worker,

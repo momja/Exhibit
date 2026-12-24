@@ -314,6 +314,20 @@ func TestHandshakeReturnIsBoundToTheFlowThatStartedIt(t *testing.T) {
 	assert.Equal(t, 1, f.nonceCalls)
 }
 
+// A return from a handshake started before the rename is not completed, and the
+// handshake that replaces it leaves none of its parameters behind (Exh-i55c).
+func TestHandshakeDropsAReturnFromBeforeTheRename(t *testing.T) {
+	f := newHandshakeFixture(t)
+	old := url.Values{"__exhibit_hs": {"old"}, handshakeNonceParam: {"n"}}
+	assert.False(t, sessionSet(f.finish(&url.URL{Path: "/"}, old, f.lapsed(t))))
+	assert.Zero(t, f.nonceCalls)
+
+	back, _ := f.start(t, "/?q=charts&"+old.Encode())
+	assert.False(t, back.Query().Has("__exhibit_hs"))
+	assert.False(t, back.Query().Has(handshakeNonceParam))
+	assert.Equal(t, "charts", back.Query().Get("q"))
+}
+
 // Review of Exh-8409, round two: the state proves the return is this
 // browser's handshake, not that what it carries is this browser's session.
 // Whatever an attacker smuggles in, the renewal must be the lapsed session's
