@@ -337,7 +337,24 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 	pi.on("session_switch", reset);
 	pi.on("session_tree", reset);
 
-	const fail = (ctx: any, ref: string, code: string) => {
+	const fail = (
+		ctx: any, ref: string, code: string,
+		binding?: { anchor: string; turnID: string; inherited: boolean },
+	) => {
+		if (binding) {
+			// Persist only a fixed safe code beside the accepted user row, so
+			// History explains the failed projection without any file content.
+			const safe = code === "image" || code === "context" ? code : "projection";
+			try {
+				pi.appendEntry(ATTACHMENTS_ENTRY, {
+					anchor: binding.anchor,
+					turn_id: binding.turnID,
+					inherited: binding.inherited,
+					attachments: [],
+					attachment_failure: safe,
+				});
+			} catch { /* persistence is best effort; abort is the guarantee */ }
+		}
 		try {
 			ctx.ui.notify(`${ATTACHMENTS_SIGNAL}failed ${ref || "-"} ${code}`, "error");
 		} catch { /* notify is best effort; abort is the guarantee */ }
@@ -422,7 +439,7 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 					binding.attachments = await loadAttachments(valid.entries, path);
 				} catch {
 					current = null;
-					fail(ctx, valid.ref, "projection");
+					fail(ctx, valid.ref, "projection", binding);
 					return;
 				}
 			} else if (!current || current.ref !== ref) {
@@ -438,14 +455,22 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 			current = null;
 		}
 		if (!current || current.attachments.length === 0) return;
-		const ref = current.ref;
-		const projected = projectMessages(event.messages, current, ctx.model);
+		const binding = current;
+		const ref = binding.ref;
+		let projected: ReturnType<typeof projectMessages>;
+		try {
+			projected = projectMessages(event.messages, binding, ctx.model);
+		} catch {
+			current = null;
+			fail(ctx, ref, "projection", binding);
+			return;
+		}
 		if (projected.changed) {
 			pendingValidation = { ref };
 			return { messages: projected.messages } as any;
 		}
 		current = null;
-		fail(ctx, ref, "projection");
+		fail(ctx, ref, "projection", binding);
 	});
 
 	// Validate the complete request after all context transforms and Pi's
@@ -456,8 +481,9 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 		if (!pending || !current || current.ref !== pending.ref || current.attachments.length === 0) return;
 		const refusal = validateEffectiveAttachmentRequest(event?.messages ?? [], ctx.model);
 		if (!refusal) return;
-		const ref = current.ref;
+		const binding = current;
+		const ref = binding.ref;
 		current = null;
-		fail(ctx, ref, refusal);
+		fail(ctx, ref, refusal, binding);
 	});
 }

@@ -524,6 +524,15 @@ type attachmentMockProvider struct {
 	guardRequests []string
 	blockMarker   string
 	guardReply    string
+
+	// guardEntered receives one signal when a guard screen starts; the handler
+	// then waits for guardRelease to close before answering.
+	guardEntered chan struct{}
+	guardRelease chan struct{}
+
+	// rejectMarker makes an agent request containing it fail with HTTP 400
+	// echoing the marker back in the provider error body.
+	rejectMarker string
 }
 
 func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
@@ -544,7 +553,22 @@ func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
 			p.guardRequests = append(p.guardRequests, raw)
 			marker := p.blockMarker
 			reply := p.guardReply
+			entered := p.guardEntered
+			release := p.guardRelease
 			p.mu.Unlock()
+			if entered != nil {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+			}
+			if release != nil {
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			content = "ALLOW"
 			if marker != "" && strings.Contains(raw, marker) {
 				content = "BLOCK"
@@ -558,7 +582,15 @@ func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
 		} else {
 			p.mu.Lock()
 			p.agentRequests = append(p.agentRequests, raw)
+			reject := p.rejectMarker != "" && strings.Contains(raw, p.rejectMarker)
+			marker := p.rejectMarker
 			p.mu.Unlock()
+			if reject {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprintf(w, `{"error":{"message":"provider rejected attachment: %s"}}`, marker)
+				return
+			}
 		}
 		if request.Stream {
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -694,8 +726,9 @@ func TestRealPiAttachmentProjectionFailureAbortsWithoutSendingOrLeaking(t *testi
 	for i := 0; i < replayCount; i++ {
 		<-events
 	}
+	const projectionTurnID = "projection-failure-turn"
 	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
-		true, "project bad text", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{bad}}))
+		true, "project bad text", nil, nil, "", AttachmentAdmission{TurnID: projectionTurnID, Attachments: []ResolvedAttachment{bad}}))
 
 	var failure map[string]any
 	var settled bool
@@ -716,7 +749,27 @@ func TestRealPiAttachmentProjectionFailureAbortsWithoutSendingOrLeaking(t *testi
 		}
 	}
 	assert.Equal(t, "attachment projection failed", failure["error"])
+	assert.Equal(t, "projection", failure["attachment_failure"])
+	assert.Equal(t, projectionTurnID, failure["turn_id"])
+	assert.Equal(t, "failed", s.AttachmentTurnOutcome(projectionTurnID))
 	assert.Zero(t, provider.agentCount(), "a failed projection must not reach the provider")
+
+	s.persistTranscript("artifact", 0, 0)
+	kept, err := m.st.GetTranscript(ctx, 7, "artifact", s.ID)
+	require.NoError(t, err)
+	require.NotNil(t, kept)
+	failedRows := ProjectSessionFile(kept.SessionFile)
+	var failedRow *TranscriptMessage
+	for i := range failedRows {
+		if failedRows[i].TurnID == projectionTurnID {
+			failedRow = &failedRows[i]
+			break
+		}
+	}
+	require.NotNil(t, failedRow, "History keeps the accepted row with its failure marker")
+	assert.Equal(t, "user", failedRow.Role)
+	assert.Equal(t, "projection", failedRow.AttachmentFailure)
+	assert.NotEmpty(t, failedRow.Attachments)
 
 	// The failed turn's set must not be projected into a later plain prompt.
 	plain := sendAttachmentPrompt(t, s, "plain prompt after failure", nil)
@@ -967,12 +1020,28 @@ func TestRealPiAttachmentModelCapabilityAndContextAdmission(t *testing.T) {
 	for i := 0; i < replay; i++ {
 		<-events
 	}
+	const imageFailureTurn = "image-refusal-turn"
 	require.NoError(t, textOnly.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
-		true, "use an image", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachImage}}))
+		true, "use an image", nil, nil, "", AttachmentAdmission{TurnID: imageFailureTurn, Attachments: []ResolvedAttachment{attachImage}}))
 	waitForRealPiFailure(t, events)
 	unsubscribe()
 	assert.Zero(t, provider.agentCount(), "an unsupported image never reaches the provider")
 	assert.Empty(t, attachmentFiles(t, textOnly))
+	assert.Equal(t, "failed", textOnly.AttachmentTurnOutcome(imageFailureTurn))
+	textOnly.persistTranscript("artifact", 0, 0)
+	keptImage, err := m.st.GetTranscript(ctx, 7, "artifact", textOnly.ID)
+	require.NoError(t, err)
+	require.NotNil(t, keptImage)
+	var imageRow *TranscriptMessage
+	rows := ProjectSessionFile(keptImage.SessionFile)
+	for i := range rows {
+		if rows[i].TurnID == imageFailureTurn {
+			imageRow = &rows[i]
+		}
+	}
+	require.NotNil(t, imageRow)
+	assert.Equal(t, "image", imageRow.AttachmentFailure)
+	assert.NotEmpty(t, imageRow.Attachments)
 
 	small, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "openai", Model: "attachment-small-context", APIKey: "test"})
 	require.NoError(t, err)
@@ -1004,11 +1073,26 @@ func TestRealPiAttachmentModelCapabilityAndContextAdmission(t *testing.T) {
 	for i := 0; i < replay; i++ {
 		<-events
 	}
+	const contextFailureTurn = "context-refusal-turn"
 	require.NoError(t, small.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
-		true, "too large", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachBig}}))
+		true, "too large", nil, nil, "", AttachmentAdmission{TurnID: contextFailureTurn, Attachments: []ResolvedAttachment{attachBig}}))
 	waitForRealPiFailure(t, events)
 	unsubscribe()
 	assert.Equal(t, 1, provider.agentCount(), "an oversized attachment never reaches the provider")
+	assert.Equal(t, "failed", small.AttachmentTurnOutcome(contextFailureTurn))
+	small.persistTranscript("artifact", 0, 0)
+	keptSmall, err := m.st.GetTranscript(ctx, 7, "artifact", small.ID)
+	require.NoError(t, err)
+	require.NotNil(t, keptSmall)
+	var contextRow *TranscriptMessage
+	for _, row := range ProjectSessionFile(keptSmall.SessionFile) {
+		if row.TurnID == contextFailureTurn {
+			copy := row
+			contextRow = &copy
+		}
+	}
+	require.NotNil(t, contextRow)
+	assert.Equal(t, "context", contextRow.AttachmentFailure)
 }
 
 // Guard diagnostics must not log attachment content echoed by a broken screen
@@ -1034,4 +1118,130 @@ func TestRealPiGuardFailureNeverLogsAttachmentContent(t *testing.T) {
 	assert.NotContains(t, logged.String(), marker)
 	assert.NotContains(t, logged.String(), "guard.csv")
 	assert.Zero(t, provider.agentCount())
+}
+
+// Stop during the guardrail screen must cancel the exact pending admission
+// without waiting for a settlement Pi will never produce.
+func TestRealPiAttachmentStopDuringGuardScreeningReturnsStoppedBeforeAcceptance(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	m.cfg.Guardrail = &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"}
+	provider.guardEntered = make(chan struct{}, 1)
+	provider.guardRelease = make(chan struct{})
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	data := []byte("name,value\nstop,1\nSTOP_SCREENING_MARKER\n")
+	attachment := ResolvedAttachment{ID: "att-stop", Name: "stop.csv", MimeType: "text/csv", Size: int64(len(data)), Data: data}
+	stageRealAttachmentUploads(t, m, s.ID, attachment)
+	const turnID = "stop-during-screening-turn"
+	promptDone := make(chan error, 1)
+	go func() {
+		promptDone <- s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+			true, "stop during screening", nil, nil, "", AttachmentAdmission{TurnID: turnID, Attachments: []ResolvedAttachment{attachment}})
+	}()
+	select {
+	case <-provider.guardEntered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("guard screen never started")
+	}
+	abortDone := make(chan error, 1)
+	go func() { abortDone <- s.Abort(ctx) }()
+	select {
+	case err := <-promptDone:
+		require.ErrorIs(t, err, ErrAttachmentStoppedBeforeAcceptance)
+	case <-time.After(3 * time.Second):
+		close(provider.guardRelease)
+		t.Fatal("prompt did not return stopped-before-acceptance while screening was pending")
+	}
+	assert.Empty(t, attachmentFiles(t, s), "stopped screening releases its staged files immediately")
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+	s.attachmentMu.Lock()
+	assert.Nil(t, s.pendingAttachment)
+	s.attachmentMu.Unlock()
+	assert.Empty(t, s.ActiveAttachments().Attachments)
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome(turnID))
+	close(provider.guardRelease)
+	select {
+	case err := <-abortDone:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("Abort did not finish after the guard response was released")
+	}
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !s.streaming
+	}, 10*time.Second, 20*time.Millisecond, "stopped turn did not settle/stop")
+	assert.Zero(t, provider.agentCount(), "a stopped screening never reaches the model provider")
+	s.mu.Lock()
+	for _, event := range s.backlog {
+		assert.NotContains(t, string(event.Data), "STOP_SCREENING_MARKER")
+	}
+	s.mu.Unlock()
+}
+
+// Provider error bodies can echo private attachment bytes. They must not reach
+// operator logs, the event stream or the stored session file.
+func TestRealPiAttachmentProviderErrorSanitizedInLogsStreamAndPersistence(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	const marker = "PRIVATE_PROVIDER_ATTACHMENT_MARKER_7e2"
+	provider.rejectMarker = marker
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(previous)
+
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	data := []byte("name,value\n" + marker + ",1\n")
+	attachment := ResolvedAttachment{ID: "att-provider", Name: "provider.csv", MimeType: "text/csv", Size: int64(len(data)), Data: data}
+	stageRealAttachmentUploads(t, m, s.ID, attachment)
+
+	s.mu.Lock()
+	replayCount := len(s.backlog)
+	s.mu.Unlock()
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	for i := 0; i < replayCount; i++ {
+		<-events
+	}
+	const turnID = "provider-error-turn"
+	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "provider failure with file", nil, nil, "", AttachmentAdmission{TurnID: turnID, Attachments: []ResolvedAttachment{attachment}}))
+
+	var streamed []string
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case event := <-events:
+			raw := string(event.Data)
+			streamed = append(streamed, raw)
+			if strings.Contains(raw, `"type":"agent_settled"`) {
+				goto settled
+			}
+		case <-deadline:
+			t.Fatal("Pi never settled after the provider error")
+		}
+	}
+settled:
+	unsubscribe()
+	assert.Equal(t, 1, provider.agentCount())
+	assert.NotContains(t, strings.Join(streamed, "\n"), marker, "the live event stream never carries attachment content")
+	assert.NotContains(t, logged.String(), marker, "operator logs never carry attachment content")
+	assert.Contains(t, logged.String(), "agent provider request failed")
+	assert.Contains(t, logged.String(), platformAgentFailureMessage)
+	assert.Equal(t, "failed", s.AttachmentTurnOutcome(turnID))
+
+	// The live Pi file is the provider-owned copy; the durable transcript this
+	// server keeps must be sanitized before it is stored.
+	rawSession, err := os.ReadFile(s.sessionFile)
+	require.NoError(t, err)
+	assert.Contains(t, string(rawSession), marker, "fixture proves Pi wrote the provider diagnostic to its session file")
+	s.persistTranscript("artifact", 0, 0)
+	kept, err := m.st.GetTranscript(ctx, 7, "artifact", s.ID)
+	require.NoError(t, err)
+	require.NotNil(t, kept)
+	assert.NotContains(t, kept.SessionFile, marker, "the stored session file never carries attachment content")
+	assert.Contains(t, kept.SessionFile, platformAgentFailureMessage)
 }

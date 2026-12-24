@@ -561,3 +561,151 @@ func TestAcceptedAttachmentsStayProtectedThroughSupersessionUntilSuccessfulPersi
 	assert.Equal(t, []string{"new"}, s.mgr.ProtectedAttachmentIDs(7), "only the still-active set remains after successful persistence")
 	assert.False(t, s.attachmentInUse("old"), "a promoted file may be removed once persistence succeeded")
 }
+
+func TestAttachmentTurnIDAdmissionAndExactOutcomes(t *testing.T) {
+	s := newAttachmentSession(t)
+	explicit, err := s.stageAttachments(AttachmentAdmission{
+		TurnID:      "explicit-turn",
+		Attachments: []ResolvedAttachment{{ID: "one", Name: "one.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "explicit-turn", explicit.turnID)
+	fallback, err := s.stageAttachments(AttachmentAdmission{
+		Attachments: []ResolvedAttachment{{ID: "two", Name: "two.txt", MimeType: "text/plain", Size: 1, Data: []byte("b")}},
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, fallback.turnID)
+	assert.NotEqual(t, "explicit-turn", fallback.turnID)
+	s.removeStagedFiles(fallback.entries)
+	assert.Equal(t, "unknown", s.AttachmentTurnOutcome("explicit-turn"))
+	assert.Equal(t, "unknown", s.AttachmentTurnOutcome(""))
+	assert.Equal(t, "unknown", s.AttachmentTurnOutcome("never-seen"))
+
+	require.NoError(t, s.armPendingAttachments(explicit, nil))
+	s.handleAttachmentSignal("bound " + explicit.ref)
+	assert.Equal(t, "running", s.AttachmentTurnOutcome("explicit-turn"))
+	s.handleAttachmentSignal("failed " + explicit.ref + " image")
+	assert.Equal(t, "failed", s.AttachmentTurnOutcome("explicit-turn"))
+	var failure map[string]any
+	for _, event := range s.backlog {
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(event.Data, &decoded))
+		if decoded["type"] == "extension_error" {
+			failure = decoded
+		}
+	}
+	require.NotNil(t, failure)
+	assert.Equal(t, "attachment projection failed", failure["error"])
+	assert.Equal(t, "image", failure["attachment_failure"])
+	assert.Equal(t, "explicit-turn", failure["turn_id"])
+	// Settling must never overwrite an observed failure with done.
+	s.finishAttachmentTurnOnSettle()
+	assert.Equal(t, "failed", s.AttachmentTurnOutcome("explicit-turn"))
+
+	done, err := s.stageAttachments(AttachmentAdmission{
+		TurnID:      "done-turn",
+		Attachments: []ResolvedAttachment{{ID: "three", Name: "three.txt", MimeType: "text/plain", Size: 1, Data: []byte("c")}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(done, nil))
+	s.handleAttachmentSignal("bound " + done.ref)
+	s.finishAttachmentTurnOnSettle()
+	assert.Equal(t, "done", s.AttachmentTurnOutcome("done-turn"))
+	assert.Equal(t, "failed", s.AttachmentTurnOutcome("explicit-turn"))
+
+	stopped, err := s.stageAttachments(AttachmentAdmission{
+		TurnID:      "stopped-turn",
+		Attachments: []ResolvedAttachment{{ID: "four", Name: "four.txt", MimeType: "text/plain", Size: 1, Data: []byte("d")}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(stopped, nil))
+	s.handleAttachmentSignal("bound " + stopped.ref)
+	s.stopCurrentAttachmentTurn()
+	s.finishAttachmentTurnOnSettle()
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome("stopped-turn"))
+
+	beforePending := attachmentFiles(t, s)
+	pending, err := s.stageAttachments(AttachmentAdmission{
+		TurnID:      "stopped-before-acceptance",
+		Attachments: []ResolvedAttachment{{ID: "five", Name: "five.txt", MimeType: "text/plain", Size: 1, Data: []byte("e")}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(pending, nil))
+	stop := pending.stop
+	s.stopUnboundPendingAttachments()
+	select {
+	case <-stop:
+	default:
+		t.Fatal("stopping the pending admission did not wake its waiter")
+	}
+	assert.True(t, pending.stopped)
+	assert.Equal(t, "stopped", s.AttachmentTurnOutcome("stopped-before-acceptance"))
+	assert.Nil(t, readAttachmentManifest(t, s).Pending)
+	assert.Equal(t, beforePending, attachmentFiles(t, s), "only the stopped pending set leaves scratch")
+}
+
+func TestMarkAttachmentsUnavailablePublishesRetainedRemovalTombstones(t *testing.T) {
+	s := newAttachmentSession(t)
+	staged, err := s.stageAttachments(AttachmentAdmission{
+		Attachments: []ResolvedAttachment{
+			{ID: "active", Name: "active.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")},
+			{ID: "keep", Name: "keep.txt", MimeType: "text/plain", Size: 1, Data: []byte("b")},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(staged, nil))
+	s.handleAttachmentSignal("bound " + staged.ref)
+	require.Len(t, attachmentFiles(t, s), 2)
+
+	removed := func() []string {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		var ids []string
+		for _, event := range s.backlog {
+			var decoded map[string]any
+			require.NoError(t, json.Unmarshal(event.Data, &decoded))
+			if decoded["type"] == "exhibit_attachment_removed" {
+				ids = append(ids, decoded["attachment_id"].(string))
+			}
+		}
+		return ids
+	}
+
+	revision := s.MarkAttachmentsUnavailable([]string{"inactive", "active", "active"})
+	assert.Equal(t, uint64(2), revision)
+	assert.Equal(t, []string{"inactive", "active"}, removed(), "every removed ID is tombstoned once, even an inactive one")
+	active := s.ActiveAttachments()
+	require.Len(t, active.Attachments, 2)
+	assert.True(t, active.Attachments[0].Unavailable)
+	assert.False(t, active.Attachments[1].Unavailable)
+	assert.Len(t, attachmentFiles(t, s), 1, "only the unavailable active file leaves scratch")
+
+	// Repeating an inactive tombstone keeps the active revision but still
+	// publishes the event to retained replay and other tabs.
+	assert.Equal(t, revision, s.MarkAttachmentsUnavailable([]string{"inactive"}))
+	assert.Equal(t, []string{"inactive", "active", "inactive"}, removed())
+}
+
+func TestProjectSessionFileProjectsAttachmentFailureBesideAcceptedRow(t *testing.T) {
+	file := strings.Join([]string{
+		`{"type":"message","id":"u1","message":{"role":"user","content":[{"type":"text","text":"look"}]}}`,
+		`{"type":"custom","id":"a1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"turn-1","inherited":false,"attachments":[{"id":"att-1","name":"shot.png","mime_type":"image/png","size":7}]}}`,
+		`{"type":"custom","id":"a2","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"turn-1","inherited":false,"attachments":[],"attachment_failure":"image","bytes":"SECRET"}}`,
+		`{"type":"message","id":"u2","message":{"role":"user","content":[{"type":"text","text":"second"}]}}`,
+		`{"type":"custom","id":"a3","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","turn_id":"turn-2","inherited":false,"attachments":[{"id":"att-2","name":"data.csv","mime_type":"text/csv","size":5}]}}`,
+		`{"type":"custom","id":"a4","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","turn_id":"turn-2","inherited":false,"attachments":[],"attachment_failure":"unknown-code"}}`,
+	}, "\n")
+	rows := ProjectSessionFile(file)
+	require.Len(t, rows, 2)
+	assert.Equal(t, "turn-1", rows[0].TurnID)
+	assert.Len(t, rows[0].Attachments, 1)
+	assert.Equal(t, "image", rows[0].AttachmentFailure)
+	assert.Equal(t, "turn-2", rows[1].TurnID)
+	assert.Len(t, rows[1].Attachments, 1)
+	assert.Equal(t, "projection", rows[1].AttachmentFailure, "only safe failure codes leave the runtime")
+	encoded, err := json.Marshal(rows)
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"attachment_failure":"image"`)
+	assert.NotContains(t, string(encoded), "SECRET")
+	assert.NotContains(t, string(encoded), "unknown-code")
+}

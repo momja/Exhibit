@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/momja/Exhibit/internal/actionworker"
@@ -145,6 +146,12 @@ func main() {
 	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		fatal("create data dir", err)
 	}
+
+	// Private session scratch can hold staged attachment bytes outside the
+	// blob deletion queue. Reclaim dead owners' directories at startup even
+	// when Pi is not installed, because History and account deletion stay
+	// available without it.
+	agent.ReclaimAbandonedScratch(filepath.Join(dataDir, "agent"))
 
 	// Validate the key source before applying any database upgrades.
 	box, err := secrets.LoadServer(dataDir, connectionConfig != nil)

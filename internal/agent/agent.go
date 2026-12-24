@@ -953,6 +953,19 @@ type Session struct {
 	pendingAttachment         *pendingAttachment
 	acceptedAttachmentIDs     map[string]bool
 	attachmentRevision        uint64
+	// turnOutcomes and attachmentRefTurns are bounded maps used to reconcile a
+	// replayed send against its exact accepted turn without trusting another
+	// tab's running turn. currentTurnID tracks the active attachment turn for
+	// privacy sanitization and settle/Stop transitions.
+	turnOutcomes              map[string]string
+	turnOutcomeOrder          []string
+	attachmentRefTurns        map[string]string
+	attachmentRefOrder        []string
+	currentTurnID             string
+	currentTurnRef            string
+	currentTurnBound          bool
+	currentTurnHasAttachments bool
+	currentTurnProviderFailed bool
 	abortMu                   sync.Mutex // serializes Stop requests, not decision work or delivery
 	// promptMu keeps one prompt in flight at a time, from send to response.
 	// Pi runs a prompt's input hook (the guardrail screen) before answering
@@ -1483,6 +1496,10 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		cmd["streamingBehavior"] = "steer"
 	}
 
+	var stop <-chan struct{}
+	if staged != nil {
+		stop = staged.stop
+	}
 	response, delivered, err := s.callPromptWithAdmission(ctx, cmd, func() error {
 		if heldTo != nil {
 			if err := heldTo(); err != nil {
@@ -1513,7 +1530,7 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		}
 		s.interactionsStopped = false
 		return nil
-	}, admission != nil)
+	}, admission != nil, stop)
 	resp := response.line
 	if err != nil {
 		// Once the prompt reached Pi, a dropped HTTP connection no longer
@@ -1537,6 +1554,10 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	if !r.Success {
 		return fmt.Errorf("prompt rejected: %s", r.Error)
 	}
+	if admission != nil && s.attachmentAdmissionStopped(staged) {
+		cleanupStaged = true
+		return ErrAttachmentStoppedBeforeAcceptance
+	}
 	s.mu.Lock()
 	blocked := s.guardBlocked
 	s.mu.Unlock()
@@ -1550,6 +1571,9 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	// The extension now owns the one-use pending set: it binds the accepted
 	// user entry or explicitly fails and cleans up.
 	cleanupStaged = false
+	if staged != nil {
+		s.noteAttachmentPromptAccepted(staged)
+	}
 	s.promptLanded(message)
 	return nil
 }
@@ -1663,7 +1687,8 @@ func (s *Session) Abort(ctx context.Context) error {
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
-	s.discardUnboundPendingAttachments()
+	s.stopUnboundPendingAttachments()
+	s.stopCurrentAttachmentTurn()
 	// Retire actions before sending Stop, never after its acknowledgement.
 	s.expireInteractions("")
 	release()
@@ -1686,19 +1711,20 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 // The optional admission check runs under the writer lock, immediately before
 // a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
 func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
-	resp, _, err := s.rpcWithAdmission(ctx, cmd, admit, false)
+	resp, _, err := s.rpcWithAdmission(ctx, cmd, admit, false, nil)
 	return resp, err
 }
 
 // callPromptWithAdmission sends a prompt and reports whether the write reached
 // Pi. waitAfterDelivery keeps an attachment admission alive across a dropped
 // HTTP request once delivery is certain; Pi's response, guard refusal, the
-// extension's bind/fail signal, settlement or process exit end it.
-func (s *Session) callPromptWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool) (rpcResponse, bool, error) {
-	return s.rpcWithAdmission(ctx, cmd, admit, waitAfterDelivery)
+// extension's bind/fail signal, settlement or process exit end it. stop wakes
+// the exact pending admission when Stop cancels it before acceptance.
+func (s *Session) callPromptWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool, stop <-chan struct{}) (rpcResponse, bool, error) {
+	return s.rpcWithAdmission(ctx, cmd, admit, waitAfterDelivery, stop)
 }
 
-func (s *Session) rpcWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool) (rpcResponse, bool, error) {
+func (s *Session) rpcWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool, stop <-chan struct{}) (rpcResponse, bool, error) {
 	id := uuid.New().String()
 	cmd["id"] = id
 	ch := make(chan rpcResponse, 1)
@@ -1734,6 +1760,8 @@ func (s *Session) rpcWithAdmission(ctx context.Context, cmd map[string]any, admi
 	select {
 	case resp := <-ch:
 		return resp, true, nil
+	case <-stop:
+		return rpcResponse{}, false, ErrAttachmentStoppedBeforeAcceptance
 	case <-s.done:
 		return rpcResponse{}, true, fmt.Errorf("agent process exited")
 	case <-timeout.C:
@@ -1780,8 +1808,13 @@ func (s *Session) handleLine(line []byte) {
 		Message json.RawMessage `json:"message"`
 		Result  json.RawMessage `json:"result"`
 	}
+	sanitizeAttachmentDiagnostics := s.attachmentTurnCarriesPrivateFiles()
 	if err := json.Unmarshal(line, &probe); err != nil {
-		slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.String("line", truncate(string(line), 200)))
+		if sanitizeAttachmentDiagnostics {
+			slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.Bool("suppressed", true))
+		} else {
+			slog.Debug("unparseable pi output", slog.String("session_id", s.ID), slog.String("line", truncate(string(line), 200)))
+		}
 		return
 	}
 
@@ -1850,11 +1883,18 @@ func (s *Session) handleLine(line []byte) {
 		}
 		if json.Unmarshal(probe.Message, &msg) == nil {
 			if msg.Role == "assistant" && msg.StopReason == "error" {
+				errorDetail := msg.ErrorMessage
+				if sanitizeAttachmentDiagnostics {
+					errorDetail = platformAgentFailureMessage
+				}
 				// Keep provider diagnostics server-side before hosted events are
 				// redacted. Log only the error, never the conversation payload.
 				slog.Error("agent provider request failed", slog.String("session_id", s.ID),
 					slog.String("provider", msg.Provider), slog.String("model", msg.Model),
-					slog.String("err", msg.ErrorMessage))
+					slog.String("err", errorDetail))
+				s.noteAttachmentTurnProviderError(true)
+			} else if msg.Role == "assistant" && msg.StopReason != "aborted" {
+				s.noteAttachmentTurnProviderError(false)
 			}
 			if u, ok := decodeUsage(msg.Usage); ok {
 				s.noteMessageUsage(msg.Role, msg.Provider, msg.Model, u)
@@ -1882,6 +1922,7 @@ func (s *Session) handleLine(line []byte) {
 		s.lastActive = time.Now()
 		s.mu.Unlock()
 		s.cleanupPendingAttachmentsOnSettle()
+		s.finishAttachmentTurnOnSettle()
 		s.clearTurnClock()
 		// The settle is where the ledger is squared with Pi's own totals —
 		// usage sources that emit no event (tool-reported usage, cache
@@ -1922,6 +1963,9 @@ func (s *Session) handleLine(line []byte) {
 	}
 
 	line = s.attachmentEchoMetadata(line, probe.Type, probe.Message)
+	if sanitizeAttachmentDiagnostics {
+		line = redactAttachmentProviderDiagnostics(line)
+	}
 	sequence := s.broadcast(s.redact(line))
 	if probe.Type == "agent_settled" {
 		size := s.settledFileSize
@@ -2044,6 +2088,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	if file == "" {
 		return // Pi has written nothing yet
 	}
+	file = sanitizeAttachmentSessionDiagnostics(file)
 	s.mu.Lock()
 	title := s.title
 	committedThemes := append([]committedTheme(nil), s.committedThemes...)
@@ -2164,6 +2209,10 @@ func (s *Session) drainStderr(stderr io.Reader) {
 	sc := bufio.NewScanner(stderr)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for sc.Scan() {
+		if s.attachmentTurnCarriesPrivateFiles() {
+			slog.Debug("pi stderr", slog.String("session_id", s.ID), slog.Bool("suppressed", true))
+			continue
+		}
 		slog.Debug("pi stderr", slog.String("session_id", s.ID), slog.String("line", sc.Text()))
 	}
 }
@@ -2190,6 +2239,7 @@ func (s *Session) finish() {
 	s.decisionsClosed = true
 	s.streaming = false
 	s.mu.Unlock()
+	s.finishAttachmentTurnOnExit()
 	s.expireInteractions("")
 	// The credential dies with the process that held it.
 	s.mgr.cfg.Credentials.Revoke(s.grant)
@@ -2252,6 +2302,7 @@ func (s *Session) markStopping() {
 	s.interactionsStopped = true
 	s.interactionEpoch++
 	s.mu.Unlock()
+	s.stopCurrentAttachmentTurn()
 }
 
 func truncate(s string, n int) string {

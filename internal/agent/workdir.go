@@ -108,6 +108,13 @@ func processOwnerAlive(owner processOwner) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
+// ReclaimAbandonedScratch removes session scratch directories left behind by
+// a dead server process. It is exported so server startup can reclaim them
+// even when Pi is absent and agent.New is never called.
+func ReclaimAbandonedScratch(workRoot string) {
+	reclaimAbandonedWorkDirs(workRoot)
+}
+
 // reclaimAbandonedWorkDirs removes session scratch directories left by a
 // server process that is no longer alive. Live processes' directories are
 // preserved by the owner encoded in their names.

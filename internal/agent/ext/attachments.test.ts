@@ -198,7 +198,12 @@ test("a missing or malformed attachment fails visibly with an abort after bindin
 		const result = await f.emit({ type: "context", messages: [message] });
 		assert.equal(result, undefined);
 		assert.equal(f.aborted, 1);
-		assert.equal(f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY).length, 1);
+		const entries = f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY);
+		assert.equal(entries.length, 2);
+		assert.equal(entries[0].data.attachments.length, 2);
+		assert.deepEqual(entries[1].data, {
+			anchor: "u1", turn_id: "turn-1", inherited: false, attachments: [], attachment_failure: "projection",
+		});
 		assert.ok(f.notices.some((notice) => notice.startsWith("exhibit_attachments:bound ref-1")));
 		assert.ok(f.notices.some((notice) => notice.startsWith("exhibit_attachments:failed ref-1 projection")));
 	} finally {
@@ -286,6 +291,32 @@ test("a text-only model refuses attached images before dispatch and aborts visib
 		assert.ok(f.notices.some((notice) => notice === "exhibit_attachments:failed ref-1 image"));
 	} finally {
 		f.cleanup();
+	}
+});
+
+test("image, context and projection refusals persist safe failure codes beside the accepted row", async () => {
+	for (const expected of ["image", "context", "projection"] as const) {
+		const f = fixture();
+		try {
+			if (expected === "image") {
+				f.ctx.model = { ...model, input: ["text"] };
+			} else if (expected === "context") {
+				f.ctx.model = { ...model, input: ["text", "image"], contextWindow: 1600, maxTokens: 800 };
+			} else {
+				rmSync(join(f.dir, "files/text.bin"));
+			}
+			const message = f.user("u1", 10);
+			await f.emit({ messages: [message] });
+			assert.equal(f.aborted, 1, expected);
+			const entries = f.entries.filter((entry) => entry.customType === ATTACHMENTS_ENTRY);
+			assert.equal(entries.length, 2, expected);
+			assert.deepEqual(entries[1].data, {
+				anchor: "u1", turn_id: "turn-1", inherited: false, attachments: [], attachment_failure: expected,
+			});
+			assert.ok(!JSON.stringify(f.entries).includes("CSV_MARKER_ONE"), "failure metadata never carries file contents");
+		} finally {
+			f.cleanup();
+		}
 	}
 });
 

@@ -1,0 +1,225 @@
+package agent
+
+import "strings"
+
+// Bounded attachment turn outcomes (Exh-b81t). A page can replay a submission
+// after losing the response; only knowledge of that exact turn ID may say what
+// happened to it. Unknown is always safe and never claims completion.
+const (
+	attachmentOutcomeRunning = "running"
+	attachmentOutcomeDone    = "done"
+	attachmentOutcomeFailed  = "failed"
+	attachmentOutcomeStopped = "stopped"
+	attachmentOutcomeUnknown = "unknown"
+
+	attachmentFailureImage      = "image"
+	attachmentFailureContext    = "context"
+	attachmentFailureProjection = "projection"
+
+	maxAttachmentTurnOutcomes = 128
+	maxAttachmentRefTurns     = 128
+)
+
+func safeAttachmentFailureCode(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "", attachmentFailureProjection:
+		if code == "" {
+			return ""
+		}
+		return attachmentFailureProjection
+	case attachmentFailureImage:
+		return attachmentFailureImage
+	case attachmentFailureContext:
+		return attachmentFailureContext
+	default:
+		return attachmentFailureProjection
+	}
+}
+
+// AttachmentTurnOutcome reports only what is known about turnID in bounded
+// runtime state: running, done, failed, stopped or unknown. A different turn
+// running now is never treated as this one's outcome.
+func (s *Session) AttachmentTurnOutcome(turnID string) string {
+	if turnID == "" {
+		return attachmentOutcomeUnknown
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if outcome := s.turnOutcomes[turnID]; outcome != "" {
+		return outcome
+	}
+	return attachmentOutcomeUnknown
+}
+
+func (s *Session) rememberAttachmentRefLocked(ref, turnID string) {
+	if ref == "" || turnID == "" {
+		return
+	}
+	if s.attachmentRefTurns == nil {
+		s.attachmentRefTurns = map[string]string{}
+	}
+	if _, exists := s.attachmentRefTurns[ref]; !exists {
+		s.attachmentRefOrder = append(s.attachmentRefOrder, ref)
+	}
+	s.attachmentRefTurns[ref] = turnID
+	for len(s.attachmentRefOrder) > maxAttachmentRefTurns {
+		old := s.attachmentRefOrder[0]
+		s.attachmentRefOrder = s.attachmentRefOrder[1:]
+		delete(s.attachmentRefTurns, old)
+	}
+}
+
+func (s *Session) attachmentTurnIDForRefLocked(ref string) string {
+	if s.attachmentRefTurns == nil {
+		return ""
+	}
+	return s.attachmentRefTurns[ref]
+}
+
+// recordAttachmentTurnOutcomeLocked keeps the first terminal outcome for one
+// turn. Running can become any terminal state; a terminal answer such as a
+// failed projection or Stop is never overwritten by a later settle.
+func (s *Session) recordAttachmentTurnOutcomeLocked(turnID, outcome string) {
+	if turnID == "" {
+		return
+	}
+	if s.turnOutcomes == nil {
+		s.turnOutcomes = map[string]string{}
+	}
+	existing := s.turnOutcomes[turnID]
+	if existing != "" && existing != attachmentOutcomeRunning {
+		return
+	}
+	if existing == outcome {
+		return
+	}
+	if existing == "" {
+		s.turnOutcomeOrder = append(s.turnOutcomeOrder, turnID)
+	}
+	s.turnOutcomes[turnID] = outcome
+	for len(s.turnOutcomeOrder) > maxAttachmentTurnOutcomes {
+		old := s.turnOutcomeOrder[0]
+		s.turnOutcomeOrder = s.turnOutcomeOrder[1:]
+		delete(s.turnOutcomes, old)
+	}
+}
+
+// noteAttachmentPromptAccepted records the turn identity as soon as Pi accepts
+// the prompt response. Binding still must be observed before settling can call
+// the turn done.
+func (s *Session) noteAttachmentPromptAccepted(staged *stagedAttachments) {
+	if staged == nil {
+		return
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	s.rememberAttachmentRefLocked(staged.ref, staged.turnID)
+	s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeRunning)
+	if s.currentTurnID != staged.turnID {
+		s.currentTurnID = staged.turnID
+		s.currentTurnRef = staged.ref
+		s.currentTurnBound = false
+		s.currentTurnHasAttachments = len(staged.entries) > 0
+		s.currentTurnProviderFailed = false
+	}
+}
+
+func (s *Session) noteAttachmentTurnProviderError(failed bool) {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if s.currentTurnID == "" {
+		return
+	}
+	s.currentTurnProviderFailed = failed
+}
+
+// attachmentTurnCarriesPrivateFiles reports whether provider diagnostics from
+// the active turn must be sanitized before leaving this process or being kept.
+func (s *Session) attachmentTurnCarriesPrivateFiles() bool {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	return s.currentTurnID != "" && s.currentTurnHasAttachments
+}
+
+func (s *Session) finishAttachmentTurnOnSettle() {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	id := s.currentTurnID
+	if id == "" {
+		return
+	}
+	if outcome := s.turnOutcomes[id]; outcome == "" || outcome == attachmentOutcomeRunning {
+		outcome = attachmentOutcomeFailed
+		if s.currentTurnBound && !s.currentTurnProviderFailed {
+			outcome = attachmentOutcomeDone
+		}
+		s.recordAttachmentTurnOutcomeLocked(id, outcome)
+	}
+	s.currentTurnID = ""
+	s.currentTurnRef = ""
+	s.currentTurnBound = false
+	s.currentTurnHasAttachments = false
+	s.currentTurnProviderFailed = false
+}
+
+func (s *Session) stopCurrentAttachmentTurn() {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if s.currentTurnID != "" {
+		s.recordAttachmentTurnOutcomeLocked(s.currentTurnID, attachmentOutcomeStopped)
+	}
+}
+
+// stopUnboundPendingAttachments cancels exactly the prompt still waiting for
+// acceptance and wakes its RPC waiter with ErrAttachmentStoppedBeforeAcceptance.
+// The accepted active set from earlier turns is untouched.
+func (s *Session) stopUnboundPendingAttachments() {
+	s.attachmentMu.Lock()
+	pending := s.pendingAttachment
+	if pending == nil || pending.bound {
+		s.attachmentMu.Unlock()
+		return
+	}
+	staged := pending.staged
+	s.pendingAttachment = nil
+	_ = s.writeAttachmentManifestLocked()
+	if staged != nil {
+		s.recordAttachmentTurnOutcomeLocked(staged.turnID, attachmentOutcomeStopped)
+		staged.stopped = true
+		if staged.stop != nil {
+			close(staged.stop)
+			staged.stop = nil
+		}
+	}
+	s.attachmentMu.Unlock()
+	if staged != nil {
+		s.removeStagedFiles(staged.entries)
+	}
+}
+
+func (s *Session) attachmentAdmissionStopped(staged *stagedAttachments) bool {
+	if staged == nil {
+		return false
+	}
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	return staged.stopped
+}
+
+// finishAttachmentTurnOnExit is used when the subprocess ends without an
+// agent_settled event. A turn without exact settlement is never marked done.
+func (s *Session) finishAttachmentTurnOnExit() {
+	s.attachmentMu.Lock()
+	defer s.attachmentMu.Unlock()
+	if s.currentTurnID == "" {
+		return
+	}
+	if outcome := s.turnOutcomes[s.currentTurnID]; outcome == "" || outcome == attachmentOutcomeRunning {
+		s.recordAttachmentTurnOutcomeLocked(s.currentTurnID, attachmentOutcomeFailed)
+	}
+	s.currentTurnID = ""
+	s.currentTurnRef = ""
+	s.currentTurnBound = false
+	s.currentTurnHasAttachments = false
+	s.currentTurnProviderFailed = false
+}

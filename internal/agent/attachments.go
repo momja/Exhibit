@@ -55,6 +55,7 @@ type ResolvedAttachmentSet interface {
 	ResolvedAttachments() []ResolvedAttachment
 	InheritedAttachments() bool
 	ExpectedAttachmentRevision() *uint64
+	AttachmentTurnID() string
 }
 
 // AttachmentAdmission is the complete effective attachment set for one prompt.
@@ -66,11 +67,16 @@ type AttachmentAdmission struct {
 	Attachments      []ResolvedAttachment
 	Inherited        bool
 	ExpectedRevision *uint64
+	// TurnID identifies this delivery in the conversation. The API sets a
+	// fresh ID per unique send so replay can reconcile the exact turn; zero
+	// falls back to a server-generated ID for older callers and tests.
+	TurnID string
 }
 
 func (a AttachmentAdmission) ResolvedAttachments() []ResolvedAttachment { return a.Attachments }
 func (a AttachmentAdmission) InheritedAttachments() bool                { return a.Inherited }
 func (a AttachmentAdmission) ExpectedAttachmentRevision() *uint64       { return a.ExpectedRevision }
+func (a AttachmentAdmission) AttachmentTurnID() string                   { return a.TurnID }
 
 // ActiveAttachmentState is the live active set and its revision, for pages,
 // History reuse and follow-up resolution.
@@ -87,6 +93,16 @@ var ErrAttachmentsChanged = errors.New("the conversation's active attachments ch
 // refused by the usage-policy guard before the model saw it. The staged files
 // are already released; legacy prompts keep their existing accepted response.
 var ErrAttachmentGuardRefused = errors.New("the attachment request was refused by the usage-policy guard")
+
+// ErrAttachmentStoppedBeforeAcceptance means Stop cancelled an attachment-aware
+// prompt while Pi was still screening it, before the extension bound the
+// accepted user row. The staged files are released and the caller can restore
+// the draft without waiting for a turn that never started.
+var ErrAttachmentStoppedBeforeAcceptance = errors.New("the attachment request was stopped before it was accepted")
+
+// attachmentProjectionFailedError is the fixed live error for a failed
+// attachment projection; attachment_failure carries the catalogue code.
+const attachmentProjectionFailedError = "attachment projection failed"
 
 // closedOrStopping reports whether this process can no longer accept or settle
 // a delivered prompt, so its pending admission may be discarded locally.
@@ -123,6 +139,10 @@ type stagedAttachments struct {
 	inherited bool
 	entries   []attachmentManifestEntry
 	summaries []AttachmentSummary
+	// stop is closed when Stop cancels this exact pending admission before
+	// Pi accepts it. stopped stays readable after the pending set is cleared.
+	stop    chan struct{}
+	stopped bool
 }
 
 type pendingAttachment struct {
@@ -176,12 +196,17 @@ func (s *Session) stageAttachments(admission ResolvedAttachmentSet) (*stagedAtta
 	if len(resolved) > maxAttachments {
 		return nil, fmt.Errorf("at most %d attachments may be sent", maxAttachments)
 	}
+	turnID := admission.AttachmentTurnID()
+	if turnID == "" {
+		turnID = uuid.NewString()
+	}
 	staged := &stagedAttachments{
 		ref:       uuid.NewString(),
-		turnID:    uuid.NewString(),
+		turnID:    turnID,
 		inherited: admission.InheritedAttachments(),
 		entries:   make([]attachmentManifestEntry, 0, len(resolved)),
 		summaries: make([]AttachmentSummary, 0, len(resolved)),
+		stop:      make(chan struct{}),
 	}
 	if len(resolved) == 0 {
 		return staged, nil
@@ -276,6 +301,7 @@ func (s *Session) armPendingAttachments(staged *stagedAttachments, expected *uin
 		return errors.New("another attachment set is already pending")
 	}
 	s.pendingAttachment = &pendingAttachment{staged: staged}
+	s.rememberAttachmentRefLocked(staged.ref, staged.turnID)
 	if err := s.writeAttachmentManifestLocked(); err != nil {
 		s.pendingAttachment = nil
 		return err
@@ -454,6 +480,12 @@ func (s *Session) bindPendingAttachments(ref string) {
 	if pending.echoed {
 		s.pendingAttachment = nil
 	}
+	s.recordAttachmentTurnOutcomeLocked(pending.staged.turnID, attachmentOutcomeRunning)
+	s.currentTurnID = pending.staged.turnID
+	s.currentTurnRef = pending.staged.ref
+	s.currentTurnBound = true
+	s.currentTurnHasAttachments = len(newEntries) > 0
+	s.currentTurnProviderFailed = false
 	_ = s.writeAttachmentManifestLocked() // pending is consumed once bound
 	s.attachmentMu.Unlock()
 
@@ -463,31 +495,57 @@ func (s *Session) bindPendingAttachments(ref string) {
 	}
 }
 
-func (s *Session) failPendingAttachments(ref string) {
+func (s *Session) failPendingAttachments(ref, code string) {
+	safeCode := safeAttachmentFailureCode(code)
+	if safeCode == "" {
+		safeCode = attachmentFailureProjection
+	}
 	s.attachmentMu.Lock()
 	pending := s.pendingAttachment
 	matched := pending != nil && pending.staged != nil && (ref == "-" || pending.staged.ref == ref)
-	if matched && !pending.bound {
-		staged := pending.staged
-		s.pendingAttachment = nil
-		_ = s.writeAttachmentManifestLocked()
-		s.attachmentMu.Unlock()
-		s.removeStagedFiles(staged.entries)
-		s.broadcastAttachmentFailure()
-		return
+	turnID := ""
+	if matched {
+		turnID = pending.staged.turnID
+		if !pending.bound {
+			staged := pending.staged
+			s.pendingAttachment = nil
+			_ = s.writeAttachmentManifestLocked()
+			s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeFailed)
+			s.attachmentMu.Unlock()
+			s.removeStagedFiles(staged.entries)
+			s.broadcastAttachmentFailure(safeCode, turnID)
+			return
+		}
+		if pending.echoed {
+			s.pendingAttachment = nil
+		}
+	} else if ref != "" && ref != "-" {
+		turnID = s.attachmentTurnIDForRefLocked(ref)
 	}
-	if matched && pending.bound && pending.echoed {
-		s.pendingAttachment = nil
+	if turnID == "" && ref == "-" {
+		turnID = s.currentTurnID
+	}
+	if turnID != "" {
+		s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeFailed)
 	}
 	s.attachmentMu.Unlock()
 	// A failure after bind has already cleared the pending object (the bind
 	// signal and echo are both complete), yet the accepted turn still needs a
 	// visible failure notice.
-	s.broadcastAttachmentFailure()
+	s.broadcastAttachmentFailure(safeCode, turnID)
 }
 
-func (s *Session) broadcastAttachmentFailure() {
-	s.broadcast([]byte(`{"type":"extension_error","error":"attachment projection failed"}`))
+func (s *Session) broadcastAttachmentFailure(code, turnID string) {
+	if code = safeAttachmentFailureCode(code); code == "" {
+		code = attachmentFailureProjection
+	}
+	ev, _ := json.Marshal(map[string]any{
+		"type":               "extension_error",
+		"error":              attachmentProjectionFailedError,
+		"attachment_failure": code,
+		"turn_id":            turnID,
+	})
+	s.broadcast(ev)
 }
 
 func (s *Session) broadcastAttachmentState(summaries []AttachmentSummary, revision uint64) {
@@ -516,6 +574,7 @@ func (s *Session) takePendingEchoMetadata() ([]AttachmentSummary, string, bool, 
 	turnID := pending.staged.turnID
 	inherited := pending.staged.inherited
 	pending.echoed = true
+	s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeRunning)
 	if pending.bound {
 		s.pendingAttachment = nil
 	}
@@ -540,10 +599,15 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 		return s.ActiveAttachments().AttachmentRevision
 	}
 	wanted := make(map[string]bool, len(ids))
+	ordered := make([]string, 0, len(ids))
 	for _, id := range ids {
-		if id != "" {
+		if id != "" && !wanted[id] {
 			wanted[id] = true
+			ordered = append(ordered, id)
 		}
+	}
+	if len(ordered) == 0 {
+		return s.ActiveAttachments().AttachmentRevision
 	}
 	s.attachmentMu.Lock()
 	changed := false
@@ -571,6 +635,16 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	}
 	if changed {
 		s.broadcastAttachmentState(summaries, revision)
+	}
+	// Conversation-scoped tombstones reach every tab even when the removed file
+	// is no longer in the active set: retained replay and History chips still
+	// name it. The event is retained in the session backlog like any other.
+	for _, id := range ordered {
+		ev, _ := json.Marshal(map[string]any{
+			"type":          "exhibit_attachment_removed",
+			"attachment_id": id,
+		})
+		s.broadcast(ev)
 	}
 	return revision
 }
@@ -643,12 +717,19 @@ func (s *Session) cleanupPendingAttachmentsOnSettle() {
 	recorded := pending.echoed
 	s.pendingAttachment = nil
 	_ = s.writeAttachmentManifestLocked()
+	turnID := ""
+	if staged != nil {
+		turnID = staged.turnID
+	}
+	if recorded && turnID != "" {
+		s.recordAttachmentTurnOutcomeLocked(turnID, attachmentOutcomeFailed)
+	}
 	s.attachmentMu.Unlock()
 	if staged != nil {
 		s.removeStagedFiles(staged.entries)
 	}
 	if recorded {
-		s.broadcastAttachmentFailure()
+		s.broadcastAttachmentFailure(attachmentFailureProjection, turnID)
 	}
 }
 
@@ -684,11 +765,15 @@ func (s *Session) handleAttachmentSignal(detail string) {
 	case "bound":
 		s.bindPendingAttachments(strings.TrimSpace(rest))
 	case "failed":
-		ref, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
-		if ref == "" {
-			ref = "-"
+		fields := strings.Fields(rest)
+		ref, code := "-", attachmentFailureProjection
+		if len(fields) > 0 && fields[0] != "" {
+			ref = fields[0]
 		}
-		s.failPendingAttachments(ref)
+		if len(fields) > 1 {
+			code = fields[1]
+		}
+		s.failPendingAttachments(ref, code)
 	}
 }
 
