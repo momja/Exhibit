@@ -586,6 +586,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 
 		transcriptBaseline: baseline,
 		mobile:             newMobileObserver(opts.MobileDeviceID, baseline),
+		hasReferences:      transcriptHasReferences(baseline, nil),
 	}
 	s.preparationTimer = time.AfterFunc(PreparedSessionLifetime, s.expirePreparation)
 	// Publish the session before its process-exit cleanup can retire it. That
@@ -1014,6 +1015,10 @@ type Session struct {
 	pendingReferences    *stagedReferences
 	stagedReferences     map[string]*stagedReferences
 	acceptedReferenceIDs map[string]bool
+	// hasReferences remembers this conversation has used private references,
+	// so an unreadable or oversized settled prefix still reports unsaved
+	// History instead of failing silently.
+	hasReferences bool
 }
 
 // rpcResponse is one correlated Pi response plus the session's recorded usage
@@ -1812,6 +1817,7 @@ func (s *Session) handleLine(line []byte) {
 				return
 			}
 			if s.handleReferenceSignal(message) {
+				s.noteReferencesSeen()
 				return
 			}
 		}
@@ -1869,6 +1875,9 @@ func (s *Session) handleLine(line []byte) {
 				publishMeta.attribute = true
 				publishMeta.accept = true
 				referenceEcho = s.acceptReferenceEcho()
+				if referenceEcho != nil {
+					s.noteReferencesSeen()
+				}
 			}
 			if msg.Role == "assistant" && msg.StopReason == "error" {
 				s.noteActiveSubmissionProviderError()
@@ -2068,6 +2077,9 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	file, err := readSessionFile(s.sessionFile, size)
 	if err != nil {
 		slog.Warn("transcript read failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		if s.referencePrefix(nil, nil) {
+			s.broadcastTranscriptUnsaved()
+		}
 		return
 	}
 	if file == "" {
@@ -2103,7 +2115,13 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+		if s.referencePrefix(messages, attachmentIDs) {
+			s.broadcastTranscriptUnsaved()
+		}
 		return
+	}
+	if transcriptHasReferences(messages, attachmentIDs) {
+		s.noteReferencesSeen()
 	}
 	s.markReferencesPersisted(attachmentIDs)
 	if sequence > 0 {
@@ -2114,6 +2132,49 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 		s.settledTranscript = snapshot
 		s.mu.Unlock()
 	}
+}
+
+func transcriptHasReferences(messages []TranscriptMessage, attachmentIDs []string) bool {
+	if len(attachmentIDs) > 0 {
+		return true
+	}
+	for _, message := range messages {
+		if len(message.Attachments) > 0 || message.SubmissionID != "" || message.AttachmentFailure != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) noteReferencesSeen() {
+	s.attachmentMu.Lock()
+	s.hasReferences = true
+	s.attachmentMu.Unlock()
+}
+
+// referencePrefix reports whether the settled prefix carries private
+// references, including when the prefix could not be read.
+func (s *Session) referencePrefix(messages []TranscriptMessage, attachmentIDs []string) bool {
+	if transcriptHasReferences(messages, attachmentIDs) {
+		return true
+	}
+	s.attachmentMu.Lock()
+	seen := s.hasReferences || len(s.acceptedReferenceIDs) > 0 || len(s.activeReferences) > 0
+	s.attachmentMu.Unlock()
+	if seen {
+		return true
+	}
+	s.mu.Lock()
+	baseline := s.transcriptBaseline
+	settled := s.settledTranscript.Messages
+	s.mu.Unlock()
+	return transcriptHasReferences(baseline, nil) || transcriptHasReferences(settled, nil)
+}
+
+// broadcastTranscriptUnsaved tells live pages the latest History save failed,
+// carrying no error text, prompt, file or attachment payload.
+func (s *Session) broadcastTranscriptUnsaved() {
+	s.broadcast([]byte(`{"type":"exhibit_transcript_unsaved"}`))
 }
 
 // maxSessionFileBytes bounds what is kept of one conversation. A session file

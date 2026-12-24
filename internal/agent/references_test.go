@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -221,4 +222,118 @@ func TestPromptWithReferencesRejectsStaleAndLegacyMissingSelection(t *testing.T)
 	require.NoError(t, err)
 	assert.True(t, replay.Replayed)
 	assert.Equal(t, SubmissionRefused, replay.Status)
+}
+
+type transcriptPersistenceStore struct {
+	agentStore
+	fail  error
+	saves int
+}
+
+func (s *transcriptPersistenceStore) SaveTranscript(context.Context, int64, store.Transcript) error {
+	if s.fail != nil {
+		return s.fail
+	}
+	s.saves++
+	return nil
+}
+
+func acceptedReferenceSession(t *testing.T, st *transcriptPersistenceStore) (*Session, string) {
+	t.Helper()
+	s := newDetachedSession(t, "artifact")
+	s.workDir = t.TempDir()
+	s.sessionFile = filepath.Join(s.workDir, "session.jsonl")
+	s.mgr = &Manager{st: st}
+	staged, err := s.stageReferences("sub-1", referenceTestFiles())
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(staged, "first"))
+	require.NoError(t, s.admitReferences(staged))
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"first"}}`))
+	require.True(t, s.AttachmentInUse("att-csv"))
+	first := `{"type":"message","id":"u1","message":{"role":"user","content":"first"}}` + "\n" +
+		`{"type":"custom","id":"c1","parentId":"u1","customType":"exhibit_attachments","data":{"anchor":"u1","submission_id":"sub-1","attachments":["att-png","att-csv"],"inherited":false}}` + "\n"
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(first), 0o600))
+	s.persistTranscript("artifact", 5, int64(len(first)))
+	require.Equal(t, 1, st.saves)
+	return s, first
+}
+
+func TestReferenceTranscriptPersistenceFailureReportsUnsavedAndKeepsProtection(t *testing.T) {
+	st := &transcriptPersistenceStore{}
+	s, first := acceptedReferenceSession(t, st)
+	lastGood := s.settledTranscript
+	require.Equal(t, uint64(5), lastGood.Since)
+	require.False(t, s.AttachmentInUse("att-csv"), "a saved reference is released")
+
+	second := &ReferenceSet{Revision: 1, Files: []ReferenceFile{{
+		Summary: store.AttachmentSummary{ID: "att-new", Name: "new.csv", MIMEType: "text/csv", Size: 4},
+		Data:    []byte("a,b\n"),
+	}}}
+	staged, err := s.stageReferences("sub-2", second)
+	require.NoError(t, err)
+	require.NoError(t, s.writeReferenceManifest(staged, "second"))
+	require.NoError(t, s.admitReferences(staged))
+	s.handleLine([]byte(`{"type":"message_end","message":{"role":"user","content":"second"}}`))
+	require.True(t, s.AttachmentInUse("att-new"))
+	file := first +
+		`{"type":"message","id":"u2","message":{"role":"user","content":"second"}}` + "\n" +
+		`{"type":"custom","id":"c2","parentId":"u2","customType":"exhibit_attachments","data":{"anchor":"u2","submission_id":"sub-2","attachments":["att-new"],"inherited":false}}` + "\n"
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(file), 0o600))
+
+	st.fail = errors.New("disk full: secret-session-file")
+	start := backlogLen(s)
+	s.persistTranscript("artifact", 9, int64(len(file)))
+	events := eventsSince(t, s, start)
+	require.Len(t, events, 1)
+	assert.Equal(t, map[string]any{"type": "exhibit_transcript_unsaved"}, events[0])
+	s.mu.Lock()
+	for _, raw := range s.backlog[start:] {
+		assert.NotContains(t, string(raw.Data), "disk full")
+		assert.NotContains(t, string(raw.Data), "secret-session-file")
+		assert.NotContains(t, string(raw.Data), "att-new")
+	}
+	s.mu.Unlock()
+	assert.Equal(t, 1, st.saves, "the failed save wrote nothing")
+	assert.Equal(t, uint64(5), s.persistedSequence, "the last good boundary is preserved")
+	assert.Equal(t, lastGood, s.settledTranscript, "the last good snapshot is preserved")
+	assert.True(t, s.AttachmentInUse("att-new"), "unsaved reference IDs stay protected")
+
+	// An unreadable/oversized prefix reports unsaved History for a
+	// reference-bearing conversation without releasing protected IDs.
+	start = backlogLen(s)
+	s.persistTranscript("artifact", 10, maxSessionFileBytes+1)
+	events = eventsSince(t, s, start)
+	require.Equal(t, []map[string]any{{"type": "exhibit_transcript_unsaved"}}, events)
+	assert.Equal(t, lastGood, s.settledTranscript)
+	assert.True(t, s.AttachmentInUse("att-new"))
+
+	st.fail = nil
+	start = backlogLen(s)
+	s.persistTranscript("artifact", 10, int64(len(file)))
+	assert.Empty(t, eventsSince(t, s, start), "a successful save announces nothing")
+	assert.Equal(t, uint64(10), s.persistedSequence)
+	assert.Equal(t, uint64(10), s.settledTranscript.Since)
+	assert.False(t, s.AttachmentInUse("att-new"))
+
+	// Once saved, the prefix still carries references, so a later oversized
+	// prefix still reports the unsaved History failure.
+	lastGood = s.settledTranscript
+	start = backlogLen(s)
+	s.persistTranscript("artifact", 11, maxSessionFileBytes+1)
+	require.Equal(t, []map[string]any{{"type": "exhibit_transcript_unsaved"}}, eventsSince(t, s, start))
+	assert.Equal(t, lastGood, s.settledTranscript)
+}
+
+func TestLegacyTranscriptPersistenceFailureDoesNotReportUnsaved(t *testing.T) {
+	st := &transcriptPersistenceStore{fail: errors.New("disk full")}
+	s := newDetachedSession(t, "artifact")
+	s.workDir = t.TempDir()
+	s.sessionFile = filepath.Join(s.workDir, "session.jsonl")
+	s.mgr = &Manager{st: st}
+	file := `{"type":"message","id":"u1","message":{"role":"user","content":"plain"}}` + "\n"
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(file), 0o600))
+	start := backlogLen(s)
+	s.persistTranscript("artifact", 1, int64(len(file)))
+	s.persistTranscript("artifact", 2, maxSessionFileBytes+1)
+	assert.Empty(t, eventsSince(t, s, start), "legacy conversations keep their existing behavior")
 }

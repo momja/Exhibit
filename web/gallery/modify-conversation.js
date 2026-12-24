@@ -336,6 +336,25 @@ export function renderAttachmentGroup(attachments, { inherited = false, submissi
   return group;
 }
 
+const announcedAttachmentRemovals = new WeakMap();
+
+function announceAttachmentRemoval(artifactId, sessionId, attachmentId, state) {
+  if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
+  const id = String(attachmentId || '');
+  if (!id) return;
+  let announced = announcedAttachmentRemovals.get(document);
+  if (!announced) {
+    announced = new Set();
+    announcedAttachmentRemovals.set(document, announced);
+  }
+  const key = String(artifactId || '') + '\u0000' + String(sessionId || '') + '\u0000' + id;
+  if (announced.has(key)) return;
+  announced.add(key);
+  document.dispatchEvent(new CustomEvent('exhibit:attachment-removed', {
+    detail: { artifactId, sessionId, attachmentId: id, state }
+  }));
+}
+
 /** createAttachmentViews owns lazy previews, downloads and confirmed removal. */
 export function createAttachmentViews({
   artifactId,
@@ -548,12 +567,6 @@ export function createAttachmentViews({
     }
     return { removed: true, state };
   }
-  function announceRemoval(sessionId, attachmentId, state) {
-    if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
-    document.dispatchEvent(new CustomEvent('exhibit:attachment-removed', {
-      detail: { artifactId: resolveArtifact(), sessionId, attachmentId, state }
-    }));
-  }
   async function handleClick(event, { root = null, sessionId = '', onUse, onRemoved, onError } = {}) {
     const target = event?.target;
     const item = closestData(target, 'attachmentItem');
@@ -571,7 +584,7 @@ export function createAttachmentViews({
       const result = await remove(sessionId, summary);
       if (result.removed) {
         markUnavailable(root, summary.id);
-        announceRemoval(sessionId, summary.id, result.state);
+        announceAttachmentRemoval(resolveArtifact(), sessionId, summary.id, result.state);
         onRemoved?.(summary, result, item);
       } else if (!result.cancelled && result.message) {
         onError?.(result.message, result, summary);
@@ -833,6 +846,14 @@ export function createTranscript({ messages, attachmentViews = null, sessionId =
           append('error', attachmentFailureMessage('projection'));
         } else append('error', msg("modify.conversation.theAgentEncounteredAnErrorTry"));
         break;
+      case 'exhibit_attachment_removed': {
+        const attachmentId = String(ev.attachment_id || '');
+        if (!attachmentId) break;
+        const currentSession = session();
+        if (currentSession) announceAttachmentRemoval(currentArtifactId(), currentSession, attachmentId);
+        else views.markUnavailable(messages, attachmentId);
+        break;
+      }
       case 'exhibit_transcript_unsaved':
         append('error', msg("modify.conversation.transcriptUnsaved"));
         break;
