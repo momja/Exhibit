@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/momja/Jigsmith/internal/agent"
+	"github.com/momja/Jigsmith/internal/exhibitcompat"
 	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
 )
@@ -35,7 +36,8 @@ func (ro *Router) putAgentKey(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	req.Provider = strings.TrimSpace(req.Provider)
+	req.Provider = exhibitcompat.ModelID(strings.TrimSpace(req.Provider))
+	req.Model = exhibitcompat.ModelID(req.Model)
 	req.APIKey = strings.TrimSpace(req.APIKey)
 	if !agent.KnownProvider(req.Provider) {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.unsupportedProvider"))

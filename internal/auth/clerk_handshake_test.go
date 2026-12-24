@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -314,18 +315,24 @@ func TestHandshakeReturnIsBoundToTheFlowThatStartedIt(t *testing.T) {
 	assert.Equal(t, 1, f.nonceCalls)
 }
 
-// A return from a handshake started before the rename is not completed, and the
-// handshake that replaces it leaves none of its parameters behind (Exh-i55c).
+// A return from a handshake started before the rename is not completed. Its
+// parameters leave the address at once, whether or not the browser could start
+// another handshake, and one already under way is not spent (Exh-i55c).
 func TestHandshakeDropsAReturnFromBeforeTheRename(t *testing.T) {
 	f := newHandshakeFixture(t)
-	old := url.Values{"__exhibit_hs": {"old"}, handshakeNonceParam: {"n"}}
-	assert.False(t, sessionSet(f.finish(&url.URL{Path: "/"}, old, f.lapsed(t))))
+	renewed, retriesSpent := f.lapsed(t), f.lapsed(t)
+	renewed["__session"] = f.session(t, "user_one", false)
+	retriesSpent[handshakeCountCookie] = strconv.Itoa(maxHandshakeRedirects)
+	for name, cookies := range map[string]map[string]string{"lapsed": f.lapsed(t), "renewed in another tab": renewed, "retries spent": retriesSpent} {
+		t.Run(name, func(t *testing.T) {
+			w := f.finish(&url.URL{Path: "/", RawQuery: "q=charts"}, url.Values{"__exhibit_hs": {"old"}, handshakeNonceParam: {"n"}}, cookies)
+			assert.Equal(t, http.StatusFound, w.Code)
+			assert.Equal(t, "https://app.test/?q=charts", w.Header().Get("Location"))
+			assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			assert.Empty(t, setCookies(w))
+		})
+	}
 	assert.Zero(t, f.nonceCalls)
-
-	back, _ := f.start(t, "/?q=charts&"+old.Encode())
-	assert.False(t, back.Query().Has("__exhibit_hs"))
-	assert.False(t, back.Query().Has(handshakeNonceParam))
-	assert.Equal(t, "charts", back.Query().Get("q"))
 }
 
 // Review of Exh-8409, round two: the state proves the return is this

@@ -155,12 +155,15 @@ func (c *Clerk) HandshakeRedirect(w http.ResponseWriter, r *http.Request) bool {
 func (c *Clerk) completeHandshake(w http.ResponseWriter, r *http.Request) bool {
 	query := r.URL.Query()
 	returned := query.Get(handshakeStateParam)
+	if r.Method == http.MethodGet && returned == "" && query.Has(exhibitcompat.HandshakeStateParam) {
+		c.redirectWithoutHandshake(w, r)
+		return true
+	}
 	if r.Method != http.MethodGet || returned == "" {
 		return false
 	}
 	// Spent whatever happens next, so a return is completed at most once.
 	c.setHandshakeCookie(w, c.stateCookieName(), "", -1)
-	w.Header().Set("Cache-Control", "no-store")
 
 	var directives []string
 	err := errors.New("the handshake was not started by this browser")
@@ -184,15 +187,22 @@ func (c *Clerk) completeHandshake(w http.ResponseWriter, r *http.Request) bool {
 	for _, d := range directives {
 		w.Header().Add("Set-Cookie", d)
 	}
-	clean := *r.URL
+	c.redirectWithoutHandshake(w, r)
+	return true
+}
+
+// redirectWithoutHandshake sends the browser to the same page without the
+// handshake's parameters.
+func (c *Clerk) redirectWithoutHandshake(w http.ResponseWriter, r *http.Request) {
+	clean, query := *r.URL, r.URL.Query()
 	for _, p := range handshakeURLParams {
 		query.Del(p)
 	}
 	clean.RawQuery = query.Encode()
+	w.Header().Set("Cache-Control", "no-store")
 	// Absolute, on the app's own origin: a path like //elsewhere must stay a
 	// path on this site rather than become a link to another.
 	http.Redirect(w, r, c.appOrigin+clean.RequestURI(), http.StatusFound)
-	return true
 }
 
 // handshakeDirectives reads what Clerk sent back, from the URL or, as a

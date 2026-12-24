@@ -39,7 +39,7 @@ const (
 
 // HandshakeStateParam carries a credential in the URL of a sign-in that was in
 // flight during the upgrade. Such a sign-in is not completed: logging redacts
-// the parameter, and the Clerk handshake drops it from the address.
+// the parameter, and the Clerk middleware drops it from the address.
 const HandshakeStateParam = "__exhibit_hs"
 
 // The mock provider and its model were renamed with everything else.

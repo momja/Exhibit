@@ -176,6 +176,11 @@ func TestPlatformKeyFromEnv(t *testing.T) {
 			provider: "jigsmith-mock", model: "jigsmith-mock-1",
 		},
 		{
+			name:     "the mock's names from before the rename still work (Exh-i55c)",
+			env:      map[string]string{"AGENT_API_KEY": "mock-key", "AGENT_PROVIDER": "exhibit-mock", "AGENT_MODEL": "exhibit-mock-1"},
+			provider: "jigsmith-mock", model: "jigsmith-mock-1",
+		},
+		{
 			name:     "model is optional",
 			env:      map[string]string{"AGENT_API_KEY": "sk-test", "AGENT_PROVIDER": "anthropic"},
 			provider: "anthropic",
