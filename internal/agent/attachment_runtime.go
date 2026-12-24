@@ -27,14 +27,15 @@ func (m *Manager) AttachmentInUse(ownerID int64, artifactID, sessionID, attachme
 }
 
 func (s *Session) attachmentInUse(attachmentID string) bool {
-	s.attachmentMu.Lock()
 	active := false
+	s.attachmentMu.Lock()
 	for _, summary := range s.activeAttachmentSummaries {
 		if summary.ID == attachmentID {
 			active = true
 			break
 		}
 	}
+	accepted := s.acceptedAttachmentIDs[attachmentID]
 	pending := false
 	if s.pendingAttachment != nil && s.pendingAttachment.staged != nil {
 		for _, entry := range s.pendingAttachment.staged.entries {
@@ -45,6 +46,9 @@ func (s *Session) attachmentInUse(attachmentID string) bool {
 		}
 	}
 	s.attachmentMu.Unlock()
+	if accepted {
+		return true
+	}
 	if pending {
 		return true
 	}
@@ -78,8 +82,9 @@ func (s *Session) PromptBlockedByGuardrail() bool {
 }
 
 // ProtectedAttachmentIDs returns attachment IDs owned by any live session of
-// ownerID: active sets and pending prompt sets. The attachment janitor never
-// expires these rows, even if their staging lease has passed.
+// ownerID: active sets, pending prompt sets, and accepted files whose save has
+// not completed. The attachment janitor never expires these rows, even if
+// their staging lease has passed.
 func (m *Manager) ProtectedAttachmentIDs(ownerID int64) []string {
 	return m.protectedAttachmentIDs(func(s *Session) bool { return s.OwnerID == ownerID })
 }
@@ -116,6 +121,11 @@ func (m *Manager) protectedAttachmentIDs(include func(*Session) bool) []string {
 				if entry.ID != "" {
 					seen[entry.ID] = true
 				}
+			}
+		}
+		for id := range s.acceptedAttachmentIDs {
+			if id != "" {
+				seen[id] = true
 			}
 		}
 		s.attachmentMu.Unlock()

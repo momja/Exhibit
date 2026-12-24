@@ -9,10 +9,13 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -274,6 +277,7 @@ func TestRealPiAttachmentLifecycle(t *testing.T) {
 		assert.NotContains(t, string(encoded), baseA)
 		assert.NotContains(t, string(encoded), "CSV_FIRST_MARKER")
 	}
+	assert.Empty(t, attachmentFiles(t, s), "projection removes scratch copies once loaded")
 	persist(s)
 	turns := listTurns(s.ID)
 	require.Len(t, turns, 1)
@@ -519,6 +523,7 @@ type attachmentMockProvider struct {
 	agentRequests []string
 	guardRequests []string
 	blockMarker   string
+	guardReply    string
 }
 
 func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
@@ -538,6 +543,7 @@ func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
 			p.mu.Lock()
 			p.guardRequests = append(p.guardRequests, raw)
 			marker := p.blockMarker
+			reply := p.guardReply
 			p.mu.Unlock()
 			content = "ALLOW"
 			if marker != "" && strings.Contains(raw, marker) {
@@ -545,6 +551,9 @@ func (p *attachmentMockProvider) handler(t *testing.T) http.HandlerFunc {
 			}
 			if strings.Contains(raw, "GUARD_FAIL_MARKER") {
 				content = "NOT_A_VERDICT"
+			}
+			if reply != "" && strings.Contains(raw, reply) {
+				content = reply
 			}
 		} else {
 			p.mu.Lock()
@@ -754,12 +763,12 @@ func TestRealPiAttachmentGuardRefusalAndFailureDoNotSendOrLeak(t *testing.T) {
 	attachBlocked := ResolvedAttachment{ID: "att-blocked", Name: "blocked.csv", MimeType: "text/csv", Size: int64(len(blockedText)), Data: blockedText}
 	stageRealAttachmentUploads(t, m, s.ID, attachBlocked)
 	guardBefore := provider.guardCount()
-	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
-		true, "use blocked file", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachBlocked}}))
+	require.ErrorIs(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "use blocked file", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachBlocked}}), ErrAttachmentGuardRefused)
 	require.Greater(t, provider.guardCount(), guardBefore, "the guard screens the staged text")
 	assert.Equal(t, 1, provider.agentCount(), "guard refusal never reaches the model")
 	assert.Equal(t, activeBefore, s.ActiveAttachments(), "refused input leaves the accepted set alone")
-	assert.Len(t, attachmentFiles(t, s), 2, "refused staging is released, active scratch kept")
+	assert.Empty(t, attachmentFiles(t, s), "refused staging and already-projected scratch are both released")
 	s.attachmentMu.Lock()
 	assert.Nil(t, s.pendingAttachment)
 	s.attachmentMu.Unlock()
@@ -770,11 +779,11 @@ func TestRealPiAttachmentGuardRefusalAndFailureDoNotSendOrLeak(t *testing.T) {
 	failText := []byte("name,value\nfail,1\nGUARD_FAIL_MARKER\n")
 	attachFail := ResolvedAttachment{ID: "att-fail", Name: "fail.csv", MimeType: "text/csv", Size: int64(len(failText)), Data: failText}
 	stageRealAttachmentUploads(t, m, s.ID, attachFail)
-	require.NoError(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
-		true, "screen failure prompt", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachFail}}))
+	require.ErrorIs(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "screen failure prompt", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachFail}}), ErrAttachmentGuardRefused)
 	assert.Equal(t, 1, provider.agentCount(), "guard failure never reaches the model")
 	assert.Equal(t, activeBefore, s.ActiveAttachments())
-	assert.Len(t, attachmentFiles(t, s), 2)
+	assert.Empty(t, attachmentFiles(t, s))
 	s.attachmentMu.Lock()
 	assert.Nil(t, s.pendingAttachment)
 	s.attachmentMu.Unlock()
@@ -789,4 +798,240 @@ func TestRealPiAttachmentGuardRefusalAndFailureDoNotSendOrLeak(t *testing.T) {
 		assert.NotContains(t, nextRaw, forbidden)
 	}
 	assert.Equal(t, activeBefore, s.ActiveAttachments(), "plain prompts do not change the active set")
+}
+
+type promptWriteSignal struct {
+	io.WriteCloser
+	once          sync.Once
+	promptWritten chan struct{}
+}
+
+func (w *promptWriteSignal) Write(p []byte) (int, error) {
+	n, err := w.WriteCloser.Write(p)
+	if err == nil && bytes.Contains(p, []byte(`"type":"prompt"`)) {
+		w.once.Do(func() { close(w.promptWritten) })
+	}
+	return n, err
+}
+
+// A dropped request after delivery must not discard the pending manifest and
+// let Pi run a text-only prompt (Exh-b81t review #1).
+func TestRealPiDisconnectedAttachmentPromptStillProjectsFiles(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	imageData := tinyPNG(t, color.RGBA{10, 20, 30, 255})
+	base := base64.StdEncoding.EncodeToString(imageData)
+	csv := []byte("name,value\ndisconnected,1\nDISCONNECTED_MARKER\n")
+	attachImage := ResolvedAttachment{ID: "att-image", Name: "shot.png", MimeType: "image/png", Size: int64(len(imageData)), Data: imageData}
+	attachCSV := ResolvedAttachment{ID: "att-csv", Name: "data.csv", MimeType: "text/csv", Size: int64(len(csv)), Data: csv}
+	stageRealAttachmentUploads(t, m, s.ID, attachImage, attachCSV)
+
+	s.mu.Lock()
+	replayCount := len(s.backlog)
+	s.mu.Unlock()
+	events, unsubscribe, _ := s.Subscribe()
+	defer unsubscribe()
+	for i := 0; i < replayCount; i++ {
+		<-events
+	}
+	writer := &promptWriteSignal{WriteCloser: s.stdin, promptWritten: make(chan struct{})}
+	s.stdin = writer
+	requestCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- s.PromptHeldToAttachments(requestCtx, false, func() (bool, error) { return false, nil },
+			true, "disconnected request", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachImage, attachCSV}})
+	}()
+	select {
+	case <-writer.promptWritten:
+	case <-time.After(10 * time.Second):
+		t.Fatal("prompt was never written to Pi")
+	}
+	// Let writePi return and the RPC waiter begin before the HTTP context dies.
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("prompt admission did not finish")
+	}
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case event := <-events:
+			if strings.Contains(string(event.Data), `"type":"agent_settled"`) {
+				goto settled
+			}
+		case <-deadline:
+			t.Fatal("Pi never settled")
+		}
+	}
+settled:
+	require.Equal(t, 1, provider.agentCount())
+	raw := provider.agentRequest(t, 0)
+	assert.Equal(t, 1, strings.Count(raw, base), "the image still reaches the provider once")
+	assert.Equal(t, 1, strings.Count(raw, "DISCONNECTED_MARKER"))
+	assert.Empty(t, attachmentFiles(t, s), "projection loaded and removed the scratch copy")
+	active := s.ActiveAttachments()
+	require.Len(t, active.Attachments, 2)
+	assert.Equal(t, attachImage.ID, active.Attachments[0].ID)
+}
+
+func newPiWithModels(t *testing.T, models string) string {
+	t.Helper()
+	pi, err := exec.LookPath("pi")
+	if err != nil {
+		t.Skip("pi is not installed")
+	}
+	script := filepath.Join(t.TempDir(), "pi-with-models.sh")
+	body := "#!/bin/sh\n" +
+		"mkdir -p \"$HOME/.pi/agent\"\n" +
+		"cat > \"$HOME/.pi/agent/models.json\" <<'EXHIBIT_MODELS'\n" +
+		models + "\n" +
+		"EXHIBIT_MODELS\n" +
+		"exec " + pi + " \"$@\"\n"
+	require.NoError(t, os.WriteFile(script, []byte(body), 0o755))
+	return script
+}
+
+func attachmentTestModels(mockURL, textID, smallID string) string {
+	return fmt.Sprintf(`{
+  "providers": {
+    "openai": {
+      "baseUrl": %q,
+      "apiKey": "test",
+      "api": "openai-completions",
+      "models": [
+        {
+          "id": %q, "name": "Attachment text only", "reasoning": false,
+          "input": ["text"],
+          "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+          "contextWindow": 128000, "maxTokens": 8192
+        },
+        {
+          "id": %q, "name": "Attachment small context", "reasoning": false,
+          "input": ["text", "image"],
+          "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+          "contextWindow": 24000, "maxTokens": 1000
+        }
+      ]
+    }
+  }
+}`, mockURL, textID, smallID)
+}
+
+func waitForRealPiFailure(t *testing.T, events <-chan StreamEvent) {
+	t.Helper()
+	var failure bool
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case event := <-events:
+			if bytes.Contains(event.Data, []byte(`"type":"extension_error"`)) {
+				failure = true
+			}
+			if bytes.Contains(event.Data, []byte(`"type":"agent_settled"`)) {
+				assert.True(t, failure, "the refusal must be visible before settling")
+				return
+			}
+		case <-deadline:
+			t.Fatal("Pi never settled after refusing the attachment request")
+		}
+	}
+}
+
+// The effective model can change on resume. A text-only model must refuse an
+// attached image before dispatch, and an attachment that overflows the model's
+// context must be refused visibly rather than sent (Exh-b81t review #7).
+func TestRealPiAttachmentModelCapabilityAndContextAdmission(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	// The harness mock server URL is only known after newAttachmentRealPiHarness
+	// starts it; read it from MockLLMURL.
+	models := attachmentTestModels(m.cfg.MockLLMURL, "attachment-text-only", "attachment-small-context")
+	m.cfg.PiBin = newPiWithModels(t, models)
+	ctx := context.Background()
+
+	textOnly, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "openai", Model: "attachment-text-only", APIKey: "test"})
+	require.NoError(t, err)
+	imageData := tinyPNG(t, color.RGBA{1, 2, 3, 255})
+	attachImage := ResolvedAttachment{ID: "att-image", Name: "shot.png", MimeType: "image/png", Size: int64(len(imageData)), Data: imageData}
+	stageRealAttachmentUploads(t, m, textOnly.ID, attachImage)
+	textOnly.mu.Lock()
+	replay := len(textOnly.backlog)
+	textOnly.mu.Unlock()
+	events, unsubscribe, _ := textOnly.Subscribe()
+	for i := 0; i < replay; i++ {
+		<-events
+	}
+	require.NoError(t, textOnly.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "use an image", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachImage}}))
+	waitForRealPiFailure(t, events)
+	unsubscribe()
+	assert.Zero(t, provider.agentCount(), "an unsupported image never reaches the provider")
+	assert.Empty(t, attachmentFiles(t, textOnly))
+
+	small, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "openai", Model: "attachment-small-context", APIKey: "test"})
+	require.NoError(t, err)
+	smallText := []byte("name,value\nsmall,1\nSMALL_MARKER\n")
+	attachSmall := ResolvedAttachment{ID: "att-small", Name: "small.csv", MimeType: "text/csv", Size: int64(len(smallText)), Data: smallText}
+	stageRealAttachmentUploads(t, m, small.ID, attachSmall)
+	require.NoError(t, small.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "small attachment", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachSmall}}))
+	// Wait for the allowed turn to settle and reach the provider.
+	settle := func(s *Session) {
+		require.Eventually(t, func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return !s.streaming && s.settled
+		}, 20*time.Second, 20*time.Millisecond, "Pi did not settle")
+	}
+	settle(small)
+	require.Equal(t, 1, provider.agentCount(), "a fitting attachment reaches the provider")
+	assert.Contains(t, provider.agentRequest(t, 0), "SMALL_MARKER")
+
+	oversized := bytes.Repeat([]byte("o"), 60<<10)
+	attachBig := ResolvedAttachment{ID: "att-big", Name: "big.csv", MimeType: "text/csv", Size: int64(len(oversized)), Data: oversized}
+	stageRealAttachmentUploads(t, m, small.ID, attachBig)
+	events, unsubscribe, _ = small.Subscribe()
+	// Drain replay so only this failed turn is checked.
+	small.mu.Lock()
+	replay = len(small.backlog)
+	small.mu.Unlock()
+	for i := 0; i < replay; i++ {
+		<-events
+	}
+	require.NoError(t, small.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "too large", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachBig}}))
+	waitForRealPiFailure(t, events)
+	unsubscribe()
+	assert.Equal(t, 1, provider.agentCount(), "an oversized attachment never reaches the provider")
+}
+
+// Guard diagnostics must not log attachment content echoed by a broken screen
+// response (Exh-b81t review #9).
+func TestRealPiGuardFailureNeverLogsAttachmentContent(t *testing.T) {
+	m, provider := newAttachmentRealPiHarness(t)
+	m.cfg.Guardrail = &Guardrail{Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"}
+	const marker = "PRIVATE_GUARD_ATTACHMENT_MARKER_9c1"
+	provider.guardReply = marker
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(previous)
+
+	ctx := context.Background()
+	s, err := m.Create(ctx, CreateOpts{OwnerID: 7, ArtifactID: "artifact", Provider: "exhibit-mock", Model: "exhibit-mock-1", APIKey: "test"})
+	require.NoError(t, err)
+	data := []byte("name,value\n" + marker + ",1\n")
+	attachment := ResolvedAttachment{ID: "att-guard", Name: "guard.csv", MimeType: "text/csv", Size: int64(len(data)), Data: data}
+	stageRealAttachmentUploads(t, m, s.ID, attachment)
+	require.ErrorIs(t, s.PromptHeldToAttachments(ctx, false, func() (bool, error) { return false, nil },
+		true, "screen this file", nil, nil, "", AttachmentAdmission{Attachments: []ResolvedAttachment{attachment}}), ErrAttachmentGuardRefused)
+	assert.NotContains(t, logged.String(), marker)
+	assert.NotContains(t, logged.String(), "guard.csv")
+	assert.Zero(t, provider.agentCount())
 }

@@ -122,12 +122,67 @@ func guardSignalOf(line []byte) (verb, detail string, ok bool) {
 func (s *Session) handleGuardSignal(verb, detail string) {
 	switch verb {
 	case "blocked", "error":
-		s.noteGuardBlocked(verb + " " + detail)
+		s.noteGuardBlocked(verb + " " + guardSafeSignalDetail(verb, detail))
 	case "usage":
 		s.noteGuardUsage(detail)
 	default:
-		slog.Warn("unknown guardrail signal", slog.String("session_id", s.ID), slog.String("verb", verb))
+		slog.Warn("unknown guardrail signal", slog.String("session_id", s.ID), slog.String("verb", "unknown"))
 	}
+}
+
+// guardSafeSignalDetail reduces extension diagnostics to fixed categories.
+// The guard screens attachment names and contents, so a model response or
+// provider error that echoes them must never reach operator logs.
+func guardSafeSignalDetail(verb, detail string) string {
+	switch verb {
+	case "blocked":
+		if value, ok := strings.CutPrefix(detail, "p(violates)="); ok && safeProbability(value) {
+			return detail
+		}
+		if detail == "chat screen: BLOCK" {
+			return detail
+		}
+		return "refused"
+	case "error":
+		switch detail {
+		case "attachment manifest unavailable", "attachment manifest invalid", "attachment manifest unreadable",
+			"attached text unavailable", "attached text too large",
+			"guardrail model unavailable", "unknown guardrail model",
+			"classifier provider error", "classifier failed", "classifier returned no probability",
+			"classifier probability is outside [0, 1]",
+			"chat provider error", "screen reply unparseable", "screen failed":
+			return detail
+		}
+		return "screen failed"
+	}
+	return "unclassified"
+}
+
+func safeProbability(value string) bool {
+	if value == "" {
+		return false
+	}
+	dot := false
+	for _, r := range value {
+		switch {
+		case r >= '0' && r <= '9':
+		case r == '.' && !dot:
+			dot = true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// sanitizeGuardBlockedDetail keeps only the fixed signal category even when a
+// caller hands noteGuardBlocked a raw detail containing private text.
+func sanitizeGuardBlockedDetail(detail string) string {
+	verb, rest, found := strings.Cut(detail, " ")
+	if !found {
+		return detail
+	}
+	return verb + " " + guardSafeSignalDetail(verb, rest)
 }
 
 // noteGuardUsage receives what one screen spent, as the JSON guard.ts sends:
@@ -146,15 +201,12 @@ func (s *Session) noteGuardUsage(detail string) {
 		Usage    json.RawMessage `json:"usage"`
 	}
 	if err := json.Unmarshal([]byte(detail), &report); err != nil {
-		slog.Warn("guardrail usage report did not parse",
-			slog.String("session_id", s.ID), slog.String("err", err.Error()),
-			slog.String("detail", truncate(detail, 300)))
+		slog.Warn("guardrail usage report did not parse", slog.String("session_id", s.ID))
 		return
 	}
 	usage, ok := decodeUsage(report.Usage)
 	if !ok {
-		slog.Warn("guardrail usage report carried no usage",
-			slog.String("session_id", s.ID), slog.String("detail", truncate(detail, 300)))
+		slog.Warn("guardrail usage report carried no usage", slog.String("session_id", s.ID))
 		return
 	}
 	s.RecordGuardrailUsage(report.Provider, report.Model, usage)
@@ -172,7 +224,7 @@ func (s *Session) noteGuardBlocked(detail string) {
 	slog.Warn("agent prompt blocked by the usage-policy guardrail",
 		slog.String("session_id", s.ID),
 		slog.Int64("owner_id", s.OwnerID),
-		slog.String("detail", detail))
+		slog.String("detail", sanitizeGuardBlockedDetail(detail)))
 	ev, _ := json.Marshal(map[string]any{
 		"type":    "exhibit_guard_blocked",
 		"message": GuardrailBlockedReply,

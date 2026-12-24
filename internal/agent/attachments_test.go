@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/momja/Exhibit/internal/agentscope"
 	"github.com/momja/Exhibit/internal/store"
@@ -119,9 +121,11 @@ func TestAttachmentsStageManifestBindReplaceFailureAndCleanup(t *testing.T) {
 	}
 	require.Len(t, attachmentFiles(t, s), 1)
 
-	// Unavailable markers update state and revision without dropping the row.
+	// Unavailable markers update state and revision, and removal deletes the
+	// active scratch copy without dropping the row.
 	require.Equal(t, uint64(3), s.MarkAttachmentsUnavailable([]string{"two"}))
 	assert.True(t, s.ActiveAttachments().Attachments[0].Unavailable)
+	assert.Empty(t, attachmentFiles(t, s), "removal deletes the active scratch copy")
 	assert.Equal(t, uint64(3), s.MarkAttachmentsUnavailable([]string{"two"}), "unchanged unavailable set keeps its revision")
 
 	// A failed projection after bind is reported and leaves the accepted set.
@@ -142,9 +146,9 @@ func TestAttachmentsStageManifestBindReplaceFailureAndCleanup(t *testing.T) {
 	discard, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{{ID: "three", Name: "x.txt", MimeType: "text/plain", Data: []byte("x")}}})
 	require.NoError(t, err)
 	require.NoError(t, s.armPendingAttachments(discard, nil))
-	require.Len(t, attachmentFiles(t, s), 2)
-	s.handleAttachmentSignal("failed " + discard.ref + " projection")
 	require.Len(t, attachmentFiles(t, s), 1)
+	s.handleAttachmentSignal("failed " + discard.ref + " projection")
+	require.Empty(t, attachmentFiles(t, s))
 	assert.Equal(t, uint64(3), s.ActiveAttachments().AttachmentRevision)
 	assert.Nil(t, readAttachmentManifest(t, s).Pending)
 
@@ -153,7 +157,7 @@ func TestAttachmentsStageManifestBindReplaceFailureAndCleanup(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.armPendingAttachments(pending, nil))
 	s.cleanupPendingAttachmentsOnSettle()
-	require.Len(t, attachmentFiles(t, s), 1)
+	require.Empty(t, attachmentFiles(t, s))
 	assert.Nil(t, readAttachmentManifest(t, s).Pending)
 }
 
@@ -398,4 +402,162 @@ func TestInterruptedPromptDiscardsUnboundSetAndKeepsActiveSet(t *testing.T) {
 	assert.Nil(t, readAttachmentManifest(t, s).Pending)
 	assert.Equal(t, oldFiles, attachmentFiles(t, s))
 	assert.Equal(t, oldActive, s.ActiveAttachments())
+}
+
+type recordingStdin struct {
+	writes chan []byte
+}
+
+func (w *recordingStdin) Write(p []byte) (int, error) {
+	copy := append([]byte(nil), p...)
+	w.writes <- copy
+	return len(p), nil
+}
+func (w *recordingStdin) Close() error { return nil }
+
+// A guard refusal is a distinct outcome for attachment-aware calls so the API
+// can reject without treating the request as accepted and discard the draft.
+// Legacy prompts keep their existing accepted response.
+func TestAttachmentGuardRefusalReturnsSentinelOnlyForAttachmentAwarePrompts(t *testing.T) {
+	for _, attachmentAware := range []bool{true, false} {
+		t.Run(map[bool]string{true: "attachment-aware", false: "legacy"}[attachmentAware], func(t *testing.T) {
+			s := newAttachmentSession(t)
+			input := &guardResponderStdin{session: s}
+			s.stdin = input
+			var admission ResolvedAttachmentSet
+			if attachmentAware {
+				admission = AttachmentAdmission{Attachments: []ResolvedAttachment{
+					{ID: "one", Name: "one.txt", MimeType: "text/plain", Size: 1, Data: []byte("x")},
+				}}
+			}
+			var err error
+			if attachmentAware {
+				err = s.PromptIdleAttachments(context.Background(), "blocked", nil, nil, "", admission)
+			} else {
+				err = s.PromptIdle(context.Background(), "blocked", nil, nil, "")
+			}
+			if attachmentAware {
+				assert.ErrorIs(t, err, ErrAttachmentGuardRefused)
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.True(t, s.PromptBlockedByGuardrail())
+			s.attachmentMu.Lock()
+			assert.Nil(t, s.pendingAttachment)
+			s.attachmentMu.Unlock()
+			assert.Empty(t, attachmentFiles(t, s))
+			assert.Nil(t, readAttachmentManifest(t, s).Pending)
+		})
+	}
+}
+
+type guardResponderStdin struct {
+	session *Session
+}
+
+func (w *guardResponderStdin) Write(data []byte) (int, error) {
+	var cmd struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(data, &cmd) == nil && cmd.ID != "" {
+		w.session.handleGuardSignal("blocked", "p(violates)=0.99")
+		go w.session.handleLine([]byte(`{"type":"response","id":"` + cmd.ID + `","success":true}`))
+	}
+	return len(data), nil
+}
+func (w *guardResponderStdin) Close() error { return nil }
+
+// A dropped HTTP request after stdin delivery must not remove the pending
+// attachment manifest. The extension still owns the admission until it binds,
+// refuses, settles or the process exits.
+func TestDeliveredAttachmentAdmissionSurvivesRequestCancellation(t *testing.T) {
+	s := newAttachmentSession(t)
+	input := &recordingStdin{writes: make(chan []byte, 4)}
+	s.stdin = input
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- s.PromptIdleAttachments(ctx, "with file", nil, nil, "", AttachmentAdmission{
+			Attachments: []ResolvedAttachment{{ID: "one", Name: "one.txt", MimeType: "text/plain", Size: 1, Data: []byte("x")}},
+		})
+	}()
+	var written []byte
+	select {
+	case written = <-input.writes:
+	case <-time.After(time.Second):
+		t.Fatal("prompt was not written")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		t.Fatalf("prompt returned before Pi acknowledged: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	// The pending manifest and scratch files are still there.
+	manifest := readAttachmentManifest(t, s)
+	require.NotNil(t, manifest.Pending)
+	require.Len(t, attachmentFiles(t, s), 1)
+	var cmd struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(bytes.TrimSpace(written), &cmd))
+	s.handleLine([]byte(`{"type":"response","id":"` + cmd.ID + `","success":true}`))
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("prompt did not finish after Pi acknowledged")
+	}
+	manifest = readAttachmentManifest(t, s)
+	require.NotNil(t, manifest.Pending, "the extension still owns the delivered admission")
+	require.Len(t, attachmentFiles(t, s), 1)
+	s.cleanupPendingAttachmentsOnSettle()
+	assert.Empty(t, attachmentFiles(t, s))
+}
+
+type controllableTranscriptStore struct {
+	agentStore
+	err error
+}
+
+func (c *controllableTranscriptStore) SaveTranscript(context.Context, int64, store.Transcript) error {
+	return c.err
+}
+
+func TestAcceptedAttachmentsStayProtectedThroughSupersessionUntilSuccessfulPersistence(t *testing.T) {
+	s := newAttachmentSession(t)
+	s.sessionFile = filepath.Join(t.TempDir(), "session.jsonl")
+	storeImpl := &controllableTranscriptStore{err: errors.New("disk full")}
+	s.mgr = &Manager{st: storeImpl, sessions: map[string]*Session{s.ID: s}}
+
+	oldSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "old", Name: "old.txt", MimeType: "text/plain", Size: 1, Data: []byte("a")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(oldSet, nil))
+	s.handleAttachmentSignal("bound " + oldSet.ref)
+
+	// Replace the active set before any transcript save succeeded.
+	newSet, err := s.stageAttachments(AttachmentAdmission{Attachments: []ResolvedAttachment{
+		{ID: "new", Name: "new.txt", MimeType: "text/plain", Size: 1, Data: []byte("b")},
+	}})
+	require.NoError(t, err)
+	require.NoError(t, s.armPendingAttachments(newSet, nil))
+	s.handleAttachmentSignal("bound " + newSet.ref)
+	assert.ElementsMatch(t, []string{"new", "old"}, s.mgr.ProtectedAttachmentIDs(7))
+	assert.True(t, s.attachmentInUse("old"), "an accepted unpromoted file cannot be removed before persistence")
+	assert.True(t, s.attachmentInUse("new"))
+
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(`{"type":"custom","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"t1","attachments":[{"id":"old"}]}}`+"\n"), 0o600))
+	s.persistTranscript("artifact", 0, 0)
+	assert.ElementsMatch(t, []string{"new", "old"}, s.mgr.ProtectedAttachmentIDs(7), "a failed save keeps every accepted file protected")
+
+	require.NoError(t, os.WriteFile(s.sessionFile, []byte(
+		`{"type":"custom","customType":"exhibit_attachments","data":{"anchor":"u1","turn_id":"t1","attachments":[{"id":"old"}]}}`+"\n"+
+			`{"type":"custom","customType":"exhibit_attachments","data":{"anchor":"u2","turn_id":"t2","attachments":[{"id":"new"}]}}`+"\n"), 0o600))
+	storeImpl.err = nil
+	s.persistTranscript("artifact", 0, 0)
+	assert.Equal(t, []string{"new"}, s.mgr.ProtectedAttachmentIDs(7), "only the still-active set remains after successful persistence")
+	assert.False(t, s.attachmentInUse("old"), "a promoted file may be removed once persistence succeeded")
 }

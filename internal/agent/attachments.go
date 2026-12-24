@@ -83,6 +83,19 @@ type ActiveAttachmentState struct {
 // set that another request changed before admission.
 var ErrAttachmentsChanged = errors.New("the conversation's active attachments changed before the request was sent")
 
+// ErrAttachmentGuardRefused means an attachment-aware prompt was definitively
+// refused by the usage-policy guard before the model saw it. The staged files
+// are already released; legacy prompts keep their existing accepted response.
+var ErrAttachmentGuardRefused = errors.New("the attachment request was refused by the usage-policy guard")
+
+// closedOrStopping reports whether this process can no longer accept or settle
+// a delivered prompt, so its pending admission may be discarded locally.
+func (s *Session) closedOrStopping() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed || s.stopping
+}
+
 type manifestSet struct {
 	Ref         string                    `json:"ref,omitempty"`
 	TurnID      string                    `json:"turn_id"`
@@ -208,21 +221,8 @@ func (s *Session) stageAttachments(admission ResolvedAttachmentSet) (*stagedAtta
 }
 
 func (s *Session) removeStagedFiles(entries []attachmentManifestEntry) {
-	if s.workDir == "" {
-		return
-	}
-	dir := s.attachmentsDir()
 	for _, entry := range entries {
-		if entry.File == "" {
-			continue
-		}
-		clean := filepath.Clean(filepath.Join(dir, filepath.FromSlash(entry.File)))
-		if clean == dir || !strings.HasPrefix(clean, dir+string(filepath.Separator)) {
-			continue
-		}
-		if err := os.Remove(clean); err != nil && !errors.Is(err, os.ErrNotExist) {
-			slog.Warn("remove attachment scratch file", slog.String("session_id", s.ID), slog.String("err", err.Error()))
-		}
+		s.removeAttachmentFile(entry.File)
 	}
 }
 
@@ -364,6 +364,63 @@ func (s *Session) activeAttachmentHasFileLocked(file string) bool {
 	return false
 }
 
+func (s *Session) removeAttachmentFile(relative string) {
+	if s.workDir == "" || relative == "" {
+		return
+	}
+	dir := s.attachmentsDir()
+	clean := filepath.Clean(filepath.Join(dir, filepath.FromSlash(relative)))
+	if clean == dir || !strings.HasPrefix(clean, dir+string(filepath.Separator)) {
+		return
+	}
+	if err := os.Remove(clean); err != nil && !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("remove attachment scratch file", slog.String("session_id", s.ID), slog.String("err", err.Error()))
+	}
+}
+
+// attachmentIDsInSessionFile reads only the attachment IDs of custom entries
+// in an exact saved session-file prefix. A successful SaveTranscript has
+// promoted every non-tombstoned upload named there, so those IDs no longer
+// need staging protection.
+func attachmentIDsInSessionFile(file string) map[string]bool {
+	ids := map[string]bool{}
+	for _, line := range strings.Split(file, "\n") {
+		if !strings.Contains(line, attachmentCustomType) {
+			continue
+		}
+		var entry struct {
+			Type       string `json:"type"`
+			CustomType string `json:"customType"`
+			Data       struct {
+				Attachments []struct {
+					ID string `json:"id"`
+				} `json:"attachments"`
+			} `json:"data"`
+		}
+		if json.Unmarshal([]byte(line), &entry) != nil || entry.Type != "custom" || entry.CustomType != attachmentCustomType {
+			continue
+		}
+		for _, attachment := range entry.Data.Attachments {
+			if attachment.ID != "" {
+				ids[attachment.ID] = true
+			}
+		}
+	}
+	return ids
+}
+
+func (s *Session) markAttachmentsPersisted(file string) {
+	ids := attachmentIDsInSessionFile(file)
+	if len(ids) == 0 {
+		return
+	}
+	s.attachmentMu.Lock()
+	for id := range ids {
+		delete(s.acceptedAttachmentIDs, id)
+	}
+	s.attachmentMu.Unlock()
+}
+
 func (s *Session) bindPendingAttachments(ref string) {
 	s.attachmentMu.Lock()
 	pending := s.pendingAttachment
@@ -377,6 +434,18 @@ func (s *Session) bindPendingAttachments(ref string) {
 	changed := !summariesEqual(s.activeAttachmentSummaries, newSummaries)
 	s.activeAttachmentEntries = newEntries
 	s.activeAttachmentSummaries = newSummaries
+	// Accepted files stay protected until a transcript save confirms them,
+	// even after a later selection replaces the active set. Otherwise a failed
+	// save followed by replacement lets the staging lease expire and every
+	// later save referencing this turn rolls back.
+	if s.acceptedAttachmentIDs == nil {
+		s.acceptedAttachmentIDs = map[string]bool{}
+	}
+	for _, entry := range newEntries {
+		if entry.ID != "" {
+			s.acceptedAttachmentIDs[entry.ID] = true
+		}
+	}
 	if changed {
 		s.attachmentRevision++
 	}
@@ -478,10 +547,17 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	}
 	s.attachmentMu.Lock()
 	changed := false
+	var files []string
 	for i := range s.activeAttachmentSummaries {
 		if wanted[s.activeAttachmentSummaries[i].ID] && !s.activeAttachmentSummaries[i].Unavailable {
 			s.activeAttachmentSummaries[i].Unavailable = true
 			changed = true
+		}
+	}
+	for i := range s.activeAttachmentEntries {
+		if wanted[s.activeAttachmentEntries[i].ID] && s.activeAttachmentEntries[i].File != "" {
+			files = append(files, s.activeAttachmentEntries[i].File)
+			s.activeAttachmentEntries[i].File = ""
 		}
 	}
 	if changed {
@@ -490,6 +566,9 @@ func (s *Session) MarkAttachmentsUnavailable(ids []string) uint64 {
 	revision := s.attachmentRevision
 	summaries := cloneAttachmentSummaries(s.activeAttachmentSummaries)
 	s.attachmentMu.Unlock()
+	for _, file := range files {
+		s.removeAttachmentFile(file)
+	}
 	if changed {
 		s.broadcastAttachmentState(summaries, revision)
 	}
@@ -546,7 +625,8 @@ func (s *Session) attachmentEchoMetadata(line []byte, probeType string, message 
 }
 
 // Cleanup for sessions that end with an unbound pending set. The active files
-// live under workDir, which removeScratch deletes on shutdown.
+// live under workDir, which removeScratch deletes on shutdown, and the
+// extension deletes them once projection has loaded them.
 func (s *Session) cleanupPendingAttachmentsOnSettle() {
 	s.attachmentMu.Lock()
 	pending := s.pendingAttachment

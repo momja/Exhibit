@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installAttachments, ATTACHMENTS_ENTRY } from "./attachments.ts";
 
-const model = { api: "openai-completions", provider: "test", id: "m" };
+const model = { api: "openai-completions", provider: "test", id: "m", input: ["text", "image"], contextWindow: 128000, maxTokens: 8192 };
 const imageBytes = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]);
 const textBytes = Buffer.from("name,value\nA,1\nCSV_MARKER_ONE\n");
 
@@ -41,11 +41,17 @@ function fixture(entries: any[] = []) {
 	};
 	installAttachments(pi as any, { manifestPath: () => manifestPath });
 	return {
-		dir, manifestPath, set, entries, notices, pi,
+		dir, manifestPath, set, entries, notices, pi, ctx,
 		get aborted() { return aborted; },
 		readManifest: () => JSON.parse(readFileSync(manifestPath, "utf8")),
 		writeManifest,
-		emit: async (event: any) => hooks.get("context")(event, ctx),
+		emit: async (event: any) => {
+			const result = await hooks.get("context")(event, ctx);
+			const finalMessages = result?.messages ?? event.messages;
+			const validate = hooks.get("context_with_system");
+			if (validate) await validate({ type: "context_with_system", messages: finalMessages }, ctx);
+			return result;
+		},
 		user(id: string, timestamp: number, text = "Match this layout") {
 			const message = { role: "user", content: [{ type: "text", text }], timestamp };
 			entries.push({ type: "message", id, message });
@@ -73,6 +79,8 @@ test("binds once, keeps metadata only in the custom entry, and projects image pl
 		});
 		assert.deepEqual(f.notices, ["exhibit_attachments:bound ref-1"]);
 		assert.equal(f.aborted, 0);
+		assert.equal(existsSync(join(f.dir, "files/img.bin")), false, "scratch image copy is removed once loaded");
+		assert.equal(existsSync(join(f.dir, "files/text.bin")), false, "scratch text copy is removed once loaded");
 		const user = result.messages[0];
 		assert.equal(user.content[0].text, "Match this layout");
 		assert.equal(user.content[1].type, "image");
@@ -264,5 +272,63 @@ test("a stale consumed manifest cannot project the old set onto a later user tur
 		assert.equal(f.aborted, 0, "the later turn is a clean ordinary prompt");
 	} finally {
 		f.cleanup();
+	}
+});
+
+
+test("a text-only model refuses attached images before dispatch and aborts visibly", async () => {
+	const f = fixture();
+	try {
+		f.ctx.model = { ...model, input: ["text"] };
+		const message = f.user("u1", 10);
+		await f.emit({ messages: [message] });
+		assert.equal(f.aborted, 1);
+		assert.ok(f.notices.some((notice) => notice === "exhibit_attachments:failed ref-1 image"));
+	} finally {
+		f.cleanup();
+	}
+});
+
+test("the effective request budget counts system tools, history, marks and attachments", async () => {
+	// Text-only fixture keeps the budget deterministic.
+	const withTextOnly = () => {
+		const f = fixture();
+		f.writeManifest({
+			version: 1,
+			pending: {
+				ref: "ref-1", turn_id: "turn-1", inherited: false,
+				attachments: [{ id: "att-csv", name: "data.csv", mime_type: "text/csv", size: textBytes.length, kind: "text", file: "files/text.bin" }],
+			},
+		});
+		f.ctx.model = { ...model, input: ["text"], contextWindow: 2200, maxTokens: 200 };
+		return f;
+	};
+	const allowed = withTextOnly();
+	try {
+		const message = allowed.user("u1", 10);
+		await allowed.emit({ messages: [message] });
+		assert.equal(allowed.aborted, 0, "a request just under the remaining context is allowed");
+	} finally {
+		allowed.cleanup();
+	}
+	const withSystem = withTextOnly();
+	try {
+		const system = { role: "system", content: "tool declarations " + "s".repeat(9000) };
+		const message = withSystem.user("u1", 10);
+		await withSystem.emit({ messages: [system, message] });
+		assert.equal(withSystem.aborted, 1);
+		assert.ok(withSystem.notices.some((notice) => notice === "exhibit_attachments:failed ref-1 context"));
+	} finally {
+		withSystem.cleanup();
+	}
+	const withHistory = withTextOnly();
+	try {
+		const older = withHistory.user("u0", 5, "older conversation " + "h".repeat(9000));
+		const message = withHistory.user("u1", 10);
+		await withHistory.emit({ messages: [older, message] });
+		assert.equal(withHistory.aborted, 1);
+		assert.ok(withHistory.notices.some((notice) => notice === "exhibit_attachments:failed ref-1 context"));
+	} finally {
+		withHistory.cleanup();
 	}
 });

@@ -15,7 +15,7 @@
  * Nothing here puts attachment bytes into Pi's session file or RPC events.
  */
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -125,6 +125,7 @@ function validateSet(pending: any): { ref: string; turnID: string; inherited: bo
 async function loadAttachments(entries: ManifestEntry[], manifestPath: string): Promise<PreparedAttachment[]> {
 	const base = dirname(manifestPath);
 	const prepared: PreparedAttachment[] = [];
+	const scratchPaths: string[] = [];
 	const decoder = new TextDecoder("utf-8", { fatal: true });
 	for (const entry of entries) {
 		const full = resolve(base, entry.file);
@@ -140,8 +141,87 @@ async function loadAttachments(entries: ManifestEntry[], manifestPath: string): 
 			const text = decoder.decode(bytes);
 			prepared.push({ id: entry.id, name: entry.name, mime_type: entry.mime_type, size: entry.size, kind: "text", text });
 		}
+		scratchPaths.push(full);
+	}
+	// The prepared set lives in memory for this turn and its tool loops; the
+	// private copies on disk are no longer needed once loaded.
+	for (const full of scratchPaths) {
+		try {
+			await unlink(full);
+		} catch (error: any) {
+			if (error?.code !== "ENOENT") throw new Error("attachment scratch cleanup failed");
+		}
 	}
 	return prepared;
+}
+
+function supportsImageInput(model: any): boolean {
+	return Boolean(model) && Array.isArray(model.input) && model.input.includes("image");
+}
+
+function hasImageContent(messages: any[]): boolean {
+	let found = false;
+	const visit = (value: any) => {
+		if (found || !value) return;
+		if (Array.isArray(value)) {
+			for (const item of value) visit(item);
+			return;
+		}
+		if (typeof value !== "object") return;
+		if (value.type === "image") {
+			found = true;
+			return;
+		}
+		for (const child of Object.values(value)) visit(child);
+	};
+	visit(messages);
+	return found;
+}
+
+export function estimateRequestTokens(messages: any[]): number {
+	let tokens = 0;
+	const visit = (value: any) => {
+		if (typeof value === "string") {
+			tokens += Math.ceil(value.length / 4);
+			return;
+		}
+		if (Array.isArray(value)) {
+			for (const item of value) visit(item);
+			return;
+		}
+		if (!value || typeof value !== "object") return;
+		if (value.type === "image") {
+			const data = typeof value.data === "string" ? value.data.length : 0;
+			tokens += Math.min(8192, 1024 + Math.ceil(data / 4096));
+			return;
+		}
+		for (const [key, child] of Object.entries(value)) {
+			if (["usage", "timestamp", "id", "toolCallId", "api", "provider", "model", "stopReason", "responseId"].includes(key)) continue;
+			visit(child);
+		}
+	};
+	for (const message of messages) {
+		tokens += 8;
+		visit(message);
+	}
+	return tokens;
+}
+
+// validateEffectiveAttachmentRequest checks the request Pi is about to send,
+// including system prompt/tool declarations, source and conversation history,
+// marks and the projected attachment set. It returns a fixed refusal category
+// or "" when the request fits the effective model.
+export function validateEffectiveAttachmentRequest(messages: any[], model: any): "" | "image" | "context" {
+	if (hasImageContent(messages) && !supportsImageInput(model)) return "image";
+	const rawWindow = Number(model?.contextWindow);
+	const contextWindow = Number.isFinite(rawWindow) && rawWindow > 0 ? rawWindow : 128000;
+	const rawMax = Number(model?.maxTokens);
+	const reserve = Number.isFinite(rawMax) && rawMax > 0
+		? Math.min(rawMax, Math.floor(contextWindow / 2))
+		: Math.min(16384, Math.floor(contextWindow / 4));
+	const budget = contextWindow - reserve;
+	if (budget > 0 && estimateRequestTokens(messages) > budget) return "context";
+	return "";
 }
 
 function toolLabel(attachment: PreparedAttachment, index: number, total: number): string {
@@ -246,10 +326,12 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 	if (!manifestPath()) return;
 	const consumed = new Set<string>();
 	let current: BoundSet | null = null;
+	let pendingValidation: { ref: string } | null = null;
 
 	const reset = () => {
 		consumed.clear();
 		current = null;
+		pendingValidation = null;
 	};
 	pi.on("session_start", reset);
 	pi.on("session_switch", reset);
@@ -265,6 +347,7 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 	};
 
 	pi.on("context", async (event: any, ctx: any) => {
+		pendingValidation = null;
 		const path = manifestPath();
 		const branch = ctx.sessionManager.getBranch();
 		const latestUser = [...branch].reverse().find((entry: any) => entry?.type === "message" && entry.message?.role === "user");
@@ -357,8 +440,24 @@ export function installAttachments(pi: ExtensionAPI, options: { manifestPath?: (
 		if (!current || current.attachments.length === 0) return;
 		const ref = current.ref;
 		const projected = projectMessages(event.messages, current, ctx.model);
-		if (projected.changed) return { messages: projected.messages } as any;
+		if (projected.changed) {
+			pendingValidation = { ref };
+			return { messages: projected.messages } as any;
+		}
 		current = null;
 		fail(ctx, ref, "projection");
+	});
+
+	// Validate the complete request after all context transforms and Pi's
+	// restored prompt/tool declaration, before any provider dispatch.
+	pi.on("context_with_system", (event: any, ctx: any) => {
+		const pending = pendingValidation;
+		pendingValidation = null;
+		if (!pending || !current || current.ref !== pending.ref || current.attachments.length === 0) return;
+		const refusal = validateEffectiveAttachmentRequest(event?.messages ?? [], ctx.model);
+		if (!refusal) return;
+		const ref = current.ref;
+		current = null;
+		fail(ctx, ref, refusal);
 	});
 }

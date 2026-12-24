@@ -73,6 +73,25 @@ export const SCREEN_TIMEOUT_MS = 15_000;
  */
 export const DEFAULT_POLICY = loadPrompt("guard_policy");
 
+/**
+ * A fixed, non-sensitive diagnostic category for a failed screen. Operator
+ * logs and the host signal carry only this category; model verdicts, provider
+ * error strings and attached content are never included because they can echo
+ * the screened message or a private attachment.
+ */
+export class GuardScreenError extends Error {
+	readonly category: string;
+	constructor(category: string) {
+		super(category);
+		this.name = "GuardScreenError";
+		this.category = category;
+	}
+}
+
+export function guardErrorCategory(error: unknown): string {
+	return error instanceof GuardScreenError ? error.category : "screen failed";
+}
+
 export interface GuardConfig {
 	provider: string;
 	model: string;
@@ -157,61 +176,61 @@ function guardAttachedText(manifestPath: string): string {
 	try {
 		info = statSync(manifestPath);
 	} catch {
-		throw new Error("attachment manifest is unavailable");
+		throw new GuardScreenError("attachment manifest unavailable");
 	}
-	if (!info.isFile() || info.size > (512 << 10)) throw new Error("attachment manifest is invalid");
+	if (!info.isFile() || info.size > (512 << 10)) throw new GuardScreenError("attachment manifest invalid");
 	let manifest: any;
 	try {
 		manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
 	} catch {
-		throw new Error("attachment manifest is unreadable");
+		throw new GuardScreenError("attachment manifest unreadable");
 	}
 	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest) || manifest.version !== 1) {
-		throw new Error("attachment manifest is invalid");
+		throw new GuardScreenError("attachment manifest invalid");
 	}
 	const pending = manifest.pending;
 	if (pending === undefined || pending === null) return "";
 	if (typeof pending !== "object" || Array.isArray(pending) || typeof pending.ref !== "string" || !pending.ref ||
 		typeof pending.turn_id !== "string" || !pending.turn_id || typeof pending.inherited !== "boolean" ||
 		!Array.isArray(pending.attachments) || pending.attachments.length > 8) {
-		throw new Error("attachment manifest is invalid");
+		throw new GuardScreenError("attachment manifest invalid");
 	}
 	const base = dirname(manifestPath);
 	const pieces: string[] = [];
 	let total = 0;
 	for (const entry of pending.attachments) {
-		if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error("attachment manifest is invalid");
+		if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new GuardScreenError("attachment manifest invalid");
 		const { id, name, mime_type, size, kind, file } = entry as any;
 		if (typeof id !== "string" || !id || typeof name !== "string" || !name ||
 			typeof mime_type !== "string" || !mime_type || !Number.isInteger(size) || size < 0 ||
 			(kind !== "image" && kind !== "text") || typeof file !== "string" || !file ||
 			file.includes("\0") || isAbsolute(file) || file.split(/[\\/]/).some((part) => part === "..")) {
-			throw new Error("attachment manifest is invalid");
+			throw new GuardScreenError("attachment manifest invalid");
 		}
 		const lowerMime = mime_type.toLowerCase();
 		if (kind === "image" ? !lowerMime.startsWith("image/") : lowerMime.startsWith("image/")) {
-			throw new Error("attachment manifest is invalid");
+			throw new GuardScreenError("attachment manifest invalid");
 		}
 		const path = resolve(base, file);
 		const rel = relative(base, path);
-		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new Error("attachment manifest is invalid");
+		if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new GuardScreenError("attachment manifest invalid");
 		if (kind !== "text") continue;
 		let fileInfo: ReturnType<typeof statSync>;
 		try {
 			fileInfo = statSync(path);
 		} catch {
-			throw new Error("attached text is unavailable");
+			throw new GuardScreenError("attached text unavailable");
 		}
 		if (!fileInfo.isFile() || fileInfo.size > (64 << 10) || fileInfo.size !== size) {
-			throw new Error("attached text is unavailable");
+			throw new GuardScreenError("attached text unavailable");
 		}
 		total += fileInfo.size;
-		if (total > (64 << 10)) throw new Error("attached text is too large");
+		if (total > (64 << 10)) throw new GuardScreenError("attached text too large");
 		let text: string;
 		try {
 			text = readFileSync(path, "utf8");
 		} catch {
-			throw new Error("attached text is unavailable");
+			throw new GuardScreenError("attached text unavailable");
 		}
 		pieces.push(`Attached file ${name}:\n${text}`);
 	}
@@ -240,39 +259,59 @@ export interface ScreenRegistry {
 export async function screen(registry: ScreenRegistry, cfg: GuardConfig, message: string, signal?: AbortSignal, report: (usage: unknown) => void = () => {}): Promise<Verdict> {
 	const options = { apiKey: cfg.apiKey, signal, maxRetries: cfg.maxRetries };
 
-	const classifier = registry.getModelOfType("classifier", cfg.provider, cfg.model);
+	let classifier: any;
+	try {
+		classifier = registry.getModelOfType("classifier", cfg.provider, cfg.model);
+	} catch {
+		throw new GuardScreenError("guardrail model unavailable");
+	}
 	if (classifier) {
-		const result = await registry.classify(classifier, {
-			state: { message },
-			questions: {
-				violates: {
-					type: "bool",
-					instructions: renderPolicyPrompt("guard_classify", cfg.policy),
-					criteria: { true: "Prohibited by the policy", false: "Not prohibited by the policy" },
+		let result: any;
+		try {
+			result = await registry.classify(classifier, {
+				state: { message },
+				questions: {
+					violates: {
+						type: "bool",
+						instructions: renderPolicyPrompt("guard_classify", cfg.policy),
+						criteria: { true: "Prohibited by the policy", false: "Not prohibited by the policy" },
+					},
 				},
-			},
-		}, options);
+			}, options);
+		} catch {
+			throw new GuardScreenError("classifier provider error");
+		}
 		if (result?.usage) report(result.usage);
 		if (result?.stopReason !== "stop") {
-			throw new Error(`classifier ${result?.stopReason ?? "failed"}: ${result?.errorMessage ?? "no detail"}`);
+			throw new GuardScreenError("classifier failed");
 		}
 		const probability = result.answers?.violates?.probability;
-		if (typeof probability !== "number") throw new Error("classifier returned no probability");
+		if (typeof probability !== "number") throw new GuardScreenError("classifier returned no probability");
 		if (!Number.isFinite(probability) || probability < 0 || probability > 1) {
-			throw new Error("classifier probability is outside [0, 1]");
+			throw new GuardScreenError("classifier probability is outside [0, 1]");
 		}
 		return { allowed: probability < CLASSIFIER_BLOCK_THRESHOLD, reason: `p(violates)=${probability.toFixed(3)}` };
 	}
 
-	const chat = registry.find(cfg.provider, cfg.model);
-	if (!chat) throw new Error(`unknown guardrail model ${cfg.provider}/${cfg.model}`);
-	const reply = await registry.complete(chat, {
-		systemPrompt: chatScreenPrompt(cfg.policy),
-		messages: [{ role: "user", content: JSON.stringify({ message }), timestamp: Date.now() }],
-	}, options);
+	let chat: any;
+	try {
+		chat = registry.find(cfg.provider, cfg.model);
+	} catch {
+		throw new GuardScreenError("guardrail model unavailable");
+	}
+	if (!chat) throw new GuardScreenError("unknown guardrail model");
+	let reply: any;
+	try {
+		reply = await registry.complete(chat, {
+			systemPrompt: chatScreenPrompt(cfg.policy),
+			messages: [{ role: "user", content: JSON.stringify({ message }), timestamp: Date.now() }],
+		}, options);
+	} catch {
+		throw new GuardScreenError("chat provider error");
+	}
 	if (reply?.usage) report(reply.usage);
 	if (reply?.stopReason === "error" || reply?.stopReason === "aborted") {
-		throw new Error(`screen ${reply.stopReason}: ${reply.errorMessage ?? "no detail"}`);
+		throw new GuardScreenError("chat provider error");
 	}
 	const text = (reply?.content ?? [])
 		.filter((part: any) => part?.type === "text")
@@ -282,7 +321,7 @@ export async function screen(registry: ScreenRegistry, cfg: GuardConfig, message
 		.toUpperCase();
 	if (text === "ALLOW") return { allowed: true, reason: "chat screen: ALLOW" };
 	if (text === "BLOCK") return { allowed: false, reason: "chat screen: BLOCK" };
-	throw new Error(`unparseable screen reply ${JSON.stringify(text.slice(0, 40))}`);
+	throw new GuardScreenError("screen reply unparseable");
 }
 
 // Dialog replies do not emit Pi's input event. All user-text entry points use
@@ -296,7 +335,7 @@ export async function screenUserInput(ctx: ExtensionContext, text: string, cfg: 
 			signal ? AbortSignal.any([signal, timeout]) : timeout,
 			(usage) => ctx.ui.notify(`${GUARD_SIGNAL}usage ${JSON.stringify({ provider: cfg.provider, model: cfg.model, usage })}`, "info"));
 	} catch (err) {
-		if (!signal?.aborted) ctx.ui.notify(`${GUARD_SIGNAL}error ${err instanceof Error ? err.message : String(err)}`, "error");
+		if (!signal?.aborted) ctx.ui.notify(`${GUARD_SIGNAL}error ${guardErrorCategory(err)}`, "error");
 		return false;
 	}
 	if (signal?.aborted) return false;
@@ -315,7 +354,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			attached = guardAttachedText(process.env.EXHIBIT_ATTACHMENTS_FILE || "");
 		} catch (err) {
-			ctx.ui.notify(`${GUARD_SIGNAL}error ${err instanceof Error ? err.message : String(err)}`, "error");
+			ctx.ui.notify(`${GUARD_SIGNAL}error ${guardErrorCategory(err)}`, "error");
 			return { action: "handled" };
 		}
 		const allowed = await screenUserInput(ctx, attached ? `${words}\n\n${attached}` : words, cfg);

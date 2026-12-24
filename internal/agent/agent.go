@@ -163,6 +163,9 @@ func New(cfg Config, st agentStore) (*Manager, error) {
 	if err := os.MkdirAll(cfg.WorkRoot, 0o755); err != nil {
 		return nil, fmt.Errorf("create agent work root: %w", err)
 	}
+	// Reclaim scratch directories left behind by a crashed server process or
+	// an older binary. Directories owned by a still-live process are kept.
+	reclaimAbandonedWorkDirs(cfg.WorkRoot)
 	src, err := extFS.ReadFile("ext/exhibit.ts")
 	if err != nil {
 		return nil, err
@@ -382,7 +385,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	// The scratch directory belongs to this process, not to the conversation.
 	// Every resumed process starts with a fresh working copy of its saved file.
 	streamID := uuid.New().String()
-	workDir := filepath.Join(m.cfg.WorkRoot, streamID)
+	workDir := filepath.Join(m.cfg.WorkRoot, sessionWorkDirName(streamID, currentProcessOwner()))
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create session dir: %w", err)
 	}
@@ -948,6 +951,7 @@ type Session struct {
 	activeAttachmentEntries   []attachmentManifestEntry
 	activeAttachmentSummaries []AttachmentSummary
 	pendingAttachment         *pendingAttachment
+	acceptedAttachmentIDs     map[string]bool
 	attachmentRevision        uint64
 	abortMu                   sync.Mutex // serializes Stop requests, not decision work or delivery
 	// promptMu keeps one prompt in flight at a time, from send to response.
@@ -1479,7 +1483,7 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		cmd["streamingBehavior"] = "steer"
 	}
 
-	response, err := s.callWithAdmission(ctx, cmd, func() error {
+	response, delivered, err := s.callPromptWithAdmission(ctx, cmd, func() error {
 		if heldTo != nil {
 			if err := heldTo(); err != nil {
 				return err
@@ -1509,9 +1513,15 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		}
 		s.interactionsStopped = false
 		return nil
-	})
+	}, admission != nil)
 	resp := response.line
 	if err != nil {
+		// Once the prompt reached Pi, a dropped HTTP connection no longer
+		// owns the admission: the extension binds it, refuses it, or the
+		// turn settles/process ends and cleans it up.
+		if delivered && admission != nil && !s.closedOrStopping() {
+			cleanupStaged = false
+		}
 		return err
 	}
 	var r struct {
@@ -1519,6 +1529,9 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 		Error   string `json:"error"`
 	}
 	if err := json.Unmarshal(resp, &r); err != nil {
+		if delivered && admission != nil && !s.closedOrStopping() {
+			cleanupStaged = false
+		}
 		return err
 	}
 	if !r.Success {
@@ -1527,11 +1540,16 @@ func (s *Session) promptWithAttachments(ctx context.Context, message string, ima
 	s.mu.Lock()
 	blocked := s.guardBlocked
 	s.mu.Unlock()
-	if !blocked {
-		// The extension now owns the one-use pending set: it binds the
-		// accepted user entry or explicitly fails and cleans up.
-		cleanupStaged = false
+	if blocked {
+		s.promptLanded(message)
+		if admission != nil {
+			return ErrAttachmentGuardRefused
+		}
+		return nil
 	}
+	// The extension now owns the one-use pending set: it binds the accepted
+	// user entry or explicitly fails and cleans up.
+	cleanupStaged = false
 	s.promptLanded(message)
 	return nil
 }
@@ -1668,6 +1686,19 @@ func (s *Session) call(ctx context.Context, cmd map[string]any) (rpcResponse, er
 // The optional admission check runs under the writer lock, immediately before
 // a prompt reaches Pi. A prompt prepared before Stop cannot reopen its epoch.
 func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, admit func() error) (rpcResponse, error) {
+	resp, _, err := s.rpcWithAdmission(ctx, cmd, admit, false)
+	return resp, err
+}
+
+// callPromptWithAdmission sends a prompt and reports whether the write reached
+// Pi. waitAfterDelivery keeps an attachment admission alive across a dropped
+// HTTP request once delivery is certain; Pi's response, guard refusal, the
+// extension's bind/fail signal, settlement or process exit end it.
+func (s *Session) callPromptWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool) (rpcResponse, bool, error) {
+	return s.rpcWithAdmission(ctx, cmd, admit, waitAfterDelivery)
+}
+
+func (s *Session) rpcWithAdmission(ctx context.Context, cmd map[string]any, admit func() error, waitAfterDelivery bool) (rpcResponse, bool, error) {
 	id := uuid.New().String()
 	cmd["id"] = id
 	ch := make(chan rpcResponse, 1)
@@ -1675,7 +1706,7 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return rpcResponse{}, fmt.Errorf("session closed")
+		return rpcResponse{}, false, fmt.Errorf("session closed")
 	}
 	s.pending[id] = ch
 	s.mu.Unlock()
@@ -1687,24 +1718,28 @@ func (s *Session) callWithAdmission(ctx context.Context, cmd map[string]any, adm
 
 	line, err := json.Marshal(cmd)
 	if err != nil {
-		return rpcResponse{}, err
+		return rpcResponse{}, false, err
 	}
 	err = s.writePi(ctx, append(line, '\n'), admit)
 	if err != nil {
-		return rpcResponse{}, fmt.Errorf("write to pi: %w", err)
+		return rpcResponse{}, false, fmt.Errorf("write to pi: %w", err)
 	}
 
 	timeout := time.NewTimer(2 * time.Minute)
 	defer timeout.Stop()
+	ctxDone := ctx.Done()
+	if waitAfterDelivery {
+		ctxDone = nil
+	}
 	select {
 	case resp := <-ch:
-		return resp, nil
+		return resp, true, nil
 	case <-s.done:
-		return rpcResponse{}, fmt.Errorf("agent process exited")
+		return rpcResponse{}, true, fmt.Errorf("agent process exited")
 	case <-timeout.C:
-		return rpcResponse{}, fmt.Errorf("timed out waiting for pi response")
-	case <-ctx.Done():
-		return rpcResponse{}, ctx.Err()
+		return rpcResponse{}, true, fmt.Errorf("timed out waiting for pi response")
+	case <-ctxDone:
+		return rpcResponse{}, true, ctx.Err()
 	}
 }
 
@@ -2039,6 +2074,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 		s.broadcastTranscriptUnsaved()
 		return
 	}
+	s.markAttachmentsPersisted(file)
 	if sequence > 0 {
 		s.persistedSequence = sequence
 	}

@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -98,4 +100,23 @@ func TestGuardrailEnvNamesNoDataFence(t *testing.T) {
 	for _, kv := range env {
 		assert.NotContains(t, kv, "EXHIBIT_GUARD_DATA_FENCE")
 	}
+}
+
+// Guard screens attachment content, so model replies or provider errors that
+// echo it must never reach operator logs.
+func TestGuardDiagnosticsKeepFixedCategoriesWithoutPrivateContent(t *testing.T) {
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	defer slog.SetDefault(previous)
+
+	s := newDetachedSession(t, "")
+	const marker = "PRIVATE_ATTACHMENT_MARKER_7f3a"
+	s.handleGuardSignal("error", marker)
+	s.handleGuardSignal("blocked", marker)
+	s.handleGuardSignal("blocked", "p(violates)=0.123")
+	s.handleGuardSignal("usage", `{"provider":"p","model":"m","usage":`+marker+`}`)
+	assert.NotContains(t, logged.String(), marker)
+	assert.Contains(t, logged.String(), "screen failed")
+	assert.Contains(t, logged.String(), "p(violates)=0.123")
 }

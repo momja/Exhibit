@@ -134,7 +134,7 @@ describe("screen with a classifier model", () => {
 		assert.equal(v.allowed, false);
 	});
 	it("throws when the classifier fails", async () => {
-		await assert.rejects(screen(classifierRegistry({ stopReason: "error", errorMessage: "503" }), cfg, "x"), /503/);
+		await assert.rejects(screen(classifierRegistry({ stopReason: "error", errorMessage: "503" }), cfg, "x"), /classifier failed/);
 	});
 	it("throws when the answer carries no probability", async () => {
 		await assert.rejects(screen(classifierRegistry({ stopReason: "stop", answers: {} }), cfg, "x"), /no probability/);
@@ -315,5 +315,59 @@ describe("prompt templates", () => {
 		const registry = classifierRegistry({ violates: 0 });
 		await screen(registry as any, { ...cfg, policy: DEFAULT_POLICY }, "hi").catch(() => {});
 		assert.equal(registry.calls[0].context.questions.violates.instructions, golden("guard-classify"));
+	});
+});
+
+
+describe("guard diagnostics never echo private content", () => {
+	const marker = "PRIVATE_ATTACHMENT_MARKER_7f3a";
+	it("unparseable model replies and provider errors keep only fixed categories", async () => {
+		await assert.rejects(screen(chatRegistry(`sure, the file says ${marker}`), cfg, "x"), (error: any) => {
+			assert.equal(error.category, "screen reply unparseable");
+			assert.ok(!String(error.message).includes(marker));
+			return true;
+		});
+		const throwing = {
+			...chatRegistry("ALLOW"),
+			complete: async () => { throw new Error(`provider failed with ${marker}`); },
+		};
+		await assert.rejects(screen(throwing, cfg, "x"), (error: any) => {
+			assert.equal(error.category, "chat provider error");
+			assert.ok(!String(error.message).includes(marker));
+			return true;
+		});
+		const failingClassifier = classifierRegistry({ stopReason: "error", errorMessage: marker });
+		await assert.rejects(screen(failingClassifier, cfg, "x"), (error: any) => {
+			assert.equal(error.category, "classifier failed");
+			assert.ok(!String(error.message).includes(marker));
+			return true;
+		});
+	});
+	it("the input hook signal carries no provider error text", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "exhibit-guard-leak-"));
+		const previousEnv = { ...process.env };
+		try {
+			mkdirSync(join(dir, "files"));
+			writeFileSync(join(dir, "files/text.bin"), marker);
+			writeFileSync(join(dir, "manifest.json"), JSON.stringify({ version: 1, pending: { ref: "r", turn_id: "t", inherited: false, attachments: [
+				{ id: "1", name: "data.csv", mime_type: "text/csv", size: marker.length, kind: "text", file: "files/text.bin" },
+			] } }));
+			Object.assign(process.env, { EXHIBIT_ATTACHMENTS_FILE: join(dir, "manifest.json"), EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "guard-key" });
+			let handler: any = null;
+			guard({ on: (event: string, h: any) => { if (event === "input") handler = h; } } as any);
+			const registry = {
+				...chatRegistry("ALLOW"),
+				complete: async () => { throw new Error(`echoed ${marker}`); },
+			};
+			const notes: string[] = [];
+			const c = { notes, modelRegistry: registry, ui: { notify: (msg: string) => notes.push(msg) } };
+			const result = await handler({ type: "input", text: "typed request", source: "rpc" }, c);
+			assert.deepEqual(result, { action: "handled" });
+			assert.ok(notes.some((note) => note === GUARD_SIGNAL + "error chat provider error"));
+			assert.ok(!notes.join("\n").includes(marker));
+		} finally {
+			process.env = previousEnv;
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
