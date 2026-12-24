@@ -76,7 +76,9 @@ function agentApi() {
     if (call.method === 'POST' && path.endsWith('/ticket')) {
       return (overrides.ticket || (() => json(201, { sse_ticket: 'ticket-2' })))(call);
     }
-    if (call.method === 'POST' && path.endsWith('/prompt')) return answer('prompt', call);
+    if (call.method === 'POST' && path.endsWith('/prompt')) {
+      return overrides.prompt ? overrides.prompt(call) : json(202, { accepted: true, turn_id: 'turn-1' });
+    }
     if (call.method === 'POST' && path.endsWith('/abort')) return answer('abort', call);
     if (call.method === 'PUT' && path.endsWith('/privacy')) return answer('privacy', call);
     if (call.method === 'GET' && path.endsWith('/privacy')) return answer('privacyReport', call);
@@ -223,9 +225,12 @@ async function harness(options = {}) {
     return source;
   };
   const emit = event => stream().deliver(event);
-  const echo = (text, timestamp = 1) => emit({
+  const echo = (text, timestamp = 1, turnId = 'turn-1') => emit({
     type: 'message_end',
-    message: { role: 'user', content: [{ type: 'text', text }], timestamp }
+    message: {
+      role: 'user', content: [{ type: 'text', text }], timestamp,
+      ...(turnId ? { turn_id: turnId } : {})
+    }
   });
   const queueRow = {
     hidden: () => page.byId('modify-queue').hidden,
@@ -2755,7 +2760,7 @@ test("files and explicit selections travel as multipart with stable request meta
   assert.equal(files[0].name, "notes.csv");
   assert.equal(await files[0].text(), "hello,world");
   h.echo("Summarize this");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
 
   const reuse = await h.session.submit(fileDraft("Use both", [], {
@@ -2771,7 +2776,7 @@ test("files and explicit selections travel as multipart with stable request meta
   assert.deepEqual(Array.from(second.request.attachment_ids), ["att-1", "att-2"]);
   assert.equal(second.files.length, 0);
   h.echo("Use both");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
 
   const clear = await h.session.submit(fileDraft("Use nothing", [], { id: "draft-clear", attachmentIds: [] }));
@@ -2847,7 +2852,7 @@ test("clearing active files leaves a nonzero revision that later follow-ups inhe
 
   h.echo("Use none");
   h.emit({ type: "exhibit_attachments", attachment_revision: 2, attachments: [] });
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
 
   const next = await h.session.submit(draft("After clearing"));
@@ -2876,7 +2881,7 @@ test("a queued plain follow-up keeps its inherited revision and omits attachment
   assert.equal(h.api.prompts().length, 1);
 
   h.echo("First change");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
 
   assert.equal(h.api.prompts().length, 2);
@@ -2910,7 +2915,7 @@ test("a queued plain follow-up is held when files change and restores its own fr
   assert.equal(h.queueRow.sendHidden(), true);
 
   h.echo("First change");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
   assert.equal(h.api.prompts().length, 1, "the held follow-up is not sent into files it did not review");
 
@@ -3025,7 +3030,7 @@ test("cold resume starts without unseen files, while explicit reuse sends a sele
   await h.session.prepare();
   assert.equal((await h.session.submit(draft("Start"))).kind, "accepted");
   h.echo("Start");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
   assert.equal(h.api.prompts().length, 1);
 
@@ -3045,7 +3050,7 @@ test("cold resume starts without unseen files, while explicit reuse sends a sele
   assert.equal("submission_id" in plainBody, false);
 
   h.echo("After resume");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
 
   const reuse = await h.session.submit({
@@ -3424,7 +3429,7 @@ test("an uncertain multipart send reuses its submission id on an exact retry, an
   assert.equal(requests.length, 2);
   assert.equal(requests[0].submission_id, requests[1].submission_id, "the same draft submission is one client request id");
   h.echo("Retry me");
-  h.emit({ type: "agent_settled" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
 
   const edited = await h.session.submit({ ...snapshot, text: "Retry me differently" });
@@ -3671,7 +3676,7 @@ test("an accepted replay reconciles with the session ticket instead of waiting f
         if (prompts === 2) {
           return json(202, { accepted: true, turn_id: "turn-1", turn_outcome: "done" }, { "X-Exhibit-Submission-Replayed": "true" });
         }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-2" });
       },
       ticket: call => {
         tickets.push(call);
@@ -3756,7 +3761,7 @@ test("a replay whose turn is still running waits for its settle without a new ec
   assert.equal(replay.kind, "accepted");
   assert.equal(h.lastRun().phase, "working");
   assert.equal(h.streams.latest().ticket, "ticket-running");
-  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1" }, { id: 2 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" }, { id: 2 });
   await h.settle();
   assert.equal(h.lastRun().phase, "idle");
   assert.equal(h.finished.at(-1)?.complete, true, "the replayed accepted turn finishes on its settle");
@@ -3990,7 +3995,7 @@ test("a matching settle during a delayed replay ticket finishes the run without 
   assert.equal(h.finished.length, finishedBefore, "another turn's settle cannot finish the replay");
   assert.equal(h.api.prompts().length, 2);
 
-  h.emit({ type: "agent_settled", turn_id: "turn-1" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
   assert.equal(h.lastRun().phase, "idle", "the matching settle finishes without waiting for the delayed ticket");
   assert.equal(h.finished.at(-1)?.outcome, "done");
@@ -4043,7 +4048,7 @@ test("a matching settle already received before a delayed replay response is con
     type: "message_end",
     message: { role: "user", content: [{ type: "text", text: "Retry me" }], timestamp: 3, turn_id: "turn-1" }
   });
-  h.emit({ type: "agent_settled", turn_id: "turn-1" });
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
   await h.settle();
   assert.equal(h.finished.length, finishedBefore, "before the replay response names its turn the settle is only buffered");
 
@@ -4157,6 +4162,456 @@ test("an unverifiable replay outcome stays incomplete and holds queued work", as
   assert.equal(h.queueRow.hidden(), false);
   assert.match(h.queueRow.status(), /may be incomplete|Could not be confirmed/);
   assert.equal(h.api.prompts().length, 2, "queued work is not sent automatically on an unknown outcome");
+  h.dispose();
+});
+
+test("a fresh multipart upload buffers foreign echoes and settlements until its exact turn is accepted", async () => {
+  const answer = deferred();
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) return answer.promise;
+        return json(202, { accepted: true, turn_id: "turn-2" });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "fresh.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Fresh request", [{ name: "fresh.csv", mimeType: "text/csv", file }]);
+  const sending = h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(h.lastRun().phase, "sending");
+  assert.equal(h.stopHidden(), false, "Stop is live during the upload");
+
+  // A different turn echoes both different and identical words and settles
+  // while the upload response is still pending. None of it may finish this run.
+  h.emit({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Other words" }], timestamp: 1, turn_id: "turn-other" }
+  });
+  h.emit({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Fresh request" }], timestamp: 2, turn_id: "turn-other" }
+  });
+  h.emit({ type: "agent_start" });
+  h.emit({ type: "agent_settled", turn_id: "turn-other", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished.length, 0, "a foreign settlement cannot finish the fresh upload");
+  assert.equal(h.lastRun().phase, "sending");
+  assert.equal(h.stopHidden(), false);
+
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  const result = await sending;
+  await h.settle();
+  assert.equal(result.kind, "accepted");
+  assert.equal(h.lastRun().phase, "working");
+  assert.equal(h.stopHidden(), false, "a fresh accepted turn still exposes Stop");
+
+  h.echo("Fresh request", 3, "turn-1");
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished.length, 1);
+  assert.equal(h.finished[0].outcome, "done");
+  assert.equal(h.finished[0].complete, true, "only the exact accepted turn's settlement completes it");
+  h.dispose();
+});
+
+test("fresh multipart Stop stays scoped to its submission while foreign settlements are buffered", async () => {
+  const answer = deferred();
+  const requests = [];
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        const { request } = multipartBody(call);
+        requests.push(request);
+        return answer.promise;
+      },
+      abort: () => json(202, { stopped: true })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "stop.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Stop fresh upload", [{ name: "stop.csv", mimeType: "text/csv", file }]);
+  const sending = h.session.submit(snapshot);
+  await h.settle();
+  h.emit({ type: "agent_settled", turn_id: "turn-foreign", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished.length, 0);
+  assert.equal(h.stopHidden(), false);
+  await h.page.byId("modify-stop").click();
+  await h.settle();
+  const abort = h.api.posts("/abort")[0];
+  assert.ok(abort, "Stop reached the server during the upload");
+  assert.equal(abort.query, "stream_id=stream-1");
+  assert.equal(abort.headers["X-Exhibit-Submission-ID"], requests[0].submission_id);
+  assert.equal(h.lastRun().phase, "sending");
+
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  const result = await sending;
+  await h.settle();
+  assert.equal(result.kind, "accepted");
+  assert.equal(h.lastRun().phase, "working");
+  h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "stopped" });
+  await h.settle();
+  assert.equal(h.finished.at(-1)?.outcome, "stopped");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.equal(h.api.posts("/abort").length, 1);
+  h.dispose();
+});
+
+for (const outcome of ["failed", "stopped"]) {
+  test(`a buffered ${outcome} settlement before a delayed replay response is never reported done`, async () => {
+    const answer = deferred();
+    const requests = [];
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          if (prompts === 1) throw new TypeError("network down after server accepted");
+          return answer.promise;
+        },
+        ticket: () => json(201, {
+          sse_ticket: "ticket-proof", stream_id: "stream-1", running: false, stream_sequence: 3,
+          turn_outcome: outcome, running_turn_id: "", attachments: [], attachment_revision: 0
+        })
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "delayed.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Retry delayed", [{ name: "delayed.csv", mimeType: "text/csv", file }]);
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+    const finishedBefore = h.finished.length;
+    const retrying = h.session.submit(snapshot);
+    await h.settle();
+    assert.equal((await h.session.submit(draft("After the retry"))).kind, "queued");
+
+    h.emit({
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "Retry delayed" }], timestamp: 1, turn_id: "turn-1" }
+    });
+    h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: outcome });
+    await h.settle();
+    assert.equal(h.finished.length, finishedBefore, "the settlement is buffered until the replay names its turn");
+
+    answer.resolve(json(202, {
+      accepted: true, turn_id: "turn-1", turn_outcome: "running", running_turn_id: "turn-1"
+    }, { "X-Exhibit-Submission-Replayed": "true" }));
+    const replay = await retrying;
+    await h.settle();
+    assert.equal(replay.kind, "accepted");
+    assert.equal(replay.replayed, true);
+    assert.equal(h.finished.at(-1)?.outcome, outcome);
+    assert.equal(h.finished.at(-1)?.complete, false);
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.queueRow.hidden(), false);
+    assert.equal(h.api.prompts().length, 2, "a failed or stopped replay holds the queued change");
+    h.dispose();
+  });
+
+  test(`a delayed replay ticket reporting ${outcome} corrects a running snapshot and unlabelled settlement`, async () => {
+    const answer = deferred();
+    const ticketAnswer = deferred();
+    const requests = [];
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          if (prompts === 1) throw new TypeError("network down after server accepted");
+          return answer.promise;
+        },
+        ticket: () => ticketAnswer.promise
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "corrected.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Retry corrected", [{ name: "corrected.csv", mimeType: "text/csv", file }]);
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+    const finishedBefore = h.finished.length;
+    const retrying = h.session.submit(snapshot);
+    await h.settle();
+    assert.equal((await h.session.submit(draft("After the retry"))).kind, "queued");
+
+    // The provider failure and settlement arrive before the replay response
+    // proves which exact turn this page sent.
+    h.emit({
+      type: "agent_end", willRetry: false,
+      messages: [{ role: "assistant", stopReason: "error", errorMessage: "provider exploded" }]
+    });
+    h.emit({ type: "agent_settled", turn_id: "turn-1" });
+    await h.settle();
+    assert.equal(h.finished.length, finishedBefore);
+
+    // The delayed response still describes the earlier running snapshot.
+    answer.resolve(json(202, {
+      accepted: true, turn_id: "turn-1", turn_outcome: "running", running_turn_id: "turn-1"
+    }, { "X-Exhibit-Submission-Replayed": "true" }));
+    await h.settle();
+    assert.equal(h.lastRun().phase, "working");
+    assert.equal(h.stopHidden(), true);
+    assert.equal(h.finished.length, finishedBefore,
+      "a settlement without a terminal outcome never guesses success");
+
+    ticketAnswer.resolve(json(201, {
+      sse_ticket: "ticket-proof", stream_id: "stream-1", running: false, stream_sequence: 4,
+      turn_outcome: outcome, running_turn_id: "", attachments: [], attachment_revision: 0
+    }));
+    const replay = await retrying;
+    await h.settle();
+    assert.equal(replay.kind, "accepted");
+    assert.equal(h.finished.at(-1)?.outcome, outcome, "the exact ticket corrects the earlier running snapshot");
+    assert.equal(h.finished.at(-1)?.complete, false);
+    assert.equal(h.queueRow.hidden(), false);
+    assert.equal(h.api.prompts().length, 2);
+    h.dispose();
+  });
+
+  test(`a ${outcome} settlement during a delayed replay ticket finishes ${outcome} and holds the queue`, async () => {
+    const answer = deferred();
+    const ticketAnswer = deferred();
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: call => {
+          prompts++;
+          multipartBody(call);
+          if (prompts === 1) throw new TypeError("network down after server accepted");
+          return answer.promise;
+        },
+        ticket: () => ticketAnswer.promise
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "settled.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Retry settled", [{ name: "settled.csv", mimeType: "text/csv", file }]);
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+    const finishedBefore = h.finished.length;
+    const retrying = h.session.submit(snapshot);
+    await h.settle();
+    assert.equal((await h.session.submit(draft("After the retry"))).kind, "queued");
+    answer.resolve(json(202, {
+      accepted: true, turn_id: "turn-1", turn_outcome: "running", running_turn_id: "turn-1"
+    }, { "X-Exhibit-Submission-Replayed": "true" }));
+    await h.settle();
+    assert.equal(h.lastRun().phase, "working");
+
+    h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: outcome });
+    await h.settle();
+    assert.equal(h.finished.length, finishedBefore + 1);
+    assert.equal(h.finished.at(-1)?.outcome, outcome);
+    assert.equal(h.finished.at(-1)?.complete, false);
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.queueRow.hidden(), false);
+    assert.equal(h.api.prompts().length, 2);
+
+    ticketAnswer.resolve(json(201, {
+      sse_ticket: "ticket-late", stream_id: "stream-1", running: false, stream_sequence: 3,
+      turn_outcome: outcome, running_turn_id: "", attachments: [], attachment_revision: 0
+    }));
+    const replay = await retrying;
+    await h.settle();
+    assert.equal(replay.kind, "accepted");
+    assert.equal(h.api.prompts().length, 2, "the held queue did not advance on the late ticket");
+    h.dispose();
+  });
+
+  test(`a fresh upload's buffered ${outcome} settlement is not guessed done after its delayed response`, async () => {
+    const answer = deferred();
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: () => answer.promise
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "fresh-stop.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Fresh terminal", [{ name: "fresh-stop.csv", mimeType: "text/csv", file }]);
+    const sending = h.session.submit(snapshot);
+    await h.settle();
+    h.emit({
+      type: "message_end",
+      message: { role: "user", content: [{ type: "text", text: "Fresh terminal" }], timestamp: 1, turn_id: "turn-1" }
+    });
+    h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: outcome });
+    await h.settle();
+    assert.equal(h.finished.length, 0, "the fresh upload buffers the settlement until acceptance");
+    answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+    const result = await sending;
+    await h.settle();
+    assert.equal(result.kind, "accepted");
+    assert.equal(h.finished.length, 1);
+    assert.equal(h.finished[0].outcome, outcome);
+    assert.equal(h.finished[0].complete, false);
+    assert.equal(h.lastRun().phase, "idle");
+    h.dispose();
+  });
+}
+
+for (const outcome of ["failed", "stopped"]) {
+  test(`a ${outcome} replay ticket proof arrives before a later settlement and is never overwritten`, async () => {
+    const answer = deferred();
+    const ticketAnswer = deferred();
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: call => {
+          prompts++;
+          multipartBody(call);
+          if (prompts === 1) throw new TypeError("network down after server accepted");
+          return answer.promise;
+        },
+        ticket: () => ticketAnswer.promise
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "proof.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Retry proof", [{ name: "proof.csv", mimeType: "text/csv", file }]);
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+    const retrying = h.session.submit(snapshot);
+    await h.settle();
+    assert.equal((await h.session.submit(draft("After the retry"))).kind, "queued");
+    answer.resolve(json(202, {
+      accepted: true, turn_id: "turn-1", turn_outcome: "running", running_turn_id: "turn-1"
+    }, { "X-Exhibit-Submission-Replayed": "true" }));
+    await h.settle();
+    assert.equal(h.lastRun().phase, "working");
+
+    ticketAnswer.resolve(json(201, {
+      sse_ticket: "ticket-proof", stream_id: "stream-1", running: false, stream_sequence: 4,
+      turn_outcome: outcome, running_turn_id: "", attachments: [], attachment_revision: 0
+    }));
+    const replay = await retrying;
+    await h.settle();
+    assert.equal(replay.kind, "accepted");
+    assert.equal(h.finished.at(-1)?.outcome, outcome);
+    assert.equal(h.finished.at(-1)?.complete, false);
+    assert.equal(h.queueRow.hidden(), false);
+    assert.equal(h.api.prompts().length, 2);
+
+    h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" });
+    await h.settle();
+    assert.equal(h.finished.at(-1)?.outcome, outcome, "the exact ticket outcome is not overwritten by a later settlement");
+    assert.equal(h.api.prompts().length, 2, "the held queue did not advance");
+    h.dispose();
+  });
+
+  test(`a fresh accepted upload finishes as ${outcome} on a later matching settlement`, async () => {
+    const h = await harness({
+      responses: {
+        create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+        prompt: () => json(202, { accepted: true, turn_id: "turn-1" })
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "late.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Late terminal", [{ name: "late.csv", mimeType: "text/csv", file }]);
+    assert.equal((await h.session.submit(snapshot)).kind, "accepted");
+    assert.equal(h.lastRun().phase, "working");
+    h.echo("Late terminal", 1, "turn-1");
+    h.emit({ type: "agent_settled", turn_id: "turn-1", turn_outcome: outcome });
+    await h.settle();
+    assert.equal(h.finished.at(-1)?.outcome, outcome);
+    assert.equal(h.finished.at(-1)?.complete, false);
+    h.dispose();
+  });
+}
+
+test("a settlement without a terminal outcome waits for exact ticket proof instead of guessing done", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: () => json(202, { accepted: true, turn_id: "turn-1" }),
+      ticket: () => json(201, {
+        sse_ticket: "ticket-proof", stream_id: "stream-1", running: false, stream_sequence: 3,
+        turn_outcome: "failed", running_turn_id: "", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "proof.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Needs proof", [{ name: "proof.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "accepted");
+  h.echo("Needs proof", 1, "turn-1");
+  h.emit({ type: "agent_settled", turn_id: "turn-1" });
+  await h.settle();
+  assert.equal(h.api.tickets().length, 1, "the page asked for this exact turn's outcome");
+  assert.equal(h.finished.at(-1)?.outcome, "failed");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  h.dispose();
+});
+
+test("an unverifiable attachment terminal outcome stays incomplete and never completes", async () => {
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: () => json(202, { accepted: true, turn_id: "turn-1" }),
+      ticket: () => json(201, {
+        sse_ticket: "ticket-proof", stream_id: "stream-1", running: true, stream_sequence: 2,
+        turn_outcome: "unknown", running_turn_id: "turn-1", attachments: [], attachment_revision: 0
+      })
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "unknown-proof.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Unknown proof", [{ name: "unknown-proof.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "accepted");
+  h.echo("Unknown proof", 1, "turn-1");
+  h.emit({ type: "agent_settled", turn_id: "turn-1" });
+  await h.settle();
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  h.dispose();
+});
+
+test("an unaccepted uncertain replay keeps the draft identity and reports the uncertain status", async () => {
+  const requests = [];
+  let prompts = 0;
+  const h = await harness({
+    responses: {
+      create: () => json(201, { id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1", attachments: [], attachment_revision: 0 }),
+      prompt: call => {
+        prompts++;
+        const { request } = multipartBody(call);
+        requests.push(request);
+        if (prompts === 1) throw new TypeError("network down after the server may have received it");
+        return json(202, {
+          accepted: false, turn_id: "turn-unproven", turn_outcome: "unknown", running_turn_id: ""
+        }, { "X-Exhibit-Submission-Replayed": "true" });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "uncertain.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Uncertain files", [{ name: "uncertain.csv", mimeType: "text/csv", file }]);
+  assert.equal((await h.session.submit(snapshot)).kind, "held");
+  const replay = await h.session.submit(snapshot);
+  await h.settle();
+  assert.equal(replay.kind, "held", "accepted:false is an unproven delivery, not an accepted send");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].submission_id, requests[0].submission_id,
+    "the unproven delivery preserves its submission identity for an exact retry");
+  assert.equal(h.lastRun().phase, "idle");
+  assert.equal(h.stopHidden(), true);
+  assert.equal(h.finished.at(-1)?.outcome, "unknown");
+  assert.equal(h.finished.at(-1)?.complete, false);
+  assert.ok(notices(h).includes("The request may not have reached the agent. Check the conversation before sending it again."),
+    "the person sees a clear uncertain-status notice");
   h.dispose();
 });
 

@@ -673,6 +673,53 @@ test("restoreDraft restores the words but never overwrites an unrelated draft", 
   assert.equal(f.composer.restoreDraft({ ...held, id: "draft-9" }), true);
 });
 
+test("explicit saved-file choices belong to their conversation and do not follow a switch", async () => {
+  const f = await fixture();
+  f.form.dataset.attachmentsEnabled = "true";
+  await f.document.dispatchEvent({
+    type: "exhibit:agent-session-changed",
+    detail: { sessionId: "sess-a", previousSessionId: null }
+  });
+  const savedA = { id: "att-a", name: "a.png", mime_type: "image/png", size: 10 };
+  const savedB = { id: "att-b", name: "b.csv", mime_type: "text/csv", size: 20 };
+  f.composer.setAttachments({ attachments: [savedA], attachment_revision: 1 });
+  const localFile = {
+    id: "file-1", name: "local.csv", mimeType: "text/csv", size: 4, kind: "text",
+    file: { name: "local.csv", type: "text/csv", size: 4 }, previewUrl: ""
+  };
+  assert.equal(f.composer.restoreDraft({
+    id: "draft-1", text: "Keep this draft text", marks: [],
+    frameGeneration: 3, frameVersionSeq: 7,
+    files: [localFile],
+    attachmentIds: ["att-a"],
+    attachmentSummaries: [savedA]
+  }), true);
+  let captured = null;
+  f.setSubmit(draft => { captured = draft; return { kind: "rejected", message: "Not sent" }; });
+  await f.composer.sendDraft();
+  assert.deepEqual(Array.from(captured.attachmentIds), ["att-a"], "the person's explicit selection is sent in its own conversation");
+
+  // Continuing another conversation adopts that conversation. The old saved
+  // selection is dropped, while the person's words and local files stay.
+  await f.document.dispatchEvent({
+    type: "exhibit:agent-session-changed",
+    detail: { sessionId: "sess-b", previousSessionId: "sess-a" }
+  });
+  await f.composer.sendDraft();
+  assert.equal(captured.text, "Keep this draft text");
+  assert.equal(captured.files.length, 1, "a locally picked file stays with the draft");
+  assert.equal(captured.files[0].name, "local.csv");
+  assert.equal("attachmentIds" in captured, false,
+    "the previous conversation's saved-file selection is not carried over");
+
+  // Then only the new conversation's selected reuse choice is applied.
+  assert.equal(f.composer.reuseAttachments([savedB]), true);
+  await f.composer.sendDraft();
+  assert.deepEqual(Array.from(captured.attachmentIds), ["att-b"]);
+  assert.equal(captured.files.length, 1, "the local draft file is still preserved");
+  assert.equal(captured.text, "Keep this draft text");
+});
+
 // ----------------------------------------------------------------- dictation
 
 test("the microphone is hidden where the browser cannot dictate", async () => {

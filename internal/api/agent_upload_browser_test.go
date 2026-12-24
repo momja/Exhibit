@@ -1527,3 +1527,177 @@ func TestModifyAttachmentStopDuringUploadAndStagingBrowser(t *testing.T) {
 	page.stable()
 	page.capture("26-390-stop-upload-staging")
 }
+
+func TestModifyAttachmentUncertainEvictionPreservesDraftBrowser(t *testing.T) {
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	h := newPiHarness(t)
+	ro := h.router
+	ro.cfg.ModifyAttachmentsEnabled = true
+	id := createArtifact(t, ro, map[string]any{"title": "Uncertain eviction", "body": counterBody})
+
+	// The first multipart prompt is answered with a retained uncertain server
+	// failure by the real idempotency layer. The test then evicts its detailed
+	// outcome through the bounded cache and lets the real router answer the
+	// exact retry's expired compact identity.
+	var mu sync.Mutex
+	firstPrompt := false
+	var uncertainSessionID, uncertainSubmissionID string
+	wrapped := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/prompt") {
+			mu.Lock()
+			intercept := !firstPrompt
+			if intercept {
+				firstPrompt = true
+			}
+			mu.Unlock()
+			if intercept {
+				bodyBytes, readErr := io.ReadAll(req.Body)
+				req.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+				clone := req.Clone(req.Context())
+				clone.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+				upload, parseErr := parseAgentPromptUpload(clone, messages.EnglishUS)
+				sid := strings.TrimSuffix(strings.TrimPrefix(req.URL.Path, "/api/agent/sessions/"), "/prompt")
+				s := ro.cfg.Agent.Get(defaultOwnerID, sid)
+				if readErr == nil && parseErr == nil && upload != nil && s != nil {
+					mu.Lock()
+					uncertainSessionID = sid
+					uncertainSubmissionID = upload.SubmissionID
+					mu.Unlock()
+					rec := httptest.NewRecorder()
+					serveReq := req.Clone(req.Context())
+					serveReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+					serveReq = withOwnerResolved(ro, serveReq)
+					ro.serveIdempotentAgentPrompt(rec, serveReq, s, upload, func(out http.ResponseWriter) agentPromptDelivery {
+						writeJSON(out, http.StatusBadGateway, map[string]string{"error": "timed out waiting for pi response"})
+						return agentPromptDelivery{turnID: "turn-unproven", deliveryCouldHaveOccurred: true}
+					})
+					for key, values := range rec.Header() {
+						for _, value := range values {
+							w.Header().Add(key, value)
+						}
+					}
+					w.WriteHeader(rec.Code)
+					_, _ = w.Write(rec.Body.Bytes())
+					return
+				}
+			}
+		}
+		ro.ServeHTTP(w, req)
+	})
+	app := attachmentTestApp(t, ro, wrapped)
+
+	_, csvPath, _ := attachmentTestFiles(t)
+	ctx, closeTab, err := browser.Tab(context.Background())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	page := attachmentBrowser{t, ctx}
+
+	page.run(chromedp.EmulateViewport(390, 844), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"))
+	page.wait(`document.querySelector('#modify-mode')?.dataset.intent === 'modify' && document.querySelector('#modify-mode')?.dataset.attachmentsEnabled === 'true'`)
+	page.stable()
+	page.eval(`(() => {
+		window.__promptResults = [];
+		const original = window.fetch.bind(window);
+		window.fetch = async (input, init = {}) => {
+			const url = typeof input === 'string' ? input : input.url;
+			const method = String(init.method || (typeof input !== 'string' ? input.method : 'GET') || 'GET').toUpperCase();
+			const headers = Object.assign({}, init.headers || {});
+			const header = name => {
+				const key = Object.keys(headers).find(item => item.toLowerCase() === name.toLowerCase());
+				return key === undefined ? '' : String(headers[key]);
+			};
+			let record = null;
+			if (method === 'POST' && /\/api\/agent\/sessions\/[^/]+\/prompt/.test(url) && init.body instanceof FormData) {
+				let submissionId = '';
+				try { submissionId = JSON.parse(init.body.get('request')).submission_id || ''; } catch {}
+				record = { submissionId, header: header('X-Exhibit-Submission-ID'), status: 0, replayed: '' };
+				window.__promptResults.push(record);
+			}
+			const response = await original(input, init);
+			if (record) {
+				record.status = response.status;
+				record.replayed = response.headers.get('X-Exhibit-Submission-Replayed') || '';
+			}
+			return response;
+		};
+	})()`)
+	page.eval(`(() => {
+		const field = document.querySelector('#modify-request');
+		field.value = 'Uncertain upload';
+		field.dispatchEvent(new Event('input', {bubbles: true}));
+	})()`)
+	page.chooseFiles("#modify-attach", []string{csvPath})
+	page.wait(`document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === 'Uncertain upload' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.wait(`document.querySelector('#modify-draft-status').textContent.includes('timed out waiting for pi response')`)
+
+	var sid, submissionID string
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		sid, submissionID = uncertainSessionID, uncertainSubmissionID
+		return sid != "" && submissionID != ""
+	}, 10*time.Second, 20*time.Millisecond)
+	t.Cleanup(func() { ro.cfg.Agent.Close(defaultOwnerID, sid) })
+	s := ro.cfg.Agent.Get(defaultOwnerID, sid)
+	require.NotNil(t, s)
+	scope := agentSubmissionScope{ownerID: defaultOwnerID, sessionID: sid, streamID: s.StreamID}
+	identity, ok := ro.agentSubmissions.acceptedSubmission(scope, submissionID)
+	require.True(t, ok, "the uncertain server failure retained its compact identity")
+	assert.True(t, identity.uncertain)
+	for i := 0; i < maxAgentSubmissionsPerSession; i++ {
+		fillerID := fmt.Sprintf("evict-%d", i)
+		rec, role := ro.agentSubmissions.acquire(scope, fillerID, [32]byte{byte(i), 5, 9})
+		require.Equal(t, agentSubmissionOwner, role)
+		ro.agentSubmissions.complete(scope, fillerID, rec, bufferedAgentResponse{
+			header: http.Header{"Content-Type": []string{"application/json"}},
+			status: http.StatusAccepted,
+		}, "", true)
+	}
+	ro.agentSubmissions.mu.Lock()
+	var detailedStill bool
+	if stored := ro.agentSubmissions.sessions[scope]; stored != nil {
+		_, detailedStill = stored.records[submissionID]
+	}
+	ro.agentSubmissions.mu.Unlock()
+	require.False(t, detailedStill, "per-stream eviction removed the detailed uncertain outcome")
+	identity, ok = ro.agentSubmissions.acceptedSubmission(scope, submissionID)
+	require.True(t, ok)
+	assert.True(t, identity.uncertain)
+
+	// Exact retry: the real server answers accepted:false with unknown outcome.
+	// The composer must keep the words, files and submission identity.
+	page.run(chromedp.Click(chromedp.CSS("#modify-send")))
+	page.wait(`document.querySelector('#modify-mode').dataset.run === 'idle' && document.querySelector('#modify-request').value === 'Uncertain upload' && document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length === 1`)
+	page.wait(`document.querySelector('#modify-draft-status').textContent.includes('The request may not have reached the agent')`)
+	page.wait(`document.querySelector('#messages').textContent.includes('The request may not have reached the agent')`)
+	require.Eventually(t, func() bool {
+		return page.bool(`window.__promptResults?.length === 2`)
+	}, 10*time.Second, 20*time.Millisecond)
+	var results []struct {
+		SubmissionID string `json:"submissionId"`
+		Header       string `json:"header"`
+		Status       int    `json:"status"`
+		Replayed     string `json:"replayed"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(page.string(`JSON.stringify(window.__promptResults)`)), &results))
+	require.Len(t, results, 2)
+	assert.Equal(t, results[0].SubmissionID, results[1].SubmissionID,
+		"the unproven delivery preserves its submission identity for an exact retry")
+	assert.Equal(t, results[0].SubmissionID, results[0].Header)
+	assert.Equal(t, results[1].SubmissionID, results[1].Header)
+	assert.Equal(t, http.StatusBadGateway, results[0].Status)
+	assert.Equal(t, http.StatusAccepted, results[1].Status)
+	assert.Equal(t, "true", results[1].Replayed, "the retry reached the replay path")
+	assert.Zero(t, agentTurns(h), "the unverified delivery never reached the model")
+	assert.Equal(t, "Uncertain upload", page.string(`document.querySelector('#modify-request').value`))
+	assert.Equal(t, "1", page.string(`String(document.querySelectorAll('#modify-draft-attachments .modify-draft-file').length)`))
+	assert.True(t, page.bool(`document.querySelector('#modify-stop').hidden`), "no phantom turn is stoppable")
+	page.stable()
+	page.capture("27-390-uncertain-eviction-keeps-draft")
+}

@@ -815,7 +815,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       reconciling: false, replayed: false, acceptedReplay: false,
       reconcileOutcome: '', reconcileRunningTurnId: '', reconcileSettleSeen: false,
       reconcileProvenRunning: false, reconcileForeignRunning: false,
-      reconcileTicketPending: false, reconcileEvents: [],
+      reconcileTicketPending: false, attachmentSignals: [], proofPending: false,
       reconcileResponseOutcome: '', reconcileResponseRunningTurnId: '',
       submissionId: entry.submissionId || '', attachmentAware: usesMultipart(entry),
       streamId: ''
@@ -930,9 +930,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // A definitive client-fault refusal has no side effect to replay; the
         // id must not pin a later intentional retry to that cached answer.
         submissionMemo = null;
-      } else if (response?.ok) {
-        submissionMemo.uncertain = false;
-      } else if (response && response.status >= 500) {
+      } else if (response && !response.ok && response.status >= 500) {
         // A server failure may leave the send's outcome uncertain; keep the
         // exact id so a retry replays or reconciles rather than duplicates.
         submissionMemo.uncertain = true;
@@ -957,8 +955,22 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // SSE can settle or open a question before the prompt response arrives.
       if (admitted === run && phase === 'sending') setPhase('working');
       const accepted = await response.json().catch(() => ({}));
-      if (typeof accepted?.turn_id === 'string' && accepted.turn_id && !run.turnId) {
-        run.turnId = accepted.turn_id.trim();
+      const unaccepted = accepted?.accepted === false;
+      if (submissionMemo?.id === entry.submissionId) submissionMemo.uncertain = unaccepted;
+      if (unaccepted) {
+        if (replayed) {
+          if (admitted === run && !disposed && !leaving) finishUnacceptedReplay(run);
+          return { kind: 'held', message: UNCERTAIN_STATUS, replayed: true };
+        }
+        if (admitted === run && !disposed && !leaving) {
+          admitted = null;
+          run.complete = false;
+          run.outcome = 'unknown';
+          transcript.addNotice(UNCERTAIN_STATUS);
+          holdQueuedSlot(UNCERTAIN_STATUS);
+          finishRun(run);
+        }
+        return { kind: 'held', message: UNCERTAIN_STATUS };
       }
       if (replayed) {
         if (admitted === run && !disposed && !leaving) {
@@ -966,23 +978,32 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         }
         return { kind: 'accepted', replayed: true };
       }
-      if (run.reconciling) {
-        // The retry was a fresh acceptance, not a replay. Its turn identity
-        // now makes the events buffered while it was pending attributable.
-        run.reconciling = false;
-        run.replayPending = false;
-        run.stopBlocked = false;
-        consumeReconcileEvents(run);
-        if (admitted === run && !run.finished) {
-          if (run.reconcileSettleSeen) {
-            if (run.failure) { run.outcome = 'failed'; run.complete = false; }
-            else run.outcome = 'done';
-            finishRun(run);
-          } else {
-            renderControls();
-            publishRun();
-          }
+      if (isAttachmentRun(run)) {
+        if (run.reconciling) {
+          // The retry was a fresh acceptance, not a replay. Its turn identity
+          // now makes the events buffered while it was pending attributable.
+          run.reconciling = false;
+          run.replayPending = false;
+          run.stopBlocked = false;
         }
+        const acceptedTurnId = replayTurnID(accepted?.turn_id);
+        if (!acceptedTurnId) {
+          // Acceptance without an exact turn identity cannot prove completion;
+          // leave the run unconfirmed and hold any queued work.
+          if (admitted === run && !disposed && !leaving) {
+            run.complete = false;
+            run.outcome = 'unknown';
+            finishRun(run);
+          }
+          return { kind: 'accepted' };
+        }
+        run.turnId = acceptedTurnId;
+        consumeAttachmentSignals(run);
+        if (admitted === run && !run.finished) {
+          renderControls();
+          publishRun();
+        }
+        return { kind: 'accepted' };
       }
       return { kind: 'accepted' };
     }
@@ -1287,14 +1308,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let streamId = null;
   let lastSequence = 0;
   let attachmentRows = null;
-  let pendingReplayRun = null;   // a replay whose reconciliation ticket is being retried
+  let pendingProofRun = null;    // an attachment run whose exact terminal proof is being retried
   let suspended = false;         // in the back-forward cache: the session is kept
 
   function beginStream(started) {
     streamId = started?.stream_id ?? null;
     lastSequence = Number(started?.transcript_since) || 0;
     attachmentRows = null;
-    pendingReplayRun = null;
+    pendingProofRun = null;
   }
 
   function streamQuery({ turnId = '' } = {}) {
@@ -1411,27 +1432,32 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     return replayTurnID(ev.turn_id ?? ev.turnId);
   }
 
-  function recordReconcileEvent(run, signal) {
-    if (!run) return;
-    if (!Array.isArray(run.reconcileEvents)) run.reconcileEvents = [];
-    if (run.reconcileEvents.length >= 16) return;
-    run.reconcileEvents.push(signal);
+  const TERMINAL_OUTCOMES = new Set(['done', 'failed', 'stopped']);
+
+  function exactTerminalOutcome(value) {
+    const outcome = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return TERMINAL_OUTCOMES.has(outcome) ? outcome : '';
   }
 
-  function consumeReconcileEvents(run) {
+  function isAttachmentRun(run) {
+    return Boolean(run?.attachmentAware);
+  }
+
+  // Every multipart submission goes through the same ownership rule: events
+  // are buffered until the accepted response names the exact turn, then only
+  // events carrying that turn identity may speak for the run. A foreign or
+  // unconfirmed event can neither finish it nor mark its echo matched.
+  function recordAttachmentSignal(run, signal) {
     if (!run) return;
-    const signals = Array.isArray(run.reconcileEvents) ? run.reconcileEvents : [];
-    run.reconcileEvents = [];
-    for (const signal of signals) {
-      if (!signal?.turnId || signal.turnId !== run.turnId) continue;
-      if (signal.type === 'echo') {
-        if (!run.echoMatched && carriesSubmittedPrompt(signal.text, run.request.message)) {
-          run.echoMatched = true;
-        }
-      } else if (signal.type === 'settled') {
-        run.reconcileSettleSeen = true;
-      }
-    }
+    if (!Array.isArray(run.attachmentSignals)) run.attachmentSignals = [];
+    if (run.attachmentSignals.length >= 32) return;
+    run.attachmentSignals.push(signal);
+  }
+
+  function considerAttachmentEcho(run, text) {
+    if (!run || run.echoMatched) return;
+    if (!carriesSubmittedPrompt(text, run.request.message)) return;
+    run.echoMatched = true;
   }
 
   function noteForeignRunning(run, runningTurnId) {
@@ -1489,26 +1515,121 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     finishRun(run);
   }
 
-  function settleDuringReconciliation(run, outcomeHint = '') {
-    if (!run || run.finished || !run.reconcileSettleSeen) return false;
-    const terminal = outcomeHint === 'done' || outcomeHint === 'failed' || outcomeHint === 'stopped';
-    const outcome = terminal ? outcomeHint
-      : (run.reconcileOutcome === 'done' || run.reconcileOutcome === 'failed' || run.reconcileOutcome === 'stopped'
-        ? run.reconcileOutcome : (run.failure ? 'failed' : 'done'));
-    finishReconciledRun(run, outcome, { ticketPending: run.reconcileTicketPending });
-    return true;
+  function finishFreshAttachmentRun(run, outcome) {
+    if (!run || run.finished) return;
+    const normalized = exactTerminalOutcome(outcome);
+    if (normalized === 'done') {
+      run.outcome = 'done';
+      run.complete = !run.gapped && !run.external;
+    } else if (normalized === 'failed') {
+      run.outcome = 'failed';
+      run.failure = true;
+      run.complete = false;
+    } else if (normalized === 'stopped') {
+      run.outcome = 'stopped';
+      run.complete = false;
+    } else {
+      run.outcome = 'unknown';
+      run.complete = false;
+    }
+    finishRun(run);
   }
 
-  function applyReplayTicketSnapshot(run, data) {
+  function finishAttachmentTurn(run, outcome, { ticketPending = false } = {}) {
+    if (!run || run.finished) return;
+    const normalized = exactTerminalOutcome(outcome);
+    if (run.acceptedReplay || run.replayed) {
+      finishReconciledRun(run, normalized || 'unknown', { ticketPending });
+    } else {
+      finishFreshAttachmentRun(run, normalized);
+    }
+  }
+
+  function finishAttachmentUnverified(run) {
+    if (!run || run.finished) return;
+    if (run.acceptedReplay || run.replayed) finishUnverifiedReplay(run);
+    else finishFreshAttachmentRun(run, 'unknown');
+  }
+
+  function finishUnacceptedReplay(run) {
+    if (!run || run.finished) return;
+    run.reconciling = true;
+    run.replayPending = false;
+    run.stopBlocked = true;
+    run.replayUnverified = true;
+    run.unacceptedReplay = true;
+    run.complete = false;
+    run.outcome = 'unknown';
+    transcript.addNotice(UNCERTAIN_STATUS);
+    if (slot && !slot.held) fillSlot(slot, { held: true, reason: UNCERTAIN_STATUS });
+    finishRun(run);
+  }
+
+  function observeAttachmentSettle(run, rawOutcome) {
+    if (!run || run.finished) return;
+    run.reconcileSettleSeen = true;
+    const outcome = exactTerminalOutcome(rawOutcome);
+    if (outcome) {
+      finishAttachmentTurn(run, outcome, {
+        ticketPending: Boolean(run.reconcileTicketPending && (run.acceptedReplay || run.replayed))
+      });
+      return;
+    }
+    // A settlement without an exact terminal outcome is never guessed as
+    // success. Ask for this exact turn's fresh server outcome instead.
+    void requestAttachmentProof(run);
+  }
+
+  function consumeAttachmentSignals(run) {
+    if (!run) return;
+    const signals = Array.isArray(run.attachmentSignals) ? run.attachmentSignals : [];
+    run.attachmentSignals = [];
+    let unidentifiedSettle = false;
+    for (const signal of signals) {
+      if (!signal) continue;
+      if (!signal.turnId) {
+        if (signal.type === 'settled') unidentifiedSettle = true;
+        continue;
+      }
+      if (signal.turnId !== run.turnId) continue;
+      if (signal.type === 'echo') {
+        considerAttachmentEcho(run, signal.text);
+      } else if (signal.type === 'settled') {
+        observeAttachmentSettle(run, signal.rawOutcome);
+      } else if (signal.type === 'failure') {
+        if (!run.reconciling || run.reconcileProvenRunning) run.failure = true;
+      }
+      if (run.finished) break;
+    }
+    if (!run.finished && unidentifiedSettle) observeAttachmentSettle(run, undefined);
+  }
+
+  function handleAttachmentSettled(run, ev) {
+    if (!run || run.finished) return;
+    const turn = eventTurnID(ev);
+    if (!run.turnId) {
+      recordAttachmentSignal(run, { type: 'settled', turnId: turn, rawOutcome: ev.turn_outcome });
+      return;
+    }
+    if (!turn) {
+      // An unlabelled settlement cannot prove this turn's identity; ask for
+      // the exact turn snapshot instead of treating it as completion.
+      void requestAttachmentProof(run);
+      return;
+    }
+    if (turn !== run.turnId) return;
+    observeAttachmentSettle(run, ev.turn_outcome);
+  }
+
+  function applyAttachmentTicketSnapshot(run, data) {
     if (!run || run.finished) return;
     const ticketTurnId = replayTurnID(data?.turn_id);
     if (ticketTurnId && ticketTurnId !== run.turnId) {
-      finishUnverifiedReplay(run);
+      finishAttachmentUnverified(run);
       return;
     }
     const hasTicketOutcome = typeof data?.turn_outcome === 'string';
-    let outcome = replayOutcome(data?.turn_outcome);
-    if (!hasTicketOutcome && run.reconcileResponseOutcome) outcome = run.reconcileResponseOutcome;
+    const outcome = hasTicketOutcome ? replayOutcome(data.turn_outcome) : 'unknown';
     const hasRunningID = data?.running_turn_id !== undefined && data?.running_turn_id !== null;
     const runningTurnId = hasRunningID
       ? replayTurnID(data.running_turn_id) : run.reconcileResponseRunningTurnId;
@@ -1516,27 +1637,60 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.reconcileRunningTurnId = runningTurnId;
     noteForeignRunning(run, runningTurnId);
     if (outcome === 'done' || outcome === 'failed' || outcome === 'stopped') {
-      finishReconciledRun(run, outcome);
+      finishAttachmentTurn(run, outcome, { ticketPending: false });
       return;
     }
     if (outcome === 'running' && runningTurnId === run.turnId) {
       run.reconcileProvenRunning = true;
-      run.replayPending = false;
-      run.stopBlocked = true;
-      run.replayed = true;
-      run.complete = !run.gapped;
-      if (run.reconcileSettleSeen) {
-        finishReconciledRun(run, run.failure ? 'failed' : 'done');
-        return;
+      if (run.acceptedReplay || run.replayed) {
+        run.replayPending = false;
+        run.stopBlocked = true;
+        run.replayed = true;
+        run.complete = !run.gapped && !run.external;
       }
       if (admitted === run && !run.finished) {
         setPhase(pendingQuestions.size ? 'asking' : 'working');
         renderControls();
         publishRun();
       }
+      // A matching settlement without an exact outcome is not proof of
+      // completion; keep waiting for the turn's own terminal event or ticket.
       return;
     }
-    finishUnverifiedReplay(run);
+    finishAttachmentUnverified(run);
+  }
+
+  async function requestAttachmentProof(run) {
+    if (!run || run.finished || !isAttachmentRun(run) || !run.turnId || run.proofPending) return;
+    run.proofPending = true;
+    const watching = sessionId;
+    const process = streamId;
+    const originalSource = eventSource;
+    let response = null;
+    try {
+      response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery({ turnId: run.turnId }),
+        { method: 'POST' });
+    } catch {
+      // Fall through: retry proof through the ordinary stream backoff.
+    }
+    const data = response?.ok ? await response.json().catch(() => null) : null;
+    run.proofPending = false;
+    if (disposed || leaving || sessionId !== watching || streamId !== process) return;
+    if (!data?.sse_ticket) {
+      if (!run.finished) {
+        pendingProofRun = run;
+        reconnectEvents({ quiet: true });
+      }
+      return;
+    }
+    reportPrivacy(data);
+    reportAttachments(data);
+    if (!run.finished) applyAttachmentTicketSnapshot(run, data);
+    if ((!eventSource || eventSource === originalSource) && !disposed && !leaving) {
+      closeEvents();
+      connectEvents(data.sse_ticket);
+    }
+    if (pendingProofRun === run) pendingProofRun = null;
   }
 
   async function reconcileReplayedRun(run, accepted) {
@@ -1552,7 +1706,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.reconciling = true;
     run.replayPending = true;
     run.stopBlocked = true;
-    consumeReconcileEvents(run);
+    run.reconcileTicketPending = true;
+    consumeAttachmentSignals(run);
 
     const responseOutcome = replayOutcome(accepted?.turn_outcome);
     const responseRunningId = replayTurnID(accepted?.running_turn_id);
@@ -1565,31 +1720,25 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       finishUnverifiedReplay(run);
       return;
     }
-    run.reconcileTicketPending = true;
+    if (run.finished) return;
     if (responseOutcome === 'running' && responseRunningId === run.turnId) {
       run.reconcileProvenRunning = true;
       run.replayPending = false;
       run.stopBlocked = true;
       run.replayed = true;
       run.complete = !run.gapped;
-      if (admitted === run && !run.finished) {
+      if (admitted === run) {
         setPhase(pendingQuestions.size ? 'asking' : 'working');
         renderControls();
         publishRun();
       }
-      if (run.reconcileSettleSeen) {
-        settleDuringReconciliation(run, run.failure ? 'failed' : 'done');
-      }
-    } else if (run.reconcileSettleSeen) {
-      // A matching settle received while the retry or ticket was pending is
-      // proof for this exact turn even before the ticket answers.
-      settleDuringReconciliation(run);
     }
 
     const watching = sessionId;
     const process = streamId;
     const originalSource = eventSource;
     let response = null;
+    run.proofPending = true;
     try {
       response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery({ turnId: acceptedTurnId }),
         { method: 'POST' });
@@ -1598,10 +1747,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       // the ordinary stream backoff rather than stranding the run.
     }
     const data = response?.ok ? await response.json().catch(() => null) : null;
+    run.proofPending = false;
     if (disposed || leaving || sessionId !== watching || streamId !== process) return;
     if (!data?.sse_ticket) {
       if (!run.finished) {
-        pendingReplayRun = run;
+        pendingProofRun = run;
         reconnectEvents({ quiet: true });
       }
       return;
@@ -1609,12 +1759,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     run.reconcileTicketPending = false;
     reportPrivacy(data);
     reportAttachments(data);
-    if (!run.finished) applyReplayTicketSnapshot(run, data);
+    if (!run.finished) applyAttachmentTicketSnapshot(run, data);
     if ((!eventSource || eventSource === originalSource) && !disposed && !leaving) {
       closeEvents();
       connectEvents(data.sse_ticket);
     }
-    if (pendingReplayRun === run) pendingReplayRun = null;
+    if (pendingProofRun === run) pendingProofRun = null;
   }
 
   function reconnectEvents({ quiet = false } = {}) {
@@ -1639,15 +1789,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       retryTimer = null;
       if (!sessionId) return;
       const watching = sessionId;
-      const replayTicketRun = pendingReplayRun && admitted === pendingReplayRun && !pendingReplayRun.finished
-        ? pendingReplayRun : null;
+      const proofTicketRun = pendingProofRun && admitted === pendingProofRun && !pendingProofRun.finished
+        ? pendingProofRun : null;
       const controller = new AbortController();
       ticketController = controller;
       const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
       let response = null;
       try {
         response = await apiFetch(sessionPath(watching) + '/ticket' +
-          streamQuery(replayTicketRun ? { turnId: replayTicketRun.turnId } : {}),
+          streamQuery(proofTicketRun ? { turnId: proofTicketRun.turnId } : {}),
           { method: 'POST', signal: controller.signal });
       } catch { /* offline, aborted or timed out: try again with more backoff */ }
       const data = response?.ok ? await response.json().catch(() => ({})) : null;
@@ -1668,14 +1818,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!data.sse_ticket) { reconnectEvents(); return; }
       reportPrivacy(data);
       reportAttachments(data);
-      const replayRun = pendingReplayRun && admitted === pendingReplayRun && !pendingReplayRun.finished
-        ? pendingReplayRun : null;
-      if (replayRun) {
-        replayRun.reconcileTicketPending = false;
-        applyReplayTicketSnapshot(replayRun, data);
+      const proofRun = pendingProofRun && admitted === pendingProofRun && !pendingProofRun.finished
+        ? pendingProofRun : null;
+      if (proofRun) {
+        proofRun.reconcileTicketPending = false;
+        applyAttachmentTicketSnapshot(proofRun, data);
       }
-      if (pendingReplayRun && (pendingReplayRun.finished || admitted !== pendingReplayRun)) pendingReplayRun = null;
-      else if (replayRun) pendingReplayRun = null;
+      if (pendingProofRun && (pendingProofRun.finished || admitted !== pendingProofRun)) pendingProofRun = null;
+      else if (proofRun) pendingProofRun = null;
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
@@ -1895,7 +2045,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     conversationId = null;
     submissionMemo = null;
-    pendingReplayRun = null;
+    pendingProofRun = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
     clearQuestions();
@@ -1931,7 +2081,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     sessionId = null;
     conversationId = null;
     submissionMemo = null;
-    pendingReplayRun = null;
+    pendingProofRun = null;
     startPrivacyOver();
     reportAttachments({}, { reset: true });
     clearQuestions();
@@ -1975,20 +2125,23 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     const run = admitted;
     if (!run || run.finished) return undefined;
     const turn = eventTurnID(ev);
-    if (run.reconciling) {
-      if (!turn) return undefined;
+    if (isAttachmentRun(run)) {
       if (!run.turnId) {
-        recordReconcileEvent(run, { type: 'echo', turnId: turn, text });
+        if (turn) recordAttachmentSignal(run, { type: 'echo', turnId: turn, text });
         return undefined;
       }
-      if (turn !== run.turnId) return undefined;
+      if (!turn || turn !== run.turnId) return undefined;
+      if (run.echoMatched) return undefined;
+      if (!carriesSubmittedPrompt(text, run.request.message)) return undefined;
+      run.echoMatched = true;
+      return run.display;
     }
     if (run.echoMatched) {
-      if (!run.reconciling) noteExternalWork();
+      noteExternalWork();
       return undefined;
     }
     if (!carriesSubmittedPrompt(text, run.request.message)) {
-      if (!run.reconciling && run.complete) noteExternalWork();
+      if (run.complete) noteExternalWork();
       return undefined;
     }
     run.echoMatched = true;
@@ -2043,12 +2196,30 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         void answerDiagnostics(ev);
         break;
       case 'agent_start':
-        if (admitted && !admitted.finished) setPhase('working');
+        if (admitted && !admitted.finished) {
+          if (!isAttachmentRun(admitted) ||
+              (admitted.turnId && !(admitted.reconciling && !admitted.reconcileProvenRunning))) {
+            setPhase('working');
+          }
+        }
         // A replayed start is how an observer learns the run is still going.
         else if (observing && !historical) { observedRunning = true; observedSettled = false; setPhase('working'); }
         break;
       case 'agent_end': {
         if (!admitted || admitted.finished || ev.willRetry) break;
+        if (isAttachmentRun(admitted)) {
+          const run = admitted;
+          const turn = eventTurnID(ev);
+          if (!run.turnId) {
+            if (turn) recordAttachmentSignal(run, { type: 'failure', turnId: turn });
+            break;
+          }
+          if (turn && turn !== run.turnId) break;
+          if (run.reconciling && !run.reconcileProvenRunning) break;
+          const message = ev.messages?.findLast?.(item => item.role === 'assistant');
+          if (message?.stopReason === 'error') run.failure = true;
+          break;
+        }
         // A provider failure before the retry's turn identity is proven cannot
         // belong to it: another turn may have ended. Only attribute it after
         // the exact replay turn is known to be the running turn.
@@ -2077,19 +2248,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         }
         break;
       case 'agent_settled': {
-        // A settle closes a replay run only when its turn_id names this exact
-        // accepted turn. An unlabelled or foreign settle never finishes a
-        // retry: the ticket snapshot or a matching labelled settle does.
         const run = admitted;
-        const turn = eventTurnID(ev);
-        if (run && run.reconciling) {
-          if (!run.turnId) {
-            if (turn) recordReconcileEvent(run, { type: 'settled', turnId: turn });
-            break;
-          }
-          if (!turn || turn !== run.turnId) break;
-          run.reconcileSettleSeen = true;
-          settleDuringReconciliation(run);
+        if (isAttachmentRun(run)) {
+          handleAttachmentSettled(run, ev);
           break;
         }
         if (run && !run.finished && (run.echoMatched || run.external || run.gapped || run.replayed)) finishRun(run);
@@ -2134,7 +2295,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         break;
       case 'exhibit_spend_cap':
       case 'extension_error':
-        if (admitted) admitted.failure = true;
+        if (admitted) {
+          if (isAttachmentRun(admitted)) {
+            const turn = eventTurnID(ev);
+            if (!admitted.turnId || (turn && turn !== admitted.turnId)) break;
+            if (admitted.reconciling && !admitted.reconcileProvenRunning) break;
+          }
+          admitted.failure = true;
+        }
         break;
       case 'exhibit_session_closed':
         if (observing) {

@@ -139,6 +139,7 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
   let draftId = nextDraftId();
   let attachmentIds;               // undefined inherits; [] clears; ids explicitly reuse
   let attachmentSummaries = [];    // display metadata for an explicit selection
+  let attachmentSession = null;    // the conversation an explicit saved selection belongs to
   let autoCleared = false;         // picking files replaced an inherited set
   let activeAttachments = [];      // the server's active set for the next message
   let activeAttachmentRevision = 0;
@@ -228,6 +229,21 @@ export function connectModifyComposer({ root, marks, setPen, submit, openCompose
     const artifact = root?.dataset?.artifactId || root?.closest?.('#modify-mode')?.dataset?.artifactId || '';
     if (detail.artifactId && artifact && detail.artifactId !== artifact) return;
     markRemovedAttachment(detail.attachmentId);
+  });
+  listen(document, 'exhibit:agent-session-changed', event => {
+    const next = event?.detail?.sessionId || null;
+    if (next === attachmentSession) return;
+    attachmentSession = next;
+    // Explicit saved-file choices belong to the conversation they were chosen
+    // in. Moving to another conversation drops only that saved selection;
+    // words and files picked for this draft stay with the person.
+    if (attachmentIds !== undefined || attachmentSummaries.length) {
+      attachmentIds = undefined;
+      attachmentSummaries = [];
+      autoCleared = false;
+      renderAttachments();
+      paint();
+    }
   });
 
   // The words wrap anew when the field's width changes: the Private label
