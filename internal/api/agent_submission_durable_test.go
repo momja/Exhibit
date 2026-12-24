@@ -81,37 +81,56 @@ done
 		return w.Code, *body.ProcessLost, *body.Durable
 	}
 
-	// A replaced process (old stream id) answers from the original artifact,
-	// not from another artifact that happens to reuse the conversation id.
-	code, lost, durable := processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=stale-process&submission_id=sub-durable")
+	// A replaced process (old stream id) still answers only within the
+	// artifact the live process belongs to. The reconnect's artifact must be
+	// supplied and must agree with that process; another artifact fails closed.
+	stale := "/api/agent/sessions/" + session.ID + "/ticket?stream_id=stale-process&submission_id="
+	code, lost, durable := processLost(stale + "sub-durable")
 	assert.Equal(t, http.StatusConflict, code)
 	assert.True(t, lost)
-	assert.True(t, durable)
-	_, lost, durable = processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=stale-process&submission_id=sub-other-artifact")
+	assert.False(t, durable, "no artifact provided never scans other conversations")
+	_, lost, durable = processLost(stale + "sub-durable&artifact_id=" + artifactA)
 	assert.True(t, lost)
-	assert.False(t, durable, "another artifact's conversation is out of scope")
-	_, _, durable = processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=stale-process&submission_id=sub-unknown")
+	assert.True(t, durable)
+	_, lost, durable = processLost(stale + "sub-other-artifact&artifact_id=" + artifactA)
+	assert.True(t, lost)
+	assert.False(t, durable, "the artifact's own transcript does not contain that submission")
+	_, lost, durable = processLost(stale + "sub-other-artifact&artifact_id=" + artifactB)
+	assert.True(t, lost)
+	assert.False(t, durable, "a mismatched artifact fails closed")
+	_, lost, durable = processLost(stale + "sub-durable&artifact_id=" + artifactB)
+	assert.True(t, lost)
+	assert.False(t, durable, "a mismatched artifact fails closed")
+	_, lost, durable = processLost(stale + "sub-unknown&artifact_id=" + artifactA)
+	assert.True(t, lost)
 	assert.False(t, durable)
 
 	closeAndWait(t, r, session.ID)
 
-	// With the process gone, the saved transcript by submission id is the only
-	// evidence of durable acceptance.
-	code, lost, durable = processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID + "&submission_id=sub-durable")
+	// With the process gone, only a direct owner/artifact/conversation lookup
+	// can prove durable acceptance; no artifact means durable false.
+	gone := "/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID + "&submission_id="
+	code, lost, durable = processLost(gone + "sub-durable")
 	assert.Equal(t, http.StatusConflict, code)
 	assert.True(t, lost)
-	assert.True(t, durable)
-	_, lost, durable = processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID +
-		"&submission_id=sub-durable&artifact_id=" + artifactA)
+	assert.False(t, durable, "no artifact provided returns durable false")
+	_, lost, durable = processLost(gone + "sub-durable&artifact_id=" + artifactA)
 	assert.True(t, lost)
 	assert.True(t, durable)
-	_, lost, durable = processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID +
-		"&submission_id=sub-durable&artifact_id=" + artifactB)
+	_, lost, durable = processLost(gone + "sub-other-artifact&artifact_id=" + artifactA)
+	assert.True(t, lost)
+	assert.False(t, durable)
+	_, lost, durable = processLost(gone + "sub-durable&artifact_id=" + artifactB)
 	assert.True(t, lost)
 	assert.False(t, durable, "explicit artifact scope rejects another artifact")
-	_, _, durable = processLost("/api/agent/sessions/" + session.ID + "/ticket?stream_id=" + session.StreamID + "&submission_id=sub-never-saved")
+	_, lost, durable = processLost(gone + "sub-other-artifact&artifact_id=" + artifactB)
+	assert.True(t, lost)
+	assert.True(t, durable, "the supplied artifact's own conversation is honored")
+	_, lost, durable = processLost(gone + "sub-never-saved&artifact_id=" + artifactA)
+	assert.True(t, lost)
 	assert.False(t, durable, "an unknown submission is not durable")
-	_, lost, durable = processLost("/api/agent/sessions/other-conversation/ticket?stream_id=" + session.StreamID + "&submission_id=sub-durable")
+	_, lost, durable = processLost("/api/agent/sessions/other-conversation/ticket?stream_id=" + session.StreamID +
+		"&submission_id=sub-durable&artifact_id=" + artifactA)
 	assert.True(t, lost)
 	assert.False(t, durable, "another conversation id is out of scope")
 

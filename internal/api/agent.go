@@ -431,9 +431,12 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 		sessionID := chi.URLParam(r, "sessionID")
 		live := ro.cfg.Agent.Get(ownerID, sessionID)
 		if live == nil || query.Get("stream_id") != live.StreamID {
+			// The reconnect names its artifact explicitly. A replacement
+			// process must agree with it; otherwise this lookup would cross
+			// conversations and fails closed.
 			artifactID := query.Get("artifact_id")
-			if live != nil {
-				artifactID = live.ArtifactID()
+			if live != nil && artifactID != live.ArtifactID() {
+				artifactID = ""
 			}
 			durable, err := ro.durableSubmissionAccepted(r.Context(), ownerID, artifactID, sessionID, submissionID)
 			if err != nil {
