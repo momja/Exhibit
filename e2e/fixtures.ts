@@ -7,7 +7,7 @@ export async function login(context: BrowserContext) {
     form: { ...owner, next: '/' },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
-  expect((await context.cookies(appOrigin)).some(cookie => cookie.name === 'jigsmith_session')).toBeTruthy();
+  expect((await context.cookies(appOrigin)).some(cookie => cookie.name === 'exhibit_session')).toBeTruthy();
 }
 
 type Artifact = { id: string; title: string };

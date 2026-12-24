@@ -324,29 +324,21 @@ func TestLocalLogoutRevokesImmediately(t *testing.T) {
 	assert.Contains(t, w.Header().Get("Location"), "/auth/login")
 }
 
-// A browser that signed in before and after the rename holds two sessions
-// under two cookie names, and signing out ends both (Exh-i55c).
-func TestLogoutRevokesTheSessionFromBeforeTheRename(t *testing.T) {
-	ro, st := newLocalLoginRouter(t)
-	old, current := runLocalLogin(t, ro), runLocalLogin(t, ro)
-	require.NotEqual(t, old.Value, current.Value)
-
-	req := httptest.NewRequest("POST", "/auth/logout", nil)
-	req.AddCookie(&http.Cookie{Name: "exhibit_session", Value: old.Value})
-	req.AddCookie(current)
-	w := httptest.NewRecorder()
-	ro.ServeHTTP(w, req)
+// A server rolled back to before the rename replaces and clears only this
+// cookie. A second name would hold a session its sign-out cannot end (Exh-3chj).
+func TestSignInWritesOnlyTheCookieAnOlderServerKnows(t *testing.T) {
+	ro, _ := newLocalLoginRouter(t)
+	w := submitLogin(t, ro, testUsername, testPassword, "")
 	require.Equal(t, http.StatusFound, w.Code)
+	assert.NotNil(t, cookiesFrom(w)["exhibit_session"])
+	assert.Nil(t, cookiesFrom(w)["jigsmith_session"])
 
-	for _, session := range []*http.Cookie{old, current} {
-		_, err := st.GetSession(context.Background(), session.Value)
-		assert.ErrorIs(t, err, store.ErrNotFound)
-	}
-	for _, name := range []string{sessionCookieName, "exhibit_session"} {
-		cleared := cookiesFrom(w)[name]
-		require.NotNil(t, cleared, name)
-		assert.Negative(t, cleared.MaxAge, name)
-	}
+	// Nor does a session under the other name sign anyone in.
+	req := httptest.NewRequest("GET", "/api/artifacts", nil)
+	req.AddCookie(&http.Cookie{Name: "jigsmith_session", Value: cookiesFrom(w)["exhibit_session"].Value})
+	w = httptest.NewRecorder()
+	ro.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 // --- the page ----------------------------------------------------------

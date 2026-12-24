@@ -49,7 +49,11 @@ const (
 	// every request. It is deliberately not a signed token carrying claims:
 	// a row can be deleted, so logout takes effect on the next request
 	// rather than whenever a token would have expired.
-	sessionCookieName = "jigsmith_session"
+	//
+	// The name predates the rename to Jigsmith. A server rolled back to before
+	// it signs people in and out under this one, and a session held under any
+	// other name would survive that sign-out (Exh-3chj).
+	sessionCookieName = "exhibit_session"
 	// The login-flow cookies, alive only for the round trip to the provider.
 	stateCookieName    = "jigsmith_auth_state"
 	verifierCookieName = "jigsmith_auth_verifier"
@@ -405,12 +409,9 @@ func (ro *Router) authLogout(w http.ResponseWriter, r *http.Request) {
 		ro.renderClerkLogin(w, r, "logout")
 		return
 	}
-	// A browser from before the rename may hold a second, different session.
-	for _, name := range exhibitcompat.CookieNames(sessionCookieName) {
-		if c, err := r.Cookie(name); err == nil && c.Value != "" {
-			if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
-				slog.Warn("revoke session", slog.String("err", err.Error()))
-			}
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+		if err := ro.cfg.Store.DeleteSession(r.Context(), c.Value); err != nil {
+			slog.Warn("revoke session", slog.String("err", err.Error()))
 		}
 	}
 	ro.clearCookie(w, sessionCookieName)

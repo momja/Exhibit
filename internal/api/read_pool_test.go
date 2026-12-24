@@ -55,7 +55,7 @@ func TestSavedDataRefreshDoesNotWaitForWriter(t *testing.T) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-		r.AddCookie(&http.Cookie{Name: "jigsmith_session", Value: "cookie"})
+		r.AddCookie(&http.Cookie{Name: "exhibit_session", Value: "cookie"})
 		r.Header.Set("X-Jigsmith-State-Channel", tokens.ArtifactChannel("tool", owner.ID))
 		if policy != "" {
 			r.Header.Set("X-Jigsmith-Relay-Policy", policy)
