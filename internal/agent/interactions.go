@@ -159,6 +159,17 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 	if revision == 0 || expectedKind == "" || resolve == nil {
 		return ErrInvalidInteractionAction
 	}
+	// Admitted decision work stays counted through persistence so teardown
+	// cannot release this conversation's identity and let a resume load an
+	// older choice snapshot before the commit is recorded.
+	s.mu.Lock()
+	if s.decisionsClosed {
+		s.mu.Unlock()
+		return ErrInteractionClosed
+	}
+	s.activeDecisions.Add(1)
+	s.mu.Unlock()
+	defer s.activeDecisions.Done()
 	// A shorter caller deadline still wins. Adapters must honor cancellation;
 	// no goroutine may outlive admission to commit a delayed decision.
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

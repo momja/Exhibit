@@ -493,6 +493,64 @@ test("a second theme change during a refresh queues its own check", async () => 
   assert.equal(mounted.byId("modify-load-update").hidden, true);
 });
 
+test("theme choices keep offering and loading after a manual Use reload", async () => {
+  const { document, byId, requests } = await mount({
+    intent: "use",
+    adapter: () => "requested"
+  });
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.equal(byId("modify-load-update").hidden, false);
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["theme"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+
+  await document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  assert.deepEqual(requests.map(request => request.kind), ["theme"],
+    "a later save in Use waits for another deliberate load");
+  assert.equal(byId("modify-load-update").hidden, false);
+  await byId("modify-load-update").click();
+  assert.deepEqual(requests.map(request => request.kind), ["theme", "theme"]);
+  assert.equal(byId("modify-load-update").hidden, true);
+});
+
+test("a theme notification during a delayed settlement head check still runs", async () => {
+  let releaseHead;
+  let headStarted;
+  const started = new Promise(resolve => { headStarted = resolve; });
+  const mounted = await mount({
+    intent: "modify",
+    surface: "conversation",
+    versionSeq: 7,
+    routes: [route(HEAD_URL, () => {
+      headStarted();
+      return new Promise(resolve => {
+        releaseHead = () => resolve({ ok: true, status: 200, json: async () => ({ version_seq: 7 }) });
+      });
+    })],
+    adapter: kind => {
+      if (kind !== "theme") return "ignored";
+      mounted.frame.dataset.renderedVersion = "7";
+      return "requested";
+    }
+  });
+
+  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  for (let i = 0; i < 8 && mounted.requests.length < 1; i++) await Promise.resolve();
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"]);
+
+  const settling = mounted.outcome.showResult(done({ artifactSaved: true }));
+  await started;
+  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await Promise.resolve();
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"],
+    "the queued theme check waits for the settlement head read");
+  releaseHead();
+  await settling;
+  for (let i = 0; i < 12 && mounted.requests.length < 2; i++) await Promise.resolve();
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["theme", "theme"]);
+});
+
 test("a failed theme refresh offers Retry update and retries the theme check", async () => {
   const { outcome, requests, byId, document } = await mount({
     intent: "modify",

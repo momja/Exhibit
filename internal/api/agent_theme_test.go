@@ -229,4 +229,17 @@ func TestAgentThemeExpiredTemplateShowsClosedSummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, fragment, "Theme set to Grove.")
 	assert.NotContains(t, fragment, "Theme choice closed.")
+
+	for _, test := range []struct {
+		theme   *agent.ThemeRequest
+		outcome string
+	}{
+		{&agent.ThemeRequest{Expired: true, Cancelled: true}, "closed"},
+		{&agent.ThemeRequest{Look: store.LookGrove, Expired: true}, "saved"},
+		{&agent.ThemeRequest{Cancelled: true}, "unchanged"},
+	} {
+		history, err := renderPage(messages.EnglishUS, "agentThemeHistory", test.theme)
+		require.NoError(t, err)
+		assert.Contains(t, history, `data-theme-outcome="`+test.outcome+`"`)
+	}
 }

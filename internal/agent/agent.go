@@ -903,6 +903,11 @@ type Session struct {
 	// saved-data choice (Exh-uf6a), under mu, so pages can order reports.
 	privacyRevision uint64
 	persisting      sync.WaitGroup
+	// activeDecisions covers admitted ResolveInteraction work through its
+	// persistence, so teardown never releases a conversation identity before
+	// a committed decision is recorded. decisionsClosed is guarded by mu.
+	activeDecisions sync.WaitGroup
+	decisionsClosed bool
 	// The read loop receives this file length just before Pi's settlement.
 	settledFileSize int64
 	// readDone closes when everything the subprocess printed has been handled.
@@ -2054,6 +2059,7 @@ func (s *Session) finish() {
 		return
 	}
 	s.closed = true
+	s.decisionsClosed = true
 	s.streaming = false
 	s.mu.Unlock()
 	s.expireInteractions("")
@@ -2072,6 +2078,10 @@ func (s *Session) finish() {
 // on disk after the account that owned it was erased.
 func (s *Session) removeScratch() {
 	<-s.readDone
+	s.mu.Lock()
+	s.decisionsClosed = true
+	s.mu.Unlock()
+	s.activeDecisions.Wait()
 	s.persisting.Wait()
 	// A privacy change still being kept finishes before a resume can read the
 	// record; any later one sees the session closed (SetStatePrivate).

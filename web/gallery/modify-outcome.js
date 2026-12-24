@@ -260,10 +260,11 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   function scheduleThemePump() {
     if (disposed || !themeCheckQueued || themePump || pendingRefresh !== null || pendingSource) return;
-    queueMicrotask(() => {
+    void Promise.resolve().then(() => {
       if (!disposed && themeCheckQueued && !themePump && pendingRefresh === null && !pendingSource) {
-        void pumpThemeRefresh();
+        return pumpThemeRefresh();
       }
+      return undefined;
     });
   }
 
@@ -271,27 +272,27 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (disposed || !themeCheckQueued) return Promise.resolve();
     if (themePump) return themePump;
     if (pendingRefresh !== null || pendingSource) return Promise.resolve();
-    themePump = (async () => {
-      try {
-        while (!disposed && themeCheckQueued) {
-          if (pendingRefresh !== null || pendingSource) return;
-          themeCheckQueued = false;
-          lastRefresh = null;
-          pendingTheme = true;
-          syncStale();
-          if (!marksTheArtifact()) {
-            lastRefreshKind = pendingSource ? 'source' : 'theme';
-            offerLoadUpdate(pendingSource ? CHANGE_SAVED : THEME_SAVED);
-            return;
-          }
-          await loadUpdatedArtifact({ kind: 'theme' });
+    const running = (async () => {
+      while (!disposed && themeCheckQueued) {
+        if (pendingRefresh !== null || pendingSource) return;
+        themeCheckQueued = false;
+        lastRefresh = null;
+        pendingTheme = true;
+        syncStale();
+        if (!marksTheArtifact()) {
+          lastRefreshKind = pendingSource ? 'source' : 'theme';
+          offerLoadUpdate(pendingSource ? CHANGE_SAVED : THEME_SAVED);
+          return;
         }
-      } finally {
-        themePump = null;
-        if (themeCheckQueued && !disposed) scheduleThemePump();
+        await loadUpdatedArtifact({ kind: 'theme' });
       }
     })();
-    return themePump;
+    const tracked = running.finally(() => {
+      if (themePump === tracked) themePump = null;
+      if (themeCheckQueued && !disposed) scheduleThemePump();
+    });
+    themePump = tracked;
+    return tracked;
   }
 
   // Wait for refreshes already in flight — including a pump's follow-up — so
@@ -324,6 +325,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (pendingRefresh !== null) {
       await waitForPendingRefresh();
       if (disposed) return;
+      // The theme refresh that just finished cleared the shared pending flags;
+      // settlement's own catch-up is still owed until the head check decides.
+      pendingSource = true;
+      syncStale();
     }
     // A refresh that already confirmed this exact head has the body, saved
     // data and library theme the frame needs. Do not replace it again merely
@@ -334,6 +339,7 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       if (head !== null && head === renderedSeq) {
         pendingSource = false;
         if (!syncStale()) showWhen(loadUpdateButton, false);
+        scheduleThemePump();
         return;
       }
     }

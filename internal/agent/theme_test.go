@@ -284,6 +284,56 @@ func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {
 	assert.Equal(t, store.LookGrove, rows[1].Theme.Look)
 }
 
+func TestSessionTeardownWaitsForAdmittedThemeDecision(t *testing.T) {
+	s, input := newThemeSession(t)
+	input.fail = true
+	capture := &capturedTranscriptStore{}
+	mgr := &Manager{st: capture, sessions: map[string]*Session{}}
+	s.mgr, s.OwnerID, s.ID = mgr, 1, "session-theme"
+	mgr.sessions[s.ID] = s
+	grant, err := agentscope.NewRegistry().Issue(1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	s.grant = grant
+	s.workDir = t.TempDir()
+	s.readDone = make(chan struct{})
+	close(s.readDone)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		result <- s.ResolveInteraction(context.Background(), "theme-1", 1, InteractionTheme,
+			func(context.Context, Interaction) (InteractionCompletion, error) {
+				close(entered)
+				<-release
+				return ThemeCompletion(store.LookGrove)
+			})
+	}()
+	<-entered
+	removed := make(chan struct{})
+	go func() { s.removeScratch(); close(removed) }()
+	select {
+	case <-removed:
+		t.Fatal("teardown released the conversation before the admitted decision committed")
+	case <-time.After(30 * time.Millisecond):
+	}
+	mgr.mu.Lock()
+	assert.Same(t, s, mgr.sessions[s.ID], "identity stays reserved while the decision is in flight")
+	mgr.mu.Unlock()
+	_, err = os.Stat(s.workDir)
+	require.NoError(t, err)
+
+	close(release)
+	require.ErrorIs(t, <-result, ErrInteractionDeliveryPending)
+	<-removed
+	assert.Contains(t, capture.choices, `"look":"grove"`, "the committed choice is written before teardown releases the identity")
+	_, err = os.Stat(s.workDir)
+	assert.True(t, os.IsNotExist(err), "scratch is removed only after the decision persisted")
+	mgr.mu.Lock()
+	assert.Nil(t, mgr.sessions[s.ID])
+	mgr.mu.Unlock()
+}
+
 func TestThemeTranscriptProjectionUsesOnlyTheToolOutcome(t *testing.T) {
 	file := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{"theme":"invented"}}]}}
 {"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"selected","theme":"grove","secret":"private"}}}
