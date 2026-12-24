@@ -1615,14 +1615,19 @@ func TestRealPiAttachmentStopAfterEchoDuringDelayedSourcePreservesBinding(t *tes
 	assert.Zero(t, provider.agentCount(), "Stop before provider dispatch keeps the model request from starting")
 	assert.Len(t, s.ActiveAttachments().Attachments, 1)
 	var stoppedSettle map[string]any
-	s.mu.Lock()
-	for _, event := range s.backlog {
-		var decoded map[string]any
-		if json.Unmarshal(event.Data, &decoded) == nil && decoded["type"] == "agent_settled" {
-			stoppedSettle = decoded
+	require.Eventually(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		found := false
+		for _, event := range s.backlog {
+			var decoded map[string]any
+			if json.Unmarshal(event.Data, &decoded) == nil && decoded["type"] == "agent_settled" {
+				stoppedSettle = decoded
+				found = true
+			}
 		}
-	}
-	s.mu.Unlock()
+		return found
+	}, 15*time.Second, 20*time.Millisecond, "stopped turn did not publish its settle event")
 	require.NotNil(t, stoppedSettle)
 	assert.Equal(t, turnID, stoppedSettle["turn_id"])
 	assert.Equal(t, "stopped", stoppedSettle["turn_outcome"])
