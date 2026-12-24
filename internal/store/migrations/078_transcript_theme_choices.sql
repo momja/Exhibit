@@ -2,7 +2,8 @@
 -- Committed theme choices are kept beside Pi's session file, never in it:
 -- a conversation's session bytes stay exactly what Pi wrote so resume sees
 -- the same entry chain. A theme can commit before the first settled turn has
--- created the transcript row, so this table is keyed independently.
+-- created the transcript row; persistence then also inserts a non-resumable
+-- row so the choice is readable in History at once.
 CREATE TABLE agent_transcript_theme_choices (
     artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
     session_id TEXT NOT NULL,

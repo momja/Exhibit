@@ -37,4 +37,4 @@
 
 {{define "agentThemeSummary"}}{{if .Cancelled}}<p class="question-skipped" role="status">{{if .Expired}}{{msg "templates.agentTheme.closed"}}{{else}}{{msg "templates.agentTheme.unchanged"}}{{end}}</p>{{else if .Look}}{{template "agentThemeChosen" .Look}}{{else}}<p class="question-skipped" role="status">{{msg "templates.agentTheme.closed"}}</p>{{end}}{{end}}
 
-{{define "agentThemeHistory"}}<section class="agent-questions agent-theme" aria-label="{{msg "templates.agentTheme.historyLabel"}}">{{template "agentThemeSummary" .}}</section>{{end}}
+{{define "agentThemeHistory"}}<section class="agent-questions agent-theme" data-theme-outcome="{{if .Cancelled}}unchanged{{else if .Look}}saved{{else}}closed{{end}}" aria-label="{{msg "templates.agentTheme.historyLabel"}}">{{template "agentThemeSummary" .}}</section>{{end}}

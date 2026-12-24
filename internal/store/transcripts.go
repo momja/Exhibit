@@ -68,22 +68,41 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 }
 
 // SetTranscriptThemeChoices records committed theme selections beside a
-// conversation, including before its first settled turn exists.
-func (s *SQLiteStore) SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, choices string) error {
+// conversation, including before its first settled turn exists. A row made
+// here is readable in History but has no session file yet, so it cannot be
+// resumed from a half-finished Pi session.
+func (s *SQLiteStore) SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, title, choices string) error {
 	if err := s.ownsArtifact(ctx, ownerID, artifactID); err != nil {
 		return err
 	}
 	if choices == "" {
 		choices = "[]"
 	}
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO agent_transcripts (artifact_id, session_id, title, version_seq)
+		 VALUES (?, ?, ?, COALESCE((SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), 0))
+		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
+		     title=CASE WHEN agent_transcripts.title = '' THEN excluded.title ELSE agent_transcripts.title END`,
+		artifactID, sessionID, title, artifactID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx,
 		`INSERT INTO agent_transcript_theme_choices (artifact_id, session_id, theme_choices, updated_at)
 		 VALUES (?, ?, ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
 		     theme_choices=excluded.theme_choices,
 		     updated_at=excluded.updated_at`,
 		artifactID, sessionID, choices)
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetTranscriptStatePrivate records a choice the conversation makes between

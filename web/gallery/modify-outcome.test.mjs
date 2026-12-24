@@ -429,6 +429,70 @@ test("a theme refresh that confirms the save version prevents a duplicate source
     "the confirmed theme reload already carries the saved version");
 });
 
+test("a settlement during a theme refresh waits for it instead of reloading source", async () => {
+  let releaseTheme;
+  let themeStarted;
+  const started = new Promise(resolve => { themeStarted = resolve; });
+  const mounted = await mount({
+    intent: "modify",
+    surface: "conversation",
+    versionSeq: 7,
+    routes: [route(HEAD_URL, artifactAt(8))],
+    adapter: kind => {
+      if (kind !== "theme") return "requested";
+      themeStarted();
+      return new Promise(resolve => {
+        releaseTheme = () => {
+          mounted.frame.dataset.renderedVersion = "8";
+          resolve("requested");
+        };
+      });
+    }
+  });
+
+  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await started;
+  const settling = mounted.outcome.showResult(done({ artifactSaved: true }));
+  await Promise.resolve();
+  await Promise.resolve();
+  releaseTheme();
+  await settling;
+
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["theme"],
+    "the in-flight theme reload confirms the saved version before settlement checks");
+});
+
+test("a second theme change during a refresh queues its own check", async () => {
+  let releaseFirst;
+  let themeCalls = 0;
+  const mounted = await mount({
+    intent: "modify",
+    adapter: kind => {
+      if (kind !== "theme") return "ignored";
+      themeCalls++;
+      if (themeCalls === 1) {
+        return new Promise(resolve => {
+          releaseFirst = () => resolve("requested");
+        });
+      }
+      return "requested";
+    }
+  });
+
+  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await Promise.resolve();
+  await Promise.resolve();
+  mounted.document.body.dispatchEvent({ type: "exhibit:library-look-changed", detail: { artifactId: ID } });
+  await Promise.resolve();
+  assert.equal(themeCalls, 1);
+  assert.equal(typeof releaseFirst, "function");
+  releaseFirst();
+  for (let i = 0; i < 20 && themeCalls < 2; i++) await Promise.resolve();
+  assert.deepEqual(mounted.requests.map(request => request.kind), ["theme", "theme"],
+    "the newer theme save is checked after the first refresh ends");
+  assert.equal(mounted.byId("modify-load-update").hidden, true);
+});
+
 test("a failed theme refresh offers Retry update and retries the theme check", async () => {
   const { outcome, requests, byId, document } = await mount({
     intent: "modify",

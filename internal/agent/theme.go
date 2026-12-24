@@ -131,15 +131,21 @@ func (s *Session) persistCommittedThemeChoices() {
 	if artifactID == "" {
 		return
 	}
+	// Same lock as persistTranscript: each snapshot is taken under s.mu and
+	// written before the next can, so an older save never replaces newer
+	// committed choices.
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
 	s.mu.Lock()
 	choices := encodeCommittedThemes(append([]committedTheme(nil), s.committedThemes...))
+	title := s.title
 	s.mu.Unlock()
 	if choices == "[]" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, choices); err != nil {
+	if err := s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, choices); err != nil {
 		slog.Warn("persist theme choices", slog.String("session_id", s.ID), slog.String("err", err.Error()))
 	}
 }

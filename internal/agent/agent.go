@@ -122,7 +122,7 @@ type agentStore interface {
 	SaveTranscript(ctx context.Context, ownerID int64, t store.Transcript) error
 	GetTranscript(ctx context.Context, ownerID int64, artifactID, sessionID string) (*store.Transcript, error)
 	SetTranscriptStatePrivate(ctx context.Context, ownerID int64, artifactID, sessionID string, private bool) error
-	SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, choices string) error
+	SetTranscriptThemeChoices(ctx context.Context, ownerID int64, artifactID, sessionID, title, choices string) error
 	RecordAgentUsage(ctx context.Context, u store.AgentUsage) error
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (store.UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (store.UsageTotals, error)
@@ -1936,7 +1936,7 @@ func (s *Session) persistTranscript(artifactID string, sequence uint64, size int
 		StatePrivate: statePrivate,
 	})
 	if err == nil && len(committedThemes) > 0 {
-		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, encodeCommittedThemes(committedThemes))
+		err = s.mgr.st.SetTranscriptThemeChoices(ctx, s.OwnerID, artifactID, s.ID, title, encodeCommittedThemes(committedThemes))
 	}
 	if err != nil {
 		slog.Warn("transcript save failed", slog.String("session_id", s.ID), slog.String("err", err.Error()))

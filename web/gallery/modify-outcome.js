@@ -99,6 +99,10 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
   // source reload also applies the newest library theme.
   let pendingSource = false;
   let pendingTheme = false;
+  // A library-theme notification that arrived during another refresh waits
+  // for its own check rather than being dropped. One pump at a time ends.
+  let themeCheckQueued = false;
+  let themePump = null;
   // The frame is behind a body the server has saved. Set whenever a save could
   // not be loaded into it, and only a real source reload clears it: until then
   // every outcome keeps offering the one action that can catch the frame up.
@@ -217,7 +221,15 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
       () => 'ignored');
   }
 
-  async function loadUpdatedArtifact({ manual = false, kind = 'source' } = {}) {
+  async function loadUpdatedArtifact(options = {}) {
+    try {
+      return await runUpdatedArtifact(options);
+    } finally {
+      scheduleThemePump();
+    }
+  }
+
+  async function runUpdatedArtifact({ manual = false, kind = 'source' } = {}) {
     const result = lastResult;
     const timed = dismissTimer !== null || (manual && !undoOffer && run.phase === 'idle');
     clearDismiss();
@@ -246,6 +258,57 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     if (timed && !undoOffer && result === lastResult) armDismiss(SUCCESS_NOTICE_MS);
   }
 
+  function scheduleThemePump() {
+    if (disposed || !themeCheckQueued || themePump || pendingRefresh !== null || pendingSource) return;
+    queueMicrotask(() => {
+      if (!disposed && themeCheckQueued && !themePump && pendingRefresh === null && !pendingSource) {
+        void pumpThemeRefresh();
+      }
+    });
+  }
+
+  function pumpThemeRefresh() {
+    if (disposed || !themeCheckQueued) return Promise.resolve();
+    if (themePump) return themePump;
+    if (pendingRefresh !== null || pendingSource) return Promise.resolve();
+    themePump = (async () => {
+      try {
+        while (!disposed && themeCheckQueued) {
+          if (pendingRefresh !== null || pendingSource) return;
+          themeCheckQueued = false;
+          lastRefresh = null;
+          pendingTheme = true;
+          syncStale();
+          if (!marksTheArtifact()) {
+            lastRefreshKind = pendingSource ? 'source' : 'theme';
+            offerLoadUpdate(pendingSource ? CHANGE_SAVED : THEME_SAVED);
+            return;
+          }
+          await loadUpdatedArtifact({ kind: 'theme' });
+        }
+      } finally {
+        themePump = null;
+        if (themeCheckQueued && !disposed) scheduleThemePump();
+      }
+    })();
+    return themePump;
+  }
+
+  // Wait for refreshes already in flight — including a pump's follow-up — so
+  // settlement compares against the version that refresh actually rendered.
+  async function waitForPendingRefresh() {
+    while (!disposed) {
+      const pending = pendingRefresh;
+      if (pending === null) {
+        await Promise.resolve();
+        if (pendingRefresh === null) return;
+        continue;
+      }
+      await pending;
+      await Promise.resolve();
+    }
+  }
+
   // §0 item 3. Marking (or reading the conversation) means the person is not
   // filling in the artifact, so the saved change is loaded straight away. In
   // Use they may have unsaved work in the frame, so it waits for a tap.
@@ -258,17 +321,24 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
     lastRefresh = null;
     pendingSource = true;
     syncStale();
+    if (pendingRefresh !== null) {
+      await waitForPendingRefresh();
+      if (disposed) return;
+    }
     // A refresh that already confirmed this exact head has the body, saved
     // data and library theme the frame needs. Do not replace it again merely
     // because a settle arrived afterwards.
     if (renderedSeq !== null) {
       const head = await readHead();
+      if (disposed) return;
       if (head !== null && head === renderedSeq) {
         pendingSource = false;
         if (!syncStale()) showWhen(loadUpdateButton, false);
         return;
       }
     }
+    pendingSource = true;
+    syncStale();
     if (marksTheArtifact()) await loadUpdatedArtifact();
     else {
       pendingRefresh = null;
@@ -278,19 +348,12 @@ export function connectModifyOutcome({ root, frame, artifactId, marks, openConve
 
   // A library theme change is not a new artifact version. Apply the same
   // deliberate-load policy as a save, and let the detail adapter report an
-  // unchanged effective theme without replacing the frame.
+  // unchanged effective theme without replacing the frame. Notifications that
+  // arrive during another refresh queue a follow-up check.
   async function refreshLibraryTheme() {
-    if (disposed || pendingSource || pendingRefresh !== null) return;
-    lastRefresh = null;
-    pendingTheme = true;
-    syncStale();
-    if (marksTheArtifact()) {
-      await loadUpdatedArtifact({ kind: 'theme' });
-    } else {
-      lastRefreshKind = pendingSource ? 'source' : 'theme';
-      pendingRefresh = null;
-      offerLoadUpdate(pendingSource ? CHANGE_SAVED : THEME_SAVED);
-    }
+    if (disposed) return;
+    themeCheckQueued = true;
+    await pumpThemeRefresh();
   }
 
   function libraryLookChanged(event) {

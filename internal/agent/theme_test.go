@@ -137,6 +137,7 @@ func TestCommittedThemeExpiryKeepsTheSavedChoice(t *testing.T) {
 type capturedTranscriptStore struct {
 	saved   *store.Transcript
 	choices string
+	title   string
 }
 
 func (c *capturedTranscriptStore) SaveTranscript(_ context.Context, _ int64, transcript store.Transcript) error {
@@ -146,15 +147,22 @@ func (c *capturedTranscriptStore) SaveTranscript(_ context.Context, _ int64, tra
 	c.saved = &copy
 	return nil
 }
-func (c *capturedTranscriptStore) SetTranscriptThemeChoices(_ context.Context, _ int64, _, _, choices string) error {
-	c.choices = choices
+func (c *capturedTranscriptStore) SetTranscriptThemeChoices(_ context.Context, _ int64, _, _, title, choices string) error {
+	c.title, c.choices = title, choices
 	if c.saved != nil {
 		c.saved.ThemeChoices = choices
 	}
 	return nil
 }
-func (*capturedTranscriptStore) GetTranscript(context.Context, int64, string, string) (*store.Transcript, error) {
-	return nil, nil
+func (c *capturedTranscriptStore) GetTranscript(context.Context, int64, string, string) (*store.Transcript, error) {
+	if c.saved != nil {
+		copy := *c.saved
+		return &copy, nil
+	}
+	if c.choices == "" {
+		return nil, nil
+	}
+	return &store.Transcript{Title: c.title, ThemeChoices: c.choices}, nil
 }
 func (*capturedTranscriptStore) SetTranscriptStatePrivate(context.Context, int64, string, string, bool) error {
 	return nil
@@ -210,6 +218,16 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	// The committed choice is durable before Pi settles or Stop can kill it.
 	assert.Contains(t, capture.choices, `"token":"token-theme-1"`)
 	assert.Contains(t, capture.choices, `"look":"grove"`)
+	// History can already read the committed outcome without waiting for Pi.
+	early, err := capture.GetTranscript(context.Background(), 1, "artifact-1", "session-theme")
+	require.NoError(t, err)
+	require.NotNil(t, early)
+	assert.False(t, early.Resumable)
+	earlyRows := Messages(early)
+	require.Len(t, earlyRows, 1)
+	require.NotNil(t, earlyRows[0].Theme)
+	assert.Equal(t, store.LookGrove, earlyRows[0].Theme.Look)
+	assert.False(t, earlyRows[0].Theme.Cancelled)
 	s.expireInteractions("tool-theme")
 	live, _ := s.Interaction("theme-1")
 	require.NotNil(t, live.Theme)
@@ -235,6 +253,35 @@ func TestCommittedThemeSurvivesHistoryWhenDeliveryIsStopped(t *testing.T) {
 	require.NotNil(t, rows[0].Theme)
 	assert.Equal(t, store.LookGrove, rows[0].Theme.Look)
 	assert.False(t, rows[0].Theme.Cancelled)
+}
+
+func TestCommittedThemeIsDisplayableBeforePiWritesItsDialog(t *testing.T) {
+	rows := Messages(&store.Transcript{ThemeChoices: `[{"token":"token-1","look":"studio"}]`})
+	require.Len(t, rows, 1)
+	assert.Equal(t, "theme", rows[0].Role)
+	require.NotNil(t, rows[0].Theme)
+	assert.Equal(t, store.LookStudio, rows[0].Theme.Look)
+	assert.False(t, rows[0].Theme.Cancelled)
+
+	// A partial Pi file may have the tool call but not yet its custom token.
+	unresolved := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"t","name":"choose_theme","arguments":{}}]}}
+`
+	rows = projectSessionFile(unresolved, []committedTheme{{Token: "missing", Look: store.LookGrove}})
+	require.Len(t, rows, 1, "the committed outcome completes the unresolved call once")
+	require.NotNil(t, rows[0].Theme)
+	assert.Equal(t, store.LookGrove, rows[0].Theme.Look)
+	assert.False(t, rows[0].Theme.Cancelled)
+
+	// A resolved cancelled call stays cancelled; an unmatched committed choice
+	// remains a separate durable outcome rather than rewriting that call.
+	resolved := unresolved + `{"type":"message","message":{"role":"toolResult","toolCallId":"t","details":{"exhibit":"theme_chosen","status":"cancelled","expired":false}}}
+`
+	rows = projectSessionFile(resolved, []committedTheme{{Token: "missing", Look: store.LookGrove}})
+	require.Len(t, rows, 2)
+	require.NotNil(t, rows[0].Theme)
+	assert.True(t, rows[0].Theme.Cancelled)
+	require.NotNil(t, rows[1].Theme)
+	assert.Equal(t, store.LookGrove, rows[1].Theme.Look)
 }
 
 func TestThemeTranscriptProjectionUsesOnlyTheToolOutcome(t *testing.T) {

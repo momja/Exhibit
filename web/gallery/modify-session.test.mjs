@@ -2605,15 +2605,18 @@ test("a theme choice is saved without pretending the artifact version changed", 
   h.dispose();
 });
 
-test('a theme summary in an attachment announces the library look change', async () => {
-  const h = await harness();
-  h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
-    transcript_html: '<section class="agent-questions agent-theme"></section>', running: false, stream_sequence: 0 }));
-  const events = [];
-  h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
-  await h.session.attachExisting('session-7', { reloaded: true });
-  assert.deepEqual(events, ['art-1']);
-  h.dispose();
+test('only a saved theme summary in an attachment announces the library look change', async () => {
+  for (const [outcome, expected] of [['saved', ['art-1']], ['unchanged', []], ['closed', []]]) {
+    const h = await harness();
+    h.api.set('ticket', () => json(201, { sse_ticket: 'ticket', stream_id: 'stream',
+      transcript_html: `<section class="agent-questions agent-theme" data-theme-outcome="${outcome}"></section>`,
+      running: false, stream_sequence: 0 }));
+    const events = [];
+    h.page.document.body.addEventListener('exhibit:library-look-changed', event => events.push(event.detail.artifactId));
+    await h.session.attachExisting('session-7', { reloaded: true });
+    assert.deepEqual(events, expected);
+    h.dispose();
+  }
 });
 
 test('an expired committed theme still notifies the page', async () => {

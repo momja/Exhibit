@@ -362,7 +362,7 @@ func seedEverything(t *testing.T, s *SQLiteStore) accountFixture {
 	_, err = s.RequestArtifactConnection(ctx, member.ID, deletedArtifact, "basic", "Read my accounts")
 	require.NoError(t, err)
 	require.NoError(t, s.SaveTranscript(ctx, member.ID, Transcript{ArtifactID: deletedArtifact, SessionID: "sess-1", SessionFile: "{}\n"}))
-	require.NoError(t, s.SetTranscriptThemeChoices(ctx, member.ID, deletedArtifact, "sess-1", `[{"token":"token-1","look":"grove"}]`))
+	require.NoError(t, s.SetTranscriptThemeChoices(ctx, member.ID, deletedArtifact, "sess-1", "Theme", `[{"token":"token-1","look":"grove"}]`))
 	// The recorded lengths of the two blobs the artifact above names, so the
 	// blob_sizes residue is asserted against rows that were really there.
 	require.NoError(t, s.RecordBlobSize(ctx, "member-body", 4096))

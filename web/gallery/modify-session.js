@@ -1052,7 +1052,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // What an observer's transcript is before any of its stream has been read:
   // the settled rows the attachment carried, then what this page is doing.
   function announceThemeMarkup(html) {
-    if (typeof html === 'string' && html.includes('agent-theme')) {
+    if (typeof html === 'string' && html.includes('data-theme-outcome="saved"')) {
       notifyPage('exhibit:library-look-changed');
     }
   }

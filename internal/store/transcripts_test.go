@@ -108,7 +108,13 @@ func TestTranscriptThemeChoicesRoundTrip(t *testing.T) {
 	putVersioned(t, s, "a1")
 	choices := `[{"token":"token-1","look":"grove"}]`
 	// A theme can commit before the first settled turn has a transcript row.
-	require.NoError(t, s.SetTranscriptThemeChoices(ctx, 1, "a1", "s1", choices))
+	require.NoError(t, s.SetTranscriptThemeChoices(ctx, 1, "a1", "s1", "Theme", choices))
+	early, err := s.GetTranscript(ctx, 1, "a1", "s1")
+	require.NoError(t, err)
+	require.NotNil(t, early, "the committed choice is readable before settlement")
+	assert.False(t, early.Resumable, "no Pi session file was settled yet")
+	assert.Equal(t, "Theme", early.Title)
+	assert.JSONEq(t, choices, early.ThemeChoices)
 	require.NoError(t, s.SaveTranscript(ctx, 1, Transcript{
 		ArtifactID: "a1", SessionID: "s1", Title: "Theme", SessionFile: "{}\n",
 	}))
@@ -117,7 +123,7 @@ func TestTranscriptThemeChoicesRoundTrip(t *testing.T) {
 	require.NotNil(t, got)
 	assert.JSONEq(t, choices, got.ThemeChoices)
 	assert.Equal(t, "{}\n", got.SessionFile)
-	require.ErrorIs(t, s.SetTranscriptThemeChoices(ctx, 2, "a1", "s1", choices), ErrNotFound)
+	require.ErrorIs(t, s.SetTranscriptThemeChoices(ctx, 2, "a1", "s1", "Theme", choices), ErrNotFound)
 }
 
 func TestConversationsListMostRecentFirst(t *testing.T) {

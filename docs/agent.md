@@ -689,9 +689,10 @@ setting unchanged. The browser posts `{"revision":N,"action":"choose","look":"st
 or `{"revision":N,"action":"cancel"}`; selection is a committed decision, so a
 failed delivery returns `interaction_delivery_pending` and explicit `reconcile`
 re-sends the choice recorded on the live interaction without choosing again. The stored
-conversation also keeps the committed choice beside Pi's session bytes, so
-history keeps it even when delivery fails and Stop ends the turn. It projects as a
-read-only theme summary. Only the owner can answer the card; the agent
+conversation also keeps the committed choice beside Pi's session bytes as soon as
+it is made, and gives it a readable History row when no settled transcript exists
+yet, so history keeps it even when delivery fails and Stop ends the turn. It
+projects as a read-only theme summary. Only the owner can answer the card; the agent
 credential cannot set the library theme.
 
 ## Artifact state (av-lvi1)

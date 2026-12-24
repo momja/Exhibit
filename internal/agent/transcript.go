@@ -74,10 +74,11 @@ type piBlock struct {
 // Messages returns what a person saw in a stored conversation, whichever form
 // it was kept in.
 func Messages(t *store.Transcript) []TranscriptMessage {
+	committed := decodeCommittedThemes(t.ThemeChoices)
 	if t.Resumable {
-		return projectSessionFile(t.SessionFile, decodeCommittedThemes(t.ThemeChoices))
+		return projectSessionFile(t.SessionFile, committed)
 	}
-	return ProjectMessageDump(t.Messages)
+	return project(messageDump(t.Messages), committed)
 }
 
 // ProjectSessionFile returns what a person saw in a conversation kept as a Pi
@@ -123,11 +124,15 @@ func projectSessionFile(file string, committed []committedTheme) []TranscriptMes
 // ProjectMessageDump is ProjectSessionFile for a conversation kept before
 // session files were: Pi's message list as one JSON array.
 func ProjectMessageDump(dump string) []TranscriptMessage {
+	return project(messageDump(dump), nil)
+}
+
+func messageDump(dump string) []piMessage {
 	var msgs []piMessage
 	if json.Unmarshal([]byte(dump), &msgs) != nil {
 		return nil
 	}
-	return project(msgs, nil)
+	return msgs
 }
 
 func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
@@ -141,6 +146,9 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 	pending := map[string]pendingTool{}
 	themeRowsByCall := map[string][]int{}
 	themeRowsByToken := map[string]int{}
+	var themeRows []int
+	themeResolved := map[int]bool{}
+	themeBound := map[int]bool{}
 	for _, m := range msgs {
 		switch m.Role {
 		case "theme_request":
@@ -150,7 +158,9 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			}
 			var token string
 			if json.Unmarshal(m.Content, &token) == nil && validThemeToken(token) {
-				themeRowsByToken[token] = rows[len(rows)-1]
+				row := rows[len(rows)-1]
+				themeRowsByToken[token] = row
+				themeBound[row] = true
 			}
 		case "toolResult":
 			call, ok := pending[m.ToolCallID]
@@ -159,6 +169,9 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			}
 			delete(pending, m.ToolCallID)
 			out[call.row].projectResult(call.name, m)
+			if call.name == "choose_theme" && out[call.row].Role == "theme" {
+				themeResolved[call.row] = true
+			}
 		case "user":
 			text, images := userContent(m.Content)
 			out = append(out, TranscriptMessage{Role: "user", Text: withoutHostNotices(text), Images: images})
@@ -176,8 +189,10 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 				case "toolCall":
 					if b.Name == "choose_theme" {
 						request := ThemeRequest{Cancelled: true, Expired: true}
-						themeRowsByCall[b.ID] = append(themeRowsByCall[b.ID], len(out))
-						pending[b.ID] = pendingTool{row: len(out), name: b.Name}
+						row := len(out)
+						themeRowsByCall[b.ID] = append(themeRowsByCall[b.ID], row)
+						themeRows = append(themeRows, row)
+						pending[b.ID] = pendingTool{row: row, name: b.Name}
 						out = append(out, TranscriptMessage{Role: "theme", Theme: &request})
 						continue
 					}
@@ -203,9 +218,33 @@ func project(msgs []piMessage, committed []committedTheme) []TranscriptMessage {
 			}
 		}
 	}
+	applied := map[int]bool{}
 	for _, outcome := range committed {
 		if row, ok := themeRowsByToken[outcome.Token]; ok {
+			if !applied[row] {
+				out[row].Theme = &ThemeRequest{Look: outcome.Look}
+				applied[row] = true
+				themeResolved[row] = true
+			}
+			continue
+		}
+		// Pi may not have written its tool call or custom token yet when the
+		// choice committed. Use the still-unresolved theme row if it did, or
+		// keep the durable choice as a standalone history row.
+		row := -1
+		for i := len(themeRows) - 1; i >= 0; i-- {
+			candidate := themeRows[i]
+			if !themeResolved[candidate] && !themeBound[candidate] && !applied[candidate] {
+				row = candidate
+				break
+			}
+		}
+		if row >= 0 {
 			out[row].Theme = &ThemeRequest{Look: outcome.Look}
+			applied[row] = true
+			themeResolved[row] = true
+		} else {
+			out = append(out, TranscriptMessage{Role: "theme", Theme: &ThemeRequest{Look: outcome.Look}})
 		}
 	}
 	return out

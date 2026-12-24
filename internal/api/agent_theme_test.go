@@ -131,6 +131,34 @@ func TestAgentThemeChoiceRoundTripAndHistory(t *testing.T) {
 	assert.NotContains(t, history, `name="theme"`)
 }
 
+func TestAgentThemeChoiceIsHistoryBeforeSettlement(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, _, unsubscribe := askMockTheme(t, h)
+	defer unsubscribe()
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+	w := doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "choose", "look": "studio"})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	// Stop ends the process before Pi can settle and persist its session file.
+	h.router.cfg.Agent.Close(defaultOwnerID, session)
+
+	kept, err := h.router.cfg.Store.GetTranscript(context.Background(), defaultOwnerID, artifact, session)
+	require.NoError(t, err)
+	require.NotNil(t, kept, "the committed choice kept a history entry without settlement")
+	assert.False(t, kept.Resumable, "a half-finished turn is readable, never resumable")
+	var projected *agent.ThemeRequest
+	for _, message := range agent.Messages(kept) {
+		if message.Role == "theme" && message.Theme != nil {
+			projected = message.Theme
+		}
+	}
+	require.NotNil(t, projected)
+	assert.Equal(t, store.LookStudio, projected.Look)
+	assert.False(t, projected.Cancelled)
+	history := getPage(t, h.router, "/partials/agent-transcript?artifact="+artifact+"&session="+session)
+	assert.Contains(t, history, "Theme set to Studio.")
+	assert.Contains(t, history, `data-theme-outcome="saved"`)
+}
+
 func TestAgentThemeCancelLeavesLibraryThemeUnchanged(t *testing.T) {
 	h := newPiHarness(t)
 	require.NoError(t, h.router.cfg.Store.SetLibraryLook(context.Background(), store.OwnerID(defaultOwnerID), store.LookIris))
