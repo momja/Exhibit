@@ -955,6 +955,8 @@ type Session struct {
 	hasAgentActions     bool
 	permissionPages     permissionPages
 	interactions        map[string]Interaction
+	submissions         map[string]*submissionReceipt
+	activeSubmission    string
 	committedThemes     []committedTheme // chosen looks, persisted beside the transcript
 	decisionGate        chan struct{}    // admission/commit gate; acquired with context
 	aborting            bool
@@ -1179,8 +1181,11 @@ type AttachmentState struct {
 }
 
 func (s *Session) AttachmentState() AttachmentState {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	state, _ := s.TicketState("")
+	return state
+}
+
+func (s *Session) attachmentStateLocked() AttachmentState {
 	return AttachmentState{
 		Transcript: s.attachmentSnapshotLocked(),
 		Sequence:   s.eventSequence,
@@ -1297,14 +1302,14 @@ const sessionCwd = "/"
 // timeZone is the IANA zone the person's browser reported with this prompt, or
 // "" when it sent none; get_current_time reads it (Exh-yv8y).
 func (s *Session) Prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, false, nil)
+	return s.prompt(ctx, message, images, selection, timeZone, false, nil, nil)
 }
 
 var ErrPromptWhileRunning = errors.New("a change is already running in this conversation")
 
 // PromptIdle is used by Modify, whose queue starts new turns and never steers.
 func (s *Session) PromptIdle(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string) error {
-	return s.prompt(ctx, message, images, selection, timeZone, true, nil)
+	return s.prompt(ctx, message, images, selection, timeZone, true, nil, nil)
 }
 
 // PromptHeldTo sends a prompt only if the conversation is held to
@@ -1328,16 +1333,24 @@ func (s *Session) PromptHeldTo(ctx context.Context, expectPrivate bool, artifact
 			return ErrPrivacyChanged
 		}
 		return nil
-	})
+	}, nil)
 }
 
 // prompt sends one prompt. heldTo, when set, is checked as the prompt is
 // written to the agent, and a prompt it refuses is neither sent nor
 // published: a running turn goes on reading its own selection and labelling
 // its saves with its own prompt.
-func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error) error {
+func (s *Session) prompt(ctx context.Context, message string, images []ImageContent, selection []string, timeZone string, idleOnly bool, heldTo func() error, sub *submissionRun) error {
 	s.promptMu.Lock()
 	defer s.promptMu.Unlock()
+	if sub != nil {
+		s.mu.Lock()
+		waiting := sub.receipt.status != SubmissionPending || sub.receipt.stopRequested
+		s.mu.Unlock()
+		if waiting {
+			return ErrSubmissionStopped
+		}
+	}
 	if s.grant != nil && s.grant.Scope().Document != "" {
 		expected := GenerateWidgetPrompt
 		switch s.grant.Scope().Document {
@@ -1457,6 +1470,14 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		if idleOnly && s.streaming {
 			return ErrPromptWhileRunning
 		}
+		if sub != nil {
+			if sub.receipt.status != SubmissionPending || sub.receipt.stopRequested {
+				return ErrSubmissionStopped
+			}
+			s.activeSubmission = sub.id
+			sub.receipt.dispatched = true
+			sub.dispatched = true
+		}
 		s.interactionsStopped = false
 		return nil
 	})
@@ -1472,7 +1493,19 @@ func (s *Session) prompt(ctx context.Context, message string, images []ImageCont
 		return err
 	}
 	if !r.Success {
+		if sub != nil {
+			sub.rejected = true
+		}
 		return fmt.Errorf("prompt rejected: %s", r.Error)
+	}
+	if sub != nil {
+		s.mu.Lock()
+		blocked := s.guardBlocked
+		s.mu.Unlock()
+		if blocked {
+			sub.rejected = true
+			return ErrPromptBlocked
+		}
 	}
 	s.promptLanded(message)
 	return nil
@@ -1583,6 +1616,7 @@ func (s *Session) Abort(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.aborting = true
+	s.markActiveSubmissionStoppedLocked()
 	s.finishDiagnosticsLocked(nil)
 	s.interactionsStopped = true
 	s.interactionEpoch++
@@ -1727,6 +1761,9 @@ func (s *Session) handleLine(line []byte) {
 		return
 	}
 
+	publishMeta := eventMeta{}
+	var settleReceipt *submissionReceipt
+	settleStatus := ""
 	switch probe.Type {
 	case "agent_start":
 		s.mu.Lock()
@@ -1735,6 +1772,7 @@ func (s *Session) handleLine(line []byte) {
 		s.settled = false
 		s.lastActive = time.Now()
 		s.mu.Unlock()
+		publishMeta.accept = true
 	case "message_update":
 		if u, ok := decodeUsage(probe.Usage); ok {
 			s.noteStreamingUsage(u)
@@ -1751,7 +1789,12 @@ func (s *Session) handleLine(line []byte) {
 			Usage        json.RawMessage `json:"usage"`
 		}
 		if json.Unmarshal(probe.Message, &msg) == nil {
+			if msg.Role == "user" {
+				publishMeta.attribute = true
+				publishMeta.accept = true
+			}
 			if msg.Role == "assistant" && msg.StopReason == "error" {
+				s.noteActiveSubmissionProviderError()
 				// Keep provider diagnostics server-side before hosted events are
 				// redacted. Log only the error, never the conversation payload.
 				slog.Error("agent provider request failed", slog.String("session_id", s.ID),
@@ -1782,7 +1825,13 @@ func (s *Session) handleLine(line []byte) {
 		s.streaming = false
 		s.settled = true
 		s.lastActive = time.Now()
+		settleReceipt, settleStatus = s.takeSettlementSubmissionLocked()
 		s.mu.Unlock()
+		if settleReceipt != nil {
+			publishMeta.attribute = true
+			publishMeta.settle = settleReceipt
+			publishMeta.settleStatus = settleStatus
+		}
 		s.clearTurnClock()
 		// The settle is where the ledger is squared with Pi's own totals —
 		// usage sources that emit no event (tool-reported usage, cache
@@ -1814,7 +1863,7 @@ func (s *Session) handleLine(line []byte) {
 			case "home_widget_saved":
 				if id := s.ArtifactID(); id != "" && res.Details["artifactId"] == id {
 					event, _ := json.Marshal(map[string]any{"type": "jigsmith_home_widget_saved", "artifactId": id})
-					s.broadcast(event)
+					s.publishEvent(event, eventMeta{attribute: true, accept: true})
 				}
 			case "connection_requested":
 				s.noteConnectionRequested(res.Details)
@@ -1822,7 +1871,7 @@ func (s *Session) handleLine(line []byte) {
 		}
 	}
 
-	sequence := s.broadcast(s.redact(line))
+	sequence := s.publishEvent(s.redact(line), publishMeta)
 	if probe.Type == "agent_settled" {
 		size := s.settledFileSize
 		s.settledFileSize = 0
@@ -1872,7 +1921,7 @@ func (s *Session) noteArtifactSaved(details map[string]any) {
 		"footprint":  details["footprint"],
 		"warnings":   details["warnings"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 // noteStateChanged asks the live preview to refresh after a committed
@@ -1888,7 +1937,7 @@ func (s *Session) noteStateChanged(details map[string]any) {
 		"action":     details["action"],
 		"key":        details["key"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 // noteWidgetSaved is the set_widget counterpart (av-fafu). It stays a distinct
@@ -1907,7 +1956,7 @@ func (s *Session) noteWidgetSaved(details map[string]any) {
 		"widgetUrl":  details["widgetUrl"],
 		"unapproved": details["unapproved"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 func (s *Session) noteConnectionRequested(details map[string]any) {
@@ -1919,7 +1968,7 @@ func (s *Session) noteConnectionRequested(details map[string]any) {
 		"type": "jigsmith_connection_requested", "artifactId": artifactID,
 		"provider": details["provider"], "requestId": details["requestId"],
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{attribute: true, accept: true})
 }
 
 // persistTranscript stores the conversation with the artifact, tied to the
@@ -2031,29 +2080,7 @@ func readSessionContents(reader io.Reader, limit int64) (string, error) {
 }
 
 func (s *Session) broadcast(line []byte) uint64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(line) > maxEventLineBytes {
-		return 0
-	}
-	// Own the retained bytes: a trimmed record may otherwise keep a much
-	// larger reader allocation alive than the byte budget accounts for.
-	s.eventSequence++
-	if s.mobile != nil {
-		s.mobile.observe(line)
-	}
-	event := StreamEvent{Sequence: s.eventSequence, Data: bytes.Clone(line)}
-	s.backlog = append(s.backlog, event)
-	s.backlogBytes += len(line)
-	for len(s.backlog) > maxBacklog || s.backlogBytes > maxEventQueueBytes {
-		s.backlogBytes -= len(s.backlog[0].Data)
-		s.backlog[0] = StreamEvent{}
-		s.backlog = s.backlog[1:]
-	}
-	for sub := range s.subs {
-		sub.enqueue(event)
-	}
-	return event.Sequence
+	return s.publishEvent(line, eventMeta{})
 }
 
 // drainStderr surfaces pi's stderr in the server log.
@@ -2083,6 +2110,7 @@ func (s *Session) finish() {
 		s.mu.Unlock()
 		return
 	}
+	s.finishActiveSubmissionOnExitLocked()
 	s.closed = true
 	s.decisionsClosed = true
 	s.streaming = false

@@ -175,5 +175,5 @@ func (s *Session) noteGuardBlocked(detail string) {
 		"type":    "jigsmith_guard_blocked",
 		"message": GuardrailBlockedReply,
 	})
-	s.broadcast(ev)
+	s.publishEvent(ev, eventMeta{guardBlocked: true})
 }

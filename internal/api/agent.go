@@ -345,7 +345,11 @@ func (ro *Router) writeSessionResponse(w http.ResponseWriter, r *http.Request, s
 }
 
 func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeBaseline bool) (map[string]any, error) {
-	state := s.AttachmentState()
+	return ro.streamResponseWithSubmission(ctx, s, includeBaseline, "")
+}
+
+func (ro *Router) streamResponseWithSubmission(ctx context.Context, s *agent.Session, includeBaseline bool, submissionID string) (map[string]any, error) {
+	state, submission := s.TicketState(submissionID)
 	private, revision, err := ro.sessionPrivacy(ctx, s)
 	if err != nil {
 		return nil, err
@@ -354,6 +358,9 @@ func (ro *Router) streamResponse(ctx context.Context, s *agent.Session, includeB
 		"stream_id": s.StreamID, "running": state.Running,
 		"stream_sequence": state.Sequence, "prepared": state.Prepared,
 		"private_state": private, "privacy_revision": revision,
+	}
+	if submissionID != "" {
+		resp["submission"] = submission
 	}
 	if includeBaseline {
 		snapshot := state.Transcript
@@ -397,7 +404,18 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 	if _, ok := agentStreamCursor(w, r, s); !ok {
 		return
 	}
-	resp, err := ro.streamResponse(r.Context(), s, !r.URL.Query().Has("since"))
+	submissionID := r.URL.Query().Get("submission_id")
+	if submissionID != "" {
+		if r.URL.Query().Get("stream_id") == "" {
+			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
+			return
+		}
+		if !agent.ValidSubmissionID(submissionID) {
+			writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+			return
+		}
+	}
+	resp, err := ro.streamResponseWithSubmission(r.Context(), s, !r.URL.Query().Has("since"), submissionID)
 	if err != nil {
 		serverError(w, r, "prepare agent stream", err)
 		return
@@ -464,12 +482,35 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	submissionID := r.Header.Get(agentSubmissionIDHeader)
+	if submissionID != "" {
+		if !idleOnly {
+			writeError(w, http.StatusBadRequest, "submission id requires idle_only=1")
+			return
+		}
+		if r.URL.Query().Get("stream_id") == "" {
+			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
+			return
+		}
+		if !agent.ValidSubmissionID(submissionID) {
+			writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+			return
+		}
+	}
 	var req agentPromptRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	var fingerprint [32]byte
+	if submissionID != "" {
+		fingerprint = agentPromptFingerprint(idleOnly, req)
+	}
 	images, err := req.validate(requestLocale(r))
 	if err != nil {
+		if submissionID != "" {
+			ro.writeSubmissionRefusal(w, r, s, submissionID, fingerprint, agent.SubmissionRefusal{Status: http.StatusBadRequest, Message: err.Error()})
+			return
+		}
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -482,7 +523,12 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if app == "" {
-			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable"))
+			message := messages.Text(requestLocale(r), "server.api.agentprompt.connectionUnavailable")
+			if submissionID != "" {
+				ro.writeSubmissionRefusal(w, r, s, submissionID, fingerprint, agent.SubmissionRefusal{Status: http.StatusBadRequest, Message: message})
+				return
+			}
+			writeError(w, http.StatusBadRequest, message)
 			return
 		}
 		req.Message = agent.WithConnectionNotice(req.Message, app)
@@ -493,6 +539,40 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		descriptors = append(descriptors, descriptor)
+	}
+	if submissionID != "" {
+		var heldTo func() error
+		if req.ExpectPrivateState != nil {
+			expected := *req.ExpectPrivateState
+			heldTo = func() error {
+				private, _, err := s.StatePrivate(ro.artifactPrivacyDefault(r.Context(), s))
+				if err != nil {
+					return fmt.Errorf("%w: %w", agent.ErrPrivacyUnknown, err)
+				}
+				if private != expected {
+					return agent.ErrPrivacyChanged
+				}
+				return nil
+			}
+		}
+		result, err := s.PromptSubmission(r.Context(), submissionID, fingerprint, idleOnly, heldTo,
+			req.Message, images, descriptors, req.TimeZone, ro.submissionPromptRefusal(r, s))
+		if err != nil {
+			if errors.Is(err, agent.ErrInvalidSubmissionID) || errors.Is(err, agent.ErrSubmissionConflict) || errors.Is(err, agent.ErrSubmissionCapacity) {
+				writeSubmissionError(w, r, err)
+				return
+			}
+			if result.Status == agent.SubmissionRefused || result.Status == agent.SubmissionAccepted ||
+				result.Status == agent.SubmissionDone || result.Status == agent.SubmissionStopped ||
+				result.Status == agent.SubmissionFailed || result.Status == agent.SubmissionUnknown {
+				writeSubmissionResult(w, r, result)
+				return
+			}
+			writeSubmissionError(w, r, err)
+			return
+		}
+		writeSubmissionResult(w, r, result)
+		return
 	}
 	send := func() error {
 		if idleOnly {
@@ -633,6 +713,29 @@ func privacyStreamNamed(w http.ResponseWriter, r *http.Request, s *agent.Session
 func (ro *Router) agentAbort(w http.ResponseWriter, r *http.Request) {
 	s := ro.agentSession(w, r)
 	if s == nil {
+		return
+	}
+	if submissionID := r.URL.Query().Get("submission_id"); submissionID != "" {
+		if r.URL.Query().Get("stream_id") == "" {
+			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
+			return
+		}
+		if !agent.ValidSubmissionID(submissionID) {
+			writeError(w, http.StatusBadRequest, agent.ErrInvalidSubmissionID.Error())
+			return
+		}
+		if _, ok := agentStreamCursor(w, r, s); !ok {
+			return
+		}
+		if err := s.AbortSubmission(r.Context(), submissionID); err != nil {
+			if errors.Is(err, agent.ErrSubmissionCapacity) {
+				writeError(w, http.StatusServiceUnavailable, err.Error())
+				return
+			}
+			writeError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if err := s.Abort(r.Context()); err != nil {

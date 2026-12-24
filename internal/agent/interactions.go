@@ -459,5 +459,5 @@ func (s *Session) interactionChanged(id string) {
 		fields["committed"] = true
 	}
 	event, _ := json.Marshal(fields)
-	s.broadcast(event)
+	s.publishEvent(event, eventMeta{attribute: true, accept: true})
 }
