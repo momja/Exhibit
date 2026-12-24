@@ -36,6 +36,12 @@ type Transcript struct {
 	// setting. Continuing the conversation keeps it.
 	StatePrivate *bool `json:"-"`
 
+	// AttachmentIDs are the inventory IDs from the exact settled prefix saved
+	// with SessionFile, supplied by the caller from its trusted Pi session
+	// entries. SaveTranscript promotes only these staged rows in the same
+	// transaction; unknown, foreign or out-of-session IDs fail the save.
+	AttachmentIDs []string `json:"-"`
+
 	// What a conversation is made of, loaded by GetTranscript alone. They are
 	// the bulk of a row, and a list has no use for them.
 	SessionFile string `json:"-"` // Pi's session file; empty for an older conversation
@@ -46,16 +52,27 @@ type Transcript struct {
 }
 
 // SaveTranscript stores a conversation, replacing what was kept of it before.
-// It is stamped with the artifact's head version in the same statement that
+// It is stamped with the artifact's head version in the same transaction that
 // stores the file, so the two cannot disagree about the moment they describe.
 // A save with no privacy choice leaves a kept one alone: a choice is never
 // withdrawn, and a session that cannot make one, such as the native app's,
 // continues the conversation without erasing it.
+//
+// When AttachmentIDs are supplied, each must name an attachment in this
+// owner's artifact and conversation; staged rows among them are promoted to
+// saved in the same transaction. Historical tombstones stay unavailable, and
+// any missing or foreign ID rolls the whole save back. Ordinary callers that
+// supply no IDs and leave the staged inventory untouched.
 func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Transcript) error {
-	if err := s.ownsArtifact(ctx, ownerID, t.ArtifactID); err != nil {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return err
 	}
-	_, err := s.db.ExecContext(ctx,
+	defer func() { _ = tx.Rollback() }()
+	if err := ownsArtifactTx(ctx, tx, ownerID, t.ArtifactID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO agent_transcripts (artifact_id, session_id, title, session_file, version_seq, state_private, updated_at)
 		 VALUES (?, ?, ?, ?, (SELECT MAX(seq) FROM artifact_versions WHERE artifact_id = ?), ?, datetime('now'))
 		 ON CONFLICT(artifact_id, session_id) DO UPDATE SET
@@ -63,8 +80,13 @@ func (s *SQLiteStore) SaveTranscript(ctx context.Context, ownerID int64, t Trans
 		     version_seq=excluded.version_seq,
 		     state_private=COALESCE(excluded.state_private, agent_transcripts.state_private),
 		     updated_at=excluded.updated_at`,
-		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate)
-	return err
+		t.ArtifactID, t.SessionID, t.Title, t.SessionFile, t.ArtifactID, t.StatePrivate); err != nil {
+		return err
+	}
+	if err := promoteTranscriptAttachments(ctx, tx, ownerID, t.ArtifactID, t.SessionID, t.AttachmentIDs); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetTranscriptThemeChoices records committed theme selections beside a

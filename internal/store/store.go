@@ -520,6 +520,7 @@ type Store interface {
 	TagStore
 	StateStore
 	AgentStore
+	AttachmentStore
 	InferenceStore
 	ShareStore
 	StorageAccountingStore
@@ -931,6 +932,33 @@ type AgentStore interface {
 	OwnerAgentSpend(ctx context.Context, ownerID int64, since time.Time) (UsageTotals, error)
 	SessionAgentSpend(ctx context.Context, ownerID int64, sessionID string) (UsageTotals, error)
 	InstanceAgentSpend(ctx context.Context, since time.Time) (UsageTotals, error)
+}
+
+// AttachmentStore manages private Modify conversation files (Exh-b81t). Every
+// method is scoped to the owning artifact and conversation; another owner,
+// artifact or session reads as absent and writes as ErrNotFound.
+type AttachmentStore interface {
+	// StageAttachments records newly uploaded files as staged for one owned
+	// artifact and conversation, before the first transcript row exists.
+	StageAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, uploads []NewAttachment, expiresAt time.Time) error
+	// GetAttachment returns one upload in scope, including its internal blob
+	// reference and lifecycle status, or (nil, nil) when absent or foreign.
+	GetAttachment(ctx context.Context, ownerID int64, artifactID, sessionID, attachmentID string) (*Attachment, error)
+	// ListAttachments returns every upload record in scope, oldest first,
+	// including staged and unavailable entries.
+	ListAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string) ([]Attachment, error)
+	// TombstoneAttachment removes a saved upload from use across History: the
+	// record stays unavailable, its blob reference is dropped and its bytes are
+	// queued for deletion. Staged uploads are ErrAttachmentInUse.
+	TombstoneAttachment(ctx context.Context, ownerID int64, artifactID, sessionID, attachmentID string) ([]string, error)
+	// ReleaseStagedAttachments discards unaccepted staged uploads. Empty ids
+	// releases all staged records in scope; otherwise only named staged ids.
+	ReleaseStagedAttachments(ctx context.Context, ownerID int64, artifactID, sessionID string, ids []string) ([]string, error)
+	// ExpireStagedAttachments releases this owner's expired staged uploads
+	// except protected ids belonging to live turns or pending transcript saves.
+	ExpireStagedAttachments(ctx context.Context, ownerID int64, now time.Time, protectedIDs []string) ([]string, error)
+	// ExpireAllStagedAttachments is the process-wide startup janitor.
+	ExpireAllStagedAttachments(ctx context.Context, now time.Time, protectedIDs []string) ([]string, error)
 }
 
 // InferenceStore manages inference consent and usage scoped to viewer or payer.
