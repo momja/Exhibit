@@ -40,7 +40,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { guardPromptAttachments, parsePromptMarker } from "./attachments.ts";
+import { guardPromptAttachments, parsePromptMarker, PROMPT_ACCEPTED_EVENT } from "./attachments.ts";
 
 /**
  * Reads prompts/<name>.tmpl beside this file. The host materializes the
@@ -217,7 +217,15 @@ export default function (pi: ExtensionAPI) {
 		}
 		const words = userWords(marker ? marker.rest : String(event.text ?? ""), cfg.dataFence);
 		const allowed = await screenUserInput(ctx, attachedText ? `${words}\n\n${attachedText}` : words, cfg);
-		if (allowed) return marker ? { action: "transform", text: marker.rest } : { action: "continue" };
+		if (allowed) {
+			if (marker) {
+				// Only an accepted screen lets the attachments extension bind the
+				// prompt manifest; a refusal or aborted screen leaves no binding.
+				try { pi.events?.emit?.(PROMPT_ACCEPTED_EVENT, { text: String(event.text ?? "") }); } catch { /* binding then fails closed in context */ }
+				return { action: "transform", text: marker.rest };
+			}
+			return { action: "continue" };
+		}
 		return { action: "handled" };
 	});
 }

@@ -406,16 +406,10 @@ func (ro *Router) artifactPrivacyDefault(ctx context.Context, s *agent.Session) 
 // is single-use, so every (re)connect needs one; this is the route a client
 // calls when EventSource's automatic retry would otherwise replay a spent one.
 func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
-	s := ro.agentSession(w, r)
-	if s == nil {
-		return
-	}
-	if _, ok := agentStreamCursor(w, r, s); !ok {
-		return
-	}
-	submissionID := r.URL.Query().Get("submission_id")
+	query := r.URL.Query()
+	submissionID := query.Get("submission_id")
 	if submissionID != "" {
-		if r.URL.Query().Get("stream_id") == "" {
+		if query.Get("stream_id") == "" {
 			writeError(w, http.StatusBadRequest, "submission id requires stream_id")
 			return
 		}
@@ -424,7 +418,40 @@ func (ro *Router) agentSessionTicket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	resp, err := ro.streamResponseWithSubmission(r.Context(), s, !r.URL.Query().Has("since"), submissionID)
+	// A submission reconnect naming a process that is gone (or was replaced by
+	// a new stream on the same conversation) cannot mint a stream ticket. Tell
+	// the browser whether History kept the accepted entry so it can recover or
+	// hold the draft and require review instead of guessing from silence.
+	if submissionID != "" {
+		if ro.cfg.Agent == nil {
+			writeError(w, http.StatusServiceUnavailable, messages.Text(requestLocale(r), "server.api.agent.agentSupportNotEnabled"))
+			return
+		}
+		ownerID := ownerIDFromCtx(r.Context())
+		sessionID := chi.URLParam(r, "sessionID")
+		live := ro.cfg.Agent.Get(ownerID, sessionID)
+		if live == nil || query.Get("stream_id") != live.StreamID {
+			artifactID := query.Get("artifact_id")
+			if live != nil {
+				artifactID = live.ArtifactID()
+			}
+			durable, err := ro.durableSubmissionAccepted(r.Context(), ownerID, artifactID, sessionID, submissionID)
+			if err != nil {
+				serverError(w, r, "look up durable submission", err)
+				return
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{"process_lost": true, "durable": durable})
+			return
+		}
+	}
+	s := ro.agentSession(w, r)
+	if s == nil {
+		return
+	}
+	if _, ok := agentStreamCursor(w, r, s); !ok {
+		return
+	}
+	resp, err := ro.streamResponseWithSubmission(r.Context(), s, !query.Has("since"), submissionID)
 	if err != nil {
 		serverError(w, r, "prepare agent stream", err)
 		return
@@ -560,13 +587,6 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 		ro.writePromptSubmissionOutcome(w, r, s, result, err)
 		return
 	}
-	// A live attachment set requires an explicit selection. Ordinary JSON has
-	// none, so it is a legacy missing selection and is refused before writing.
-	attachmentState := s.AttachmentState()
-	if len(attachmentState.Attachments) > 0 {
-		writeModifyAttachmentChanged(w, r, attachmentState)
-		return
-	}
 	send := func() error {
 		if idleOnly {
 			return s.PromptIdle(r.Context(), req.Message, images, descriptors, req.TimeZone)
@@ -607,6 +627,9 @@ func (ro *Router) agentPrompt(w http.ResponseWriter, r *http.Request) {
 			return
 		case errors.Is(err, agent.ErrConnectorPending):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.reviewConnection"))
+			return
+		case errors.Is(err, agent.ErrAttachmentsChanged):
+			writeModifyAttachmentChanged(w, r, s.AttachmentState())
 			return
 		case errors.Is(err, agent.ErrInteractionStopping), errors.Is(err, agent.ErrPromptWhileRunning):
 			writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.agent.changeRunning"))

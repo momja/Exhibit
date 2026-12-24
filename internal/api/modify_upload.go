@@ -69,10 +69,12 @@ type modifyUploadRawFile struct {
 }
 
 type modifyUploadError struct {
-	Status     int
-	Code       string
-	Message    string
-	LimitBytes int64
+	Status         int
+	Code           string
+	Message        string
+	LimitBytes     int64
+	Fingerprint    [32]byte
+	HasFingerprint bool
 }
 
 func (e *modifyUploadError) Error() string { return e.Message }
@@ -100,19 +102,31 @@ type modifyUploadWire struct {
 	Attachments        json.RawMessage `json:"attachments"`
 }
 
+func withModifyUploadFingerprint(err error, fingerprint [32]byte) error {
+	var uploadErr *modifyUploadError
+	if errors.As(err, &uploadErr) {
+		uploadErr.Fingerprint = fingerprint
+		uploadErr.HasFingerprint = true
+	}
+	return err
+}
+
 // parseModifyUpload reads one bounded multipart Modify request. It validates
 // the prompt fields, marks, new files, references and combined initial budget
 // without writing anything. The route supplies the submission ID header and
 // checks the saved-file selection revision and reuse budget after resolution.
 func parseModifyUpload(r *http.Request, loc messages.Locale) (*modifyUpload, error) {
+	var requestBody []byte
+	var rawFiles []modifyUploadRawFile
+	rawFail := func(err error) (*modifyUpload, error) {
+		return nil, withModifyUploadFingerprint(err, modifyUploadRawFingerprint(requestBody, rawFiles))
+	}
 	mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") || params["boundary"] == "" {
-		return nil, modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest"))
+		return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest")))
 	}
 	limited := &modifyUploadLimitedReader{r: modifyUploadBody(r), remaining: maxModifyUploadBodyBytes}
 	reader := multipart.NewReader(limited, params["boundary"])
-	var requestBody []byte
-	var rawFiles []modifyUploadRawFile
 	requestSeen := false
 	for {
 		part, err := reader.NextPart()
@@ -120,73 +134,76 @@ func parseModifyUpload(r *http.Request, loc messages.Locale) (*modifyUpload, err
 			break
 		}
 		if err != nil {
-			return nil, modifyUploadReadError(loc, err, limited)
+			return rawFail(modifyUploadReadError(loc, err, limited))
 		}
 		switch part.FormName() {
 		case "request":
 			if requestSeen {
 				_ = part.Close()
-				return nil, modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest"))
+				return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest")))
 			}
 			requestSeen = true
 			data, err := io.ReadAll(io.LimitReader(part, maxModifyUploadBodyBytes+1))
 			_ = part.Close()
 			if err != nil {
-				return nil, modifyUploadReadError(loc, err, limited)
+				return rawFail(modifyUploadReadError(loc, err, limited))
 			}
 			if int64(len(data)) > maxModifyUploadBodyBytes {
-				return nil, modifyUploadTooLarge(loc, maxModifyUploadBodyBytes)
+				return rawFail(modifyUploadTooLarge(loc, maxModifyUploadBodyBytes))
 			}
 			requestBody = data
 		case "files":
 			if len(rawFiles) >= maxModifyUploadFiles {
 				_ = part.Close()
-				return nil, modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.tooManyFiles", "count", messages.Number(loc, maxModifyUploadFiles)))
+				return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.tooManyFiles", "count", messages.Number(loc, maxModifyUploadFiles))))
 			}
 			data, err := io.ReadAll(io.LimitReader(part, maxAgentImageBytes+1))
 			filename := part.FileName()
 			contentType := part.Header.Get("Content-Type")
 			_ = part.Close()
 			if err != nil {
-				return nil, modifyUploadReadError(loc, err, limited)
+				return rawFail(modifyUploadReadError(loc, err, limited))
 			}
 			index := len(rawFiles) + 1
 			if int64(len(data)) > maxAgentImageBytes {
-				return nil, modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.fileTooLarge",
-					"index", messages.Number(loc, int64(index)), "limit", messages.Number(loc, maxAgentImageBytes)))
+				return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.fileTooLarge",
+					"index", messages.Number(loc, int64(index)), "limit", messages.Number(loc, maxAgentImageBytes))))
 			}
 			rawFiles = append(rawFiles, modifyUploadRawFile{name: filename, contentType: contentType, data: data})
 		default:
 			_ = part.Close()
-			return nil, modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest"))
+			return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest")))
 		}
 	}
 	if _, err := io.Copy(io.Discard, limited); err != nil {
-		return nil, modifyUploadReadError(loc, err, limited)
+		return rawFail(modifyUploadReadError(loc, err, limited))
 	}
 	if !requestSeen {
-		return nil, modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest"))
+		return rawFail(modifyUploadBadRequest(messages.Text(loc, "server.api.modifyUpload.invalidRequest")))
 	}
 	upload, err := parseModifyUploadRequest(requestBody, loc)
 	if err != nil {
-		return nil, err
+		return rawFail(err)
+	}
+	upload.Fingerprint = modifyUploadFingerprint(upload.Request, upload.Revision, upload.References, rawFiles)
+	fail := func(err error) (*modifyUpload, error) {
+		return nil, withModifyUploadFingerprint(err, upload.Fingerprint)
 	}
 	if err := validateModifyUploadReferences(loc, upload.References, len(rawFiles)); err != nil {
-		return nil, err
+		return fail(err)
 	}
 	files := make([]modifyUploadFile, 0, len(rawFiles))
 	for i, raw := range rawFiles {
 		file, err := validateModifyUploadFile(loc, i+1, raw)
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
 		files = append(files, file)
 	}
 	upload.Files = files
 	if err := checkModifyUploadBudget(loc, len(upload.MarkImages), upload.MarkImageBytes, upload.NewBudgetFiles()); err != nil {
-		return nil, err
+		return fail(err)
 	}
-	upload.Fingerprint = modifyUploadFingerprint(upload.Request, upload.Revision, upload.References, rawFiles)
 	return upload, nil
 }
 
@@ -548,6 +565,26 @@ func modifyUploadFingerprint(req agentPromptRequest, revision uint64, references
 		binary.BigEndian.PutUint64(size[:], uint64(len(file.data)))
 		_, _ = hash.Write(size[:])
 		_, _ = hash.Write(file.data)
+	}
+	var out [32]byte
+	copy(out[:], hash.Sum(nil))
+	return out
+}
+
+func modifyUploadRawFingerprint(requestBody []byte, files []modifyUploadRawFile) [32]byte {
+	hash := sha256.New()
+	_, _ = io.WriteString(hash, "exhibit-modify-upload-raw-v1\x00")
+	writeBytes := func(data []byte) {
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], uint64(len(data)))
+		_, _ = hash.Write(size[:])
+		_, _ = hash.Write(data)
+	}
+	writeBytes(requestBody)
+	for _, file := range files {
+		writeBytes([]byte(file.name))
+		writeBytes([]byte(file.contentType))
+		writeBytes(file.data)
 	}
 	var out [32]byte
 	copy(out[:], hash.Sum(nil))

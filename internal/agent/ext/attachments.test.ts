@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unl
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ATTACHMENTS_ENTRY, guardPromptAttachments, installAttachments, parsePromptMarker } from "./attachments.ts";
+import guard from "./guard.ts";
 
 const model = { api: "openai-completions", provider: "test", id: "m", input: ["text", "image"], contextWindow: 128000, maxTokens: 8192 };
 const imageBytes = Buffer.from([137, 80, 78, 71, 1, 2, 3, 4]);
@@ -15,11 +16,24 @@ function fixture(entries: any[] = []) {
 	mkdirSync(join(dir, "files"), { recursive: true });
 	const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 	const hooks = new Map<string, any>();
+	const eventHandlers = new Map<string, Set<any>>();
 	const notices: string[] = [];
 	let aborted = 0;
+	const events = {
+		on: (type: string, fn: any) => {
+			let set = eventHandlers.get(type);
+			if (!set) { set = new Set(); eventHandlers.set(type, set); }
+			set.add(fn);
+			return () => set.delete(fn);
+		},
+		emit: (type: string, data: any) => {
+			for (const fn of [...(eventHandlers.get(type) || [])]) fn(data);
+		},
+	};
 	const pi = {
 		on: (type: string, fn: any) => hooks.set(type, fn),
 		appendEntry: (customType: string, data: any) => entries.push({ type: "custom", customType, data }),
+		events,
 	};
 	const ctx = {
 		model,
@@ -37,7 +51,7 @@ function fixture(entries: any[] = []) {
 	const marker = (ref: string, rest: string) => `<!--exhibit-attachment-binding:${ref}-->${rest}`;
 	const input = (ref: string, rest: string) => hooks.get("input")({ type: "input", source: "rpc", text: marker(ref, rest) }, ctx);
 	return {
-		dir, entries, notices, hooks, ctx, writePrompt, marker, input,
+		dir, entries, notices, hooks, events, ctx, writePrompt, marker, input,
 		get aborted() { return aborted; },
 		file: (name: string) => join(dir, "files", name),
 		writeFile: (name: string, bytes: Buffer) => write(join(dir, "files", name), bytes),
@@ -266,3 +280,138 @@ test("marker parser rejects lookalike user text and digest mismatch", () => {
 
 // Keep the imports used by helper references visible to strict tooling.
 void [readFileSync, statSync, unlinkSync];
+
+function guardFixture(env: Record<string, string>, registry: any) {
+	const saved = { ...process.env };
+	Object.assign(process.env, env);
+	let handler: any = null;
+	const events = new Map<string, Set<any>>();
+	const bus = {
+		on: (type: string, fn: any) => {
+			let set = events.get(type);
+			if (!set) { set = new Set(); events.set(type, set); }
+			set.add(fn);
+			return () => set.delete(fn);
+		},
+		emit: (type: string, data: any) => {
+			for (const fn of [...(events.get(type) || [])]) fn(data);
+		},
+	};
+	try {
+		guard({ on: (type: string, fn: any) => { if (type === "input") handler = fn; }, events: bus } as any);
+	} finally {
+		process.env = saved;
+	}
+	const ctx = { modelRegistry: registry, ui: { notify: () => {} } };
+	return { handler, bus, ctx };
+}
+
+test("guard refusal leaves no binding; new selection with identical words binds only itself", async () => {
+	const env = {
+		EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "k",
+	};
+	let reply = "BLOCK";
+	const registry = {
+		getModelOfType: () => undefined,
+		find: (provider: string, model: string) => provider === "p" && model === "m" ? { id: "m" } : undefined,
+		complete: async () => ({ stopReason: "stop", content: [{ type: "text", text: reply }] }),
+	};
+	const f = fixture();
+	const saved = { ...process.env };
+	const guardRun = guardFixture(env, registry);
+	try {
+		Object.assign(process.env, env);
+		process.env.EXHIBIT_ATTACHMENTS_DIR = f.dir;
+		// The guard emits accepted events on its own bus; bridge it to the fixture's bus.
+		const originalEmit = guardRun.bus.emit;
+		guardRun.bus.emit = (type: string, data: any) => {
+			originalEmit(type, data);
+			f.events.emit(type, data);
+		};
+		const oldBytes = Buffer.from("old refused text\n");
+		f.writeFile("old.bin", oldBytes);
+		f.writePrompt("ref-old", "same words", [{ id: "att-old", name: "old.txt", mime_type: "text/plain", size: oldBytes.length, kind: "text", file: "files/old.bin" }], false, "sub-old");
+		const oldText = f.marker("ref-old", "same words");
+		assert.deepEqual(f.input("ref-old", "same words"), { action: "continue" });
+		assert.deepEqual(await guardRun.handler({ type: "input", source: "rpc", text: oldText }, guardRun.ctx), { action: "handled" });
+		// A refused unaccepted prompt does not bind or consume the manifest.
+		f.user("u-refused", 10, "same words");
+		await f.emit([]);
+		assert.equal(f.entries.filter((e) => e.customType === ATTACHMENTS_ENTRY).length, 0);
+		assert.equal(existsSync(join(f.dir, "prompt-ref-old.json")), true, "refused manifest awaits host cleanup");
+
+		// The host's terminal cleanup removes the refused manifest; the next
+		// selection with identical words binds its own new manifest.
+		unlinkSync(join(f.dir, "prompt-ref-old.json"));
+		reply = "ALLOW";
+		const newBytes = Buffer.from("new accepted text\n");
+		f.writeFile("new.bin", newBytes);
+		f.writePrompt("ref-new", "same words", [{ id: "att-new", name: "new.txt", mime_type: "text/plain", size: newBytes.length, kind: "text", file: "files/new.bin" }], false, "sub-new");
+		assert.deepEqual(f.input("ref-new", "same words"), { action: "continue" });
+		assert.deepEqual(await guardRun.handler({ type: "input", source: "rpc", text: f.marker("ref-new", "same words") }, guardRun.ctx),
+			{ action: "transform", text: "same words" });
+		const accepted = f.user("u-new", 20, "same words");
+		const projected = await f.emit([accepted]);
+		assert.match(JSON.stringify(projected.messages), /new accepted text/);
+		assert.ok(!JSON.stringify(projected.messages).includes("old refused text"));
+		assert.deepEqual(f.entries.filter((e) => e.customType === ATTACHMENTS_ENTRY), [{
+			type: "custom", customType: ATTACHMENTS_ENTRY,
+			data: { anchor: "u-new", submission_id: "sub-new", attachments: ["att-new"], inherited: false },
+		}]);
+	} finally {
+		process.env = saved;
+		f.cleanup();
+	}
+});
+
+test("disconnect during screening followed by refusal leaves the next selection unblocked", async () => {
+	const env = {
+		EXHIBIT_GUARD_PROVIDER: "p", EXHIBIT_GUARD_MODEL: "m", EXHIBIT_GUARD_API_KEY: "k",
+	};
+	let releaseScreen: (value: any) => void = () => {};
+	let screenReply = new Promise<any>((resolve) => { releaseScreen = resolve; });
+	const registry = {
+		getModelOfType: () => undefined,
+		find: (provider: string, model: string) => provider === "p" && model === "m" ? { id: "m" } : undefined,
+		complete: async () => screenReply,
+	};
+	const f = fixture();
+	const saved = { ...process.env };
+	const guardRun = guardFixture(env, registry);
+	try {
+		Object.assign(process.env, env);
+		process.env.EXHIBIT_ATTACHMENTS_DIR = f.dir;
+		const originalEmit = guardRun.bus.emit;
+		guardRun.bus.emit = (type: string, data: any) => {
+			originalEmit(type, data);
+			f.events.emit(type, data);
+		};
+		const firstBytes = Buffer.from("disconnected text\n");
+		f.writeFile("first.bin", firstBytes);
+		f.writePrompt("ref-first", "same words", [{ id: "att-first", name: "first.txt", mime_type: "text/plain", size: firstBytes.length, kind: "text", file: "files/first.bin" }], false, "sub-first");
+		assert.deepEqual(f.input("ref-first", "same words"), { action: "continue" });
+		const screening = guardRun.handler({ type: "input", source: "rpc", text: f.marker("ref-first", "same words") }, guardRun.ctx);
+		// While screening is still pending nothing has bound the manifest.
+		assert.equal(f.entries.filter((e) => e.customType === ATTACHMENTS_ENTRY).length, 0);
+		assert.equal(existsSync(join(f.dir, "prompt-ref-first.json")), true);
+		// The caller disconnected; the screen later refuses.
+		releaseScreen({ stopReason: "stop", content: [{ type: "text", text: "BLOCK" }] });
+		assert.deepEqual(await screening, { action: "handled" });
+		unlinkSync(join(f.dir, "prompt-ref-first.json"));
+
+		screenReply = Promise.resolve({ stopReason: "stop", content: [{ type: "text", text: "ALLOW" }] });
+		const nextBytes = Buffer.from("next accepted text\n");
+		f.writeFile("next.bin", nextBytes);
+		f.writePrompt("ref-next", "same words", [{ id: "att-next", name: "next.txt", mime_type: "text/plain", size: nextBytes.length, kind: "text", file: "files/next.bin" }], false, "sub-next");
+		assert.deepEqual(f.input("ref-next", "same words"), { action: "continue" });
+		assert.deepEqual(await guardRun.handler({ type: "input", source: "rpc", text: f.marker("ref-next", "same words") }, guardRun.ctx),
+			{ action: "transform", text: "same words" });
+		const accepted = f.user("u-next", 30, "same words");
+		const projected = await f.emit([accepted]);
+		assert.match(JSON.stringify(projected.messages), /next accepted text/);
+		assert.deepEqual(f.entries.filter((e) => e.customType === ATTACHMENTS_ENTRY)[0].data.submission_id, "sub-next");
+	} finally {
+		process.env = saved;
+		f.cleanup();
+	}
+});

@@ -116,6 +116,35 @@ func sessionIsModifyConversation(s *agent.Session) bool {
 	return s != nil && s.Modify()
 }
 
+// writeModifyUploadRefusal records a definite validation refusal for a valid
+// submission id while preserving the upload error's actionable body. The
+// browser's refusal disposition keeps the draft editable instead of treating
+// the 4xx as an uncertain lost request.
+func (ro *Router) writeModifyUploadRefusal(w http.ResponseWriter, r *http.Request, s *agent.Session, submissionID string, err error) {
+	var uploadErr *modifyUploadError
+	if !errors.As(err, &uploadErr) || !uploadErr.HasFingerprint {
+		writeModifyUploadError(w, r, err)
+		return
+	}
+	status := uploadErr.Status
+	if status == 0 {
+		status = http.StatusBadRequest
+	}
+	result, refusalErr := s.RefuseSubmission(submissionID, uploadErr.Fingerprint, agent.SubmissionRefusal{
+		Status: status, Code: uploadErr.Code, Message: uploadErr.Message,
+	})
+	if refusalErr != nil {
+		writeSubmissionError(w, r, refusalErr)
+		return
+	}
+	if result.Status != agent.SubmissionRefused {
+		writeSubmissionResult(w, r, s, result)
+		return
+	}
+	setSubmissionHeaders(w, agent.SubmissionRefused, result.Replayed)
+	writeModifyUploadError(w, r, err)
+}
+
 func (ro *Router) writeModifyResolutionError(w http.ResponseWriter, r *http.Request, s *agent.Session, submissionID string, fingerprint [32]byte, err error) {
 	loc := requestLocale(r)
 	var uploadErr *modifyUploadError
@@ -230,7 +259,7 @@ func (ro *Router) agentPromptMultipart(w http.ResponseWriter, r *http.Request, s
 
 	upload, err := parseModifyUpload(r, loc)
 	if err != nil {
-		writeModifyUploadError(w, r, err)
+		ro.writeModifyUploadRefusal(w, r, s, submissionID, err)
 		return
 	}
 	fingerprint := upload.Fingerprint

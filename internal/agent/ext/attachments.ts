@@ -18,6 +18,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export const ATTACHMENTS_ENTRY = "exhibit_attachments";
 export const ATTACHMENTS_SIGNAL = "exhibit_attachments:";
+/** Emitted by the guard only after it accepts a marked prompt; the binding is recorded then, never while screening. */
+export const PROMPT_ACCEPTED_EVENT = "exhibit:attachment-accepted";
 
 const PROMPT_MANIFEST_PREFIX = "prompt-";
 const PROMPT_MARKER_PREFIX = "<!--exhibit-attachment-binding:";
@@ -516,6 +518,14 @@ export function installAttachments(pi: ExtensionAPI, options: {
 		} catch { /* already stopping */ }
 	};
 
+	const recordPromptBinding = (text: string) => {
+		const dir = dirOf();
+		if (!dir) return;
+		const marker = parsePromptMarker(text);
+		if (!marker) return;
+		readManifest(dir, marker.ref, marker.rest);
+		promptBindings.push({ ref: marker.ref, rest: marker.rest });
+	};
 	pi.on("input", (event: any, ctx: any) => {
 		if (!event || event.source === "extension") return { action: "continue" };
 		const dir = dirOf();
@@ -528,12 +538,20 @@ export function installAttachments(pi: ExtensionAPI, options: {
 			if (!marker) return { action: "continue" };
 			ref = marker.ref;
 			readManifest(dir, marker.ref, marker.rest);
+			if (guardConfigured()) return { action: "continue" };
 			promptBindings.push({ ref: marker.ref, rest: marker.rest });
-			return guardConfigured() ? { action: "continue" } : { action: "transform", text: marker.rest };
+			return { action: "transform", text: marker.rest };
 		} catch (error) {
 			notifyFailure(ctx, ref, errorCode(error));
 			return { action: "handled" };
 		}
+	});
+	pi.events?.on?.(PROMPT_ACCEPTED_EVENT, (data: any) => {
+		const text = typeof data?.text === "string" ? data.text : "";
+		if (!text.startsWith(PROMPT_MARKER_PREFIX)) return;
+		try {
+			recordPromptBinding(text);
+		} catch { /* guard already validated the manifest; a vanished one fails closed in context */ }
 	});
 
 	pi.on("context", async (_event: any, ctx: any) => {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -168,4 +169,49 @@ func setSubmissionHeaders(w http.ResponseWriter, status string, replayed bool) {
 	if replayed {
 		w.Header().Set(agentSubmissionReplayedHeader, "true")
 	}
+}
+
+// durableSubmissionAccepted answers whether a submission id already has an
+// accepted user entry in this owner's saved conversation. It is only consulted
+// when a reconnect names submission_id and stream_id but no matching live
+// process exists, so it is scoped to the owner, the artifact when known, and
+// the original conversation id; another owner's or conversation's entry answers
+// false, as does an unknown id.
+func (ro *Router) durableSubmissionAccepted(ctx context.Context, ownerID int64, artifactID, sessionID, submissionID string) (bool, error) {
+	if artifactID != "" {
+		return ro.transcriptAcceptedSubmission(ctx, ownerID, artifactID, sessionID, submissionID)
+	}
+	const pageSize = 100
+	for offset := 0; ; {
+		artifacts, err := ro.cfg.Store.ListArtifacts(ctx, store.ListOptions{OwnerID: ownerID, Limit: pageSize, Offset: offset})
+		if err != nil {
+			return false, err
+		}
+		for _, artifact := range artifacts {
+			ok, err := ro.transcriptAcceptedSubmission(ctx, ownerID, artifact.ID, sessionID, submissionID)
+			if err != nil {
+				return false, err
+			}
+			if ok {
+				return true, nil
+			}
+		}
+		if len(artifacts) < pageSize {
+			return false, nil
+		}
+		offset += len(artifacts)
+	}
+}
+
+func (ro *Router) transcriptAcceptedSubmission(ctx context.Context, ownerID int64, artifactID, sessionID, submissionID string) (bool, error) {
+	transcript, err := ro.cfg.Store.GetTranscript(ctx, ownerID, artifactID, sessionID)
+	if err != nil || transcript == nil {
+		return false, err
+	}
+	for _, row := range agent.Messages(transcript) {
+		if row.Role == "user" && row.SubmissionID == submissionID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
