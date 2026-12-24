@@ -413,7 +413,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   let gapReported = false;
   let replyBusy = false;
   let replySerial = 0;
-  const pendingQuestions = new Map();   // requestId -> interaction kind
+  const pendingQuestions = new Map();   // requestId -> { kind, turnId, run }
   const questionPolls = new Map();      // requestId -> timer id
   const savedThemes = new Set();        // theme interaction requests already announced
   const listeners = [];
@@ -489,6 +489,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (changed || !coverageIntact(run.logical)) run.complete = false;
     if (flag === 'gapped') run.gapped = true;
     if (flag === 'external') run.external = true;
+    if (flag === 'gapped' || flag === 'ambiguous') run.gapProofPending = true;
     return changed;
   }
 
@@ -896,7 +897,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   function publishRun() {
     if (disposed) return;
     if (ui.returnDraft) ui.returnDraft.hidden = !earlierReply || earlierReply.sessionId !== sessionId;
-    const reviewing = phase === 'asking' && pendingQuestions.values().next().value === 'permission';
+    const reviewing = phase === 'asking' && pendingQuestions.values().next().value?.kind === 'permission';
     const label = stageLabel || (reviewing ? msg('modify.session.permissionReview') : '');
     stageLabel = '';
     if (typeof onRun !== 'function') return;
@@ -1089,7 +1090,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       themeSaved: false, permissionSaved: false,
       complete: coverageIntact(logical), echoMatched: false, external: false, gapped: false,
       stopRequested: false, failure: false, outcome: null, anchor: null, finished: false,
-      turnId: '', replayPending: false, stopBlocked: false,
+      turnId: '', ownedTurnIds: new Set(), gapProofPending: false,
+      replayPending: false, stopBlocked: false,
       reconciling: false, replayed: false, acceptedReplay: false,
       reconcileOutcome: '', reconcileRunningTurnId: '', reconcileSettleSeen: false,
       reconcileProvenRunning: false, reconcileForeignRunning: false,
@@ -1233,9 +1235,26 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       rememberSession(run.sessionId);
       // SSE can settle or open a question before the prompt response arrives.
       if (admitted === run && phase === 'sending') setPhase('working');
-      const accepted = await response.json().catch(() => ({}));
-      const unaccepted = accepted?.accepted === false;
-      if (unaccepted) {
+      let accepted = {};
+      let acknowledgementRead = true;
+      try {
+        accepted = await response.json();
+        if (!accepted || typeof accepted !== 'object') {
+          accepted = {};
+          acknowledgementRead = false;
+        }
+      } catch {
+        accepted = {};
+        acknowledgementRead = false;
+      }
+      const unaccepted = acknowledgementRead && accepted?.accepted === false;
+      const acceptedTurnId = replayTurnID(accepted?.turn_id);
+      // An attachment acknowledgement is only acceptance once it names the
+      // exact accepted turn; an unreadable or incomplete replay cannot prove
+      // that the original request was accepted at all.
+      const acknowledgementComplete = acknowledgementRead && accepted?.accepted === true
+        && (!isAttachmentRun(run) || Boolean(acceptedTurnId));
+      if (unaccepted || (replayed && !acknowledgementComplete)) {
         rememberUncertain(entry);
         if (replayed) {
           if (admitted === run && !disposed && !leaving) finishUnacceptedReplay(run);
@@ -1251,7 +1270,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         }
         return { kind: 'held', message: UNCERTAIN_STATUS };
       }
-      const acceptedTurnId = replayTurnID(accepted?.turn_id);
       if (replayed) {
         if (acceptedTurnId) clearUncertain(entry);
         else rememberUncertain(entry);
@@ -1261,6 +1279,21 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         return { kind: 'accepted', replayed: true };
       }
       if (isAttachmentRun(run)) {
+        if (!acknowledgementComplete) {
+          rememberUncertain(entry);
+          // Acceptance without an exact turn identity cannot prove completion;
+          // leave the run unconfirmed, hold any queued work, and keep the
+          // draft and its frozen submission identity for an exact retry.
+          if (admitted === run && !disposed && !leaving) {
+            admitted = null;
+            run.complete = false;
+            run.outcome = 'unknown';
+            transcript.addNotice(UNCERTAIN_STATUS);
+            holdQueuedSlot(UNCERTAIN_STATUS);
+            finishRun(run);
+          }
+          return { kind: 'held', message: UNCERTAIN_STATUS };
+        }
         if (run.reconciling) {
           // The retry was a fresh acceptance, not a replay. Its turn identity
           // now makes the events buffered while it was pending attributable.
@@ -1268,20 +1301,11 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
           run.replayPending = false;
           run.stopBlocked = false;
         }
-        if (!acceptedTurnId) {
-          rememberUncertain(entry);
-          // Acceptance without an exact turn identity cannot prove completion;
-          // leave the run unconfirmed and hold any queued work.
-          if (admitted === run && !disposed && !leaving) {
-            run.complete = false;
-            run.outcome = 'unknown';
-            finishRun(run);
-          }
-          return { kind: 'accepted' };
-        }
         clearUncertain(entry);
         run.turnId = acceptedTurnId;
+        rememberRunTurn(run, acceptedTurnId);
         processRunEvents(run);
+        if (admitted === run && !run.finished && run.gapProofPending) ensureAttachmentGapProof();
         if (admitted === run && !run.finished) {
           renderControls();
           publishRun();
@@ -1545,6 +1569,43 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   // --- Run completion -------------------------------------------------------
 
+  function rememberRunTurn(run, turnId) {
+    const id = replayTurnID(turnId);
+    if (!run || !id) return;
+    if (!run.ownedTurnIds) run.ownedTurnIds = new Set();
+    run.ownedTurnIds.add(id);
+  }
+
+  function runOwnsTurn(run, turnId) {
+    const id = replayTurnID(turnId);
+    if (!run || !id) return false;
+    if (run.turnId === id) return true;
+    return Boolean(run.ownedTurnIds?.has(id));
+  }
+
+  function knownRunTurnId(run) {
+    if (!run) return '';
+    if (run.turnId) return run.turnId;
+    if (run.ownedTurnIds?.size === 1) return [...run.ownedTurnIds][0];
+    return '';
+  }
+
+  // An interaction belongs to the turn that owns it. A later turn's question
+  // must survive an earlier turn's delayed acceptance and settlement, along
+  // with its polling timer and place in the asking phase.
+  function releaseTurnInteractions(run) {
+    const ownedTurns = new Set(run?.ownedTurnIds || []);
+    if (run?.turnId) ownedTurns.add(run.turnId);
+    for (const [requestId, pending] of [...pendingQuestions]) {
+      const ownedTurn = Boolean(pending.turnId && ownedTurns.has(pending.turnId));
+      const ownedRun = pending.run === run;
+      if (ownedTurn || ownedRun) {
+        pendingQuestions.delete(requestId);
+        stopQuestionPoll(requestId);
+      }
+    }
+  }
+
   function finishRun(run) {
     if (!run || run.finished) return;
     run.finished = true;
@@ -1575,17 +1636,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       complete,
       anchor: run.anchor || transcript.anchor()
     };
-    // The server cancels a settled turn's questions.
-    pendingQuestions.clear();
-    for (const timer of questionPolls.values()) clearTimeout(timer);
-    questionPolls.clear();
+    // The server cancels a settled turn's questions, not another turn's.
+    releaseTurnInteractions(run);
     // Only a settle this page can prove was its own, clean turn may advance the
     // queued change. A failure, a Stop, an incomplete stream or somebody else's
     // prompt holds it until the person says to send it (design §2).
     if (slot && !slot.held && (outcome !== 'done' || !complete)) {
       fillSlot(slot, { held: true, reason: heldReason(outcome, complete) });
     }
-    setPhase('idle');
+    setPhase(pendingQuestions.size ? 'asking' : 'idle');
     publishRun();
     Promise.resolve()
       .then(() => (!disposed && !leaving ? onFinished?.(result) : undefined))
@@ -1745,15 +1804,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function unresolvedAttachmentRun() {
     const run = admitted;
-    return run && !run.finished && isAttachmentRun(run) && run.turnId ? run : null;
+    return run && !run.finished && isAttachmentRun(run) ? run : null;
   }
 
   // A reconnect or retention gap can hide this turn's own settlement while the
-  // stream is idle. Ask the exact turn for its outcome whenever coverage is
-  // lost, so a proven terminal result can finish (incomplete) and refresh.
+  // stream is idle. Remember the coverage loss even before the HTTP response
+  // names the exact turn, then ask that turn for its outcome as soon as it is
+  // known, so a proven terminal result can finish (incomplete) and refresh.
   function ensureAttachmentGapProof() {
-    const run = unresolvedAttachmentRun();
-    if (!run) return;
+    const run = admitted;
+    if (!run || run.finished || !isAttachmentRun(run)) return;
+    run.gapProofPending = true;
+    if (!run.turnId) return;
     pendingProofRun = run;
     if (run.proofPending || retryTimer || !eventSource || suspended || disposed || leaving) return;
     void requestAttachmentProof(run, { requireOutcome: true });
@@ -2227,6 +2289,9 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     }
     const hasTicketOutcome = typeof data?.turn_outcome === 'string';
     const outcome = hasTicketOutcome ? replayOutcome(data.turn_outcome) : 'unknown';
+    const terminalKnown = Boolean(exactTerminalOutcome(run.pendingTerminalOutcome))
+      || Boolean(exactTerminalOutcome(run.reconcileOutcome));
+    if (outcome === 'running' && terminalKnown) return;
     const hasRunningID = data?.running_turn_id !== undefined && data?.running_turn_id !== null;
     const runningTurnId = hasRunningID
       ? replayTurnID(data.running_turn_id) : run.reconcileResponseRunningTurnId;
@@ -2313,6 +2378,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return;
     }
     run.turnId = acceptedTurnId;
+    rememberRunTurn(run, acceptedTurnId);
     run.reconciling = true;
     run.replayPending = true;
     run.stopBlocked = true;
@@ -2403,6 +2469,15 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       const watching = sessionId;
       const proofTicketRun = pendingProofRun && admitted === pendingProofRun && !pendingProofRun.finished
         ? pendingProofRun : null;
+      // Every exact-turn ticket fetch takes a fresh proof serial. A newer
+      // reconnect proof supersedes any older exact-turn proof still in flight,
+      // so its late running snapshot cannot overwrite this response.
+      let proofPendingSerial = null;
+      if (proofTicketRun) {
+        proofTicketRun.proofPending = true;
+        proofPendingSerial = (proofTicketRun.proofSerial || 0) + 1;
+        proofTicketRun.proofSerial = proofPendingSerial;
+      }
       const controller = new AbortController();
       ticketController = controller;
       const timeout = setTimeout(() => controller.abort(), TICKET_REFRESH_TIMEOUT_MS);
@@ -2416,7 +2491,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       clearTimeout(timeout);
       if (ticketController !== controller || sessionId !== watching) return;
       ticketController = null;
+      const clearProofPending = () => {
+        if (proofTicketRun && proofPendingSerial !== null
+            && (proofTicketRun.proofSerial || 0) === proofPendingSerial) {
+          proofTicketRun.proofPending = false;
+        }
+      };
       if (!response || !response.ok) {
+        clearProofPending();
         // 404 means the session is gone (closed or reaped), and 409 that the
         // native app now runs the conversation (Exh-uf6a): either way it is
         // no longer this page's, so stop retrying.
@@ -2427,17 +2509,24 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         reconnectEvents();
         return;
       }
-      if (!data.sse_ticket) { reconnectEvents(); return; }
+      if (!data.sse_ticket) { clearProofPending(); reconnectEvents(); return; }
       reportPrivacy(data);
       reportAttachments(data);
       const proofRun = pendingProofRun && admitted === pendingProofRun && !pendingProofRun.finished
         ? pendingProofRun : null;
-      if (proofRun && !proofRun.proofPending && typeof data.turn_outcome === 'string') {
+      const proofIsCurrent = Boolean(proofRun)
+        && (proofPendingSerial === null
+          ? !proofRun.proofPending
+          : (proofRun.proofSerial || 0) === proofPendingSerial);
+      if (proofIsCurrent && typeof data.turn_outcome === 'string') {
+        proofRun.proofPending = false;
         proofRun.reconcileTicketPending = false;
-        applyAttachmentTicketSnapshot(proofRun, data);
+        applyAttachmentTicketSnapshot(proofRun, data, proofPendingSerial);
+      } else {
+        clearProofPending();
       }
       if (pendingProofRun && (pendingProofRun.finished || admitted !== pendingProofRun)) pendingProofRun = null;
-      else if (proofRun) pendingProofRun = null;
+      else if (proofRun && proofIsCurrent) pendingProofRun = null;
       if (observing) readObservedSnapshot(data);
       connectEvents(data.sse_ticket);
       completeObservedReplay();
@@ -2743,6 +2832,8 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       if (!run.turnId || !turn || turn !== run.turnId) return undefined;
       if (run.echoMatched) return undefined;
       if (!carriesSubmittedPrompt(text, run.request.message)) return undefined;
+      run.echoMatched = true;
+      rememberRunTurn(run, turn);
       return run.display;
     }
     if (run.echoMatched) {
@@ -2754,6 +2845,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       return undefined;
     }
     run.echoMatched = true;
+    rememberRunTurn(run, turn);
     return run.display;
   }
 
@@ -2973,7 +3065,18 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
       settleQuestionPhase();
       return;
     }
-    pendingQuestions.set(requestId, ev.kind || 'questions');
+    const existing = pendingQuestions.get(requestId);
+    const explicitTurn = eventTurnID(ev);
+    const run = admitted && !admitted.finished ? admitted : null;
+    const ownerRun = explicitTurn
+      ? (run && runOwnsTurn(run, explicitTurn) ? run : null)
+      : (existing ? (existing.run === run ? run : existing.run) : run);
+    const turnId = explicitTurn || existing?.turnId || knownRunTurnId(ownerRun) || '';
+    pendingQuestions.set(requestId, {
+      kind: ev.kind || existing?.kind || 'questions',
+      turnId,
+      run: ownerRun
+    });
     if (admitted || observing) setPhase('asking');
     publishRun();
     watchQuestionMount(requestId);
@@ -3034,7 +3137,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   // through admission: a second prompt cannot answer a pending question, and a
   // question reply is not a change request.
   async function answerQuestion(entry) {
-    const requestId = [...pendingQuestions].find(([, kind]) => kind === 'questions')?.[0];
+    const requestId = [...pendingQuestions].find(([, pending]) => pending.kind === 'questions')?.[0];
     if (!requestId) return { kind: 'rejected', message: msg("modify.session.respondToExhibitSRequestIn") };
     const text = String(entry.draft?.text || '').trim();
     if (!text) return { kind: 'rejected', message: msg("modify.session.typeYourAnswerToTheAgent") };

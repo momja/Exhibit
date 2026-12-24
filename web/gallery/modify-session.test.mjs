@@ -3022,7 +3022,7 @@ test("a stale attachment revision conflict updates the set and retries with a ne
             attachment_revision: 5
           });
         }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3154,7 +3154,7 @@ test("changing privacy, selection or session on review does not reuse a stale su
           privacyFirst = false;
           return json(409, { code: "privacy_changed", error: "Privacy changed.", private_state: false, privacy_revision: 0 });
         }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3181,7 +3181,7 @@ test("changing privacy, selection or session on review does not reuse a stale su
       prompt: call => {
         selectionRequests.push(JSON.parse(call.body.get("request")));
         if (selectionFail) { selectionFail = false; throw new TypeError("network down"); }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3212,7 +3212,7 @@ test("changing privacy, selection or session on review does not reuse a stale su
       prompt: call => {
         if (call.body instanceof FormData) sessionRequests.push(JSON.parse(call.body.get("request")));
         if (sessionFail) { sessionFail = false; throw new TypeError("network down"); }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3256,7 +3256,7 @@ test("a queued attachment refusal keeps its reason and review in the queue row",
       create: () => json(201, { id: "session-1", sse_ticket: "ticket-1", attachment_revision: 0 }),
       prompt: () => {
         prompts++;
-        if (prompts === 1) return json(202, { accepted: true });
+        if (prompts === 1) return json(202, { accepted: true, turn_id: "turn-1" });
         return json(409, {
           code: "attachment_changed", error: "Files changed while waiting.",
           attachments: [{ id: "att-2", name: "new.png", mime_type: "image/png", size: 10 }],
@@ -3483,7 +3483,7 @@ test("an uncertain multipart send reuses its submission id on an exact retry, an
         const body = call.body;
         requests.push(JSON.parse(body.get("request")));
         if (fail) { fail = false; throw new TypeError("network down"); }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3516,7 +3516,7 @@ test("an exact retry after an accepted-but-lost send replays its original revisi
       prompt: call => {
         requests.push(JSON.parse(call.body.get("request")));
         if (fail) { fail = false; throw new TypeError("network down after server accepted"); }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3646,7 +3646,7 @@ test("a guard refusal is a distinct outcome, keeps the draft and retires its sub
             submission_id: request.submission_id
           });
         }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3683,7 +3683,7 @@ test("a busy refusal retires the submission id so a later retry can send", async
         const { request } = multipartBody(call);
         requests.push(request);
         if (prompts === 1) return json(409, { error: "Wait for the current change to finish." });
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3711,7 +3711,7 @@ test("a server failure preserves the submission id for an exact retry", async ()
         const { request } = multipartBody(call);
         requests.push(request);
         if (prompts === 1) return json(502, { error: "The agent could not accept this." });
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       }
     }
   });
@@ -3849,7 +3849,7 @@ test("Stop while attachment screening ends the run and keeps the draft for retry
         const { request } = multipartBody(call);
         requests.push(request);
         if (prompts === 1) return answer.promise;
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       },
       abort: () => json(202, { stopped: true })
     }
@@ -3911,7 +3911,7 @@ test("a retry with a delayed response hides Stop and ignores a foreign identical
         requests.push(request);
         if (prompts === 1) throw new TypeError("network down after server accepted");
         if (prompts === 2) return answer.promise;
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       },
       ticket: call => {
         tickets.push(call);
@@ -3994,7 +3994,7 @@ test("a delayed replay ticket waits for its exact turn snapshot and queued work 
             accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
           }, { "X-Exhibit-Submission-Replayed": "true" });
         }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       },
       ticket: () => ticketAnswer.promise
     }
@@ -4047,7 +4047,7 @@ test("a matching settle during a delayed replay ticket finishes the run without 
             accepted: true, turn_id: "turn-1", turn_outcome: "running", running_turn_id: "turn-1"
           }, { "X-Exhibit-Submission-Replayed": "true" });
         }
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       },
       ticket: () => ticketAnswer.promise
     }
@@ -4104,7 +4104,7 @@ test("a matching settle already received before a delayed replay response is con
         prompts++;
         if (prompts === 1) throw new TypeError("network down after server accepted");
         if (prompts === 2) return answer.promise;
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       },
       ticket: () => ticketAnswer.promise
     }
@@ -4204,7 +4204,7 @@ test("an unverifiable replay outcome stays incomplete and holds queued work", as
         requests.push(request);
         if (prompts === 1) throw new TypeError("network down after server accepted");
         if (prompts === 2) return answer.promise;
-        return json(202, { accepted: true });
+        return json(202, { accepted: true, turn_id: "turn-1" });
       },
       ticket: () => json(201, {
         sse_ticket: "ticket-fresh", stream_id: "stream-1",
@@ -6401,3 +6401,367 @@ test("a retention gap asks exact-turn proof, finishes incomplete and ignores sta
   assert.equal(h.api.prompts().length, 1, "queued work stays held on incomplete coverage");
   h.dispose();
 });
+
+// --- round-nine regressions -------------------------------------------------
+
+const bodyReadFails = (status = 202, headers = {}) => ({
+  ok: status < 400,
+  status,
+  headers: {
+    get: name => {
+      const key = Object.keys(headers).find(item => item.toLowerCase() === String(name).toLowerCase());
+      return key === undefined ? null : headers[key];
+    }
+  },
+  json: async () => { throw new SyntaxError("Unexpected end of JSON input"); }
+});
+
+test("a retention gap before acceptance asks exact-turn proof after the delayed 202", async () => {
+  const answer = deferred();
+  let head = 7;
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      artifact: () => json(200, { version_seq: head }),
+      versions: () => json(200, {
+        versions: [
+          { seq: 8, origin: "agent", session_id: "session-1", current: true },
+          { seq: 7, origin: "user", session_id: "", current: false }
+        ]
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; },
+      ticket: call => {
+        const query = new URLSearchParams(call.query || "");
+        if (query.get("turn_id") === "turn-1") {
+          return json(201, {
+            sse_ticket: "ticket-proof", stream_id: "stream-1", running: false, stream_sequence: 4,
+            turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+          });
+        }
+        return json(201, {
+          sse_ticket: "ticket-idle", stream_id: "stream-1", running: false, stream_sequence: 1,
+          attachments: [], attachment_revision: 0
+        });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "pre-gap.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Gap before acceptance", [{
+    name: "pre-gap.csv", mimeType: "text/csv", file
+  }], { id: "draft-pre-gap" });
+  const sending = h.session.submit(snapshot);
+  await h.settle();
+  h.echo("Gap before acceptance", 1, "turn-1");
+  await h.settle();
+  assert.equal((await h.session.submit({ ...draft("Queued behind the gap"), id: "draft-after-pre-gap" })).kind, "queued");
+
+  h.stream().fail();
+  await h.settle();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(h.api.tickets().length, 1, "the reconnect could not ask for a turn it did not know yet");
+
+  // Retention dropped the matching settlement; another turn then settled.
+  h.stream().deliver({ type: "exhibit_stream_gap" }, { id: 2 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-other", turn_outcome: "done" }, { id: 3 });
+  await h.settle();
+  assert.equal(h.finished.length, 0);
+
+  head = 8;
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  assert.equal((await sending).kind, "accepted");
+  await h.settle();
+  assert.ok(h.api.tickets().some(call => new URLSearchParams(call.query).get("turn_id") === "turn-1"),
+    "acceptance immediately asks for proof of the newly known exact turn");
+  await h.ticks.advance(60000);
+  await h.settle();
+  await h.settle();
+  assert.equal(h.finished.length, 1);
+  const result = h.finished[0];
+  assert.equal(result.outcome, "done");
+  assert.equal(result.complete, false, "the retention gap still makes the baseline incomplete");
+  assert.equal(result.authoritativeRefresh, true);
+  assert.equal(h.lastRun().phase, "idle");
+  assert.ok(h.previewRequests.some(request => request.kind === "source"));
+  assert.equal(h.page.byId("modify-undo").hidden, true);
+  assert.equal(h.api.prompts().length, 1, "queued work stays held after the incomplete turn");
+  assert.equal(h.queueRow.hidden(), false);
+  h.dispose();
+});
+
+test("an older running proof cannot supersede a newer reconnect ticket's terminal outcome", async () => {
+  const olderProof = deferred();
+  const proofTickets = [];
+  const h = await harness({
+    withOutcome: true,
+    rootDataset: { intent: "modify", surface: "artifact" },
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      artifact: () => json(200, { version_seq: 7 }),
+      versions: () => json(200, { versions: [] }),
+      prompt: () => json(202, { accepted: true, turn_id: "turn-1" }),
+      ticket: call => {
+        const query = new URLSearchParams(call.query || "");
+        if (query.get("turn_id") === "turn-1") {
+          proofTickets.push(call);
+          if (proofTickets.length === 1) return olderProof.promise;
+          return json(201, {
+            sse_ticket: "ticket-reconnect-done", stream_id: "stream-1",
+            running: false, stream_sequence: 2,
+            turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+          });
+        }
+        return json(201, {
+          sse_ticket: "ticket-idle", stream_id: "stream-1",
+          running: false, stream_sequence: 0, attachments: [], attachment_revision: 0
+        });
+      }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "overlap.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Overlapping proof", [{
+    name: "overlap.csv", mimeType: "text/csv", file
+  }], { id: "draft-overlap-proof" });
+  assert.equal((await h.session.submit(snapshot)).kind, "accepted");
+  h.echo("Overlapping proof", 1, "turn-1");
+  await h.settle();
+
+  h.stream().deliver({ type: "exhibit_stream_gap" }, { id: 2 });
+  await h.settle();
+  assert.equal(proofTickets.length, 1, "the gap started the first exact-turn proof");
+
+  h.stream().fail();
+  await h.settle();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(proofTickets.length, 2, "the reconnect asked again while the older proof was pending");
+  assert.equal(h.finished.length, 1, "the newer terminal reconnect proof finishes the run");
+  assert.equal(h.finished[0].outcome, "done");
+  assert.equal(h.finished[0].complete, false);
+  assert.equal(h.finished[0].authoritativeRefresh, true);
+
+  olderProof.resolve(json(201, {
+    sse_ticket: "ticket-older-running", stream_id: "stream-1",
+    running: true, stream_sequence: 1,
+    turn_outcome: "running", running_turn_id: "turn-1", attachments: [], attachment_revision: 0
+  }));
+  await h.settle();
+  await h.settle();
+  assert.equal(h.finished.length, 1, "the stale running proof finishes nothing new");
+  assert.equal(h.finished[0].outcome, "done", "the stale running snapshot cannot replace the terminal outcome");
+  assert.equal(h.lastRun().phase, "idle");
+  h.dispose();
+});
+
+test("a delayed acceptance settlement preserves a later turn's question, timer and answer", async () => {
+  const answer = deferred();
+  const h = await harness({
+    responses: {
+      create: () => json(201, {
+        id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+        attachments: [], attachment_revision: 0
+      }),
+      prompt: call => { multipartBody(call); return answer.promise; }
+    }
+  });
+  await h.session.prepare();
+  const file = new File(["x"], "delayed-question.csv", { type: "text/csv" });
+  const snapshot = fileDraft("Turn A", [{ name: "delayed-question.csv", mimeType: "text/csv", file }], {
+    id: "draft-delayed-question"
+  });
+  const sending = h.session.submit(snapshot);
+  await h.settle();
+
+  // Turn A settles while its response is still on the way.
+  h.stream().deliver({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: "Turn A" }], timestamp: 1, turn_id: "turn-1" }
+  }, { id: 1 });
+  h.stream().deliver({ type: "agent_settled", turn_id: "turn-1", turn_outcome: "done" }, { id: 2 });
+
+  // Another tab starts turn B, whose question is for turn B alone.
+  h.stream().deliver({
+    type: "exhibit_interaction", kind: "questions", blocking: true,
+    requestId: "q-b", pending: true, turn_id: "turn-b"
+  }, { id: 3 });
+  await h.settle();
+  assert.equal(h.lastRun().phase, "asking");
+  assert.deepEqual([...h.lastRun().pending], ["q-b"]);
+
+  answer.resolve(json(202, { accepted: true, turn_id: "turn-1" }));
+  assert.equal((await sending).kind, "accepted");
+  await h.settle();
+  await h.settle();
+  assert.equal(h.finished.at(-1)?.outcome, "done");
+  assert.equal(h.lastRun().phase, "asking", "turn B's question keeps the page asking");
+  assert.deepEqual([...h.lastRun().pending], ["q-b"], "turn A's completion does not clear turn B's question");
+
+  // The question's mount polling timer survived A's completion.
+  const asked = [];
+  h.page.document.addEventListener("exhibit:question-message", event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  h.questionCards.set("agent-interaction-q-b", { querySelector: selector => selector === "form" || selector === "legend" ? {} : null });
+  await h.ticks.advance(100);
+  await h.settle();
+  assert.ok(h.ready.some(item => item.requestId === "q-b"), "the pending question still mounts and focuses");
+
+  const reply = await h.session.submit(draft("Answer for turn B"));
+  assert.equal(reply.kind, "accepted");
+  assert.equal(asked.length, 1, "the answer goes through the question endpoint");
+  assert.equal(asked[0].requestId, "q-b");
+  assert.equal(h.api.prompts().length, 1, "answering does not send another prompt");
+  h.dispose();
+});
+
+test("an ordinary settlement also preserves a later turn's question and answer", async () => {
+  const h = await harness();
+  await h.session.submit(draft("Ordinary turn A"));
+  h.echo("Ordinary turn A", 1, "turn-a");
+  await h.settle();
+
+  h.emit({
+    type: "exhibit_interaction", kind: "questions", blocking: true,
+    requestId: "q-later", pending: true, turn_id: "turn-b"
+  });
+  await h.settle();
+  assert.equal(h.lastRun().phase, "asking");
+
+  h.emit({ type: "agent_settled", turn_id: "turn-a", turn_outcome: "done" });
+  await h.settle();
+  assert.equal(h.finished.at(-1)?.outcome, "done");
+  assert.equal(h.lastRun().phase, "asking");
+  assert.deepEqual([...h.lastRun().pending], ["q-later"]);
+
+  const asked = [];
+  h.page.document.addEventListener("exhibit:question-message", event => {
+    asked.push(event.detail);
+    event.detail.response = Promise.resolve(true);
+  });
+  const reply = await h.session.submit(draft("Answer the later question"));
+  assert.equal(reply.kind, "accepted");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].requestId, "q-later");
+  assert.equal(h.api.prompts().length, 1);
+  h.dispose();
+});
+
+for (const [name, response] of [
+  ["an interrupted body", () => bodyReadFails(202, { "X-Exhibit-Submission-Replayed": "true" })],
+  ["an incomplete body", () => json(202, { accepted: true }, { "X-Exhibit-Submission-Replayed": "true" })],
+  ["a body missing acceptance", () => json(202, { turn_id: "turn-1" }, { "X-Exhibit-Submission-Replayed": "true" })]
+]) {
+  test(`a replay with ${name} preserves the draft identity and reports uncertain`, async () => {
+    const requests = [];
+    const bodies = [];
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, {
+          id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+          attachments: [], attachment_revision: 0
+        }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          bodies.push(call.body.get("request"));
+          if (prompts === 1) throw new TypeError("network down after the server may have received it");
+          if (prompts === 2) return response();
+          return json(202, {
+            accepted: true, turn_id: "turn-1", turn_outcome: "done", running_turn_id: ""
+          }, { "X-Exhibit-Submission-Replayed": "true" });
+        },
+        ticket: () => json(201, {
+          sse_ticket: "ticket-replay", stream_id: "stream-1", running: false, stream_sequence: 0,
+          turn_outcome: "done", running_turn_id: "", attachments: [], attachment_revision: 0
+        })
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "uncertain-replay.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Uncertain replay", [{
+      name: "uncertain-replay.csv", mimeType: "text/csv", file
+    }], { id: "draft-uncertain-replay" });
+    assert.equal((await h.session.submit(snapshot)).kind, "held");
+
+    const replay = await h.session.submit(snapshot);
+    await h.settle();
+    assert.equal(replay.kind, "held", "an unreadable or incomplete replay is not established acceptance");
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.finished.at(-1)?.outcome, "unknown");
+    assert.equal(h.finished.at(-1)?.complete, false);
+    assert.ok(notices(h).includes("The request may not have reached the agent. Check the conversation before sending it again."));
+
+    const retried = await h.session.submit(snapshot);
+    await h.settle();
+    await h.settle();
+    assert.equal(retried.kind, "accepted");
+    assert.equal(retried.replayed, true);
+    assert.equal(requests.length, 3);
+    assert.equal(new Set(requests.map(request => request.submission_id)).size, 1,
+      "the unproven replay keeps its original submission identity");
+    assert.equal(new Set(bodies).size, 1, "the retry keeps the original frozen wire request");
+    h.dispose();
+  });
+}
+
+for (const [name, response] of [
+  ["an interrupted body", () => bodyReadFails(202)],
+  ["no turn proof", () => json(202, { accepted: true })],
+  ["no acceptance", () => json(202, { turn_id: "turn-1" })]
+]) {
+  test(`a fresh attachment acknowledgement with ${name} preserves the draft identity and reports uncertain`, async () => {
+    const requests = [];
+    const bodies = [];
+    let prompts = 0;
+    const h = await harness({
+      responses: {
+        create: () => json(201, {
+          id: "session-1", stream_id: "stream-1", sse_ticket: "ticket-1",
+          attachments: [], attachment_revision: 0
+        }),
+        prompt: call => {
+          prompts++;
+          const { request } = multipartBody(call);
+          requests.push(request);
+          bodies.push(call.body.get("request"));
+          if (prompts === 1) return response();
+          return json(202, { accepted: true, turn_id: "turn-1", turn_outcome: "done" });
+        }
+      }
+    });
+    await h.session.prepare();
+    const file = new File(["x"], "missing-proof.csv", { type: "text/csv" });
+    const snapshot = fileDraft("Missing proof", [{
+      name: "missing-proof.csv", mimeType: "text/csv", file
+    }], { id: "draft-missing-proof" });
+    const first = await h.session.submit(snapshot);
+    await h.settle();
+    assert.equal(first.kind, "held", "acceptance without an exact turn identity is not established");
+    assert.equal(h.lastRun().phase, "idle");
+    assert.equal(h.finished.at(-1)?.outcome, "unknown");
+    assert.equal(h.finished.at(-1)?.complete, false);
+
+    const retried = await h.session.submit(snapshot);
+    await h.settle();
+    await h.settle();
+    assert.equal(retried.kind, "accepted");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].submission_id, requests[0].submission_id,
+      "the unproven acknowledgement keeps its submission identity");
+    assert.equal(bodies[1], bodies[0], "the retry keeps the original frozen wire request");
+    h.dispose();
+  });
+}
