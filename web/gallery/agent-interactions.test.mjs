@@ -93,3 +93,28 @@ test('Stop preserves a saved site only when the server confirms the commit', asy
   await p.stream();
   assert.deepEqual(p.saved, [{ permission: 'site', approved: true }]);
 });
+
+// The first reply can be lost after the server committed the link, so the
+// reload follows the card, not the response.
+test('a linked connection is announced once, however the card arrives', async () => {
+  let current, next, linked = 0;
+  const page = loadPageScript([], { AbortController, apiFetch: async () => ({ ok: true }), htmx: { async ajax() { current = next; } } });
+  const { document, byId } = page;
+  document.getElementById = id => id === 'agent-interaction-request' ? current : byId(id);
+  document.addEventListener('jigsmith:connection-linked', () => linked++);
+  const { refreshInteraction } = await page.loadModule(script);
+  await document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'session' } });
+  const card = connected => ({
+    dataset: { sessionId: 'session', interactionKind: 'api-connector', revision: '1' },
+    contains: () => false, scrollIntoView: () => {},
+    querySelector: selector => connected && selector === '[data-connected]' ? {} : null,
+  });
+
+  next = card(true);
+  await refreshInteraction('session', 'request');
+  assert.equal(linked, 0, 'mounting a past approval is not a new link');
+  current = card(false);
+  await refreshInteraction('session', 'request');
+  await refreshInteraction('session', 'request');
+  assert.equal(linked, 1);
+});

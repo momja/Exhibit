@@ -17,12 +17,14 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/momja/Jigsmith/internal/chromium"
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestAPIConnectorApprovalBrowser(t *testing.T) {
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
+	h.router.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())
@@ -69,7 +71,18 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 				chromedp.Poll[chromedp.Void](`document.querySelector('.interaction-status')?.textContent.includes('normally goes to') && document.querySelector('.connector-key input')?.value === '' && !document.querySelector('.connector-trust input')?.checked`))
 			check(`document.querySelector('[data-interaction-id]').dataset.pending === 'true' && !document.querySelector('.connector-trust input').checked`)
 			run(chromedp.SendKeys(chromedp.CSS(`.connector-key input`), "browser-private-key"))
-			run(chromedp.Click(chromedp.CSS(`.connector-trust input`)), chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)), chromedp.Poll[chromedp.Void](`!document.querySelector('.connector-key') && document.querySelector('.interaction-status')?.textContent.includes('Connection ready')`))
+			run(chromedp.Evaluate[chromedp.Void](`window.beforeLink = true`),
+				chromedp.Click(chromedp.CSS(`.connector-trust input`)), chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)),
+				chromedp.Poll[chromedp.Void](`!document.querySelector('.connector-key') && document.querySelector('[data-connected]')?.textContent.includes('can use this connection')`),
+				// Linking offers a reload and leaves the page alone until then.
+				chromedp.Poll[chromedp.Void](`!document.querySelector('#site-reload-banner').hidden && window.beforeLink === true`),
+				chromedp.Click(chromedp.CSS(`#site-reload`)))
+			// An evaluation in flight during the reload fails, so keep asking.
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!window.beforeLink && !!document.querySelector('[data-connected]')`))
+				assert.NoError(c, err)
+				assert.True(c, ok)
+			}, 30*time.Second, 100*time.Millisecond)
 		} else {
 			run(chromedp.Click(chromedp.CSS(`[data-action="agent-api-connector#deny"]`)), chromedp.Poll[chromedp.Void](`!document.querySelector('.connector-key') && document.querySelector('.interaction-status')?.textContent.includes('Connection declined')`))
 		}
@@ -96,7 +109,7 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 	defer cancel()
 	err := s.ResolveInteraction(ctx, requestID, 1, agent.InteractionAPIConnector,
 		func(ctx context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
-			_, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, current.ProposalID, false, "", "", connectors.UnlimitedLimits())
+			_, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, current.ProposalID, false, "", "", "", connectors.UnlimitedLimits())
 			if err != nil {
 				return agent.InteractionCompletion{}, err
 			}
@@ -108,6 +121,7 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), "Review the connection request in the conversation. Never send a key in chat.")
 	app := httptest.NewServer(h.router)
+	h.router.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	browserCtx, closeTab, err := browser.Tab(context.Background())

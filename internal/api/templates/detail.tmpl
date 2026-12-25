@@ -149,7 +149,7 @@
 {{if .ModifyChrome}}
 <div id="site-reload-banner" class="banner banner-info" role="status" hidden>
   <div class="banner-body">
-    <p>{{msg "templates.agentPermission.reload"}}</p>
+    <p id="site-reload-message">{{msg "templates.agentPermission.reload"}}</p>
     <button type="button" class="banner-action" id="site-reload"><i class="ph ph-arrow-clockwise" aria-hidden="true"></i> {{msg "templates.detail.reloadArtifact"}}</button>
   </div>
   <button type="button" class="banner-action" id="site-reload-dismiss" aria-label="{{msg "templates.common.dismiss"}}"><i class="ph ph-x" aria-hidden="true"></i></button>

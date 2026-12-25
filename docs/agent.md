@@ -102,8 +102,8 @@ Connections are the other thing a script can reach for, and they change nothing
 about who decides. Where the connector tools are registered — an instance with
 Connections enabled — a script calls them exactly as the model does:
 `propose_api_connector` opens the person's private approval card and, if
-approved, creates an account connection (artifact access is granted separately
-in Connections). The agent credential cannot approve access.
+approved, connects that account to the artifact and allows its site in the same
+step. The agent credential cannot approve access.
 
 Two kinds of data leave the sandbox by design. Pi spills oversized output, and
 an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside

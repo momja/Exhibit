@@ -37,6 +37,15 @@ function notifySavedPermission(previous, current) {
   document.dispatchEvent(new CustomEvent('jigsmith:permission-saved', { detail }));
 }
 
+// Linking changes what the artifact may reach. Like a saved permission, only
+// the first transition to it counts, however the result arrived.
+function notifyLinkedConnection(previous, current) {
+  if (!previous || current?.dataset.interactionKind !== 'api-connector' ||
+      previous.dataset.sessionId !== current.dataset.sessionId) return;
+  if (!current.querySelector('[data-connected]') || previous.querySelector('[data-connected]')) return;
+  document.dispatchEvent(new CustomEvent('jigsmith:connection-linked'));
+}
+
 function changeSession(sessionId) {
   if (sessionId === activeSessionId) return;
   const previous = activeSessionId;
@@ -98,6 +107,7 @@ export function refreshInteraction(sessionId, requestId, revision = 0) {
       if (loadError) loadError.hidden = failedLoads.size === 0;
       const updated = interactionCard(requestId);
       notifySavedPermission(existing, updated);
+      notifyLinkedConnection(existing, updated);
       if (!existing) updated?.scrollIntoView({ block: 'start' });
       // A recovery refresh may replace a still-pending private form. Keep
       // focus on its card unless the person moved to another part of the page.

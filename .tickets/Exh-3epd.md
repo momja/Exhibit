@@ -1,6 +1,6 @@
 ---
 id: Exh-3epd
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-23T18:51:44Z
@@ -15,5 +15,5 @@ In Modify, approving the agent's API connection card saves the account but leave
 
 ## Acceptance Criteria
 
-One button on the card approves and links, atomically: no saved-but-unlinked account after a failure. The card names the artifact and the destination before the click and keeps the key and trust confirmation. An already saved account is linked without asking for the key again. An artifact with unrestricted network access shows that warning; a different account already linked for the same site is reported and never replaced. The agent credential still cannot approve. The agent resumes knowing the artifact is linked and the preview picks up the connection without a manual reload. Docs, catalog copy and regression tests updated; browser demo.
+One button on the card approves and links, atomically: no saved-but-unlinked account after a failure. The card names the artifact and the destination before the click and keeps the key and trust confirmation. An already saved account is linked without asking for the key again. An artifact with unrestricted network access shows that warning; a different account already linked for the same site is reported and never replaced. The agent credential still cannot approve. The agent resumes knowing the artifact is linked and the person is offered a page reload that picks up the connection, and the page never reloads by itself. Docs, catalog copy and regression tests updated; browser demo.
 

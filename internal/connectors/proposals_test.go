@@ -79,20 +79,20 @@ func TestAPIProposalPrivateApprovalAndDurableRetry(t *testing.T) {
 	assert.Empty(t, p.ConnectionID)
 	const key = "private-weather-key-4532"
 	for _, trustedOrigin := range []string{"", "https://evil.com", "https://api.weather.com/data", "https://API.weather.com"} {
-		_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, trustedOrigin, key, UnlimitedLimits())
+		_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, trustedOrigin, key, p.Review, UnlimitedLimits())
 		assert.ErrorIs(t, err, ErrInvalid)
 	}
-	_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "sk-proj-wrong-service", UnlimitedLimits())
+	_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "sk-proj-wrong-service", p.Review, UnlimitedLimits())
 	var mismatch *CredentialOriginError
 	assert.ErrorAs(t, err, &mismatch)
 	for _, secret := range []string{"", "   ", "key\r\nInjected: bad", "\x00bad", "\xffbad", strings.Repeat("x", 16385)} {
-		_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, secret, UnlimitedLimits())
+		_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, secret, p.Review, UnlimitedLimits())
 		assert.ErrorIs(t, err, ErrInvalid)
 	}
 	connections, err := s.List(ctx, 1)
 	require.NoError(t, err)
 	assert.Empty(t, connections)
-	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, key, UnlimitedLimits())
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, key, p.Review, UnlimitedLimits())
 	require.NoError(t, err)
 	assert.Equal(t, "approved", p.State)
 	require.NotEmpty(t, p.ConnectionID)
@@ -104,17 +104,18 @@ func TestAPIProposalPrivateApprovalAndDurableRetry(t *testing.T) {
 	assert.NotContains(t, rec.EncryptedSecret, key)
 	grants, err := s.cfg.Store.ListConnectionGrants(ctx, 1, "app")
 	require.NoError(t, err)
-	assert.Empty(t, grants)
+	require.Len(t, grants, 1)
+	assert.Equal(t, p.ConnectionID, grants[0].ConnectionID)
 	a, err := s.cfg.Store.GetArtifact(ctx, 1, "app")
 	require.NoError(t, err)
-	assert.Empty(t, a.NetworkAllowlist)
+	assert.Equal(t, []string{p.Spec.Origin}, a.NetworkAllowlist)
 	// A restarted service can deliver the recorded result without the key,
 	// even when the pending agent interaction has not recorded its answer yet.
 	s = New(s.cfg)
-	retry, err := s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, "", "", Limits{})
+	retry, err := s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, "", "", p.Review, Limits{})
 	require.NoError(t, err)
 	assert.Equal(t, p, retry)
-	deniedRetry, err := s.ResolveAPIProposal(ctx, 1, "app", p.ID, false, "", "", Limits{})
+	deniedRetry, err := s.ResolveAPIProposal(ctx, 1, "app", p.ID, false, "", "", "", Limits{})
 	require.NoError(t, err)
 	assert.Equal(t, p, deniedRetry)
 	encoded, err := json.Marshal(p)
@@ -133,14 +134,14 @@ func TestAPIProposalOwnerScopeAndDenialCannotBeReopened(t *testing.T) {
 	for _, ownerID := range []int64{0, 2} {
 		_, err := s.GetAPIProposal(ctx, ownerID, "app", p.ID)
 		assert.ErrorIs(t, err, store.ErrNotFound)
-		_, err = s.ResolveAPIProposal(ctx, ownerID, "app", p.ID, true, p.Spec.Origin, "private", UnlimitedLimits())
+		_, err = s.ResolveAPIProposal(ctx, ownerID, "app", p.ID, true, p.Spec.Origin, "private", p.Review, UnlimitedLimits())
 		assert.ErrorIs(t, err, store.ErrNotFound)
 		_, err = s.ProposeAPI(ctx, ownerID, "app", proposalSpec())
 		assert.ErrorIs(t, err, store.ErrNotFound)
 	}
-	_, err = s.ResolveAPIProposal(ctx, 1, "other", p.ID, false, "", "", UnlimitedLimits())
+	_, err = s.ResolveAPIProposal(ctx, 1, "other", p.ID, false, "", "", "", UnlimitedLimits())
 	assert.ErrorIs(t, err, store.ErrNotFound)
-	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, false, "", "", Limits{})
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, false, "", "", "", Limits{})
 	require.NoError(t, err)
 	assert.Equal(t, "denied", p.State)
 	spec := proposalSpec()
@@ -149,7 +150,7 @@ func TestAPIProposalOwnerScopeAndDenialCannotBeReopened(t *testing.T) {
 	repeat, err := s.ProposeAPI(ctx, 1, "app", spec)
 	require.NoError(t, err)
 	assert.Equal(t, p, repeat)
-	repeat, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "private", UnlimitedLimits())
+	repeat, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "private", p.Review, UnlimitedLimits())
 	require.NoError(t, err)
 	assert.Equal(t, p, repeat)
 	connections, err := s.List(ctx, 1)
@@ -158,7 +159,7 @@ func TestAPIProposalOwnerScopeAndDenialCannotBeReopened(t *testing.T) {
 	s.cfg.CustomEnabled = false
 	_, err = s.ProposeAPI(ctx, 1, "app", proposalSpec())
 	assert.ErrorIs(t, err, ErrDisabled)
-	_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "private", UnlimitedLimits())
+	_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "private", p.Review, UnlimitedLimits())
 	assert.ErrorIs(t, err, ErrDisabled)
 }
 
@@ -171,7 +172,13 @@ func TestAPIProposalReusesConnectionWithoutReplacingKey(t *testing.T) {
 	require.NoError(t, err)
 	existing, err := s.Create(ctx, 1, CreateRequest{Name: "Already connected", Recipe: "api-key", Origin: p.Spec.Origin, Header: "authorization", Secret: "original-key"}, UnlimitedLimits())
 	require.NoError(t, err)
-	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "replacement-key", Limits{})
+	// The card asked for a key, so approving it cannot use an account saved since.
+	_, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "replacement-key", p.Review, UnlimitedLimits())
+	require.ErrorIs(t, err, store.ErrProposalChanged)
+	p, err = s.GetAPIProposal(ctx, 1, "app", p.ID)
+	require.NoError(t, err)
+	require.Equal(t, existing.ID, p.ConnectionID)
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "", p.Review, Limits{})
 	require.NoError(t, err, "reuse does not consume connection quota")
 	assert.Equal(t, existing.ID, p.ConnectionID)
 	rec, err := s.cfg.Store.GetConnection(ctx, 1, existing.ID)
@@ -182,8 +189,21 @@ func TestAPIProposalReusesConnectionWithoutReplacingKey(t *testing.T) {
 	require.NoError(t, s.cfg.Store.PutArtifact(ctx, &store.Artifact{ID: "second", OwnerID: 1, Title: "Second", SourceBlobID: "body", Tier: store.Tier1}))
 	other, err := s.ProposeAPI(ctx, 1, "second", spec)
 	require.NoError(t, err)
-	assert.Equal(t, "approved", other.State)
+	assert.Equal(t, "pending", other.State, "another artifact asks before using the account")
 	assert.Equal(t, existing.ID, other.ConnectionID)
+	other, err = s.ResolveAPIProposal(ctx, 1, "second", other.ID, true, other.Spec.Origin, "", other.Review, Limits{})
+	require.NoError(t, err, "a saved account needs no key")
+	assert.True(t, other.Linked)
+
+	// Proposing again stays approved until the person unlinks, then asks.
+	again, err := s.ProposeAPI(ctx, 1, "second", spec)
+	require.NoError(t, err)
+	assert.Equal(t, "approved", again.State)
+	require.NoError(t, s.Ungrant(ctx, 1, "second", existing.ID))
+	again, err = s.ProposeAPI(ctx, 1, "second", spec)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", again.State)
+	assert.Equal(t, other.ID, again.ID)
 	_, err = s.Create(ctx, 1, CreateRequest{Name: "Duplicate", Recipe: "bearer", Origin: p.Spec.Origin, Secret: "another-key"}, UnlimitedLimits())
 	assert.ErrorIs(t, err, store.ErrConnectionDuplicate)
 }
@@ -202,6 +222,8 @@ func TestAPIProposalRequiresVerifiedAccountForReuse(t *testing.T) {
 	}
 	approved, err := s.ProposeAPI(ctx, 1, "approved", spec)
 	require.NoError(t, err)
+	approved, err = s.ResolveAPIProposal(ctx, 1, "approved", approved.ID, true, spec.Origin, "", approved.Review, Limits{})
+	require.NoError(t, err)
 	require.Equal(t, account.ID, approved.ConnectionID)
 	row, err := s.cfg.Store.GetConnection(ctx, 1, account.ID)
 	require.NoError(t, err)
@@ -211,11 +233,12 @@ func TestAPIProposalRequiresVerifiedAccountForReuse(t *testing.T) {
 	// reporting a broken account as ready, even with an active database row.
 	_, err = s.ProposeAPI(ctx, 1, "new", spec)
 	require.ErrorIs(t, err, ErrNeedsReconnect)
-	_, err = s.ResolveAPIProposal(ctx, 1, "app", pending.ID, true, spec.Origin, "replacement", UnlimitedLimits())
+	_, err = s.ResolveAPIProposal(ctx, 1, "app", pending.ID, true, spec.Origin, "replacement", pending.Review, UnlimitedLimits())
 	require.ErrorIs(t, err, ErrNeedsReconnect)
 	unchanged, err := s.GetAPIProposal(ctx, 1, "app", pending.ID)
 	require.NoError(t, err)
-	require.Equal(t, pending, unchanged)
+	require.Equal(t, "pending", unchanged.State)
+	require.Empty(t, unchanged.ConnectionID)
 	_, err = s.GetAPIProposal(ctx, 1, "approved", approved.ID)
 	require.ErrorIs(t, err, ErrNeedsReconnect)
 	_, err = s.ProposeAPI(ctx, 1, "approved", spec)
@@ -224,7 +247,10 @@ func TestAPIProposalRequiresVerifiedAccountForReuse(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrConnectionDuplicate)
 
 	require.NoError(t, s.cfg.Store.UpdateConnectionSecret(ctx, 1, account.ID, row.EncryptedSecret))
-	retry, err := s.ResolveAPIProposal(ctx, 1, "app", pending.ID, true, spec.Origin, "replacement", Limits{})
+	repaired, err := s.GetAPIProposal(ctx, 1, "app", pending.ID)
+	require.NoError(t, err)
+	require.Equal(t, account.ID, repaired.ConnectionID)
+	retry, err := s.ResolveAPIProposal(ctx, 1, "app", pending.ID, true, spec.Origin, "", repaired.Review, Limits{})
 	require.NoError(t, err)
 	require.Equal(t, account.ID, retry.ConnectionID)
 }
@@ -244,13 +270,13 @@ func TestAPIProposalAndCreateIgnoreUnrelatedMalformedPolicy(t *testing.T) {
 	require.NoError(t, err)
 	p, err := s.ProposeAPI(ctx, 1, "app", spec)
 	require.NoError(t, err)
-	require.Equal(t, "approved", p.State)
+	require.Equal(t, "pending", p.State)
 	require.Equal(t, good.ID, p.ConnectionID)
 	spec.Origin = "https://another.weather.com"
 	p, err = s.ProposeAPI(ctx, 1, "app", spec)
 	require.NoError(t, err)
 	require.Equal(t, "pending", p.State)
-	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, spec.Origin, "fixture", UnlimitedLimits())
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, spec.Origin, "fixture", p.Review, UnlimitedLimits())
 	require.NoError(t, err)
 	require.Equal(t, "approved", p.State)
 	require.NotEqual(t, broken.ID, p.ConnectionID)
@@ -269,8 +295,11 @@ func TestAPIProposalConcurrentApprovalAndNormalCreate(t *testing.T) {
 			defer wg.Done()
 			<-start
 			if i%2 == 0 {
-				approved, err := s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "proposal-key", UnlimitedLimits())
-				if assert.NoError(t, err) {
+				approved, err := s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "proposal-key", p.Review, UnlimitedLimits())
+				// Losing to the normal create asks for another review.
+				if err != nil {
+					assert.ErrorIs(t, err, store.ErrProposalChanged)
+				} else {
 					assert.Equal(t, "approved", approved.State)
 				}
 			} else {
@@ -288,6 +317,10 @@ func TestAPIProposalConcurrentApprovalAndNormalCreate(t *testing.T) {
 	require.Len(t, connections, 1)
 	final, err := s.GetAPIProposal(ctx, 1, "app", p.ID)
 	require.NoError(t, err)
+	if final.State == "pending" {
+		final, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "", final.Review, UnlimitedLimits())
+		require.NoError(t, err)
+	}
 	assert.Equal(t, connections[0].ID, final.ConnectionID)
 	rec, err := s.cfg.Store.GetConnection(ctx, 1, final.ConnectionID)
 	require.NoError(t, err)
@@ -301,14 +334,14 @@ func TestAPIProposalRemovedConnectionIsNotReportedReady(t *testing.T) {
 	ctx := context.Background()
 	p, err := s.ProposeAPI(ctx, 1, "app", proposalSpec())
 	require.NoError(t, err)
-	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "fake-private-key", UnlimitedLimits())
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, true, p.Spec.Origin, "fake-private-key", p.Review, UnlimitedLimits())
 	require.NoError(t, err)
 	require.NoError(t, s.Revoke(ctx, 1, p.ConnectionID))
 	p, err = s.ProposeAPI(ctx, 1, "app", proposalSpec())
 	require.NoError(t, err)
 	require.Equal(t, "disconnected", p.State)
 	require.Empty(t, p.ConnectionID)
-	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, false, "", "", UnlimitedLimits())
+	p, err = s.ResolveAPIProposal(ctx, 1, "app", p.ID, false, "", "", "", UnlimitedLimits())
 	require.NoError(t, err)
 	require.Equal(t, "disconnected", p.State)
 	connections, err := s.List(ctx, 1)

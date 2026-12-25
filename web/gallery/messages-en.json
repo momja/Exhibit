@@ -2813,6 +2813,14 @@
     "message": "Could not confirm the save. Check your data before trying again.",
     "description": "On a tool’s page, which shows the tool running in a frame. Error sent to the tool when it tried to save through one of its server actions (record changes the owner approved). Shown when the connection failed, so the save may or may not have happened."
   },
+  "detail.reload.connected": {
+    "message": "Reload to use the new connection. Save your work first. Anything unsaved or unsent will be lost.",
+    "description": "Banner after an owner links a connection in Modify. Its button reloads the whole page, which discards unfinished edits and unsent messages."
+  },
+  "detail.reload.saving": {
+    "message": "Still saving your changes. Try again in a moment.",
+    "description": "Status on an artifact's page when the owner presses reload while the tool's data is still being saved."
+  },
   "detail.reload.button": {
     "message": "Reload artifact",
     "description": "On a tool’s page, which shows the tool running in a frame. Button that reloads the tool in its frame."

@@ -19,6 +19,10 @@ type agentInteractionData struct {
 	Proposal     *connectors.APIProposal
 	Card         *permissionCard
 	CurrentTheme string
+	// Set with Proposal, for the card that asks the person to connect it.
+	Artifact                          *store.Artifact
+	SavedAccount, SavedAuth, Conflict string
+	Blocked                           bool
 }
 
 // Both routes use the owner-scoped session lookup. In particular, the
@@ -54,7 +58,12 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 			connectionError(w, err)
 			return
 		}
+		settleProposal(interaction, proposal)
 		data.Proposal = proposal
+		if err := ro.proposalCard(r.Context(), s.OwnerID, &data); err != nil {
+			connectionError(w, err)
+			return
+		}
 	}
 	if interaction.Kind == agent.InteractionTheme {
 		look, err := ro.cfg.Store.GetLibraryLook(r.Context(), store.OwnerID(s.OwnerID))
