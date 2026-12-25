@@ -1153,7 +1153,8 @@ function autosizeTitle() {
   // A long title stays readable: the field grows with its lines instead
   // of scrolling a single line sideways.
   titleField.style.height = 'auto';
-  titleField.style.height = titleField.scrollHeight + 'px';
+  // scrollHeight stops at the padding; the height includes the border too.
+  titleField.style.height = titleField.scrollHeight + titleField.offsetHeight - titleField.clientHeight + 'px';
 }
 titleField.addEventListener('input', () => {
   document.getElementById('edit-title').textContent = titleField.value || msg("edit.untitled");
