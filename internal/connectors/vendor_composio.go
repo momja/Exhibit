@@ -121,7 +121,7 @@ func (e composioEngine) Forward(ctx context.Context, req *http.Request, spec Ven
 	request := composioProxyRequest{ConnectionID: spec.ExternalRef, UserID: spec.OwnerTag, Endpoint: req.URL.String(), Method: req.Method}
 	for _, key := range composioRequestHeaders {
 		for _, value := range req.Header.Values(key) {
-			request.Parameters = append(request.Parameters, composioParameter{Name: key, Value: value, In: "header"})
+			request.Parameters = append(request.Parameters, composioParameter{Name: key, Value: value, Type: "header"})
 		}
 	}
 	if req.Body != nil {
@@ -264,7 +264,7 @@ func composioReference(value string) bool {
 type composioParameter struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
-	In    string `json:"in"`
+	Type  string `json:"type"`
 }
 
 type composioBinaryBody struct {

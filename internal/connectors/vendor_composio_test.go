@@ -296,7 +296,7 @@ func TestComposioForwardUsesExactRecipeAndSanitizedDocumentedWireFormat(t *testi
 	assert.Equal(t, http.MethodPost, forwarded.Method)
 	assert.JSONEq(t, `{"title":"Hello"}`, string(forwarded.Body))
 	assert.Nil(t, forwarded.BinaryBody)
-	assert.ElementsMatch(t, []composioParameter{{Name: "Accept", Value: "application/json", In: "header"}, {Name: "Content-Type", Value: "application/json", In: "header"}}, forwarded.Parameters)
+	assert.ElementsMatch(t, []composioParameter{{Name: "Accept", Value: "application/json", Type: "header"}, {Name: "Content-Type", Value: "application/json", Type: "header"}}, forwarded.Parameters)
 	before := f.proxies.Load()
 	standalone := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Empty(t, r.Header.Get("Authorization"))
@@ -677,4 +677,12 @@ func TestNangoAndComposioWorkTogetherWithIndependentApprovedAPIs(t *testing.T) {
 	assert.Equal(t, "nango", usage[1].Engine)
 	assert.EqualValues(t, 1, usage[0].ForwardCalls)
 	assert.EqualValues(t, 1, usage[1].InjectCalls)
+}
+
+func TestComposioProxyHeaderWireFormat(t *testing.T) {
+	// The proxy fixture decodes into the same Go type as the client, so
+	// assert the provider's JSON contract independently of that round trip.
+	data, err := json.Marshal(composioParameter{Name: "Accept", Value: "application/json", Type: "header"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"name":"Accept","value":"application/json","type":"header"}`, string(data))
 }
