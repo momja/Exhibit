@@ -6,6 +6,7 @@ It supplies a name, exact HTTPS API origin, authentication type (`api-key` or
 `bearer`), reviewed header and reason. It cannot supply a key, injection
 recipe, artifact grant or executable setup instructions.
 
+A site the operator keeps off the relay is refused when it is proposed.
 Approval never lifts a site the owner has blocked for the artifact: the card
 offers the site settings instead. On a shared artifact it says the approval
 applies to everyone who uses it. The approve route requires the same signed-in,

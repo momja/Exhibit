@@ -463,6 +463,10 @@
     "message": "unsupported interaction action",
     "description": "API error when a response to the agent's request names an action that does not exist."
   },
+  "server.api.apiconnectorproposals.siteUnavailable": {
+    "message": "This server does not allow connections to that site.",
+    "description": "Error returned to the agent when it proposes a connection to a website the server operator's relay rules refuse."
+  },
   "server.api.apiconnectorproposals.siteBlocked": {
     "message": "You blocked this site for this tool. Change that in the site settings before connecting.",
     "description": "Error when approving the agent's proposed connection for a website the owner has blocked."

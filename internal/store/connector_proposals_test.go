@@ -279,3 +279,18 @@ func TestConnectorProposalCannotLiftABlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, connections, "a refused approval saves no account")
 }
+
+// Older databases can hold two accounts for one destination.
+func TestConnectorProposalPrefersTheAccountTheArtifactUses(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	p := connectorProposalFixture(t, s, "app")
+	approved, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, reviewOf(t, s, p), connectorProposalConnection("used"), -1, verifyProposalFixture)
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO connections(id,owner_id,name,provider,kind,engine,external_ref,recipe_json,encrypted_secret,status,created_at)
+ SELECT 'older',owner_id,'Older',provider,kind,engine,'older',recipe_json,'sealed-older',status,'2000-01-01' FROM connections WHERE id=?`, approved.ConnectionID)
+	require.NoError(t, err)
+	id, _, err := s.ReviewConnectorProposal(ctx, p, verifyProposalFixture)
+	require.NoError(t, err)
+	assert.Equal(t, "used", id)
+}

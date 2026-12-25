@@ -21,6 +21,12 @@ func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Reques
 	if !decodeStrictJSON(w, r, &spec) {
 		return
 	}
+	// A site the operator keeps off the relay could be linked and never used.
+	// Refuse before there is a card to approve.
+	if valid, err := connectors.ValidateAPIProposal(spec); err == nil && ro.relaySiteUnavailable(valid.Origin) {
+		writeError(w, http.StatusForbidden, messages.Text(requestLocale(r), "server.api.apiconnectorproposals.siteUnavailable"))
+		return
+	}
 	proposal, err := ro.cfg.Connections.ProposeAPI(r.Context(), ownerIDFromCtx(r.Context()), urlParamID(r, "artifactID"), spec)
 	if err != nil {
 		connectionError(w, err)

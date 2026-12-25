@@ -338,3 +338,17 @@ func TestAPIConnectorLinkedElsewhereAndCrossSiteApproval(t *testing.T) {
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	settles(t, events, 1)
 }
+
+func TestAPIConnectorRefusesSitesTheOperatorKeepsOffTheRelay(t *testing.T) {
+	h := newPiHarness(t)
+	enableAPIProposals(h.router)
+	artifact := createArtifact(t, h.router, map[string]any{"title": "Weather", "body": counterBody})
+	spec := map[string]string{"name": "Weather", "origin": "https://api.weather.example.com", "auth": "bearer", "reason": "Show weather"}
+	path := "/api/artifacts/" + artifact + "/agent-api-proposals"
+	h.router.cfg.Relay.OperatorDenyOrigins = []string{"https://api.weather.example.com"}
+	w := doJSON(t, h.router, http.MethodPost, path, spec)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	h.router.cfg.Relay.OperatorDenyOrigins = nil
+	w = doJSON(t, h.router, http.MethodPost, path, spec)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+}

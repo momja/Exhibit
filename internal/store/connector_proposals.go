@@ -84,7 +84,7 @@ func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorP
 	} else if !errors.Is(err, ErrNotFound) {
 		return nil, err
 	}
-	account, err := verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	account, err := verify.reusableAccount(ctx, tx, p)
 	if err != nil {
 		// A denial stands whatever has since happened to the account.
 		if found && p.State == "denied" {
@@ -140,7 +140,7 @@ func (s *SQLiteStore) ReviewConnectorProposal(ctx context.Context, p *ConnectorP
 }
 
 func reviewProposalTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (string, string, error) {
-	id, err := verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	id, err := verify.reusableAccount(ctx, tx, p)
 	if err != nil {
 		return "", "", err
 	}
@@ -299,18 +299,36 @@ func nativeCredentialDestination(c *ConnectionRecord) ([]string, string, error) 
 
 // Unverified metadata can reserve a destination against duplicate creation,
 // but only a verified account can satisfy a proposal. Older databases may
-// have multiple accounts at the same destination.
-func (verify ProposalCredentialVerifier) reusableAccount(ctx context.Context, tx *sql.Tx, ownerID int64, origins []string, header string) (string, error) {
+// have multiple accounts at the same destination; the one the artifact already
+// uses comes first, so it is never reported as standing in its own way.
+func (verify ProposalCredentialVerifier) reusableAccount(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecord) (string, error) {
 	if verify == nil {
 		return "", errors.New("missing proposal credential verifier")
 	}
-	ids, err := nativeCredentialMatches(ctx, tx, ownerID, origins, header)
+	ids, err := nativeCredentialMatches(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
 	if err != nil {
 		return "", err
 	}
+	granted := map[string]bool{}
+	for _, id := range ids {
+		var linked bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants WHERE artifact_id=? AND connection_id=? AND viewer_id=?)`, p.ArtifactID, id, p.OwnerID).Scan(&linked); err != nil {
+			return "", err
+		}
+		granted[id] = linked
+	}
+	slices.SortStableFunc(ids, func(a, b string) int {
+		switch {
+		case granted[a] == granted[b]:
+			return 0
+		case granted[a]:
+			return -1
+		}
+		return 1
+	})
 	var unavailable error
 	for _, id := range ids {
-		c, err := scanConnection(tx.QueryRowContext(ctx, `SELECT `+connectionColumns+` FROM connections WHERE id=? AND owner_id=?`, id, ownerID))
+		c, err := scanConnection(tx.QueryRowContext(ctx, `SELECT `+connectionColumns+` FROM connections WHERE id=? AND owner_id=?`, id, p.OwnerID))
 		if err != nil {
 			return "", err
 		}
