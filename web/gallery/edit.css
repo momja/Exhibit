@@ -18,7 +18,9 @@ main{padding:var(--page-top) var(--page-gutter);max-width:1120px;margin:0 auto}
 .settings-title{margin-bottom:var(--space-4)}
 .settings-title-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-3);margin-bottom:var(--space-2)}
 .settings-title-head .field-label{margin:0}
-.settings-title textarea{width:100%;min-height:var(--control-height);line-height:1.4;padding:7px 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink);font-family:inherit;resize:none;overflow:hidden}
+/* The padding fills the control height around one line, so a short title sits
+ * centered at any field font size. */
+.settings-title textarea{box-sizing:border-box;width:100%;min-height:var(--control-height);line-height:1.4;padding:calc((var(--control-height) - 1.4em - 2px) / 2) 10px;border:1px solid var(--color-field-border);border-radius:6px;font-size:var(--field-font-size);background:var(--color-field);color:var(--color-ink);font-family:inherit;resize:none;overflow:hidden}
 .settings-title textarea:focus{border-color:var(--brand-blue)}
 .settings-nav-group{margin-bottom:0}
 .settings-nav-group-title{font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--color-muted);padding:10px var(--space-4) 2px}
@@ -418,7 +420,6 @@ input.state-input{max-width:340px}
  * targets stay), group titles tighten, so the index fits near one screen. */
 @media(max-width:480px){
   main{padding-top:10px}
-  .settings-title textarea{padding:4px 10px}
   .settings-title{margin-bottom:var(--space-3)}
   .settings-nav-group-title{padding:5px var(--space-4) 1px;font-size:.6875rem}
   .settings-nav-row{padding:4px var(--space-3)}
