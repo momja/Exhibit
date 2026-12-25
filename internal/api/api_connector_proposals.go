@@ -37,7 +37,9 @@ func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Reques
 // Private action input stays in the HTTP/domain adapter. It is never a shared
 // interaction response or a model-facing result.
 func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request, s *agent.Session, interaction agent.Interaction) {
-	if ro.connectionRequestStore(w, r) == nil {
+	// Approval grants an account, so it is held to the same guard as the
+	// ordinary grant route.
+	if !ro.relayHumanRequest(w, r) || ro.connectionRequestStore(w, r) == nil {
 		return
 	}
 	var req struct {
@@ -101,6 +103,10 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.apiconnectorproposals.savedAccountsChanged"))
 		return
 	}
+	if errors.Is(err, store.ErrProposalBlocked) {
+		writeError(w, http.StatusConflict, messages.Text(requestLocale(r), "server.api.apiconnectorproposals.siteBlocked"))
+		return
+	}
 	connectionError(w, err)
 }
 
@@ -132,6 +138,15 @@ func (ro *Router) proposalCard(ctx context.Context, ownerID int64, data *agentIn
 		return store.ErrNotFound
 	}
 	data.Artifact = artifact
+	decisions, err := ro.cfg.Store.ListOriginDecisions(ctx, ownerID, artifact.ID)
+	if err != nil {
+		return err
+	}
+	for _, d := range decisions {
+		if d.Origin == data.Proposal.Spec.Origin && d.Decision == store.DecisionBlock {
+			data.Blocked = true
+		}
+	}
 	accounts, err := ro.cfg.Connections.List(ctx, ownerID)
 	if err != nil {
 		return err

@@ -22,6 +22,7 @@ type agentInteractionData struct {
 	// Set with Proposal, for the card that asks the person to connect it.
 	Artifact                          *store.Artifact
 	SavedAccount, SavedAuth, Conflict string
+	Blocked                           bool
 }
 
 // Both routes use the owner-scoped session lookup. In particular, the

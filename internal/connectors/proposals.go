@@ -161,6 +161,11 @@ func (s *Service) apiProposal(ctx context.Context, p *store.ConnectorProposalRec
 	if err != nil {
 		return nil, err
 	}
+	// The owner may have connected it elsewhere while the card was open. There
+	// is nothing left to approve, and declining must not claim otherwise.
+	if state == "pending" && linked {
+		state = "approved"
+	}
 	return &APIProposal{ID: p.ID, ArtifactID: p.ArtifactID, State: state, ConnectionID: connectionID, Review: review, Linked: linked,
 		Spec: APIProposalSpec{Name: p.Name, Origin: p.Origin, Header: p.Header, Auth: p.Auth, Reason: p.Reason}}, nil
 }

@@ -22,6 +22,10 @@ var ErrProposalNeedsKey = errors.New("this connection needs a key")
 var ErrProposalChanged = errors.New("this connection changed since it was reviewed")
 var ErrConnectorProposalLimit = errors.New("this artifact already has 8 pending connector proposals")
 
+// ErrProposalBlocked reports an approval for a site the owner has blocked. A
+// proposal cannot lift that block; only the owner's site controls can.
+var ErrProposalBlocked = errors.New("this site is blocked for this artifact")
+
 // ConnectorProposalRecord contains public metadata and a durable decision,
 // never credentials, artifact authority, or permission to make network calls.
 type ConnectorProposalRecord struct {
@@ -124,7 +128,7 @@ func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorP
 
 // ReviewConnectorProposal returns what approving p would do now: the saved
 // account it would link, or "" when the owner must enter a key, and a revision
-// of that account's credential and the artifact's network mode. Approval must
+// of that account's credential, the artifact's network mode and its sharing. Approval must
 // still match the revision the owner was shown.
 func (s *SQLiteStore) ReviewConnectorProposal(ctx context.Context, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (connectionID, review string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -148,11 +152,11 @@ func reviewProposalTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecor
 		}
 		generation = c.ReviewGeneration()
 	}
-	var anySite bool
-	if err := tx.QueryRowContext(ctx, `SELECT network_unrestricted FROM artifacts WHERE id=? AND owner_id=?`, p.ArtifactID, p.OwnerID).Scan(&anySite); err != nil {
+	var anySite, shared bool
+	if err := tx.QueryRowContext(ctx, `SELECT a.network_unrestricted,`+artifactHasShares+` FROM artifacts a WHERE a.id=? AND a.owner_id=?`, p.ArtifactID, p.OwnerID).Scan(&anySite, &shared); err != nil {
 		return "", "", err
 	}
-	return id, generation.LinkRevision(strconv.FormatBool(anySite)), nil
+	return id, generation.LinkRevision(strconv.FormatBool(anySite) + strconv.FormatBool(shared)), nil
 }
 
 // ConnectorProposalLinked reports whether the artifact can use the account at
@@ -241,6 +245,13 @@ func createProposedConnectionTx(ctx context.Context, tx *sql.Tx, p *ConnectorPro
 // An existing grant is left as it is; only the proposed site is allowed.
 func linkProposedConnectionTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecord) error {
 	g := ConnectionGrantRecord{ArtifactID: p.ArtifactID, ConnectionID: p.ConnectionID, ViewerID: p.OwnerID}
+	var blocked bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_network_origins WHERE artifact_id=? AND origin=? AND decision=?)`, p.ArtifactID, p.Origin, DecisionBlock).Scan(&blocked); err != nil {
+		return err
+	}
+	if blocked {
+		return ErrProposalBlocked
+	}
 	var granted bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants WHERE artifact_id=? AND connection_id=? AND viewer_id=?)`, g.ArtifactID, g.ConnectionID, g.ViewerID).Scan(&granted); err != nil {
 		return err

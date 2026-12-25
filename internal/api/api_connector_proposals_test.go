@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -301,4 +302,32 @@ func cardReview(t *testing.T, card string) string {
 	match := regexp.MustCompile(`data-review="([0-9a-f]+)"`).FindStringSubmatch(card)
 	require.NotNil(t, match, card)
 	return match[1]
+}
+
+// A card left open while the owner connects the account elsewhere has nothing
+// left to approve, and a decline must not tell the agent it is unconnected.
+func TestAPIConnectorLinkedElsewhereAndCrossSiteApproval(t *testing.T) {
+	h := newPiHarness(t)
+	session, artifact, requestID, events, unsubscribe := askMockAPIConnector(t, h)
+	defer unsubscribe()
+	ctx := context.Background()
+	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
+
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"revision":1,"action":"deny"}`))
+	req.Header.Set("Authorization", authHeader())
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	w := httptest.NewRecorder()
+	h.router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+
+	account, err := h.router.cfg.Connections.Create(ctx, defaultOwnerID, connectors.CreateRequest{Name: "My weather", Recipe: "api-key", Origin: "https://api.weather.example.com", Header: "X-API-Key", Secret: "saved-key"}, connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	_, err = h.router.cfg.Connections.Grant(ctx, defaultOwnerID, artifact, connectors.GrantRequest{ConnectionID: account.ID, ApproveOrigins: []string{"https://api.weather.example.com"}})
+	require.NoError(t, err)
+	card := doJSON(t, h.router, http.MethodGet, path, nil).Body.String()
+	assert.Contains(t, card, "data-connected")
+	assert.NotContains(t, card, `type="password"`)
+	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "reconcile"})
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	settles(t, events, 1)
 }

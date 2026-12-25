@@ -407,6 +407,14 @@
     "message": "Bearer token in Authorization",
     "description": "How the key is sent, on the agent's proposed connection card. Keep 'Authorization' as is; it is a header name."
   },
+  "templates.agentAPIConnector.blocked": {
+    "message": "You blocked {origin} for this tool, so it cannot be connected. {link} to change that, then ask again.",
+    "description": "On the agent's proposed connection card, in place of the approve button. {origin} is the blocked website, in bold; {link} is a link, e.g. 'Open the site settings'."
+  },
+  "templates.agentAPIConnector.blockedLink": {
+    "message": "Open the site settings",
+    "description": "Link on the agent's proposed connection card to the tool's edit page, where blocked sites are managed."
+  },
   "templates.agentAPIConnector.connected": {
     "message": "Connected. {artifact} can use this connection. {link}.",
     "description": "Outcome on the connection card after approval. {artifact} is the tool's title, in bold; {link} is a link, e.g. 'Manage in Connections'."

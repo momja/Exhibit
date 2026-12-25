@@ -10,7 +10,9 @@
   {{if and .Pending (eq .Proposal.State "pending")}}
   <p class="connector-trust-warning">{{msg "templates.agentAPIConnector.trustWarning"}}</p>
   <form data-controller="agent-api-connector" data-action="submit->agent-api-connector#approve" data-review="{{.Proposal.Review}}" autocomplete="off">
-    {{if .Conflict}}
+    {{if .Blocked}}
+    <p class="connector-trust-warning">{{msgHTML "templates.agentAPIConnector.blocked" "origin" (tag "strong" .Proposal.Spec.Origin) "link" (tag "a" (msg "templates.agentAPIConnector.blockedLink") "href" (printf "/artifacts/%s/edit" (urlquery .Proposal.ArtifactID)))}}</p>
+    {{else if .Conflict}}
     <p class="connector-trust-warning">{{msgHTML "templates.connections.conflict" "account" (tag "strong" .Conflict)}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.connections.reviewLinked"}}</a></p>
     {{else}}
     {{if .SavedAccount}}
@@ -26,10 +28,11 @@
       <span>{{msgHTML "templates.agentAPIConnector.trust" "origin" (tag "strong" .Proposal.Spec.Origin)}}</span>
     </label>
     {{if .Artifact.NetworkUnrestricted}}<p class="connector-trust-warning"><strong>{{msg "templates.connections.anySiteTitle"}}</strong> {{msg "templates.connections.anySiteCopy"}}</p>{{end}}
+    {{if or .Artifact.SharePublicLink .Artifact.ShareGrantCount}}<p class="connector-trust-warning">{{msg "templates.agentPermission.shared"}} {{msg "templates.connections.onlyYouShared"}}</p>{{end}}
     <p>{{msgHTML "templates.agentAPIConnector.grants" "artifact" (tag "strong" .Artifact.Title)}}</p>
     {{end}}
     <div class="question-actions">
-      {{if not .Conflict}}<button type="submit" class="btn">{{msg "templates.agentAPIConnector.approve"}}</button>{{end}}
+      {{if not (or .Blocked .Conflict)}}<button type="submit" class="btn">{{msg "templates.agentAPIConnector.approve"}}</button>{{end}}
       <button type="button" class="btn btn-sec" data-action="agent-api-connector#deny">{{msg "templates.agentAPIConnector.decline"}}</button>
     </div>
     <p class="interaction-status" role="status" aria-live="polite"></p>

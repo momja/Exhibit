@@ -267,3 +267,15 @@ func TestConnectorProposalRejectsAChangedReview(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectorProposalCannotLiftABlock(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	p := connectorProposalFixture(t, s, "app")
+	require.NoError(t, s.SetOriginDecision(ctx, alice, "app", p.Origin, DecisionBlock, "user"))
+	_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, reviewOf(t, s, p), connectorProposalConnection("new"), -1, verifyProposalFixture)
+	require.ErrorIs(t, err, ErrProposalBlocked)
+	connections, err := s.ListConnections(ctx, alice)
+	require.NoError(t, err)
+	assert.Empty(t, connections, "a refused approval saves no account")
+}

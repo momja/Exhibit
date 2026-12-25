@@ -24,6 +24,7 @@ import (
 func TestAPIConnectorApprovalBrowser(t *testing.T) {
 	h := newPiHarness(t)
 	app := httptest.NewServer(h.router)
+	h.router.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	ctx, closeTab, err := browser.Tab(context.Background())
@@ -118,6 +119,7 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Contains(t, w.Body.String(), "Review the connection request in the conversation. Never send a key in chat.")
 	app := httptest.NewServer(h.router)
+	h.router.cfg.AppOrigin = app.URL
 	browser, err := chromium.New(chromiumtest.Start(t))
 	require.NoError(t, err)
 	browserCtx, closeTab, err := browser.Tab(context.Background())

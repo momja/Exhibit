@@ -463,6 +463,10 @@
     "message": "unsupported interaction action",
     "description": "API error when a response to the agent's request names an action that does not exist."
   },
+  "server.api.apiconnectorproposals.siteBlocked": {
+    "message": "You blocked this site for this tool. Change that in the site settings before connecting.",
+    "description": "Error when approving the agent's proposed connection for a website the owner has blocked."
+  },
   "server.api.apiconnectorproposals.savedAccountsChanged": {
     "message": "This connection changed since you reviewed it. Check the card again before approving.",
     "description": "Error on the agent's proposed connection card when the saved account or the network setting it showed has changed. The card has just been redrawn."

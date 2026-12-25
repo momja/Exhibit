@@ -6,6 +6,11 @@ It supplies a name, exact HTTPS API origin, authentication type (`api-key` or
 `bearer`), reviewed header and reason. It cannot supply a key, injection
 recipe, artifact grant or executable setup instructions.
 
+Approval never lifts a site the owner has blocked for the artifact: the card
+offers the site settings instead. On a shared artifact it says the approval
+applies to everyone who uses it. The approve route requires the same signed-in,
+same-site request as the other routes that grant an account.
+
 The proposal is immutable and durable. The typed `api-connector` interaction
 stores only its ID. The server renders its canonical destination and displays
 an explicit warning about malicious agent suggestions. The person enters a
