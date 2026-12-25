@@ -1269,10 +1269,10 @@ connections and relay support and is allowed to the artifact-scoped agent.
 Strict validation returns an immutable proposal, deduplicated per destination.
 `propose_api_connector` waits on a typed interaction referencing that proposal.
 Only the owner may POST `approve` with the reviewed revision, exact
-`trusted_origin` and private `secret`, or `deny` without credential fields, to
+`trusted_origin`, the card's `review` token and private `secret`, or `deny` without credential fields, to
 `/api/agent/sessions/:sessionID/interactions/:requestID`. Approval and encrypted
 connection creation, the artifact grant and the origin approval commit together.
-`secret` is omitted when a saved account is reused. Only a safe decision returns
+`secret` is omitted when a saved account is reused. A `409` means the saved account or network mode changed since the card was drawn; read it again. Only a safe decision returns
 to the agent. See [agent-api-connectors.md](agent-api-connectors.md).
 
 

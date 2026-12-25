@@ -11,11 +11,11 @@ export default class extends Controller {
     event.preventDefault();
     if (!this.hasTrustTarget || !this.element.reportValidity()) return;
     const { origin } = this.trustTarget.dataset;
-    const connection = this.element.dataset.connection;
+    const review = this.element.dataset.review;
     // A saved account has no key field.
     const secret = this.hasKeyTarget ? this.keyTarget.value : '';
     this.forget();
-    await this.send({ action: 'approve', secret, trusted_origin: origin, connection_id: connection });
+    await this.send({ action: 'approve', secret, trusted_origin: origin, review });
   }
 
   async resume(event) {

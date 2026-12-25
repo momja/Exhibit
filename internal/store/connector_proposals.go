@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/momja/Jigsmith/internal/origin"
@@ -17,8 +18,8 @@ var ErrConnectionDuplicate = errors.New("a connection already exists for this cr
 var ErrProposalNeedsKey = errors.New("this connection needs a key")
 
 // ErrProposalChanged reports an approval of a card that no longer describes
-// the saved account it would link.
-var ErrProposalChanged = errors.New("the saved accounts changed since this connection was reviewed")
+// what approving it would do.
+var ErrProposalChanged = errors.New("this connection changed since it was reviewed")
 var ErrConnectorProposalLimit = errors.New("this artifact already has 8 pending connector proposals")
 
 // ConnectorProposalRecord contains public metadata and a durable decision,
@@ -121,15 +122,37 @@ func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorP
 	return p, tx.Commit()
 }
 
-// ReusableProposalAccount returns the saved account approving p would link now,
-// or "" when the owner must enter a key.
-func (s *SQLiteStore) ReusableProposalAccount(ctx context.Context, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (string, error) {
+// ReviewConnectorProposal returns what approving p would do now: the saved
+// account it would link, or "" when the owner must enter a key, and a revision
+// of that account's credential and the artifact's network mode. Approval must
+// still match the revision the owner was shown.
+func (s *SQLiteStore) ReviewConnectorProposal(ctx context.Context, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (connectionID, review string, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer tx.Rollback()
-	return verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	return reviewProposalTx(ctx, tx, p, verify)
+}
+
+func reviewProposalTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (string, string, error) {
+	id, err := verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+	if err != nil {
+		return "", "", err
+	}
+	var generation ConnectionGeneration
+	if id != "" {
+		c, err := scanConnection(tx.QueryRowContext(ctx, `SELECT `+connectionColumns+` FROM connections WHERE id=? AND owner_id=?`, id, p.OwnerID))
+		if err != nil {
+			return "", "", err
+		}
+		generation = c.ReviewGeneration()
+	}
+	var anySite bool
+	if err := tx.QueryRowContext(ctx, `SELECT network_unrestricted FROM artifacts WHERE id=? AND owner_id=?`, p.ArtifactID, p.OwnerID).Scan(&anySite); err != nil {
+		return "", "", err
+	}
+	return id, generation.LinkRevision(strconv.FormatBool(anySite)), nil
 }
 
 // ConnectorProposalLinked reports whether the artifact can use the account at
@@ -156,8 +179,8 @@ func (s *SQLiteStore) GetConnectorProposal(ctx context.Context, ownerID int64, a
 // ResolveConnectorProposal commits the decision, and on approval the account,
 // its link to the artifact and the site permission, together. Repeated
 // decisions return the original terminal result, including denial. reviewed is
-// the saved account the owner was shown, or "" for none, and c is the validated,
-// sealed account to create, or nil when the owner entered no key.
+// the revision the owner was shown, and c is the validated, sealed account to
+// create, or nil when the owner entered no key.
 func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, reviewed string, c *ConnectionRecord, limit int, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -176,11 +199,12 @@ func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int6
 	}
 	p.State = "denied"
 	if approve {
-		p.ConnectionID, err = verify.reusableAccount(ctx, tx, ownerID, []string{p.Origin}, p.Header)
+		var current string
+		p.ConnectionID, current, err = reviewProposalTx(ctx, tx, p, verify)
 		if err != nil {
 			return nil, err
 		}
-		if p.ConnectionID != reviewed {
+		if current != reviewed {
 			return nil, ErrProposalChanged
 		}
 		if p.ConnectionID == "" {

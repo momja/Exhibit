@@ -392,6 +392,10 @@ function sendStateWrite(path, opts, message, doc) {
         stateWriteTail = null;
         if (stateReloadAfterSaves && stateReloadAfterSaves === stateReloadOffer) window.location.reload();
         else if (stateResyncQueued) resyncState();
+        if (connectionReloadWaiting) {
+          connectionReloadWaiting = false;
+          reloadForLinkedConnection();
+        }
       }
     }
   };
@@ -999,10 +1003,30 @@ if (siteReload) {
 }
 
 // The running document is never handed newly linked access: it needs a fresh
-// page, which reattaches to the conversation.
-document.addEventListener('jigsmith:connection-linked', () => {
-  if (document.getElementById('live-artifact-frame')) window.location.reload();
-});
+// page, which reattaches to the conversation. Reloading discards whatever only
+// this page holds, so it waits for saves under way, and leaves the choice to
+// the person while anything is unsaved or unsent.
+let connectionReloadWaiting = false;
+
+function reloadForLinkedConnection() {
+  if (!document.getElementById('live-artifact-frame')) return;
+  if (pendingStateWrites) {
+    connectionReloadWaiting = true;
+    return;
+  }
+  const leave = new CustomEvent('jigsmith:before-page-reload', { cancelable: true });
+  document.dispatchEvent(leave);
+  if (!stateWriteBlocked && !leave.defaultPrevented) return window.location.reload();
+  const status = document.getElementById('al-status');
+  status.textContent = msg('detail.reload.connected') + ' ';
+  const reload = document.createElement('button');
+  reload.type = 'button';
+  reload.textContent = msg('detail.state.reloadPage');
+  reload.addEventListener('click', () => window.location.reload());
+  status.appendChild(reload);
+}
+
+document.addEventListener('jigsmith:connection-linked', reloadForLinkedConnection);
 
 // A Modify decision can arrive after another tab changed access. Read the
 // owner's current flags before the next bridge call. A chat event or a frame

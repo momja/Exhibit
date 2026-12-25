@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -79,6 +80,7 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 			assert.NotContains(t, w.Body.String(), `checked`)
 			secret := "private-connector-key-only-in-http"
 			if approve {
+				reviewed := cardReview(t, doJSON(t, h.router, http.MethodGet, path, nil).Body.String())
 				for _, bad := range []map[string]any{
 					{"revision": 1, "action": "approve", "answers": []any{}},
 					{"revision": 1, "action": "deny", "secret": secret},
@@ -86,7 +88,7 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 					{"revision": 1, "action": "reconcile"},
 					{"revision": 1, "action": "approve", "secret": secret},
 					{"revision": 1, "action": "approve", "trusted_origin": "https://evil.example", "secret": secret},
-					{"revision": 1, "action": "approve", "trusted_origin": "https://api.weather.example.com"},
+					{"revision": 1, "action": "approve", "trusted_origin": "https://api.weather.example.com", "review": reviewed},
 					{"revision": 1, "action": "approve", "trusted_origin": "https://api.weather.example.com", "secret": "sk-proj-fake-key-for-the-wrong-domain"},
 					{"revision": 0, "action": "approve", "trusted_origin": "https://api.weather.example.com", "secret": secret},
 				} {
@@ -100,6 +102,7 @@ func TestAPIConnectorPrivateApprovalRoundTrip(t *testing.T) {
 				body["action"] = "approve"
 				body["secret"] = secret
 				body["trusted_origin"] = "https://api.weather.example.com"
+				body["review"] = cardReview(t, doJSON(t, h.router, http.MethodGet, path, nil).Body.String())
 			}
 			grant, err := h.router.cfg.AgentCredentials.Issue(defaultOwnerID, artifact, session)
 			require.NoError(t, err)
@@ -170,7 +173,7 @@ func TestAPIConnectorReconcileReadsExistingDecision(t *testing.T) {
 			ctx := context.Background()
 			proposal, err := h.router.cfg.Connections.GetAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID)
 			require.NoError(t, err)
-			proposal, err = h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, proposal.ID, true, proposal.Spec.Origin, "private-http-adapter-key", "", connectors.UnlimitedLimits())
+			proposal, err = h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, proposal.ID, true, proposal.Spec.Origin, "private-http-adapter-key", proposal.Review, connectors.UnlimitedLimits())
 			require.NoError(t, err)
 			if removed {
 				require.NoError(t, h.router.cfg.Connections.Revoke(ctx, defaultOwnerID, proposal.ConnectionID))
@@ -206,7 +209,9 @@ func TestAPIConnectorReconcileAfterUnlink(t *testing.T) {
 	ctx := context.Background()
 	interaction, ok := h.router.cfg.Agent.Get(defaultOwnerID, session).Interaction(requestID)
 	require.True(t, ok)
-	proposal, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID, true, "https://api.weather.example.com", "private-key", "", connectors.UnlimitedLimits())
+	proposal, err := h.router.cfg.Connections.GetAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID)
+	require.NoError(t, err)
+	proposal, err = h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID, true, "https://api.weather.example.com", "private-key", proposal.Review, connectors.UnlimitedLimits())
 	require.NoError(t, err)
 	require.NoError(t, h.router.cfg.Connections.Ungrant(ctx, defaultOwnerID, artifact, proposal.ConnectionID))
 	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
@@ -258,10 +263,10 @@ func TestAPIConnectorCardForSavedAccountAndConflict(t *testing.T) {
 			} else {
 				assert.Contains(t, card, "Uses your saved connection")
 				assert.NotContains(t, card, `type="password"`)
-				assert.Contains(t, card, `data-connection="`+account.ID+`"`)
+				reviewed := cardReview(t, card)
 				w = doJSON(t, h.router, http.MethodPost, path, body)
-				require.Equal(t, http.StatusConflict, w.Code, "approval must name the account the card showed")
-				body["connection_id"] = account.ID
+				require.Equal(t, http.StatusConflict, w.Code, "approval must echo the card's review")
+				body["review"] = reviewed
 				w = doJSON(t, h.router, http.MethodPost, path, body)
 				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 				settles(t, events, 1)
@@ -285,4 +290,11 @@ func TestAPIConnectorDecidedCardStaysDecided(t *testing.T) {
 	settleProposal(agent.Interaction{DecisionCommitted: true}, p)
 	assert.Equal(t, "approved", p.State)
 	assert.False(t, p.Linked)
+}
+
+func cardReview(t *testing.T, card string) string {
+	t.Helper()
+	match := regexp.MustCompile(`data-review="([0-9a-f]+)"`).FindStringSubmatch(card)
+	require.NotNil(t, match, card)
+	return match[1]
 }

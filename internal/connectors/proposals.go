@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -32,6 +33,8 @@ type APIProposal struct {
 	Spec         APIProposalSpec `json:"spec"`
 	State        string          `json:"state"`
 	ConnectionID string          `json:"connection_id,omitempty"`
+	// Review identifies what a pending card shows; approving must echo it.
+	Review string `json:"-"`
 	// Linked is whether the artifact can use the account now. It is for the
 	// owner's card; the agent reads only State.
 	Linked bool `json:"-"`
@@ -139,26 +142,26 @@ func (s *Service) apiProposal(ctx context.Context, p *store.ConnectorProposalRec
 			return nil, ErrNeedsReconnect
 		}
 	}
-	connectionID := p.ConnectionID
+	connectionID, review := p.ConnectionID, ""
 	if state == "pending" {
 		// The card must name what approving would link now, not what was saved
 		// when the agent asked. An account that cannot be read offers none;
 		// approving then reports why.
 		var unreadable error
-		current, err := s.cfg.Store.ReusableProposalAccount(ctx, p, func(c *store.ConnectionRecord) error {
+		current, revision, err := s.cfg.Store.ReviewConnectorProposal(ctx, p, func(c *store.ConnectionRecord) error {
 			unreadable = s.verifyProposalCredential(c)
 			return unreadable
 		})
 		if err != nil && (unreadable == nil || !errors.Is(err, unreadable)) {
 			return nil, err
 		}
-		connectionID = current
+		connectionID, review = current, revision
 	}
 	linked, err := s.cfg.Store.ConnectorProposalLinked(ctx, p.OwnerID, p.ArtifactID, connectionID, p.Origin)
 	if err != nil {
 		return nil, err
 	}
-	return &APIProposal{ID: p.ID, ArtifactID: p.ArtifactID, State: state, ConnectionID: connectionID, Linked: linked,
+	return &APIProposal{ID: p.ID, ArtifactID: p.ArtifactID, State: state, ConnectionID: connectionID, Review: review, Linked: linked,
 		Spec: APIProposalSpec{Name: p.Name, Origin: p.Origin, Header: p.Header, Auth: p.Auth, Reason: p.Reason}}, nil
 }
 
@@ -199,7 +202,7 @@ func (s *Service) GetAPIProposal(ctx context.Context, ownerID int64, artifactID,
 // handler. An exact origin echo records the person's explicit trust decision.
 // Approval links the account to the proposing artifact and allows its site; it
 // never accepts changes to the stored proposal. The secret is empty when the
-// person approves a saved account, and reviewed is that account's ID.
+// person approves a saved account, and reviewed is the Review of the card they approved.
 func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, trustedOrigin, secret, reviewed string, limits Limits) (*APIProposal, error) {
 	p, err := s.GetAPIProposal(ctx, ownerID, artifactID, id)
 	if err != nil {
@@ -226,7 +229,7 @@ func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifac
 	}
 	resolved, err := s.cfg.Store.ResolveConnectorProposal(ctx, ownerID, artifactID, id, approve, reviewed, c, limits.Native, s.verifyProposalCredential)
 	if errors.Is(err, store.ErrProposalNeedsKey) {
-		return nil, fmt.Errorf("%w: enter a credential with a valid format", ErrInvalid)
+		return nil, errInvalidProposalKey()
 	}
 	if err != nil {
 		return nil, err
@@ -237,7 +240,7 @@ func (s *Service) ResolveAPIProposal(ctx context.Context, ownerID int64, artifac
 // proposedAccount validates and seals the key the person entered.
 func (s *Service) proposedAccount(ownerID int64, spec APIProposalSpec, secret string) (*store.ConnectionRecord, error) {
 	if strings.TrimSpace(secret) == "" || len(secret) > 16384 || !utf8.ValidString(secret) || strings.ContainsFunc(secret, unicode.IsControl) {
-		return nil, fmt.Errorf("%w: enter a credential with a valid format", ErrInvalid)
+		return nil, errInvalidProposalKey()
 	}
 	// Agent proposals cannot override a recognized key's destination. A
 	// mismatched key can still be set up through the normal advanced form,
@@ -250,4 +253,8 @@ func (s *Service) proposedAccount(ownerID int64, spec APIProposalSpec, secret st
 		r.Scheme = "Bearer "
 	}
 	return s.newConnection(ownerID, spec.Name, spec.Auth, "native", r, credential{Value: secret})
+}
+
+func errInvalidProposalKey() error {
+	return fmt.Errorf("%w: %s", ErrInvalid, messages.Text(messages.EnglishUS, "server.connectors.proposals.invalidKey"))
 }

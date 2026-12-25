@@ -10,7 +10,7 @@ The proposal is immutable and durable. The typed `api-connector` interaction
 stores only its ID. The server renders its canonical destination and displays
 an explicit warning about malicious agent suggestions. The person enters a
 key in a password field and checks **I trust [exact origin] with my key** before
-choosing **Approve connection**. The server checks the exact trusted origin,
+choosing **Approve and connect**. The server checks the exact trusted origin,
 validates the credential and seals it using the existing credential vault.
 Creation and the durable approval commit together. Only a safe terminal status (`approved`, `denied` or `disconnected`)
 returns to Pi. Keys never enter Pi RPC, tool results, events, interaction state,

@@ -41,12 +41,12 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 		Action        string `json:"action"`
 		Secret        string `json:"secret"`
 		TrustedOrigin string `json:"trusted_origin"`
-		ConnectionID  string `json:"connection_id"`
+		Review        string `json:"review"`
 	}
 	if !decodeStrictJSON(w, r, &req) {
 		return
 	}
-	if (req.Action != "approve" && req.Action != "deny" && req.Action != "reconcile") || (req.Action != "approve" && (req.Secret != "" || req.TrustedOrigin != "" || req.ConnectionID != "")) {
+	if (req.Action != "approve" && req.Action != "deny" && req.Action != "reconcile") || (req.Action != "approve" && (req.Secret != "" || req.TrustedOrigin != "" || req.Review != "")) {
 		writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.apiconnectorproposals.chooseApproveConnectionDeclinePrivateCard"))
 		return
 	}
@@ -64,11 +64,7 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 					return agent.InteractionCompletion{}, err
 				}
 				settleProposal(current, result)
-				// An approval unlinked since then gives the agent nothing to use.
-				if result.State == "approved" && !result.Linked {
-					return agent.APIConnectorCompletion("disconnected")
-				}
-				return agent.APIConnectorCompletion(result.State)
+				return proposalOutcome(result)
 			})
 	} else {
 		allowance, allowanceErr := ro.resolveAllowance(r.Context(), s.OwnerID)
@@ -78,14 +74,14 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 		}
 		err = s.ResolveInteraction(r.Context(), interaction.ID, req.Revision, agent.InteractionAPIConnector,
 			func(ctx context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
-				result, err := ro.cfg.Connections.ResolveAPIProposal(ctx, s.OwnerID, s.ArtifactID(), current.ProposalID, req.Action == "approve", req.TrustedOrigin, req.Secret, req.ConnectionID, allowance.Connections)
+				result, err := ro.cfg.Connections.ResolveAPIProposal(ctx, s.OwnerID, s.ArtifactID(), current.ProposalID, req.Action == "approve", req.TrustedOrigin, req.Secret, req.Review, allowance.Connections)
 				if err != nil {
 					return agent.InteractionCompletion{}, err
 				}
 				if req.Action == "approve" && result.Linked {
 					logOriginDecision(r, s.ArtifactID(), result.Spec.Origin, store.DecisionAllow, "connection-consent")
 				}
-				return agent.APIConnectorCompletion(result.State)
+				return proposalOutcome(result)
 			})
 	}
 	req.Secret = ""
@@ -104,11 +100,19 @@ func (ro *Router) agentAPIConnectorAction(w http.ResponseWriter, r *http.Request
 	connectionError(w, err)
 }
 
+// An approval unlinked since it was made gives the agent nothing to use.
+func proposalOutcome(p *connectors.APIProposal) (agent.InteractionCompletion, error) {
+	if p.State == "approved" && !p.Linked {
+		return agent.APIConnectorCompletion("disconnected")
+	}
+	return agent.APIConnectorCompletion(p.State)
+}
+
 // settleProposal keeps a decided card decided. Asking again after an unlink
 // reopens the durable proposal, but not an earlier interaction's decision.
 func settleProposal(interaction agent.Interaction, p *connectors.APIProposal) {
 	if interaction.DecisionCommitted && p.State == "pending" {
-		p.State, p.Linked = "approved", false
+		p.State = "approved"
 	}
 }
 

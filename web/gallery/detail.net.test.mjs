@@ -547,3 +547,19 @@ test("Modify leaves the live preview intact after consent, reconciliation and wi
   assert.equal(page.api.calls.length, 0, 'no preview or artifact fetch is necessary');
   assert.equal(page.capabilitiesChanged.length, 6);
 });
+
+test("a linked connection reloads the page only when nothing would be lost", async () => {
+  const page = await loadDetail();
+  let reloads = 0;
+  page.window.location.reload = () => reloads++;
+  const linked = () => page.document.dispatchEvent(new CustomEvent("jigsmith:connection-linked"));
+
+  await linked();
+  assert.equal(reloads, 1);
+
+  const unsent = (event) => event.preventDefault();
+  page.document.addEventListener("jigsmith:before-page-reload", unsent);
+  await linked();
+  assert.equal(reloads, 1, "unsent work leaves the reload to the person");
+  assert.equal(page.byId("al-status").children.length, 1, "with a button to do it");
+});
