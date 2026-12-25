@@ -295,6 +295,9 @@ func TestAPIConnectorDecidedCardStaysDecided(t *testing.T) {
 		assert.Equal(t, "approved", p.State, later)
 		assert.False(t, p.Linked)
 	}
+	p.State = "approved"
+	settleProposal(agent.Interaction{DecisionCommitted: true, Decision: agent.InteractionCancelled}, p)
+	assert.Equal(t, "denied", p.State, "a later link does not rewrite a decline")
 }
 
 func cardReview(t *testing.T, card string) string {
@@ -327,6 +330,10 @@ func TestAPIConnectorLinkedElsewhereAndCrossSiteApproval(t *testing.T) {
 	card := doJSON(t, h.router, http.MethodGet, path, nil).Body.String()
 	assert.Contains(t, card, "data-connected")
 	assert.NotContains(t, card, `type="password"`)
+	require.NoError(t, h.router.cfg.Connections.Ungrant(ctx, defaultOwnerID, artifact, account.ID))
+	assert.Contains(t, doJSON(t, h.router, http.MethodGet, path, nil).Body.String(), "use this connection yet", "linking elsewhere settled the proposal for good")
+	_, err = h.router.cfg.Connections.Grant(ctx, defaultOwnerID, artifact, connectors.GrantRequest{ConnectionID: account.ID, ApproveOrigins: []string{"https://api.weather.example.com"}})
+	require.NoError(t, err)
 	w = doJSON(t, h.router, http.MethodPost, path, map[string]any{"revision": 1, "action": "reconcile"})
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	settles(t, events, 1)

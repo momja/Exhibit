@@ -118,12 +118,15 @@ func proposalOutcome(p *connectors.APIProposal) (agent.InteractionCompletion, er
 	return agent.APIConnectorCompletion(p.State)
 }
 
-// settleProposal keeps an approved card approved. Asking again after an unlink
-// reopens the durable proposal, which can then be declined, but neither changes
-// what an earlier interaction decided. A decline never reopens.
+// settleProposal keeps a decided card decided. The durable proposal can move on
+// afterwards, reopened by an unlink or linked from Connections, but neither
+// changes what an earlier interaction decided.
 func settleProposal(interaction agent.Interaction, p *connectors.APIProposal) {
-	if interaction.Decision == agent.InteractionCompleted && (p.State == "pending" || p.State == "denied") {
-		p.State, p.Linked = "approved", p.Linked && p.State == "pending"
+	switch {
+	case interaction.Decision == agent.InteractionCancelled:
+		p.State = "denied"
+	case interaction.Decision == agent.InteractionCompleted && (p.State == "pending" || p.State == "denied"):
+		p.State = "approved"
 	}
 }
 

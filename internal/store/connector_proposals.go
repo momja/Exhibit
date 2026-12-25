@@ -159,6 +159,13 @@ func reviewProposalTx(ctx context.Context, tx *sql.Tx, p *ConnectorProposalRecor
 	return id, generation.LinkRevision(strconv.FormatBool(anySite) + strconv.FormatBool(shared)), nil
 }
 
+// SettleConnectorProposal records that a pending proposal needs no decision:
+// the artifact can already use the account. It no longer counts as pending.
+func (s *SQLiteStore) SettleConnectorProposal(ctx context.Context, ownerID int64, id, connectionID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE connector_proposals SET state='approved',connection_id=? WHERE id=? AND owner_id=? AND state='pending'`, connectionID, id, ownerID)
+	return err
+}
+
 // ConnectorProposalLinked reports whether the artifact can use the account at
 // the proposed site. The relay requires the site to be allowed by name, even
 // when the artifact may otherwise reach any site.
