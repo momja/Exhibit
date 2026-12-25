@@ -16,12 +16,12 @@ async function fixture({ responses = [json(204)], count = 1, multiSelect = false
   const card = { dataset: { sessionId: 'session-1', interactionId: 'request-1', interactionKind: 'questions', pending: 'true', revision: '1' },
     setAttribute() {}, removeAttribute() {}, scrollIntoView() {}, contains: element => element === card || fields.includes(element), focus() { this.focused = true; activeElement = this; },
     querySelector: selector => selector === '.interaction-status' ? status : retry,
-    querySelectorAll: () => fields };
+    querySelectorAll: selector => selector === '[data-question-id]' ? questions : fields };
   const form = { dataset: {}, setAttribute() {}, scrollIntoView() {}, closest: selector => selector === '[data-question-form]' ? form : card,
     querySelector: () => status, querySelectorAll: selector => selector === 'input, textarea, button' ? fields : questions };
   const questions = Array.from({ length: count }, (_, index) => {
     const question = { hidden: index > 0, dataset: { questionId: 'q' + index, multiSelect: String(multiSelect) }, closest: () => form };
-    const legend = { focus() { activeElement = this; } };
+    const legend = { textContent: 'Question ' + index, focus() { activeElement = this; } };
     const text = { value: '', tagName: 'TEXTAREA', focus() { this.focused = true; activeElement = this; },
       closest: selector => selector === '[data-question-form]' ? form : question };
     const details = { open: false };
@@ -398,4 +398,28 @@ test('a failed response does not steal focus after the person moves to chat', as
   await sending;
   assert.equal(p.document.activeElement, composer);
   assert.equal(field.disabled, false);
+});
+
+test('a paused question sends the complete draft to Modify on submission', async () => {
+  const p = await fixture({ count: 2, responses: [json(404, {
+    code: 'question_paused', request_id: 'request-1', stream_id: 'old'
+  })] });
+  let reply;
+  p.document.addEventListener('jigsmith:resume-question', event => {
+    reply = event.detail;
+    reply.response = Promise.resolve({ ok: true });
+  });
+  await p.choose(0, 1);
+  await p.event('jigsmith_question_paused');
+  assert.equal(p.status.textContent, '');
+  assert.ok(!p.next.disabled);
+  await p.submit();
+  await p.type('My family', 1);
+  assert.equal(p.calls.length, 0);
+  await p.submit();
+  assert.equal(reply.streamId, 'old');
+  assert.equal(reply.questions[0].question, 'Question 0');
+  assert.equal(reply.responseBody.answers[0].selected[0], 'List');
+  assert.equal(reply.responseBody.answers[1].text, 'My family');
+  assert.equal(p.card.dataset.pending, 'false');
 });
