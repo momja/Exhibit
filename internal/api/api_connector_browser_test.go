@@ -17,6 +17,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/momja/Jigsmith/internal/chromium"
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -71,8 +72,14 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 			run(chromedp.SendKeys(chromedp.CSS(`.connector-key input`), "browser-private-key"))
 			run(chromedp.Evaluate[chromedp.Void](`window.beforeLink = true`),
 				chromedp.Click(chromedp.CSS(`.connector-trust input`)), chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)),
-				// Linking reloads the page so the running tool gets the new access.
-				chromedp.Poll[chromedp.Void](`!window.beforeLink && !document.querySelector('.connector-key') && document.querySelector('[data-connected]')?.textContent.includes('can use this connection')`))
+			)
+			// Linking reloads the page so the running tool gets the new access.
+			// An evaluation in flight during the reload fails, so keep asking.
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!window.beforeLink && !document.querySelector('.connector-key') && !!document.querySelector('[data-connected]')?.textContent.includes('can use this connection')`))
+				assert.NoError(c, err)
+				assert.True(c, ok)
+			}, 30*time.Second, 100*time.Millisecond)
 		} else {
 			run(chromedp.Click(chromedp.CSS(`[data-action="agent-api-connector#deny"]`)), chromedp.Poll[chromedp.Void](`!document.querySelector('.connector-key') && document.querySelector('.interaction-status')?.textContent.includes('Connection declined')`))
 		}

@@ -241,7 +241,7 @@ func TestAPIConnectorCardForSavedAccountAndConflict(t *testing.T) {
 			defer unsubscribe()
 			w := doJSON(t, h.router, http.MethodPost, "/api/agent/sessions/"+session+"/prompt", map[string]string{"message": "mock-propose-api-connector"})
 			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
-			seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"exhibit_interaction"`) }, "API proposal")
+			seen := awaitEvent(t, events, func(line string) bool { return strings.Contains(line, `"jigsmith_interaction"`) }, "API proposal")
 			var event struct {
 				RequestID string `json:"requestId"`
 			}
@@ -258,6 +258,10 @@ func TestAPIConnectorCardForSavedAccountAndConflict(t *testing.T) {
 			} else {
 				assert.Contains(t, card, "Uses your saved connection")
 				assert.NotContains(t, card, `type="password"`)
+				assert.Contains(t, card, `data-connection="`+account.ID+`"`)
+				w = doJSON(t, h.router, http.MethodPost, path, body)
+				require.Equal(t, http.StatusConflict, w.Code, "approval must name the account the card showed")
+				body["connection_id"] = account.ID
 				w = doJSON(t, h.router, http.MethodPost, path, body)
 				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 				settles(t, events, 1)
