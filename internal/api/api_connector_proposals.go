@@ -26,6 +26,10 @@ func (ro *Router) agentProposeAPIConnector(w http.ResponseWriter, r *http.Reques
 		connectionError(w, err)
 		return
 	}
+	// The account can be unlinked while the answer is being put together.
+	if proposal.State == "approved" && !proposal.Linked {
+		proposal.State = "disconnected"
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusAccepted, map[string]any{"proposal": proposal})
 }
@@ -108,11 +112,12 @@ func proposalOutcome(p *connectors.APIProposal) (agent.InteractionCompletion, er
 	return agent.APIConnectorCompletion(p.State)
 }
 
-// settleProposal keeps a decided card decided. Asking again after an unlink
-// reopens the durable proposal, but not an earlier interaction's decision.
+// settleProposal keeps an approved card approved. Asking again after an unlink
+// reopens the durable proposal, which can then be declined, but neither changes
+// what an earlier interaction decided. A decline never reopens.
 func settleProposal(interaction agent.Interaction, p *connectors.APIProposal) {
-	if interaction.DecisionCommitted && p.State == "pending" {
-		p.State = "approved"
+	if interaction.Decision == agent.InteractionCompleted && (p.State == "pending" || p.State == "denied") {
+		p.State, p.Linked = "approved", p.Linked && p.State == "pending"
 	}
 }
 

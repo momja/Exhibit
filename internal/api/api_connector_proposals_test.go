@@ -287,9 +287,13 @@ func TestAPIConnectorDecidedCardStaysDecided(t *testing.T) {
 	p := &connectors.APIProposal{State: "pending"}
 	settleProposal(agent.Interaction{}, p)
 	assert.Equal(t, "pending", p.State)
-	settleProposal(agent.Interaction{DecisionCommitted: true}, p)
-	assert.Equal(t, "approved", p.State)
-	assert.False(t, p.Linked)
+	approved := agent.Interaction{DecisionCommitted: true, Decision: agent.InteractionCompleted}
+	for _, later := range []string{"pending", "denied"} {
+		p.State = later
+		settleProposal(approved, p)
+		assert.Equal(t, "approved", p.State, later)
+		assert.False(t, p.Linked)
+	}
 }
 
 func cardReview(t *testing.T, card string) string {

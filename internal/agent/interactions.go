@@ -25,6 +25,8 @@ type Interaction struct {
 	ProposalID        string            `json:"proposalId,omitempty"`
 	Permission        PermissionRequest `json:"-"`
 	DecisionCommitted bool              `json:"-"`
+	// Decision is the terminal state the committed decision settles to.
+	Decision string `json:"-"`
 }
 
 const (
@@ -244,7 +246,7 @@ func (s *Session) resolveInteraction(ctx context.Context, id string, revision ui
 		// the private response.
 		_, err = s.currentInteractionLocked(id, revision, expectedKind)
 		interaction = s.interactions[id]
-		interaction.DecisionCommitted = true
+		interaction.DecisionCommitted, interaction.Decision = true, completion.state
 		interaction.DeliveryPending = err == nil
 		interaction.Revision++
 		revision = interaction.Revision
