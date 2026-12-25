@@ -69,7 +69,10 @@ func TestAPIConnectorApprovalBrowser(t *testing.T) {
 				chromedp.Poll[chromedp.Void](`document.querySelector('.interaction-status')?.textContent.includes('normally goes to') && document.querySelector('.connector-key input')?.value === '' && !document.querySelector('.connector-trust input')?.checked`))
 			check(`document.querySelector('[data-interaction-id]').dataset.pending === 'true' && !document.querySelector('.connector-trust input').checked`)
 			run(chromedp.SendKeys(chromedp.CSS(`.connector-key input`), "browser-private-key"))
-			run(chromedp.Click(chromedp.CSS(`.connector-trust input`)), chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)), chromedp.Poll[chromedp.Void](`!document.querySelector('.connector-key') && document.querySelector('.interaction-status')?.textContent.includes('can use this connection')`))
+			run(chromedp.Evaluate[chromedp.Void](`window.beforeLink = true`),
+				chromedp.Click(chromedp.CSS(`.connector-trust input`)), chromedp.Click(chromedp.CSS(`[data-controller="agent-api-connector"] [type="submit"]`)),
+				// Linking reloads the page so the running tool gets the new access.
+				chromedp.Poll[chromedp.Void](`!window.beforeLink && !document.querySelector('.connector-key') && document.querySelector('[data-connected]')?.textContent.includes('can use this connection')`))
 		} else {
 			run(chromedp.Click(chromedp.CSS(`[data-action="agent-api-connector#deny"]`)), chromedp.Poll[chromedp.Void](`!document.querySelector('.connector-key') && document.querySelector('.interaction-status')?.textContent.includes('Connection declined')`))
 		}
@@ -96,7 +99,7 @@ func TestAPIConnectorDeliveryPendingContinueBrowser(t *testing.T) {
 	defer cancel()
 	err := s.ResolveInteraction(ctx, requestID, 1, agent.InteractionAPIConnector,
 		func(ctx context.Context, current agent.Interaction) (agent.InteractionCompletion, error) {
-			_, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, current.ProposalID, false, "", "", connectors.UnlimitedLimits())
+			_, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, current.ProposalID, false, "", "", "", connectors.UnlimitedLimits())
 			if err != nil {
 				return agent.InteractionCompletion{}, err
 			}

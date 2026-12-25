@@ -170,7 +170,7 @@ func TestAPIConnectorReconcileReadsExistingDecision(t *testing.T) {
 			ctx := context.Background()
 			proposal, err := h.router.cfg.Connections.GetAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID)
 			require.NoError(t, err)
-			proposal, err = h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, proposal.ID, true, proposal.Spec.Origin, "private-http-adapter-key", connectors.UnlimitedLimits())
+			proposal, err = h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, proposal.ID, true, proposal.Spec.Origin, "private-http-adapter-key", "", connectors.UnlimitedLimits())
 			require.NoError(t, err)
 			if removed {
 				require.NoError(t, h.router.cfg.Connections.Revoke(ctx, defaultOwnerID, proposal.ConnectionID))
@@ -206,7 +206,7 @@ func TestAPIConnectorReconcileAfterUnlink(t *testing.T) {
 	ctx := context.Background()
 	interaction, ok := h.router.cfg.Agent.Get(defaultOwnerID, session).Interaction(requestID)
 	require.True(t, ok)
-	proposal, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID, true, "https://api.weather.example.com", "private-key", connectors.UnlimitedLimits())
+	proposal, err := h.router.cfg.Connections.ResolveAPIProposal(ctx, defaultOwnerID, artifact, interaction.ProposalID, true, "https://api.weather.example.com", "private-key", "", connectors.UnlimitedLimits())
 	require.NoError(t, err)
 	require.NoError(t, h.router.cfg.Connections.Ungrant(ctx, defaultOwnerID, artifact, proposal.ConnectionID))
 	path := "/api/agent/sessions/" + session + "/interactions/" + requestID
@@ -271,4 +271,14 @@ func TestAPIConnectorCardForSavedAccountAndConflict(t *testing.T) {
 			assert.Equal(t, account.ID, grants[0].Connection.ID)
 		})
 	}
+}
+
+// Asking again reopens the durable proposal, not an earlier decision.
+func TestAPIConnectorDecidedCardStaysDecided(t *testing.T) {
+	p := &connectors.APIProposal{State: "pending"}
+	settleProposal(agent.Interaction{}, p)
+	assert.Equal(t, "pending", p.State)
+	settleProposal(agent.Interaction{DecisionCommitted: true}, p)
+	assert.Equal(t, "approved", p.State)
+	assert.False(t, p.Linked)
 }

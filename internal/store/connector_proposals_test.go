@@ -36,7 +36,7 @@ func TestConnectorProposalApprovalRollsBackConnectionOnDecisionFailure(t *testin
 	s := newTestStore(t)
 	ctx := context.Background()
 	p := connectorProposalFixture(t, s, "app")
-	_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("over-quota"), 0, verifyProposalFixture)
+	_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", connectorProposalConnection("over-quota"), 0, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrConnectionLimit)
 	pending, err := s.GetConnectorProposal(ctx, alice, "app", p.ID)
 	require.NoError(t, err)
@@ -45,7 +45,7 @@ func TestConnectorProposalApprovalRollsBackConnectionOnDecisionFailure(t *testin
 	// the account nor an approved result may survive this failed transaction.
 	_, err = s.db.ExecContext(ctx, `CREATE TRIGGER fail_connector_approval BEFORE UPDATE ON connector_proposals WHEN NEW.state='approved' BEGIN SELECT RAISE(ABORT,'fixture decision failure'); END`)
 	require.NoError(t, err)
-	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), -1, verifyProposalFixture)
+	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", connectorProposalConnection("new"), -1, verifyProposalFixture)
 	require.Error(t, err)
 	connections, err := s.ListConnections(ctx, alice)
 	require.NoError(t, err)
@@ -55,17 +55,17 @@ func TestConnectorProposalApprovalRollsBackConnectionOnDecisionFailure(t *testin
 	assert.Equal(t, "pending", saved.State)
 	_, err = s.db.ExecContext(ctx, `DROP TRIGGER fail_connector_approval`)
 	require.NoError(t, err)
-	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), 0, verifyProposalFixture)
+	_, err = s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", connectorProposalConnection("new"), 0, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrConnectionLimit)
 	saved, err = s.GetConnectorProposal(ctx, alice, "app", p.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "pending", saved.State)
-	approved, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, connectorProposalConnection("new"), 1, verifyProposalFixture)
+	approved, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", connectorProposalConnection("new"), 1, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, "approved", approved.State)
 	assert.Equal(t, "new", approved.ConnectionID)
 	// Replaying a committed operation needs no new credential or entitlement.
-	retry, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, nil, 0, verifyProposalFixture)
+	retry, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", nil, 0, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, approved, retry)
 }
@@ -81,12 +81,12 @@ func TestConnectorProposalRejectsDifferentCredentialDestination(t *testing.T) {
 	} {
 		c := connectorProposalConnection("bad")
 		c.RecipeJSON = policy
-		_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, c, -1, verifyProposalFixture)
+		_, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", c, -1, verifyProposalFixture)
 		assert.Error(t, err)
 	}
-	_, err := s.ResolveConnectorProposal(ctx, bob, "app", p.ID, true, connectorProposalConnection("bad"), -1, verifyProposalFixture)
+	_, err := s.ResolveConnectorProposal(ctx, bob, "app", p.ID, true, "", connectorProposalConnection("bad"), -1, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrNotFound)
-	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, nil, -1, verifyProposalFixture)
+	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, "", nil, -1, verifyProposalFixture)
 	require.NoError(t, err)
 	assert.Equal(t, "denied", denied.State)
 	connections, err := s.ListConnections(ctx, alice)
@@ -109,9 +109,11 @@ func TestConnectorProposalsConcurrentAcrossArtifactsReuseOneConnection(t *testin
 		go func(i int, p *ConnectorProposalRecord) {
 			defer wg.Done()
 			<-start
-			resolved, err := s.ResolveConnectorProposal(ctx, alice, p.ArtifactID, p.ID, true, connectorProposalConnection(fmt.Sprintf("account-%d", i)), 1, verifyProposalFixture)
-			if assert.NoError(t, err) {
+			resolved, err := s.ResolveConnectorProposal(ctx, alice, p.ArtifactID, p.ID, true, "", connectorProposalConnection(fmt.Sprintf("account-%d", i)), 1, verifyProposalFixture)
+			if err == nil {
 				results <- resolved
+			} else {
+				assert.ErrorIs(t, err, ErrProposalChanged)
 			}
 		}(i, p)
 	}
@@ -121,6 +123,13 @@ func TestConnectorProposalsConcurrentAcrossArtifactsReuseOneConnection(t *testin
 	connections, err := s.ListConnections(ctx, alice)
 	require.NoError(t, err)
 	require.Len(t, connections, 1)
+	// The rest review the account the winner saved, then approve it.
+	for _, p := range proposals {
+		resolved, err := s.ResolveConnectorProposal(ctx, alice, p.ArtifactID, p.ID, true, connections[0].ID, nil, 1, verifyProposalFixture)
+		require.NoError(t, err)
+		assert.Equal(t, "approved", resolved.State)
+		assert.Equal(t, connections[0].ID, resolved.ConnectionID)
+	}
 	for p := range results {
 		assert.Equal(t, "approved", p.State)
 		assert.Equal(t, connections[0].ID, p.ConnectionID)
@@ -141,7 +150,7 @@ func TestConnectorProposalPendingLimitAndDenialIdempotency(t *testing.T) {
 	candidate.ID, candidate.Origin = "ninth", "https://api-9.weather.com"
 	_, err := s.CreateConnectorProposal(ctx, &candidate, verifyProposalFixture)
 	assert.ErrorIs(t, err, ErrConnectorProposalLimit)
-	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, nil, -1, verifyProposalFixture)
+	denied, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, false, "", nil, -1, verifyProposalFixture)
 	require.NoError(t, err)
 	_, err = s.CreateConnectorProposal(ctx, &candidate, verifyProposalFixture)
 	require.NoError(t, err, "denial frees a pending slot")
@@ -204,4 +213,24 @@ func TestConnectorProposalMigrationPreservesExistingDuplicateAccounts(t *testing
 	p = connectorProposalFixture(t, upgraded, "second")
 	assert.Equal(t, "pending", p.State)
 	assert.Equal(t, "old-second", p.ConnectionID)
+}
+
+func TestConnectorProposalNeedsNamedSiteEvenWithAnySite(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	p := connectorProposalFixture(t, s, "app")
+	approved, err := s.ResolveConnectorProposal(ctx, alice, "app", p.ID, true, "", connectorProposalConnection("new"), -1, verifyProposalFixture)
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, `UPDATE artifacts SET network_unrestricted=1 WHERE id='app'`)
+	require.NoError(t, err)
+	_, err = s.db.ExecContext(ctx, `DELETE FROM artifact_network_origins WHERE artifact_id='app'`)
+	require.NoError(t, err)
+
+	// "Any site" does not let the relay use the account, so the owner is asked.
+	linked, err := s.ConnectorProposalLinked(ctx, alice, "app", approved.ConnectionID, p.Origin)
+	require.NoError(t, err)
+	assert.False(t, linked)
+	again, err := s.CreateConnectorProposal(ctx, p, verifyProposalFixture)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", again.State)
 }

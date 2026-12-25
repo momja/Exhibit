@@ -4,12 +4,12 @@
   <div class="connector-destination">
     <span>{{msg "templates.agentAPIConnector.keySentTo"}}</span>
     <strong>{{.Proposal.Spec.Origin}}</strong>
-    <span>{{if eq .Proposal.Spec.Auth "bearer"}}{{msg "templates.agentAPIConnector.bearer"}}{{else}}{{msg "templates.agentAPIConnector.apiKeyIn" "header" .Proposal.Spec.Header}}{{end}}</span>
+    <span>{{$auth := or .SavedAuth .Proposal.Spec.Auth}}{{if eq $auth "bearer"}}{{msg "templates.agentAPIConnector.bearer"}}{{else if eq $auth "basic"}}{{msg "templates.agentAPIConnector.basic"}}{{else}}{{msg "templates.agentAPIConnector.apiKeyIn" "header" .Proposal.Spec.Header}}{{end}}</span>
   </div>
   <details class="connector-reason"><summary>{{msg "templates.agentAPIConnector.agentProposal" "name" .Proposal.Spec.Name}}</summary><p>{{.Proposal.Spec.Reason}}</p></details>
   {{if and .Pending (eq .Proposal.State "pending")}}
   <p class="connector-trust-warning">{{msg "templates.agentAPIConnector.trustWarning"}}</p>
-  <form data-controller="agent-api-connector" data-action="submit->agent-api-connector#approve" autocomplete="off">
+  <form data-controller="agent-api-connector" data-action="submit->agent-api-connector#approve" data-connection="{{.Proposal.ConnectionID}}" autocomplete="off">
     {{if .Conflict}}
     <p class="connector-trust-warning">{{msgHTML "templates.connections.conflict" "account" (tag "strong" .Conflict)}} <a href="/connections?artifact={{.Proposal.ArtifactID}}">{{msg "templates.connections.reviewLinked"}}</a></p>
     {{else}}

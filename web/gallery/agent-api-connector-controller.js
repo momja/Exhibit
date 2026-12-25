@@ -11,10 +11,11 @@ export default class extends Controller {
     event.preventDefault();
     if (!this.hasTrustTarget || !this.element.reportValidity()) return;
     const { origin } = this.trustTarget.dataset;
+    const connection = this.element.dataset.connection;
     // A saved account has no key field.
     const secret = this.hasKeyTarget ? this.keyTarget.value : '';
     this.forget();
-    await this.send({ action: 'approve', secret, trusted_origin: origin });
+    await this.send({ action: 'approve', secret, trusted_origin: origin, connection_id: connection });
   }
 
   async resume(event) {
@@ -33,18 +34,9 @@ export default class extends Controller {
     if (this.hasTrustTarget) this.trustTarget.checked = false;
   }
 
-  // Linking changes what the artifact may reach, which the running document
-  // is never handed: it needs a fresh page. The person just asked for that, and
-  // the page reattaches to this conversation.
-  loadConnected(cardId) {
-    if (!document.getElementById(cardId)?.querySelector('[data-connected]')) return;
-    if (document.getElementById('live-artifact-frame')) window.location.reload();
-  }
-
   async send(body) {
     const card = this.element.closest('[data-interaction-id]');
     const sent = await respondToInteraction(card.dataset.sessionId, card.dataset.interactionId, body);
-    if (sent) this.loadConnected(card.id);
     if (sent || !this.element.isConnected || card.dataset.pending !== 'true') return;
     const message = card.querySelector('.interaction-status').textContent;
     // A failed reply to Pi may follow a committed decision. Reconcile it now
@@ -52,10 +44,14 @@ export default class extends Controller {
     await refreshInteraction(card.dataset.sessionId, card.dataset.interactionId);
     const updated = document.getElementById(card.id);
     if (updated?.dataset.pending === 'true') {
-      const retryHint = updated.querySelector('.connector-key') ?
-        (body.action === 'approve' ? msg('agentConnector.retryKey') : msg('agentConnector.retryDecline')) :
-        msg('agentConnector.retryContinue');
-      updated.querySelector('.interaction-status').textContent = message + ' ' + retryHint;
+      // A saved account's card has no key to enter again.
+      let retryHint = '';
+      if (updated.querySelector('.connector-key')) {
+        retryHint = body.action === 'approve' ? msg('agentConnector.retryKey') : msg('agentConnector.retryDecline');
+      } else if (!updated.querySelector('[data-action="agent-api-connector#deny"]')) {
+        retryHint = msg('agentConnector.retryContinue');
+      }
+      updated.querySelector('.interaction-status').textContent = [message, retryHint].filter(Boolean).join(' ');
     }
   }
 }

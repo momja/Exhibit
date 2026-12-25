@@ -20,8 +20,8 @@ type agentInteractionData struct {
 	Card         *permissionCard
 	CurrentTheme string
 	// Set with Proposal, for the card that asks the person to connect it.
-	Artifact               *store.Artifact
-	SavedAccount, Conflict string
+	Artifact                          *store.Artifact
+	SavedAccount, SavedAuth, Conflict string
 }
 
 // Both routes use the owner-scoped session lookup. In particular, the
@@ -57,6 +57,7 @@ func (ro *Router) agentInteraction(w http.ResponseWriter, r *http.Request) {
 			connectionError(w, err)
 			return
 		}
+		settleProposal(interaction, proposal)
 		data.Proposal = proposal
 		if err := ro.proposalCard(r.Context(), s.OwnerID, &data); err != nil {
 			connectionError(w, err)

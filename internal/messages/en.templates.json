@@ -399,6 +399,10 @@
     "message": "Approve and connect",
     "description": "Button on the agent's proposed connection card. It saves the key if needed and lets the artifact use it."
   },
+  "templates.agentAPIConnector.basic": {
+    "message": "Basic sign-in in Authorization",
+    "description": "How a saved account is sent, on the agent's proposed connection card. Keep 'Authorization' as is; it is a header name."
+  },
   "templates.agentAPIConnector.bearer": {
     "message": "Bearer token in Authorization",
     "description": "How the key is sent, on the agent's proposed connection card. Keep 'Authorization' as is; it is a header name."

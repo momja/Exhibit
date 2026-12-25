@@ -15,6 +15,10 @@ var ErrConnectionDuplicate = errors.New("a connection already exists for this cr
 
 // ErrProposalNeedsKey reports an approval with no key and no saved account.
 var ErrProposalNeedsKey = errors.New("this connection needs a key")
+
+// ErrProposalChanged reports an approval of a card that no longer describes
+// the saved account it would link.
+var ErrProposalChanged = errors.New("the saved accounts changed since this connection was reviewed")
 var ErrConnectorProposalLimit = errors.New("this artifact already has 8 pending connector proposals")
 
 // ConnectorProposalRecord contains public metadata and a durable decision,
@@ -117,8 +121,20 @@ func (s *SQLiteStore) CreateConnectorProposal(ctx context.Context, p *ConnectorP
 	return p, tx.Commit()
 }
 
+// ReusableProposalAccount returns the saved account approving p would link now,
+// or "" when the owner must enter a key.
+func (s *SQLiteStore) ReusableProposalAccount(ctx context.Context, p *ConnectorProposalRecord, verify ProposalCredentialVerifier) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	return verify.reusableAccount(ctx, tx, p.OwnerID, []string{p.Origin}, p.Header)
+}
+
 // ConnectorProposalLinked reports whether the artifact can use the account at
-// the proposed site.
+// the proposed site. The relay requires the site to be allowed by name, even
+// when the artifact may otherwise reach any site.
 func (s *SQLiteStore) ConnectorProposalLinked(ctx context.Context, ownerID int64, artifactID, connectionID, site string) (bool, error) {
 	return connectorProposalLinked(ctx, s.db, ownerID, artifactID, connectionID, site)
 }
@@ -128,8 +144,8 @@ func connectorProposalLinked(ctx context.Context, q interface {
 }, ownerID int64, artifactID, connectionID, site string) (bool, error) {
 	var linked bool
 	err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM artifact_connection_grants g JOIN artifacts a ON a.id=g.artifact_id AND a.owner_id=g.viewer_id
- WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=? AND (a.network_unrestricted OR EXISTS(
-   SELECT 1 FROM artifact_network_origins o WHERE o.artifact_id=a.id AND o.origin=? AND o.decision=?)))`, artifactID, connectionID, ownerID, site, DecisionAllow).Scan(&linked)
+ WHERE g.artifact_id=? AND g.connection_id=? AND g.viewer_id=? AND EXISTS(
+   SELECT 1 FROM artifact_network_origins o WHERE o.artifact_id=a.id AND o.origin=? AND o.decision=?))`, artifactID, connectionID, ownerID, site, DecisionAllow).Scan(&linked)
 	return linked, err
 }
 
@@ -139,9 +155,10 @@ func (s *SQLiteStore) GetConnectorProposal(ctx context.Context, ownerID int64, a
 
 // ResolveConnectorProposal commits the decision, and on approval the account,
 // its link to the artifact and the site permission, together. Repeated
-// decisions return the original terminal result, including denial. c is the
-// validated, sealed account to create, or nil when the owner entered no key.
-func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, c *ConnectionRecord, limit int, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
+// decisions return the original terminal result, including denial. reviewed is
+// the saved account the owner was shown, or "" for none, and c is the validated,
+// sealed account to create, or nil when the owner entered no key.
+func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int64, artifactID, id string, approve bool, reviewed string, c *ConnectionRecord, limit int, verify ProposalCredentialVerifier) (*ConnectorProposalRecord, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -162,6 +179,9 @@ func (s *SQLiteStore) ResolveConnectorProposal(ctx context.Context, ownerID int6
 		p.ConnectionID, err = verify.reusableAccount(ctx, tx, ownerID, []string{p.Origin}, p.Header)
 		if err != nil {
 			return nil, err
+		}
+		if p.ConnectionID != reviewed {
+			return nil, ErrProposalChanged
 		}
 		if p.ConnectionID == "" {
 			if err := createProposedConnectionTx(ctx, tx, p, c, limit); err != nil {

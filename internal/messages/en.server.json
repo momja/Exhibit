@@ -463,6 +463,10 @@
     "message": "unsupported interaction action",
     "description": "API error when a response to the agent's request names an action that does not exist."
   },
+  "server.api.apiconnectorproposals.savedAccountsChanged": {
+    "message": "Your saved accounts changed. Check this card again before approving.",
+    "description": "Error on the agent's proposed connection card when the saved account it showed is no longer the one approval would use. The card has just been redrawn."
+  },
   "server.api.apiconnectorproposals.chooseApproveConnectionDeclinePrivateCard": {
     "message": "choose Approve connection or Decline in the private card",
     "description": "Error when a response to the agent's connection proposal is neither approve nor decline. 'Approve connection' and 'Decline' are the button names on that card."

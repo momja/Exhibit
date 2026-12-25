@@ -998,6 +998,12 @@ if (siteReload) {
   document.addEventListener('jigsmith:preview-replacing', () => { siteReload.hidden = true; });
 }
 
+// The running document is never handed newly linked access: it needs a fresh
+// page, which reattaches to the conversation.
+document.addEventListener('exhibit:connection-linked', () => {
+  if (document.getElementById('live-artifact-frame')) window.location.reload();
+});
+
 // A Modify decision can arrive after another tab changed access. Read the
 // owner's current flags before the next bridge call. A chat event or a frame
 // message alone can never enable a browser operation.
