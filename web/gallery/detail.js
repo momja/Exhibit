@@ -1000,7 +1000,7 @@ if (siteReload) {
 
 // The running document is never handed newly linked access: it needs a fresh
 // page, which reattaches to the conversation.
-document.addEventListener('exhibit:connection-linked', () => {
+document.addEventListener('jigsmith:connection-linked', () => {
   if (document.getElementById('live-artifact-frame')) window.location.reload();
 });
 

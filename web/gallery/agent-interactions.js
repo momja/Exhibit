@@ -43,7 +43,7 @@ function notifyLinkedConnection(previous, current) {
   if (!previous || current?.dataset.interactionKind !== 'api-connector' ||
       previous.dataset.sessionId !== current.dataset.sessionId) return;
   if (!current.querySelector('[data-connected]') || previous.querySelector('[data-connected]')) return;
-  document.dispatchEvent(new CustomEvent('exhibit:connection-linked'));
+  document.dispatchEvent(new CustomEvent('jigsmith:connection-linked'));
 }
 
 function changeSession(sessionId) {

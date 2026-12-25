@@ -101,9 +101,9 @@ test('a linked connection is announced once, however the card arrives', async ()
   const page = loadPageScript([], { AbortController, apiFetch: async () => ({ ok: true }), htmx: { async ajax() { current = next; } } });
   const { document, byId } = page;
   document.getElementById = id => id === 'agent-interaction-request' ? current : byId(id);
-  document.addEventListener('exhibit:connection-linked', () => linked++);
+  document.addEventListener('jigsmith:connection-linked', () => linked++);
   const { refreshInteraction } = await page.loadModule(script);
-  await document.dispatchEvent({ type: 'exhibit:agent-session-changed', detail: { sessionId: 'session' } });
+  await document.dispatchEvent({ type: 'jigsmith:agent-session-changed', detail: { sessionId: 'session' } });
   const card = connected => ({
     dataset: { sessionId: 'session', interactionKind: 'api-connector', revision: '1' },
     contains: () => false, scrollIntoView: () => {},
