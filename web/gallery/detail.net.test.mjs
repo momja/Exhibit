@@ -548,18 +548,18 @@ test("Modify leaves the live preview intact after consent, reconciliation and wi
   assert.equal(page.capabilitiesChanged.length, 6);
 });
 
-test("a linked connection reloads the page only when nothing would be lost", async () => {
+test("a linked connection offers a page reload and never takes it", async () => {
   const page = await loadDetail();
   let reloads = 0;
   page.window.location.reload = () => reloads++;
-  const linked = () => page.document.dispatchEvent(new CustomEvent("jigsmith:connection-linked"));
+  const banner = page.byId("site-reload-banner");
 
-  await linked();
+  await page.document.dispatchEvent(new CustomEvent("jigsmith:connection-linked"));
+  assert.equal(banner.hidden, false);
+  assert.equal(reloads, 0);
+  await page.document.dispatchEvent(new CustomEvent("jigsmith:preview-replacing"));
+  assert.equal(banner.hidden, false, "replacing the preview in place does not pick up the connection");
+
+  await page.byId("site-reload").click();
   assert.equal(reloads, 1);
-
-  const unsent = (event) => event.preventDefault();
-  page.document.addEventListener("jigsmith:before-page-reload", unsent);
-  await linked();
-  assert.equal(reloads, 1, "unsent work leaves the reload to the person");
-  assert.equal(page.byId("al-status").children.length, 1, "with a button to do it");
 });

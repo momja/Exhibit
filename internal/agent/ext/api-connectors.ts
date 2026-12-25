@@ -24,7 +24,7 @@ export function registerAPIConnectors(pi: ExtensionAPI, api: (method: string, pa
 			const approved = status === "approved";
 			return {
 				content: [{type: "text", text: approved
-					? "The API connection is linked to this artifact and its origin is allowed. Its key stays private. Use it through the viewer's runtime connection list; no further setup is needed, though Jigsmith may ask the person to allow server requests at the first call."
+					? "The API connection is linked to this artifact and its origin is allowed. Its key stays private. Use it through the viewer's runtime connection list; no further setup is needed. The open preview sees it after the person reloads, which they are offered, and Jigsmith may ask the person to allow server requests at the first call."
 					: status === "disconnected"
 					? "The previously approved connection was removed or unlinked. Keep the app disconnected and ask the person to review Connections if they want to reconnect. Do not repeat setup or ask for a key in chat."
 					: "The API connection was denied or cancelled. No permission was granted. Keep the app disconnected or offer a version without this API. Do not repeat this request, try another domain, or ask for credentials in chat."}],

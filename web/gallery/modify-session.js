@@ -1948,24 +1948,12 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     finishConnectionReview(artifact, handoff);
   }
 
-  // What this page holds that leaving it would lose, besides typed text.
-  function unsentWork() {
+  function confirmReview() {
     const losses = [];
     if (hasConnection?.()) losses.push(msg('modify.session.lossAttachment'));
     if (slot) losses.push(msg('modify.session.lossQueued'));
     if (find('modify-notes')?.hidden === false) losses.push(msg('modify.session.lossMarks'));
     if (earlierReply) losses.push(msg('modify.session.lossEarlierReply'));
-    return losses;
-  }
-
-  // A page reload nobody asked for by name waits for the person instead.
-  function holdPageReload(event) {
-    const typed = [find('modify-request'), ui.reply?.querySelector?.('textarea')].some(field => field?.value?.trim());
-    if (typed || unsentWork().length) event.preventDefault();
-  }
-
-  function confirmReview() {
-    const losses = unsentWork();
     if (!losses.length) return true;
     return window.confirm(msg('modify.session.confirmReview', { losses: formatList(losses) }));
   }
@@ -2111,7 +2099,6 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(ui.savedConversation, 'click', onViewSavedConversation);
   listen(document, 'jigsmith:interaction-resolved', onQuestionResolved);
   listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
-  listen(document, 'jigsmith:before-page-reload', holdPageReload);
   listen(window, 'pagehide', onPageHide);
   listen(window, 'pageshow', onPageShow);
   wireReply();

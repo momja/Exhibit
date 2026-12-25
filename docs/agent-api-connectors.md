@@ -11,6 +11,10 @@ offers the site settings instead. On a shared artifact it says the approval
 applies to everyone who uses it. The approve route requires the same signed-in,
 same-site request as the other routes that grant an account.
 
+A running preview is not handed the new access in place. After approval Modify
+offers a page reload, warning that unsaved and unsent work is lost; the page
+never reloads by itself.
+
 The proposal is immutable and durable. The typed `api-connector` interaction
 stores only its ID. The server renders its canonical destination and displays
 an explicit warning about malicious agent suggestions. The person enters a
