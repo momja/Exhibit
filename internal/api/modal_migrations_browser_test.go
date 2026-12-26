@@ -363,6 +363,9 @@ func TestAdminRoleModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			in := newAdminInstance(t)
+			// An identity provider need not send an email, which leaves no name.
+			nameless, err := in.ro.cfg.Store.CreateLocalUser(context.Background(), store.NewLocalUser{ExternalID: auth.LocalExternalID("nameless"), PasswordHash: "x"})
+			require.NoError(t, err)
 			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.AddCookie(in.adminCookie); in.ro.ServeHTTP(w, r) }))
 			defer app.Close()
 			in.ro.cfg.AppOrigin = app.URL
@@ -421,6 +424,10 @@ func TestAdminRoleModalBrowser(t *testing.T) {
 
 			b.eval(role(in.admin.ID) + `.click()`)
 			b.capture("Exh-7at3/demote-self", width)
+			b.eval(`document.querySelector('#demote-dialog [data-modal-dismiss]').click()`)
+
+			b.eval(role(nameless.ID) + `.click()`)
+			b.check(fmt.Sprintf(`document.querySelector('#promote-dialog [data-account-name]').textContent===%q`, messages.Text(messages.EnglishUS, "templates.admin.accountId", "id", nameless.ID)))
 		})
 	}
 }

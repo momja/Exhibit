@@ -232,12 +232,20 @@
     "description": "Button in the admin accounts table that removes administrator rights."
   },
   "templates.admin.demoteHelp": {
-    "message": "They will no longer be able to manage accounts. Their library stays intact.",
+    "message": "They will no longer be able to manage accounts.",
     "description": "Body of the dialog that confirms removing another account's administrator rights."
   },
+  "templates.admin.demoteLibraryKept": {
+    "message": "Their library stays intact.",
+    "description": "Second sentence of the dialog that confirms removing another account's administrator rights."
+  },
   "templates.admin.demoteSelfHelp": {
-    "message": "This is your own account. You’ll lose access to this page, and another admin will have to restore it.",
-    "description": "Body of the dialog that confirms removing your own administrator rights."
+    "message": "This is your own account.",
+    "description": "First sentence of the dialog that confirms removing your own administrator rights."
+  },
+  "templates.admin.demoteSelfRestore": {
+    "message": "You’ll lose access to this page, and another admin will have to restore it.",
+    "description": "Second sentence of the dialog that confirms removing your own administrator rights. 'It' is that access."
   },
   "templates.admin.demoteTitle": {
     "message": "Remove admin rights from {name}?",
