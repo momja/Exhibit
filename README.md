@@ -7,10 +7,6 @@
   </picture>
 </p>
 
-> [!WARNING]
-> This is in very early development and there will be future breaking changes.
-> If you want to start using now, beware there are risks. Do not trust it to persist your data.
-
 Jigsmith is a personal gallery for your self-contained web tools. The little HTML micro-apps that can make your life a little better.
 
 Save, organize, search, and re-run single-file HTML+JS tools. Each artifact runs in a sandboxed iframe on an isolated origin with a per-artifact Content Security Policy. State written to `localStorage` syncs through the server, so simple 'serverless' tools share one data state across all your devices (`sessionStorage` stays ephemeral, as it should be).
