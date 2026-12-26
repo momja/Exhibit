@@ -266,8 +266,11 @@ import { recoverFocus } from './focus-reveal.js';
     say(msg('settings.createUnanswered'), true, refresh);
   }
 
-  document.getElementById('create-user')?.addEventListener('click', async function() {
-    const button = this;
+  // While a request is out the submit button is disabled, which also stops
+  // Enter from submitting the form again.
+  document.getElementById('create-account')?.addEventListener('submit', async function(event) {
+    event.preventDefault();
+    const button = document.getElementById('create-user');
     const username = document.getElementById('new-username').value.trim();
     const password = document.getElementById('new-password').value;
     if (!username) { say(msg('settings.loginRequired'), true); return; }

@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/require"
 )
 
@@ -82,5 +84,48 @@ func TestAdminCreateAccountOfflineBrowser(t *testing.T) {
 			b.eval(`document.querySelector('#admin-status button').click()`)
 			reloaded(`!window.notReloaded && !!document.getElementById('accounts')`)
 		})
+	}
+}
+
+// Enter in either text field of the new account form creates the account, and
+// a repeat while that request is still out sends nothing.
+func TestAdminCreateAccountEnterBrowser(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		for _, field := range []string{"new-username", "new-password"} {
+			t.Run(fmt.Sprintf("%d/%s", width, field), func(t *testing.T) {
+				in := newAdminInstance(t)
+				var creates atomic.Int32
+				release := make(chan struct{})
+				app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost && r.URL.Path == "/api/admin/users" {
+						creates.Add(1)
+						<-release
+					}
+					r.AddCookie(in.adminCookie)
+					in.ro.ServeHTTP(w, r)
+				}))
+				defer app.Close()
+				releaseCreate := sync.OnceFunc(func() { close(release) })
+				defer releaseCreate()
+				in.ro.cfg.AppOrigin = app.URL
+
+				b := newModalBrowser(t, width)
+				b.run(chromedp.Navigate(app.URL + "/admin/users"))
+				b.wait(`document.getElementById('create-user')`)
+				b.eval(`document.getElementById('new-username').value='enter-person';document.getElementById('new-password').value='a long enough password'`)
+				b.eval(fmt.Sprintf(`document.getElementById(%q).focus()`, field))
+				b.run(chromedp.KeyEvent(kb.Enter))
+				require.Eventually(t, func() bool { return creates.Load() == 1 }, 8*time.Second, 20*time.Millisecond)
+				b.run(chromedp.KeyEvent(kb.Enter))
+				b.check(`document.getElementById('create-user').disabled`)
+				b.capture("Exh-y8j6/"+field, width)
+				releaseCreate()
+				require.Eventually(t, func() bool {
+					ok, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`[...document.querySelectorAll('#accounts .settings-name')].some(name => name.textContent==='enter-person')`))
+					return err == nil && ok
+				}, 8*time.Second, 50*time.Millisecond)
+				require.EqualValues(t, 1, creates.Load())
+			})
+		}
 	}
 }
