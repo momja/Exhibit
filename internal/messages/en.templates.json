@@ -203,6 +203,10 @@
     "message": "People sign up and manage their sign-in details through Clerk. Manage their Jigsmith roles, access and entitlements here.",
     "description": "Introduction on the admin page of a hosted instance. 'Clerk' is the sign-in service; keep it as is."
   },
+  "templates.admin.confirmPassword": {
+    "message": "Confirm new password",
+    "description": "Label of the second password field in the dialog where an admin sets an account's password."
+  },
   "templates.admin.create": {
     "message": "Create account",
     "description": "Button that creates the account on the admin page."
@@ -307,6 +311,10 @@
     "message": "Member",
     "description": "Role of an account that is not an administrator."
   },
+  "templates.admin.newPassword": {
+    "message": "New password",
+    "description": "Label of the first password field in the dialog where an admin sets an account's password."
+  },
   "templates.admin.newPasswordPlaceholder": {
     "message": "At least 8 characters",
     "description": "Hint shown in the empty password field on the create-account form."
@@ -322,6 +330,14 @@
   "templates.admin.password": {
     "message": "Password",
     "description": "Shown in the Sign-in column for an account that signs in with a password."
+  },
+  "templates.admin.passwordFor": {
+    "message": "New password for {name}",
+    "description": "Heading of the dialog where an admin sets an account's password. {name} is the account name, shown in bold."
+  },
+  "templates.admin.passwordHelp": {
+    "message": "Tell them out of band — nothing is emailed.",
+    "description": "Help text in the dialog where an admin sets an account's password. Them is the account holder, who must be told the password some other way."
   },
   "templates.admin.plan": {
     "message": "Plan",
@@ -354,6 +370,10 @@
   "templates.admin.save": {
     "message": "Save entitlement",
     "description": "Button in the limits dialog that saves the account's plan and limits."
+  },
+  "templates.admin.setPassword": {
+    "message": "Set password",
+    "description": "Button in the password dialog that saves the new password."
   },
   "templates.admin.signIn": {
     "message": "Sign-in",

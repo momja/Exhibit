@@ -2120,13 +2120,13 @@
     "message": "Request failed ({status})",
     "description": "On the admin accounts page, status text. Error. {status} is an HTTP status code."
   },
-  "settings.passwordPrompt": {
-    "message": "New password for {name} (at least 8 characters).\n\nTell them out of band — nothing is emailed.",
-    "description": "Browser prompt on the admin page asking for a new password. {name} is the account name. Keep the blank line."
+  "settings.passwordMismatch": {
+    "message": "The passwords do not match.",
+    "description": "On the admin accounts page, error in the password dialog when the two new password fields differ."
   },
-  "settings.settingPassword": {
-    "message": "Setting the password…",
-    "description": "On the admin accounts page, status while a change is saved."
+  "settings.passwordSaved": {
+    "message": "Password set for {name}.",
+    "description": "On the admin accounts page, status after an admin sets a new password. {name} is the account name."
   },
   "settings.promoting": {
     "message": "Promoting {name}…",
