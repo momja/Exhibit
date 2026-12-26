@@ -200,20 +200,43 @@ import { msg } from './messages.js';
     }
   });
 
+  // With no answer the account may or may not exist, so offer the list rather
+  // than inviting a blind retry.
+  function sayUnanswered() {
+    say(msg('settings.createUnanswered'), true);
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'btn btn-sec btn-sm';
+    refresh.textContent = msg('settings.refreshAccounts');
+    refresh.addEventListener('click', () => window.location.reload());
+    status.append(' ', refresh);
+    status.scrollIntoView({block: 'nearest'});
+  }
+
   document.getElementById('create-user')?.addEventListener('click', async function() {
+    const button = this;
     const username = document.getElementById('new-username').value.trim();
     const password = document.getElementById('new-password').value;
     if (!username) { say(msg('settings.loginRequired'), true); return; }
     say(msg('settings.creatingAccount'), false);
-    const r = await apiFetch('/api/admin/users', {
-      method: 'POST',
-      body: JSON.stringify({
-        username: username,
-        password: password,
-        is_admin: document.getElementById('new-is-admin').checked
-      })
-    });
-    if (!r.ok) { say(await failureText(r), true); return; }
-    window.location.reload();
+    button.disabled = true;
+    try {
+      const r = await apiFetch('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: username,
+          password: password,
+          is_admin: document.getElementById('new-is-admin').checked
+        })
+      });
+      // Stays disabled until the reloaded page replaces it.
+      if (r.ok) { window.location.reload(); return; }
+      say(await failureText(r), true);
+    } catch (e) {
+      sayUnanswered();
+    }
+    button.disabled = false;
+    // Disabling dropped focus to the body; return it unless the person moved on.
+    if (document.activeElement === document.body) button.focus({preventScroll: true});
   });
 })();

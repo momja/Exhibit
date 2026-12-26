@@ -2172,6 +2172,14 @@
     "message": "Creating the account…",
     "description": "On the admin accounts page, status text."
   },
+  "settings.createUnanswered": {
+    "message": "The server did not answer, so the account may or may not have been created. Check the account list before trying again.",
+    "description": "On the admin accounts page, status text. Error after creating an account got no reply, for example when offline."
+  },
+  "settings.refreshAccounts": {
+    "message": "Refresh the list",
+    "description": "On the admin accounts page, button under an error. Reloads the page to show the current list of accounts."
+  },
   "storageImport.importing": {
     "message": "Importing…",
     "description": "On a tool's edit page, importing saved data or stored files. Status."
