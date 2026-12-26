@@ -231,6 +231,18 @@
     "message": "Demote",
     "description": "Button in the admin accounts table that removes administrator rights."
   },
+  "templates.admin.demoteHelp": {
+    "message": "They will no longer be able to manage accounts. Their library stays intact.",
+    "description": "Body of the dialog that confirms removing another account's administrator rights."
+  },
+  "templates.admin.demoteSelfHelp": {
+    "message": "This is your own account. You’ll lose access to this page, and another admin will have to restore it.",
+    "description": "Body of the dialog that confirms removing your own administrator rights."
+  },
+  "templates.admin.demoteTitle": {
+    "message": "Remove admin rights from {name}?",
+    "description": "Heading of the dialog that confirms removing administrator rights. {name} is the account name, shown in bold."
+  },
   "templates.admin.disable": {
     "message": "Disable",
     "description": "Button in the admin accounts table that stops an account from signing in."
@@ -362,6 +374,18 @@
   "templates.admin.resetPassword": {
     "message": "Reset password",
     "description": "Button in the admin accounts table that sets a new password for an account."
+  },
+  "templates.admin.promoteClerkHelp": {
+    "message": "Admins can change roles and entitlements, and disable accounts.",
+    "description": "Body of the dialog that confirms giving an account administrator rights, on an instance where an external identity provider handles accounts and passwords."
+  },
+  "templates.admin.promoteHelp": {
+    "message": "Admins can create accounts, reset anyone’s password, change roles and entitlements, and disable accounts.",
+    "description": "Body of the dialog that confirms giving an account administrator rights."
+  },
+  "templates.admin.promoteTitle": {
+    "message": "Make {name} an admin?",
+    "description": "Heading of the dialog that confirms giving administrator rights. {name} is the account name, shown in bold."
   },
   "templates.admin.role": {
     "message": "Role",

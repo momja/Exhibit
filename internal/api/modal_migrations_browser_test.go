@@ -359,6 +359,72 @@ func TestAdminPasswordModalBrowser(t *testing.T) {
 	}
 }
 
+func TestAdminRoleModalBrowser(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			in := newAdminInstance(t)
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.AddCookie(in.adminCookie); in.ro.ServeHTTP(w, r) }))
+			defer app.Close()
+			in.ro.cfg.AppOrigin = app.URL
+			b := newModalBrowser(t, width)
+			b.run(chromedp.Navigate(app.URL + "/admin/users"))
+			b.wait(`document.querySelector('[data-action="role"]')`)
+			role := func(id int64) string {
+				return fmt.Sprintf(`document.querySelector('[data-action="role"][data-user-id="%d"]')`, id)
+			}
+			isAdmin := func(id int64) bool {
+				user, err := in.ro.cfg.Store.GetUser(context.Background(), id)
+				require.NoError(t, err)
+				return user.IsAdmin
+			}
+			// The reload a confirmed change ends in would break an in-page poll.
+			reloaded := func(id int64, admin bool) {
+				require.Eventually(t, func() bool {
+					done, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](fmt.Sprintf(`document.readyState==='complete' && %s?.dataset.admin===%q`, role(id), fmt.Sprint(admin))))
+					return err == nil && done
+				}, 8*time.Second, 50*time.Millisecond)
+				require.Equal(t, admin, isAdmin(id))
+			}
+
+			// The last admin's refusal stays in the dialog, which says it is their own account.
+			open := role(in.admin.ID) + `.click()`
+			b.dialogCycle("#demote-dialog", open, "[data-modal-dismiss]")
+			b.eval(open)
+			b.check(`!document.querySelector('[data-demote-self]').hidden && document.querySelector('[data-demote-other]').hidden`)
+			b.eval(`document.querySelector('#demote-dialog [type=submit]').click()`)
+			b.wait(`document.querySelector('#demote-dialog .modal-error').textContent!==''`)
+			b.check(`document.getElementById('demote-dialog').open`)
+			require.True(t, isAdmin(in.admin.ID))
+			b.eval(`document.querySelector('#demote-dialog [data-modal-dismiss]').click()`)
+
+			// Enter on the freshly opened dialog cancels.
+			open = role(in.member.ID) + `.click()`
+			b.dialogCycle("#promote-dialog", open, "[data-modal-dismiss]")
+			b.eval(open)
+			checkModalVisuals(t, b.ctx, "#promote-dialog")
+			b.check(fmt.Sprintf(`document.querySelector('#promote-dialog [data-account-name]').textContent===%q`, memberName))
+			b.capture("Exh-7at3/promote", width)
+			b.run(chromedp.KeyEvent(kb.Enter))
+			b.wait(`!document.getElementById('promote-dialog').open`)
+			require.False(t, isAdmin(in.member.ID))
+
+			b.eval(open)
+			b.eval(`document.querySelector('#promote-dialog [type=submit]').click()`)
+			reloaded(in.member.ID, true)
+
+			b.eval(open)
+			b.check(`document.querySelector('[data-demote-self]').hidden && !document.querySelector('[data-demote-other]').hidden`)
+			b.capture("Exh-7at3/demote", width)
+			require.True(t, isAdmin(in.member.ID))
+			b.eval(`document.querySelector('#demote-dialog [type=submit]').click()`)
+			reloaded(in.member.ID, false)
+
+			b.eval(role(in.admin.ID) + `.click()`)
+			b.capture("Exh-7at3/demote-self", width)
+		})
+	}
+}
+
 func TestEditorLeaveModalBrowser(t *testing.T) {
 	for _, width := range []int64{1280, 390} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {

@@ -213,6 +213,42 @@
   </form>
 </dialog>
 
+{{/* A role change is confirmed both ways: one dialog each, so their copy is
+     whole and server-rendered. Cancel takes focus, so Enter alone changes
+     nothing. */}}
+<dialog id="promote-dialog" class="modal-dialog settings-dialog" aria-labelledby="promote-dialog-title"
+  data-controller="modal">
+  <form>
+  <fieldset class="modal-fields">
+    <h2 id="promote-dialog-title">{{msgHTML "templates.admin.promoteTitle" "name" (tag "span" "" "data-account-name" "")}}</h2>
+    <p>{{if .Clerk}}{{msg "templates.admin.promoteClerkHelp"}}{{else}}{{msg "templates.admin.promoteHelp"}}{{end}}</p>
+    <p class="modal-error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-sec" type="button" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+      <span class="spacer"></span>
+      <button class="btn" type="submit"><i class="ph ph-arrow-up" aria-hidden="true"></i> {{msg "templates.admin.makeAdmin"}}</button>
+    </div>
+  </fieldset>
+  </form>
+</dialog>
+
+<dialog id="demote-dialog" class="modal-dialog settings-dialog" aria-labelledby="demote-dialog-title"
+  data-controller="modal">
+  <form>
+  <fieldset class="modal-fields">
+    <h2 id="demote-dialog-title">{{msgHTML "templates.admin.demoteTitle" "name" (tag "span" "" "data-account-name" "")}}</h2>
+    <p data-demote-other>{{msg "templates.admin.demoteHelp"}}</p>
+    <p data-demote-self hidden>{{msg "templates.admin.demoteSelfHelp"}}</p>
+    <p class="modal-error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-sec" type="button" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+      <span class="spacer"></span>
+      <button class="btn" type="submit"><i class="ph ph-arrow-down" aria-hidden="true"></i> {{msg "templates.admin.demote"}}</button>
+    </div>
+  </fieldset>
+  </form>
+</dialog>
+
 <div id="admin-status" class="settings-status" role="status" hidden></div>
 </main>
 
