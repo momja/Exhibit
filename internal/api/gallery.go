@@ -88,7 +88,7 @@ func (ro *Router) renderURLs(r *http.Request) renderURLs {
 		viewerID:                    viewer,
 		anonymous:                   publicVisitor(r.Context()),
 		navigationWithoutCredential: publicVisitor(r.Context()) || (!ro.loginEnabled() && ro.cfg.AuthToken == ""),
-		imageEligible:               ro.widgetImages.Eligible,
+		imageEligible:               ro.galleryImageEligibility(r),
 		widgetProtected: func(artifact string) (bool, error) {
 			return ro.hasConnectionDataPolicies(r.Context(), viewer, artifact)
 		},

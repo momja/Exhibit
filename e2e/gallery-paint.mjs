@@ -25,13 +25,19 @@ async function fixture(name, port) {
   const fixed = await sample('mortgage-calculator');
   const live = await sample('run-tracker');
   for (let i = 0; i < 24; i++) {
-    const dynamic = mode === 'live' || (mode === 'mixed' && i % 2);
-    const title = (dynamic ? 'Run Log ' : 'Mortgage Calculator ') + (i + 1);
+    const title = ({ live: 'Run Log ', static: 'Mortgage Calculator ', mixed: 'Sample ' })[mode] + (i + 1);
     const created = await api.post('/api/artifacts', { data: { title, body: '<p>Sample</p>' } });
     assert.equal(created.status(), 201, await created.text());
     const result = await created.json();
     const { id } = result.artifact ?? result;
     ids.push(id);
+  }
+  // Second-resolution creation times can tie. Assign the mix in gallery
+  // order so the same number of each type appears above the fold.
+  const listed = await (await api.get('/api/artifacts')).json();
+  assert.deepEqual(new Set(listed.map(a => a.id)), new Set(ids), 'expected an isolated, empty fixture');
+  for (const [i, { id }] of listed.entries()) {
+    const dynamic = mode === 'live' || (mode === 'mixed' && i % 2 === 1);
     const saved = await api.put('/api/artifacts/' + id + '/widget', { data: { body: dynamic ? live : fixed } });
     assert.equal(saved.status(), 200, await saved.text());
   }
@@ -40,17 +46,23 @@ async function fixture(name, port) {
   subject.page = page;
   await page.addInitScript(() => {
     window.galleryPaint = new Promise(resolve => {
-      function check() {
+      async function check() {
         const wells = [...document.querySelectorAll('[data-gallery-widget]')];
         const visible = wells.filter(w => w.getBoundingClientRect().top < innerHeight);
         if (wells.length === 24 && visible.length && visible.every(w => {
           const image = w.querySelector('img.card-widget-image');
           return image ? image.complete && image.naturalWidth > 0 : w.querySelector('.widget-ready');
         })) {
+          const images = visible.flatMap(w => [...w.querySelectorAll('img.card-widget-image')]);
+          try {
+            await Promise.all(images.map(image => image.decode()));
+          } catch {
+            return resolve({ error: 'glance image failed to decode' });
+          }
           // One more animation frame allows a paint after the last ready tile.
           requestAnimationFrame(() => resolve({
             ms: Math.round(performance.now()), visible: visible.length,
-            images: visible.filter(w => w.querySelector('img.card-widget-image')).length,
+            images: images.length,
           }));
         } else if (performance.now() > 10000) resolve({ error: 'missing or failed previews' });
         else requestAnimationFrame(check);
@@ -71,6 +83,8 @@ try {
       await page.goto(origin + '/search', { waitUntil: 'commit' });
       const result = await page.evaluate(() => window.galleryPaint);
       assert(!result.error, result.error);
+      const expected = name === 'baseline' || mode === 'live' ? 0 : mode === 'mixed' ? Math.ceil(result.visible / 2) : result.visible;
+      assert.equal(result.images, expected, 'unexpected renderer or card mix');
       // Paint timing entries arrive asynchronously, sometimes after all
       // eager images have decoded. Never count a completion before FCP.
       const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/net/html"
 
+	"github.com/momja/Jigsmith/internal/portableui"
 	"github.com/momja/Jigsmith/internal/rendertoken"
 )
 
@@ -100,7 +101,9 @@ const maxWidgetImageBytes = 64 << 10
 // inside foreignObject at the card's actual width and height. Unsupported
 // markup goes through the normal widget document without stripping features.
 func widgetImage(body []byte) ([]byte, bool) {
-	if len(body) > maxWidgetImageBytes {
+	// Portable themes require the live renderer to materialize the owner's
+	// current stylesheet, including when the viewer is a recipient.
+	if len(body) > maxWidgetImageBytes || portableui.SupportsThemes(string(body)) {
 		return nil, false
 	}
 	doc, err := html.Parse(bytes.NewReader(body))
@@ -193,7 +196,7 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 		out.WriteString(widgetBaseCSS)
 		// A light-only frame gets an opaque white canvas in a dark host.
 		// Images have no canvas, so supply that backing on the SVG root.
-		out.WriteString(`<style>@media(prefers-color-scheme:dark){:root{background:light-dark(white,transparent)}}</style>`)
+		out.WriteString(`<style>@media(prefers-color-scheme:dark){html{background:light-dark(white,transparent)}}</style>`)
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if !writeImageNode(out, c) {

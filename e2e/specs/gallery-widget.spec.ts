@@ -73,3 +73,51 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
   await expect(frame.contentFrame().locator('p')).toHaveText('null');
   await expect(image).toHaveCount(0);
 });
+
+test('image glances keep the live frame canvas and text contrast in both color schemes', async ({ page, api, artifacts }) => {
+  test.setTimeout(90_000);
+  const pairs = [];
+  for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}']) {
+    const cards = [];
+    for (const script of ['', '<script>void 0</script>']) {
+      const { id } = await artifacts.create('<p>Test</p>');
+      const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style>TEST${script}`;
+      const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
+      expect(result.ok()).toBeTruthy();
+      cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
+    }
+    pairs.push(cards);
+  }
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/search');
+    for (const [image, live] of pairs) {
+      await expect(live.locator('iframe.widget-ready')).toHaveCount(1);
+      await image.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+      const samples = [];
+      for (const card of [image, live]) {
+        // Compare the painted pixels, excluding borders and rounded corners.
+        const png = await card.screenshot();
+        samples.push(await page.evaluate(async data => {
+          const img = new Image();
+          img.src = 'data:image/png;base64,' + data;
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = img.width;
+          canvas.height = img.height;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(img, 0, 0);
+          const pixels = ctx.getImageData(15, 15, img.width - 30, 90).data;
+          let min = 255, max = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            min = Math.min(min, pixels[i]);
+            max = Math.max(max, pixels[i]);
+          }
+          return { background: pixels[0], contrast: max - min };
+        }, png.toString('base64')));
+      }
+      expect(samples[0].contrast).toBeGreaterThan(150);
+      expect(Math.abs(samples[0].background - samples[1].background)).toBeLessThan(5);
+    }
+  }
+});

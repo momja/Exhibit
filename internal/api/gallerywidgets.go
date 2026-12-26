@@ -3,9 +3,21 @@ package api
 import (
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/momja/Jigsmith/internal/store"
 )
+
+// WebKit paints SVG images with a light color scheme even on a dark card.
+// Keep its native frame canvas until the image can match the host. This is
+// only a presentation choice. The render origin independently checks access.
+func (ro *Router) galleryImageEligibility(r *http.Request) func(string) bool {
+	ua := r.UserAgent()
+	if strings.Contains(ua, "AppleWebKit/") && !strings.Contains(ua, "Chrome/") && !strings.Contains(ua, "Chromium/") {
+		return nil
+	}
+	return ro.widgetImages.Eligible
+}
 
 // openGalleryWidget refreshes the short-lived render credential when an
 // offscreen gallery widget is brought back. Its iframe remains sandboxed and
@@ -39,6 +51,26 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 		http.Redirect(w, r, view.URL, http.StatusFound)
 		return
 	}
+	// An image error may mean that a live or protected widget replaced it.
+	// Return the server-selected frame and its sandbox together. The image
+	// path is disabled for this retry, so decode errors cannot loop.
+	if r.Header.Get("HX-Request") == "true" {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if view.URL != "" {
+			view.ReloadURL = r.URL.Path
+		}
+		fragment, err := renderPage(requestLocale(r), "cardWidget", view)
+		if err != nil {
+			fragmentServerError(w, r, "gallery widget fallback", err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, fragment)
+		return
+	}
 	if view.Wrapped {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
@@ -46,8 +78,8 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 		return
 	}
 	if view.URL == "" {
-		ro.notFound(w, r)
-		return
+		// A removed widget still follows the ordinary render-origin 404.
+		view.URL = urls.widget(a.ID)
 	}
 	http.Redirect(w, r, view.URL, http.StatusFound)
 }

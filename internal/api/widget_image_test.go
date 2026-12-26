@@ -28,6 +28,11 @@ func TestGalleryWidgetImage(t *testing.T) {
 	require.Len(t, src, 2)
 	assert.NotContains(t, page, "Static &amp; local")
 	assert.NotContains(t, page, "card-widget-frame")
+	webkit := httptest.NewRequest("GET", "/search", nil)
+	webkit.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15")
+	response := httptest.NewRecorder()
+	ro.ServeHTTP(response, webkit)
+	assert.Contains(t, response.Body.String(), "card-widget-frame")
 	assert.Contains(t, getPage(t, ro, "/partials/card-widget?artifact="+id), "card-widget-frame")
 
 	request := func(target, dest, referrer string) *httptest.ResponseRecorder {
@@ -117,4 +122,24 @@ func TestSharedGalleryImageRefresh(t *testing.T) {
 	assert.Equal(t, in.ownerTwo, claims.ViewerID)
 	require.NoError(t, ro.cfg.Store.DeleteGrant(context.Background(), in.ownerOne, in.granted, in.ownerTwo))
 	assert.Equal(t, 404, refresh("same-origin").Code)
+}
+
+func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
+	in := newGrantedInstance(t)
+	const body = `<main class="jigsmith-ui-v1"><p>Shared</p></main>`
+	version, err := in.ro.storeVersionContent(t.Context(), in.ownerOne, in.granted, body, true,
+		store.VersionChange{Provenance: store.Provenance{Origin: store.VersionEdit}})
+	require.NoError(t, err)
+	in.ro.widgetImages.Observe(version.WidgetBlobID, []byte(body))
+	for _, tc := range []struct {
+		path   string
+		cookie *http.Cookie
+	}{{"/search", in.cookieOne}, {"/shared", in.cookieTwo}} {
+		page := in.get(t, tc.path, tc.cookie)
+		require.Contains(t, page.Body.String(), "card-widget-frame")
+		credentials := renderCredentialsIn(page.Body.String())
+		require.Len(t, credentials, 1)
+		doc := renderGet(t, in.ro, credentials[0].url)
+		require.Contains(t, doc.Body.String(), `data-jigsmith-ui="v1"`)
+	}
 }

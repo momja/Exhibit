@@ -3892,7 +3892,7 @@
   },
   "templates.partials.widgetTitle": {
     "message": "{title} glance",
-    "description": "Accessible title of the frame showing the gallery card preview, called a glance. {title} is the artifact title."
+    "description": "Accessible title of the frame or alt text of the image showing the gallery card preview, called a glance. {title} is the artifact title."
   },
   "templates.profile.accountHolds": {
     "=0": "This account has <strong>no artifacts</strong>.",

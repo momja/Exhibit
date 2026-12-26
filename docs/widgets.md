@@ -52,8 +52,10 @@ HTML, inline CSS and SVG shapes to an SVG image with XHTML inside a
 `foreignObject`. It uses the card's dimensions and color scheme. The app
 never inserts this markup into its own document.
 
-Scripts, resource references, unsupported elements or attributes, source
+Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
+WebKit also keeps frames because its SVG image rendering can put light-mode
+text on a dark card.
 The editor, public embeds and version previews are unchanged. The gallery
 learns eligibility when a glance is saved or its regular widget document
 renders. The process keeps up to 4,096 immutable blob IDs. After a restart

@@ -46,15 +46,10 @@ export function initializeGalleryWidgets(root) {
     const well = image.parentNode;
     const widget = widgets.get(well);
     if (widget?.node !== image || !well.isConnected) return;
-    unmount(well, widget);
-    const frame = document.createElement('iframe');
-    frame.className = 'card-widget-frame';
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.tabIndex = -1;
-    frame.scrolling = 'no';
-    frame.title = image.alt;
-    widget.node = frame;
-    mount(well, widget);
+    // Keep the monogram visible while htmx fetches the server-selected
+    // frame. Only the server knows whether it needs the trusted wrapper.
+    release(well);
+    well.dispatchEvent(new Event('jigsmith:widget-fallback', { bubbles: true }));
   }
 
   function imageError(event) {
@@ -66,9 +61,9 @@ export function initializeGalleryWidgets(root) {
     const node = well.querySelector('.card-widget-frame, .card-widget-image');
     if (!node) return;
     widgets.set(well, { node, reload: false });
+    if (visibility) visibility.observe(well);
     // The parser can finish an image request before the controller connects.
     if (node.tagName === 'IMG' && node.complete && !node.naturalWidth) fallback(node);
-    if (visibility) visibility.observe(well);
   }
 
   function release(well) {

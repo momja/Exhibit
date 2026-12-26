@@ -242,7 +242,7 @@
 {{/* The monogram stays under either preview for failure and unloading.
      Gallery images are inert. Editor previews and live glances use frames.
      Both leave clicks and keyboard focus to the card. Data: widgetView. */}}
-{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}"{{end}}>
+{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}"{{end}}{{if .Image}} hx-get="{{.ReloadURL}}" hx-trigger="jigsmith:widget-fallback" hx-swap="outerHTML"{{end}}>
   <div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>
   {{if .Image}}<img class="card-widget-image" src="{{.URL}}" decoding="async"{{if not .EagerImage}} loading="lazy"{{end}} referrerpolicy="origin" draggable="false" alt="{{msg "templates.partials.widgetTitle" "title" .Title}}">
   {{else if .URL}}<iframe class="card-widget-frame" {{if .Wrapped}}srcdoc="{{.FrameDocument lang}}" data-widget-wrapper sandbox="allow-scripts allow-same-origin"{{else}}src="{{.URL}}" sandbox="allow-scripts"{{end}} loading="lazy" tabindex="-1" scrolling="no" title="{{msg "templates.partials.widgetTitle" "title" .Title}}"></iframe>{{end}}

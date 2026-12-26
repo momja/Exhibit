@@ -189,3 +189,40 @@ func TestPrivateWidgetBrowserShowsSavedDataAndBlocksSelfNavigation(t *testing.T)
 		assert.Equal(t, beforeRender, renderHits.Load(), "another viewer or anonymous token cannot bypass the private policy path")
 	}
 }
+
+func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
+	ro := newTestRouter(t)
+	service := connectors.New(connectors.Config{CustomEnabled: true, Store: ro.cfg.Store.(*store.SQLiteStore), Box: ro.cfg.Secrets})
+	ro.cfg.ConnectionPolicy = service
+	id := createOwnArtifact(t, ro)
+	require.Equal(t, 200, putWidgetReq(t, ro, id, "<p>Account balance</p>").Code)
+	app := httptest.NewServer(ro)
+	defer app.Close()
+	ro.cfg.AppOrigin = app.URL
+	render := httptest.NewServer(ro.RenderHandler(testRenderStore(ro)))
+	defer render.Close()
+	ro.cfg.RenderOrigin = render.URL
+
+	browser, err := chromium.New(chromiumtest.Start(t))
+	require.NoError(t, err)
+	ctx, closeTab, err := browser.Tab(t.Context())
+	require.NoError(t, err)
+	defer closeTab()
+	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
+	defer cancel()
+	run := func(action chromedp.Action[chromedp.Void]) {
+		_, err := chromedp.Run(ctx, action)
+		require.NoError(t, err)
+	}
+	run(chromedp.Navigate(app.URL + "/search"))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('.card-widget-image')?.naturalWidth > 0`))
+	run(chromedp.Evaluate[chromedp.Void](`document.body.style.minHeight='4000px';scrollTo(0,2500)`))
+	run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-image')`))
+
+	connection, err := service.Create(ctx, 1, connectors.CreateRequest{Name: "Account", Recipe: "bearer", Origin: "https://api.example.test", Secret: "private-key"}, connectors.UnlimitedLimits())
+	require.NoError(t, err)
+	_, err = service.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: connection.ID})
+	require.NoError(t, err)
+	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('iframe[data-widget-wrapper].widget-ready')?.contentDocument?.querySelector('iframe')?.getAttribute('sandbox') === 'allow-scripts'`))
+}
