@@ -25,12 +25,14 @@ import { modalFor } from './modal.js';
  */
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
+import { recoverFocus } from './focus-reveal.js';
 
 (function() {
   const status = document.getElementById('admin-status');
 
-  function say(message, isError) {
+  function say(message, isError, action) {
     status.textContent = message;
+    if (action) status.append(' ', action);
     status.classList.toggle('is-error', !!isError);
     status.hidden = false;
     if (isError) status.scrollIntoView({block: 'nearest'});
@@ -256,14 +258,12 @@ import { msg } from './messages.js';
   // With no answer the account may or may not exist, so offer the list rather
   // than inviting a blind retry.
   function sayUnanswered() {
-    say(msg('settings.createUnanswered'), true);
     const refresh = document.createElement('button');
     refresh.type = 'button';
-    refresh.className = 'btn btn-sec btn-sm';
+    refresh.className = 'btn btn-sec';
     refresh.textContent = msg('settings.refreshAccounts');
     refresh.addEventListener('click', () => window.location.reload());
-    status.append(' ', refresh);
-    status.scrollIntoView({block: 'nearest'});
+    say(msg('settings.createUnanswered'), true, refresh);
   }
 
   document.getElementById('create-user')?.addEventListener('click', async function() {
@@ -289,7 +289,7 @@ import { msg } from './messages.js';
       sayUnanswered();
     }
     button.disabled = false;
-    // Disabling dropped focus to the body; return it unless the person moved on.
-    if (document.activeElement === document.body) button.focus({preventScroll: true});
+    // Disabling dropped focus, so hand it back.
+    recoverFocus(button, null, button, status);
   });
 })();

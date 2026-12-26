@@ -51,14 +51,17 @@ func TestAdminCreateAccountOfflineBrowser(t *testing.T) {
 			b.check(`!document.getElementById('create-user').disabled && document.activeElement.id==='create-user'`)
 			b.check(`document.getElementById('new-username').value==='offline-person'`)
 			b.check(`(r => r.top>=0 && r.bottom<=innerHeight)(document.querySelector('#admin-status button').getBoundingClientRect())`)
+			b.check(`document.querySelector('#admin-status button').getBoundingClientRect().height>=44`)
 			b.capture("Exh-th99", width)
 
 			// A second press while the first is still out must not send twice.
 			offline(false)
-			b.eval(`window.savedFetch=window.fetch;window.fetch=(url,options)=>new Promise(resolve=>{window.release=()=>resolve(savedFetch(url,options))})`)
+			b.eval(`window.savedFetch=window.fetch;window.sent=0;window.fetch=(url,options)=>new Promise(resolve=>{window.sent++;window.release=()=>resolve(savedFetch(url,options))})`)
 			b.eval(`document.getElementById('create-user').click()`)
 			b.check(`document.getElementById('create-user').disabled && !document.querySelector('#admin-status button')`)
-			b.eval(`document.getElementById('create-user').click();window.fetch=savedFetch;release()`)
+			b.eval(`document.getElementById('create-user').click()`)
+			b.check(`window.sent===1`)
+			b.eval(`window.fetch=savedFetch;release()`)
 			// b.wait cannot outlive the reload that follows, so ask again until it has.
 			reloaded := func(js string) {
 				t.Helper()
