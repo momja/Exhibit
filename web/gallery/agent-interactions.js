@@ -37,6 +37,15 @@ function notifySavedPermission(previous, current) {
   document.dispatchEvent(new CustomEvent('jigsmith:permission-saved', { detail }));
 }
 
+// Linking changes what the artifact may reach. Like a saved permission, only
+// the first transition to it counts, however the result arrived.
+function notifyLinkedConnection(previous, current) {
+  if (!previous || current?.dataset.interactionKind !== 'api-connector' ||
+      previous.dataset.sessionId !== current.dataset.sessionId) return;
+  if (!current.querySelector('[data-connected]') || previous.querySelector('[data-connected]')) return;
+  document.dispatchEvent(new CustomEvent('jigsmith:connection-linked'));
+}
+
 function changeSession(sessionId) {
   if (sessionId === activeSessionId) return;
   const previous = activeSessionId;
@@ -98,6 +107,7 @@ export function refreshInteraction(sessionId, requestId, revision = 0) {
       if (loadError) loadError.hidden = failedLoads.size === 0;
       const updated = interactionCard(requestId);
       notifySavedPermission(existing, updated);
+      notifyLinkedConnection(existing, updated);
       if (!existing) updated?.scrollIntoView({ block: 'start' });
       // A recovery refresh may replace a still-pending private form. Keep
       // focus on its card unless the person moved to another part of the page.
@@ -157,19 +167,44 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
   status.textContent = msg('agentInteractions.sending');
   let failureMessage = msg('agentInteractions.sendFailed');
   try {
-    const response = await apiFetch(requestPath(sessionId, requestId), {
+    const retryStream = kind === 'questions' && card.dataset.retryStream;
+    const response = retryStream ? null : await apiFetch(requestPath(sessionId, requestId), {
       method: 'POST', body: JSON.stringify({ ...responseBody, revision: Number(card.dataset.revision) })
     });
     if (!isCurrent(sessionId, generation)) return false;
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
+    if (!response?.ok) {
+      const data = response ? await response.json().catch(() => ({})) : {};
       if (!isCurrent(sessionId, generation)) return false;
+      if (retryStream || (kind === 'questions' && data.code === 'question_paused' && data.request_id === requestId)) {
+        const detail = { sessionId, requestId, streamId: retryStream || data.stream_id, responseBody,
+          questions: [...card.querySelectorAll('[data-question-id]')].map(field => ({
+            id: field.dataset.questionId, question: field.querySelector('legend').textContent,
+            options: [...field.querySelectorAll('[data-question-choice]')].map(choice => ({
+              label: choice.value, description: choice.querySelector?.('.question-option-description')?.textContent
+            }))
+          })) };
+        document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail }));
+        if (detail.response) {
+          const result = await detail.response;
+          if (!isCurrent(sessionId, generation)) return false;
+          if (!result.ok) {
+            if (result.retired) card.dataset.pending = 'false';
+            if (result.retryStream) card.dataset.retryStream = result.retryStream;
+            failureMessage = result.message || failureMessage;
+            throw new Error(failureMessage);
+          }
+          focusAfterResponse.delete(key);
+          card.dataset.pending = 'false';
+          status.textContent = msg('agentInteractions.responseSent');
+          return true;
+        }
+      }
       const retired = ['interaction_stale', 'interaction_closed', 'interaction_stopping'].includes(data.code);
-      if (retired || response.status === 404) {
+      if (retired || !response || response.status === 404) {
         card.dataset.pending = 'false';
         status.textContent = msg('agentInteractions.noLongerWaiting');
         resolved(sessionId, requestId);
-        if (response.status !== 404) await refreshInteraction(sessionId, requestId);
+        if (response && response.status !== 404) await refreshInteraction(sessionId, requestId);
         return false;
       }
       if (data.code === 'interaction_delivery_pending') {

@@ -4,6 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,4 +162,45 @@ func TestAgentQuestionsBrowser(t *testing.T) {
 		run(chromedp.Click(chromedp.CSS(`[data-action="agent-questions#back"]`)))
 		showsLong("long")
 	}
+
+	// An idle process can disappear between selecting an answer and moving
+	// to the next question. Only the final Send may start its replacement.
+	run(chromedp.EmulateViewport(1280, 900), chromedp.Navigate(app.URL+"/artifacts/"+id+"?modify=1"),
+		chromedp.Poll[chromedp.Void](`document.querySelector('#modify-mode')?.dataset.intent === 'modify'`))
+	send("mock-ask-questions after a break")
+	still(`[data-question-id="view"] [value="Simple list"]`)
+	run(chromedp.Click(chromedp.CSS(`[data-question-id="view"] [value="Simple list"]`)))
+	session, err := chromedp.Run(ctx, chromedp.Evaluate[string](`document.querySelector('[data-interaction-id]').dataset.sessionId`))
+	require.NoError(t, err)
+	old := h.router.cfg.Agent.Get(1, session)
+	require.NotNil(t, old)
+	h.router.cfg.Agent.ReapIdleBefore(time.Now().Add(time.Minute))
+	select {
+	case <-old.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("idle process did not exit")
+	}
+	run(chromedp.Click(chromedp.CSS(".question-next")),
+		chromedp.SendKeys(chromedp.CSS(`[data-question-id="goal"] textarea`), "Meals after a break"))
+	require.Nil(t, h.router.cfg.Agent.Get(1, session))
+	if dir := os.Getenv("JIGSMITH_REVIEW_DIR"); dir != "" {
+		require.NoError(t, os.MkdirAll(dir, 0755))
+		shot, err := chromedp.Run(ctx, chromedp.CaptureScreenshot())
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "idle-question.png"), shot, 0644))
+	}
+	run(chromedp.Click(chromedp.CSS(".question-submit")))
+	require.Eventually(t, func() bool {
+		for _, text := range h.llm.messagesInRole("user") {
+			if strings.Contains(text, "mock-ask-questions after a break") && strings.Contains(text, "Simple list") && strings.Contains(text, "Meals after a break") {
+				return true
+			}
+		}
+		return false
+	}, 12*time.Second, 100*time.Millisecond)
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('#messages').textContent.includes('I’ll use a simple list for meals after a break.') &&
+		document.querySelector('#modify-mode').dataset.run === 'idle' && !document.querySelector('[data-pending="true"]')`))
+	restarted := h.router.cfg.Agent.Get(1, session)
+	require.NotNil(t, restarted)
+	require.NotEqual(t, old.StreamID, restarted.StreamID)
 }

@@ -1,8 +1,10 @@
 # Jigsmith — Deployment
 
-> [!WARNING]
-> Jigsmith is in very early development. Breaking changes are likely, and there
-> is no guarantee of upgrade compatibility. Use at your own risk.
+> [!NOTE]
+> Jigsmith is pre-1.0, so a release can include breaking changes. Read the
+> release notes before you upgrade. Database migrations run automatically on
+> startup. Back up your database and artifact bodies before you upgrade (see
+> [Backups](#6-backups-optional)).
 
 ## 1. Run it
 

@@ -41,7 +41,7 @@ func TestResumeWaitsForFinalPersistence(t *testing.T) {
 					createSession(t, m, 7)
 				}
 			case "idle timeout":
-				m.reapIdle(time.Now().Add(time.Second))
+				m.ReapIdleBefore(time.Now().Add(time.Second))
 			case "natural exit":
 				// Exit the disposable subprocess without calling a manager close path.
 				require.NoError(t, s.cmd.Process.Kill())

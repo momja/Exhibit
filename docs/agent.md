@@ -102,8 +102,8 @@ Connections are the other thing a script can reach for, and they change nothing
 about who decides. Where the connector tools are registered — an instance with
 Connections enabled — a script calls them exactly as the model does:
 `propose_api_connector` opens the person's private approval card and, if
-approved, creates an account connection (artifact access is granted separately
-in Connections). The agent credential cannot approve access.
+approved, connects that account to the artifact and allows its site in the same
+step. The agent credential cannot approve access.
 
 Two kinds of data leave the sandbox by design. Pi spills oversized output, and
 an image a script produced, to `os.tmpdir()`; the sidecar pins `TMPDIR` inside
@@ -650,7 +650,7 @@ primary button does (**Next** or **Send answers**), except during IME compositio
 **Skip questions** applies to the whole set and sends no drafted answers. If
 there is a draft, an inline confirmation offers **Keep answering** or
 **Skip questions**. Explicit skip renders “Questions skipped. No answers were
-sent.” Stop or session expiration renders “Questions closed. No answers were
+sent.” Stop or an unrecoverable session expiration renders “Questions closed. No answers were
 sent.” Neither grants permission or invents a choice. Completed replies render
 an “Answers sent” summary; chat redirection renders “Replied in chat.”
 
@@ -670,6 +670,16 @@ Skip uses `{"revision":1,"action":"skip"}`. Replies travel to the waiting tool
 through the existing abortable Pi `extension_ui_response`, not a new prompt.
 The question-only GET/POST routes remain compatibility adapters; the panel uses
 the revision-checked interaction routes.
+
+When idle cleanup interrupts a single pending question set in Modify, the
+original tab keeps the form and draft. For 24 hours the server remembers the
+owner, artifact, conversation, process, question ID and privacy choice in
+memory. Sending the answers, redirecting in chat or explicitly skipping starts
+a new process for that conversation. It loads the last settled history and
+receives the interrupted request with its earlier replies and the new answer
+as a fresh prompt. Marks can be reused only while the artifact version matches.
+The old tool call has ended. Recovery requires the original tab and the same
+server instance. It excludes approvals, explicit stops and observer tabs.
 
 Written replies and selected suggestions pass through the configured usage-policy
 screen, just like direct prompts. Refused replies are removed from live and saved

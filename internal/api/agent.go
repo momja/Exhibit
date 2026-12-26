@@ -154,7 +154,8 @@ func maskKey(k string) string {
 // --- Sessions (Exh-m4ym / Exh-jlbt) --------------------------------------
 
 type createAgentSessionRequest struct {
-	ArtifactID string `json:"artifact_id"`
+	IdleQuestionStream string `json:"idle_question_stream"`
+	ArtifactID         string `json:"artifact_id"`
 	// ResumeSessionID continues a conversation kept with ArtifactID instead of
 	// starting one (av-b4yh). It needs the artifact because a conversation is
 	// kept per artifact, which is also what makes "another owner's" and "not
@@ -259,7 +260,15 @@ func (ro *Router) createAgentSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if req.ResumeSessionID != "" {
+	if req.IdleQuestionStream != "" {
+		stream, _ := ro.cfg.Agent.IdleQuestion(opts.OwnerID, req.ResumeSessionID)
+		if mobile != nil || stream != req.IdleQuestionStream || req.ArtifactID == "" {
+			writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.status.conversationNotFound"))
+			return
+		}
+		opts.ResumeSessionID = req.ResumeSessionID
+		opts.IdleQuestionStream = stream
+	} else if req.ResumeSessionID != "" {
 		if req.ArtifactID == "" {
 			writeError(w, http.StatusBadRequest, messages.Text(requestLocale(r), "server.api.agent.resumeSessionIdNeedsArtifactId"))
 			return
@@ -692,6 +701,13 @@ func (ro *Router) agentSession(w http.ResponseWriter, r *http.Request) *agent.Se
 	}
 	s := ro.cfg.Agent.Get(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID"))
 	if s == nil {
+		if stream, request := ro.cfg.Agent.IdleQuestion(ownerIDFromCtx(r.Context()), chi.URLParam(r, "sessionID")); stream != "" {
+			writeJSON(w, http.StatusNotFound, map[string]string{
+				"code": "question_paused", "stream_id": stream, "request_id": request,
+				"error": messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"),
+			})
+			return nil
+		}
 		writeError(w, http.StatusNotFound, messages.Text(requestLocale(r), "server.api.agent.sessionNotFoundMayHaveBeen"))
 		return nil
 	}

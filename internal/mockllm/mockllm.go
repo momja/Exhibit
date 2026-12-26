@@ -362,6 +362,9 @@ func describeDiagnostics(result string) string {
 // Explicit triggers keep question demos and integration tests deterministic,
 // whether source preparation precedes the first model request or not.
 func questionPlan(userText string) (turnPlan, bool) {
+	if strings.Contains(userText, "mock-ask-questions after a break") && strings.Contains(userText, "Simple list") && strings.Contains(userText, "Meals after a break") {
+		return turnPlan{kind: "text", text: "I’ll use a simple list for meals after a break."}, true
+	}
 	if req := permissionDemo(userText); req != nil || strings.TrimSpace(userText) == "Check artifact permissions" {
 		query := map[string]any{}
 		if req["origin"] != nil {

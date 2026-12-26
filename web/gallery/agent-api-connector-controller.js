@@ -9,11 +9,13 @@ export default class extends Controller {
 
   async approve(event) {
     event.preventDefault();
-    if (!this.element.reportValidity()) return;
-    const secret = this.keyTarget.value;
-    this.keyTarget.value = '';
-    this.trustTarget.checked = false;
-    await this.send({ action: 'approve', secret, trusted_origin: this.trustTarget.dataset.origin });
+    if (!this.hasTrustTarget || !this.element.reportValidity()) return;
+    const { origin } = this.trustTarget.dataset;
+    const review = this.element.dataset.review;
+    // A saved account has no key field.
+    const secret = this.hasKeyTarget ? this.keyTarget.value : '';
+    this.forget();
+    await this.send({ action: 'approve', secret, trusted_origin: origin, review });
   }
 
   async resume(event) {
@@ -23,9 +25,13 @@ export default class extends Controller {
   }
 
   async deny() {
-    this.keyTarget.value = '';
-    this.trustTarget.checked = false;
+    this.forget();
     await this.send({ action: 'deny' });
+  }
+
+  forget() {
+    if (this.hasKeyTarget) this.keyTarget.value = '';
+    if (this.hasTrustTarget) this.trustTarget.checked = false;
   }
 
   async send(body) {
@@ -38,10 +44,14 @@ export default class extends Controller {
     await refreshInteraction(card.dataset.sessionId, card.dataset.interactionId);
     const updated = document.getElementById(card.id);
     if (updated?.dataset.pending === 'true') {
-      const retryHint = updated.querySelector('.connector-key') ?
-        (body.action === 'approve' ? msg('agentConnector.retryKey') : msg('agentConnector.retryDecline')) :
-        msg('agentConnector.retryContinue');
-      updated.querySelector('.interaction-status').textContent = message + ' ' + retryHint;
+      // A saved account's card has no key to enter again.
+      let retryHint = '';
+      if (updated.querySelector('.connector-key')) {
+        retryHint = body.action === 'approve' ? msg('agentConnector.retryKey') : msg('agentConnector.retryDecline');
+      } else if (!updated.querySelector('[data-action="agent-api-connector#deny"]')) {
+        retryHint = msg('agentConnector.retryContinue');
+      }
+      updated.querySelector('.interaction-status').textContent = [message, retryHint].filter(Boolean).join(' ');
     }
   }
 }
