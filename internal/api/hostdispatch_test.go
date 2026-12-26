@@ -215,6 +215,6 @@ func TestHostDispatcherKeepsTheOriginBoundary(t *testing.T) {
 		// The preview images (av-rclm) are render-only: every og:image the
 		// service emits is absolute to the render origin, and an app-origin
 		// /s/:id already redirects there before a crawler reads any tag.
-		assert.Equal(t, 10, walked, "expected artifact, widget and version routes with their policy-bound variants, asset and favicon/image routes; the /s/* pair is dual-claimed and exempt above")
+		assert.Equal(t, 11, walked, "expected artifact, widget and version routes with their policy-bound variants, widget image, asset and favicon/image routes; the /s/* pair is dual-claimed and exempt above")
 	})
 }

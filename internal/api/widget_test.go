@@ -197,7 +197,7 @@ func TestGalleryCardRendersWidgetOrDefaultTile(t *testing.T) {
 	r := newTestRouter(t)
 	withWidget := createTestArtifact(t, r, "Run Log")
 	plain := createTestArtifact(t, r, "Mortgage Calculator")
-	require.Equal(t, http.StatusOK, putWidgetReq(t, r, withWidget, "<b>42 km</b>").Code)
+	require.Equal(t, http.StatusOK, putWidgetReq(t, r, withWidget, "<b>42 km</b><script>void 0</script>").Code)
 
 	req := httptest.NewRequest("GET", "/search", nil)
 	w := httptest.NewRecorder()

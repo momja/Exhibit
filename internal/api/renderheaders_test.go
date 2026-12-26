@@ -42,6 +42,7 @@ func TestRenderOriginWithholdsTheReferrer(t *testing.T) {
 		{"bound artifact, bad token", "/a/{artifactID}/p/{policy}", "/a/" + id + "/p/obsolete?t=bogus", http.StatusNotFound},
 		{"widget", "/w/{artifactID}", "/w/" + id + "?" + rendertoken.Param + "=" + tok, http.StatusOK},
 		{"widget, no token", "/w/{artifactID}", "/w/" + id, http.StatusNotFound},
+		{"widget image, direct open", "/w/{artifactID}/image", "/w/" + id + "/image", http.StatusForbidden},
 		{"bound widget, bad token", "/w/{artifactID}/p/{policy}", "/w/" + id + "/p/obsolete?t=bogus", http.StatusNotFound},
 		{"share", "/s/{shareID}", "/s/" + shareID, http.StatusOK},
 		{"share, unknown id", "/s/{shareID}", "/s/does-not-exist", http.StatusNotFound},

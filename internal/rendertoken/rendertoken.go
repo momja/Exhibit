@@ -213,6 +213,9 @@ func VersionScope(artifactID string, seq int) string {
 	return artifactID + "/v/" + strconv.Itoa(seq)
 }
 
+// WidgetImageScope keeps an image credential from opening a live document.
+func WidgetImageScope(id string) string { return id + "/image" }
+
 // PolicyScope binds a credential to its opaque data-policy path. A cached
 // document cannot carry private bytes into a later, wider policy by replaying
 // its credential or selecting another viewer's unbound document URL.

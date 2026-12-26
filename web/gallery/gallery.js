@@ -71,6 +71,12 @@ export function initializeGallery(root) {
     const { ctx } = event.detail;
     if (ctx.sourceElement.closest('[data-gallery]') !== root) return;
     if (ctx.target?.id === 'gallery-content') return;
+    // Card fallback URLs carry only the artifact ID. Keep the same
+    // revision guard so a new search still invalidates in-flight replies.
+    if (ctx.sourceElement.closest('[data-gallery-widget]')) {
+      requests.set(ctx, revision);
+      return;
+    }
     const requestQuery = (new URL(ctx.request.action, window.location.href).searchParams.get('q') || '').trim();
     if (requestQuery !== query) {
       event.preventDefault();
@@ -90,6 +96,7 @@ export function initializeGallery(root) {
   events.on(root, 'htmx:error', (event) => {
     const { ctx } = event.detail;
     if (!requests.has(ctx) || requests.get(ctx) !== revision || ctx.request.signal.aborted) return;
+    if (ctx.sourceElement.closest('[data-gallery-widget]')) return;
     const more = ctx.sourceElement.closest('.gallery-more');
     const button = more?.querySelector('[data-gallery-page]');
     if (button) button.textContent = button.dataset.retryLabel;

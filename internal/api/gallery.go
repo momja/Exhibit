@@ -73,6 +73,7 @@ type renderURLs struct {
 	// failed policy read selects the protective wrapper, never an open frame.
 	widgetProtected func(string) (bool, error)
 	documentPolicy  func(string) (string, bool, error)
+	imageEligible   func(string) bool
 }
 
 // renderURLs relies on ro.tokens being non-nil (see the signer field's
@@ -87,6 +88,7 @@ func (ro *Router) renderURLs(r *http.Request) renderURLs {
 		viewerID:                    viewer,
 		anonymous:                   publicVisitor(r.Context()),
 		navigationWithoutCredential: publicVisitor(r.Context()) || (!ro.loginEnabled() && ro.cfg.AuthToken == ""),
+		imageEligible:               ro.galleryImageEligibility(r),
 		widgetProtected: func(artifact string) (bool, error) {
 			return ro.hasConnectionDataPolicies(r.Context(), viewer, artifact)
 		},
@@ -189,6 +191,12 @@ func (u renderURLs) version(id string, seq int) string {
 		scope = rendertoken.PolicyScope(scope, policy)
 	}
 	return u.origin + "/a/" + id + policySuffix(policy) + "/versions/" + strconv.Itoa(seq) + "?" + rendertoken.Param + "=" + u.signer.Mint(scope, u.ownerID)
+}
+
+func (u renderURLs) widgetImage(id string) string {
+	// Two partial renders can mint the same credential within one second.
+	// Give each a new URL so the browser checks the current glance again.
+	return cacheBust(u.origin + "/w/" + id + "/image?" + rendertoken.Param + "=" + u.mint(rendertoken.WidgetImageScope(id)))
 }
 
 // widget returns the tokened URL of an artifact's widget document.
@@ -707,6 +715,10 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 	if view.URL != "" {
 		view.URL = cacheBust(view.URL)
 	}
+	writeCardWidget(w, r, view)
+}
+
+func writeCardWidget(w http.ResponseWriter, r *http.Request, view widgetView) {
 	fragment, err := renderPage(requestLocale(r), "cardWidget", view)
 	if err != nil {
 		fragmentServerError(w, r, "card widget partial render", err)
@@ -1053,9 +1065,8 @@ func (v capabilityView) HasTrigger() bool {
 	return !v.Compact || !v.Sandboxed() || v.Share.Level != ""
 }
 
-// widgetView is a card's tile (av-fafu). Exactly one of its two states
-// renders: a live widget frame when the artifact has a widget document, or the
-// server-rendered default tile when it doesn't.
+// widgetView is a card’s tile. Gallery cards may show a static image instead
+// of a live document. Both keep the server-rendered monogram as fallback.
 //
 // The default is deliberately not an iframe or an image. An artifact without a
 // widget is the common case, and a gallery of forty cards must not pay forty
@@ -1064,8 +1075,9 @@ func (v capabilityView) HasTrigger() bool {
 // stable for the life of the artifact, so a card keeps the same face every
 // visit and stays recognizable at a glance.
 type widgetView struct {
-	// URL is the render-origin widget document, empty when there is no widget.
-	URL string
+	// URL points to the render-origin preview and is empty for a monogram.
+	URL   string
+	Image bool
 	// ReloadURL marks gallery widgets whose live documents are unloaded away
 	// from the viewport. Re-entry mints a fresh render credential here.
 	ReloadURL string
@@ -1222,25 +1234,35 @@ type galleryCard struct {
 // newWidgetView builds a card's tile view model, minting the tile frame's
 // render token as it goes.
 func newWidgetView(a *store.Artifact, urls renderURLs) widgetView {
+	return widgetPreview(a, urls, false)
+}
+
+func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
+	v := widgetPreview(a, urls, true)
+	if v.URL != "" {
+		v.ReloadURL = "/artifacts/" + a.ID + "/widget/open"
+	}
+	return v
+}
+
+func widgetPreview(a *store.Artifact, urls renderURLs, allowImage bool) widgetView {
 	v := widgetView{
 		Monogram: tile.Monogram(a.Title),
 		Hue:      tile.Hue(a.ID),
 		Title:    a.Title,
 	}
-	if a.WidgetBlobID != "" {
-		v.URL = urls.widget(a.ID)
-		if urls.widgetProtected != nil && !urls.anonymous {
-			protected, err := urls.widgetProtected(a.ID)
-			v.Wrapped = protected || err != nil
-		}
+	if a.WidgetBlobID == "" {
+		return v
 	}
-	return v
-}
-
-func newGalleryWidgetView(a *store.Artifact, urls renderURLs) widgetView {
-	v := newWidgetView(a, urls)
-	if v.URL != "" {
-		v.ReloadURL = "/artifacts/" + a.ID + "/widget/open"
+	if urls.widgetProtected != nil && !urls.anonymous {
+		protected, err := urls.widgetProtected(a.ID)
+		v.Wrapped = protected || err != nil
+	}
+	if allowImage && !v.Wrapped && urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
+		v.Image = true
+		v.URL = urls.widgetImage(a.ID)
+	} else {
+		v.URL = urls.widget(a.ID)
 	}
 	return v
 }

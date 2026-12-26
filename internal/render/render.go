@@ -34,6 +34,7 @@ import (
 
 // Config holds the dependencies for the render surface.
 type Config struct {
+	WidgetImages *WidgetImages
 	Store        store.RenderStore
 	Blob         blob.Store
 	AppOrigin    string
@@ -600,6 +601,10 @@ func (rd *Renderer) serveDoc(w http.ResponseWriter, r *http.Request, a *store.Ar
 	if err != nil {
 		http.Error(w, messages.Text(messages.EnglishUS, "runtime.render.failedToReadArtifactBody"), http.StatusInternalServerError)
 		return
+	}
+
+	if widget && !doc.publicShare && !protected {
+		rd.cfg.WidgetImages.Observe(doc.blobID, bodyBytes)
 	}
 
 	// Out-of-line assets (av-20fk). The manifest redirects the page's own

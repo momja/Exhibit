@@ -135,3 +135,35 @@ Painted SVG anchors exercise href, xlink:href, href precedence and fragments.
 Modifier/untrusted/credential-bearing clicks are refused while subsequent real
 approved clicks still navigate. Tail delivery can be suppressed by artifact code;
 those bypasses retain native sandbox/CSP behavior, as documented in security.md.
+
+### Gallery paint comparison
+
+Build the baseline and candidate separately with `make build`. Run
+`node e2e/server.mjs` in the candidate checkout and
+`JIGSMITH_E2E_APP_PORT=18180 JIGSMITH_E2E_RENDER_PORT=18181 node e2e/server.mjs`
+in the baseline checkout. Use fresh, empty fixture servers exclusively.
+From the candidate checkout run
+
+```sh
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs static
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs mixed
+BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
+```
+
+The benchmark uses Search by default. Set `GALLERY_PATH=/` to star the fixtures
+and measure the Starred home page. It creates 24 artifacts per server, warms
+both pages once, alternates build order for 11 navigations and deletes its
+artifacts. Set `RUNS=21` to collect 21 navigations per build. Each visit opens
+a fresh tab in the same authenticated browser context, with the resource cache
+still warm. Also run with `GALLERY_NAVIGATION=repeat` to stress the same tab
+by navigating away and immediately returning after each measurement. Rapid
+reloads can accumulate SVG documents between browser garbage collections.
+Neither mode forces collection or includes tab setup in the measurement.
+
+The benchmark uses the mortgage calculator for static cards and Run Log for live cards, half
+of each in mixed mode. At 1280×800 it reports navigation through the next
+animation frame after all visible glances decode or signal readiness, plus
+the browser's first contentful paint separately. This estimates visible
+completion, including partially visible cards. It does not measure physical
+display scanout. Set `SCREENSHOTS` to an existing directory outside the
+checkout to save the warmup views.

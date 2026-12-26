@@ -115,6 +115,8 @@
 
   function watch(frame) {
     if (frame.dataset.widgetWatched) return;
+    var image = frame.tagName === 'IMG';
+    if (image && frame.complete) return;
     frame.dataset.widgetWatched = '1';
 
     var timer = null;
@@ -129,14 +131,20 @@
       clearTimeout(timer);
       if (io) io.disconnect();
     }
+    function loaded() {
+      stopDeadline();
+      setFailed(frame, false);
+    }
     function dispose() {
       stopDeadline();
+      if (image) frame.removeEventListener('load', loaded);
       frame.removeEventListener('__avresolved', stopDeadline);
       frame.removeEventListener('jigsmith:widget-dispose', dispose);
       // The gallery reuses this node with a new document on scroll back.
       frame.classList.remove('widget-ready');
       delete frame.dataset.widgetWatched;
     }
+    if (image) frame.addEventListener('load', loaded);
     frame.addEventListener('__avresolved', stopDeadline);
     frame.addEventListener('jigsmith:widget-dispose', dispose);
 
@@ -162,9 +170,31 @@
     io.observe(frame);
   }
 
+  // The page signals as soon as the grid is parsed. Read the visible
+  // positions together before inserting any images or frame documents.
+  document.addEventListener('jigsmith:gallery-parsed', function() {
+    // Leave unsupported images inert. The controller requests ordinary
+    // frames as each card approaches the viewport.
+    if (!window.CSSScopeRule || !CSS.supports('color', 'light-dark(white,black)')) {
+      document.documentElement.dataset.widgetFramesOnly = '';
+      return;
+    }
+    var templates = document.querySelectorAll('template[data-widget-preview]');
+    var visible = Array.prototype.filter.call(templates, function(template) {
+      var box = template.parentNode.getBoundingClientRect();
+      return box.bottom > 0 && box.top < innerHeight;
+    });
+    visible.forEach(function(template) {
+      // The visibility check already excludes offscreen frames.
+      template.content.firstElementChild.loading = 'eager';
+      template.replaceWith(template.content);
+    });
+  }, { once: true });
+
   function watchAll(root) {
-    (root && root.querySelectorAll ? root : document)
-      .querySelectorAll('.card-widget-frame').forEach(watch);
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('.card-widget-frame').forEach(watch);
+    scope.querySelectorAll('.card-widget-image').forEach(watch);
   }
 
   if (document.readyState === 'loading') {

@@ -27,6 +27,8 @@
 {{/* No CodeMirror island here: the only editor on this page was the ingest
      form's source field, which moved to /new with it. */}}
 <script>
+{{/* Start visible previews before the page scripts below can block parsing. */}}
+document.dispatchEvent(new Event('jigsmith:gallery-parsed'));
 const TOKEN = {{.Token}};
 {{/* READ_ONLY and TOKEN are one decision, made server-side per request
      (av-5imk, pagecredential.go): a session-authenticated browser gets no

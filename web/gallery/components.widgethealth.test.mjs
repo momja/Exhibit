@@ -191,3 +191,24 @@ test("a reused frame waits for its current document to draw", async (t) => {
   assert.equal(ready(), true);
   assert.equal(card.failed(), false);
 });
+
+test('a slow image shows the monogram until load and drops its watcher on disposal', async (t) => {
+  const page = loadWidgetHealth(t);
+  const card = page.addCard();
+  const image = card.frame;
+  image.tagName = 'IMG';
+  card.root.querySelectorAll = selector => selector === '.card-widget-image' ? [image] : [];
+  await page.swap([card]);
+  page.tick(6000);
+  assert.equal(card.failed(), false);
+  page.reveal(card);
+  page.tick(6000);
+  assert.equal(card.failed(), true);
+  await image.dispatchEvent({ type: 'load' });
+  assert.equal(card.failed(), false);
+  await image.dispatchEvent({ type: 'jigsmith:widget-dispose' });
+  assert.equal(image.listenerCount('load'), 0);
+  image.complete = true;
+  await page.swap([card]);
+  assert.equal(page.pendingObservations(), 0);
+});

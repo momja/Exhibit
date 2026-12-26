@@ -239,31 +239,18 @@
      rotated in place — see the comment there for why. Takes no data. */}}
 {{define "panelCaret"}}<i class="ph ph-caret-right details-caret details-caret-closed" aria-hidden="true"></i><i class="ph ph-caret-down details-caret details-caret-open" aria-hidden="true"></i>{{end}}
 
-{{/* cardWidget is an artifact's tile (av-fafu) — the top band of its gallery
-     card, and the same markup the edit page's widget preview renders so the
-     author sees the tile exactly as the library will.
-
-     The default monogram tile is ALWAYS in the markup, and the widget frame
-     (when there is one) sits over it. That is not redundancy — it is what
-     makes the failure path free: a widget that 404s, throws, or draws nothing
-     is hidden by one class from components.js and the monogram is simply
-     already there, with no markup for page JS to build and no second
-     definition of the tile. For an artifact with no widget the monogram IS the
-     tile and no frame loads at all.
-
-     `has-frame` is what keeps the monogram a fallback rather than a backdrop:
-     widgets render on a transparent background by contract, so a monogram left
-     painted underneath a working widget shows straight through it. The class
-     hides the default layer while a frame is live and the stylesheet brings it
-     back on failure — done with an explicit class rather than :has() so the
-     rule is greppable from the markup.
-
-     The frame is inert on purpose: pointer-events are off in CSS so a click
-     passes through to the card (which opens the artifact), and tabindex=-1
-     keeps its contents out of the tab order — the widget states a fact, it is
-     not a control. The <title> is the accessible name every iframe needs.
-     Data: widgetView (gallery.go). */}}
-{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}"{{end}}><div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>{{if .URL}}<iframe class="card-widget-frame" {{if .Wrapped}}srcdoc="{{.FrameDocument lang}}" data-widget-wrapper sandbox="allow-scripts allow-same-origin"{{else}}src="{{.URL}}" sandbox="allow-scripts"{{end}} loading="lazy" tabindex="-1" scrolling="no" title="{{msg "templates.partials.widgetTitle" "title" .Title}}"></iframe>{{end}}</div>{{end}}
+{{/* The monogram stays under either preview for failure and unloading.
+     Gallery images are inert. Editor previews and live glances use frames.
+     Both leave clicks and keyboard focus to the card. Gallery preview
+     templates stay inert until the card approaches the viewport.
+     Data: widgetView. */}}
+{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}" hx-get="{{.ReloadURL}}" hx-trigger="jigsmith:widget-refresh" hx-swap="outerHTML"{{end}}>
+  <div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>
+  {{if .ReloadURL}}<template data-widget-preview>{{end}}
+  {{if .Image}}<img class="card-widget-image" src="{{.URL}}" decoding="async" fetchpriority="low" referrerpolicy="origin" draggable="false" alt="{{msg "templates.partials.widgetTitle" "title" .Title}}">
+  {{else if .URL}}<iframe class="card-widget-frame" {{if .Wrapped}}srcdoc="{{.FrameDocument lang}}" data-widget-wrapper sandbox="allow-scripts allow-same-origin"{{else}}src="{{.URL}}" sandbox="allow-scripts"{{end}} loading="lazy" tabindex="-1" scrolling="no" title="{{msg "templates.partials.widgetTitle" "title" .Title}}"></iframe>{{end}}
+  {{if .ReloadURL}}</template>{{end}}
+</div>{{end}}
 
 {{/* capabilityPopover is the "receipt" for what was approved at ingest
      (spec 6.2) — capabilityCluster's aria-describedby target. One row per
