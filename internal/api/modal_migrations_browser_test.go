@@ -19,6 +19,7 @@ import (
 	"github.com/momja/Jigsmith/internal/auth"
 	"github.com/momja/Jigsmith/internal/chromium"
 	"github.com/momja/Jigsmith/internal/chromium/chromiumtest"
+	"github.com/momja/Jigsmith/internal/messages"
 	"github.com/momja/Jigsmith/internal/store"
 )
 
@@ -288,6 +289,72 @@ func TestAdminEntitlementModalBrowser(t *testing.T) {
 			b.check(`document.getElementById('entitlement-dialog-title').scrollWidth<=document.getElementById('entitlement-dialog-title').clientWidth`)
 			b.capture("Exh-b98w/long-account", width)
 
+		})
+	}
+}
+
+func TestAdminPasswordModalBrowser(t *testing.T) {
+	for _, width := range []int64{1280, 390} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			in := newAdminInstance(t)
+			app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.AddCookie(in.adminCookie); in.ro.ServeHTTP(w, r) }))
+			defer app.Close()
+			in.ro.cfg.AppOrigin = app.URL
+			b := newModalBrowser(t, width)
+			b.run(chromedp.Navigate(app.URL + "/admin/users"))
+			b.wait(`document.querySelector('[data-action="password"]')`)
+			open := fmt.Sprintf(`document.querySelector('[data-action="password"][data-user-id="%d"]').click()`, in.member.ID)
+			b.dialogCycle("#password-dialog", open, "#password-new")
+			b.check(`document.activeElement.dataset.action==='password'`)
+			b.eval(open)
+			checkModalVisuals(t, b.ctx, "#password-dialog")
+			b.check(fmt.Sprintf(`document.querySelector('#password-dialog [data-account-name]').textContent===%q`, memberName))
+			b.check(`document.getElementById('password-new').type==='password' && document.getElementById('password-confirm').type==='password'`)
+
+			submit := func(password, confirm string) {
+				b.eval(fmt.Sprintf(`document.getElementById('password-new').value=%q;document.getElementById('password-confirm').value=%q;document.querySelector('#password-dialog [type=submit]').click()`, password, confirm))
+			}
+			kept := func(password, confirm string) {
+				b.check(fmt.Sprintf(`document.getElementById('password-new').value===%q && document.getElementById('password-confirm').value===%q`, password, confirm))
+			}
+			refused := func(sentence string) {
+				b.wait(fmt.Sprintf(`document.querySelector('#password-dialog .modal-error').textContent===%q`, sentence))
+				b.check(`document.getElementById('password-dialog').open`)
+			}
+			submit("a-new-password", "a-new-passwrod")
+			refused("The passwords do not match.")
+			kept("a-new-password", "a-new-passwrod")
+			b.capture("Exh-cb6u/mismatch", width)
+			submit("short", "short")
+			refused(messages.Text(messages.EnglishUS, "server.api.admin.passwordTooShort", "count", minPasswordLength))
+			kept("short", "short")
+			long := strings.Repeat("x", maxPasswordLength+1)
+			submit(long, long)
+			refused(messages.Text(messages.EnglishUS, "server.api.admin.passwordTooLong", "count", maxPasswordLength))
+			kept(long, long)
+
+			submit("a-new-password", "a-new-password")
+			b.wait(`!document.getElementById('password-dialog').open && !document.getElementById('admin-status').hidden`)
+			// Visible without scrolling; the rect lands on a fraction of a pixel.
+			b.check(`document.getElementById('admin-status').getBoundingClientRect().bottom<innerHeight+1`)
+			b.check(`[...document.querySelectorAll('#password-dialog input')].every(input=>input.value==='')`)
+			loginAs(t, in.ro, memberName, "a-new-password")
+			b.capture("Exh-cb6u/saved", width)
+
+			// Dismissing forgets what was typed.
+			b.eval(open + `;document.getElementById('password-new').value='abandoned';document.querySelector('#password-dialog [data-modal-dismiss]').click()`)
+			b.check(`document.getElementById('password-new').value===''`)
+
+			// Your own reset ends your session, so the page must not stay up.
+			b.eval(fmt.Sprintf(`document.querySelector('[data-action="password"][data-user-id="%d"]').click()`, in.admin.ID))
+			submit("my-own-new-password", "my-own-new-password")
+			// Polled from here: the navigation being waited for would end an
+			// in-page poll.
+			require.Eventually(t, func() bool {
+				gone, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.readyState==='complete' && !document.getElementById('accounts')`))
+				return err == nil && gone
+			}, 8*time.Second, 50*time.Millisecond)
+			loginAs(t, in.ro, adminName, "my-own-new-password")
 		})
 	}
 }
