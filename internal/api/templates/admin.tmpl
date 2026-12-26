@@ -137,7 +137,9 @@
 
 {{if not .Clerk}}<div class="card">
   <h3 class="settings-h3">{{msg "templates.admin.addAccount"}}</h3>
-  <div class="settings-form">
+  {{/* A form so that Enter in either field creates the account. The fields are
+       unnamed: a submit before settings.js loads puts nothing in the URL. */}}
+  <form class="settings-form" id="create-account">
     <label class="settings-label" for="new-username">{{msg "templates.admin.loginName"}}</label>
     <input class="field" type="text" id="new-username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{{msg "templates.admin.loginPlaceholder"}}">
     <label class="settings-label" for="new-password">{{msg "templates.admin.password"}}</label>
@@ -146,9 +148,9 @@
     <div class="settings-foot">
       <span class="muted text-sm">{{msg "templates.admin.createHelp"}}</span>
       <span class="spacer"></span>
-      <button class="btn" type="button" id="create-user"><i class="ph ph-user-plus"></i> {{msg "templates.admin.create"}}</button>
+      <button class="btn" type="submit" id="create-user"><i class="ph ph-user-plus"></i> {{msg "templates.admin.create"}}</button>
     </div>
-  </div>
+  </form>
 </div>
 
 {{end}}
