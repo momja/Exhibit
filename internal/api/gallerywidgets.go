@@ -25,14 +25,31 @@ func (ro *Router) openGalleryWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	view := newWidgetView(a, ro.renderURLs(r))
+	ro.refreshWidget(w, r, a, ro.renderURLs(r))
+}
+
+func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store.Artifact, urls renderURLs) {
+	image := r.Header.Get("Sec-Fetch-Dest") == "image"
+	view := widgetPreview(a, urls, image)
+	if image {
+		if r.Header.Get("Sec-Fetch-Site") != "same-origin" || !view.Image {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		http.Redirect(w, r, view.URL, http.StatusFound)
+		return
+	}
 	if view.Wrapped {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
 		_, _ = io.WriteString(w, view.FrameDocument(requestLocale(r)))
 		return
 	}
-	http.Redirect(w, r, ro.renderURLs(r).widget(a.ID), http.StatusFound)
+	if view.URL == "" {
+		ro.notFound(w, r)
+		return
+	}
+	http.Redirect(w, r, view.URL, http.StatusFound)
 }
 
 // Recipients refresh widget credentials through viewer access, leaving the
@@ -52,13 +69,5 @@ func (ro *Router) openReadableGalleryWidget(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	urls = urls.ownedBy(a.OwnerID)
-	view := newWidgetView(a, urls)
-	if view.Wrapped {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", widgetFramePolicy(view.URL)+"; frame-ancestors 'self'")
-		_, _ = io.WriteString(w, view.FrameDocument(requestLocale(r)))
-		return
-	}
-	http.Redirect(w, r, urls.widget(a.ID), http.StatusFound)
+	ro.refreshWidget(w, r, a, urls.ownedBy(a.OwnerID))
 }

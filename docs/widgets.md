@@ -44,10 +44,33 @@ Each has its own revision. Editing or removing one leaves the other in place.
 For an artifact without saved data, such as a calculator, you can use a
 **static glance**. Write the HTML without a `<script>` element.
 
+### Static gallery images
+
+For small self-contained glances, the gallery can use a browser image instead
+of creating a document for each card. The render server converts supported
+HTML, inline CSS and SVG shapes to an SVG image with XHTML inside a
+`foreignObject`. It uses the card's dimensions and color scheme. The app
+never inserts this markup into its own document.
+
+Scripts, resource references, unsupported elements or attributes, source
+over 64 KiB and connection-protected glances keep the existing frame.
+The editor, public embeds and version previews are unchanged. The gallery
+learns eligibility when a glance is saved or its regular widget document
+renders. The process keeps up to 4,096 immutable blob IDs. After a restart
+or eviction, the first visit uses the frame again. It never reads a blob
+while listing cards to determine eligibility.
+
+Image requests carry their own short-lived credential. Scrolling back
+requests a fresh one through the existing owner or recipient route. If an
+image fails to load, the gallery retries as a sandboxed document. This also
+handles a static glance that gained a script while its card was offscreen.
+The usual monogram remains available on timeout or frame failure.
+
 ## Where it lives
 
 | Surface | What it does |
 |---|---|
+| `GET RENDER_ORIGIN/w/:artifactID/image` | Serves a static gallery image to the app, with no state or script. |
 | `GET RENDER_ORIGIN/w/:artifactID` | Serves the custom glance. Returns 404 if none is saved. |
 | `GET RENDER_ORIGIN/s/:shareID/widget` | Serves a public embed with the owner’s data and the link’s framing rules (av-ei5h). If there is no custom glance, it serves the default monogram without scripts (av-cp7j). |
 | Gallery card | Shows the custom glance or the default monogram (`cardWidget` partial). |

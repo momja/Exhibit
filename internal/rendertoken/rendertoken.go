@@ -513,3 +513,6 @@ func (s *Signer) ArtifactChannel(artifactID string, viewerID int64) string {
 	mac.Write([]byte(strconv.FormatInt(viewerID, 10)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
+
+// WidgetImageScope keeps an image credential from opening a live document.
+func WidgetImageScope(id string) string { return id + "/image" }

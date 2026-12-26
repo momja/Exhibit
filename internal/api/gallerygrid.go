@@ -144,6 +144,9 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		grid.NextURL = grid.url(gallery.FragmentPath, offset+limit)
 	}
 	for i := range cards {
+		// Let the preload scanner start the first screen of images while
+		// styles load. Keep subsequent pages and long history restores lazy.
+		cards[i].Widget.EagerImage = offset == 0 && i < 16
 		for j := range cards[i].Actions.Items {
 			item := &cards[i].Actions.Items[j]
 			if item.Href == "/artifacts/"+cards[i].ArtifactID+"/edit" {

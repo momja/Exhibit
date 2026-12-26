@@ -265,7 +265,7 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
  * background — and a widget that paints nothing must still read as part of the
  * card rather than as a hole cut in it. */
 .card-widget{position:relative;height:132px;margin:calc(var(--space-6) * -1) calc(var(--space-6) * -1) 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0;overflow:hidden;background:var(--color-panel);border-bottom:1px solid var(--color-hairline)}
-.card-widget-frame{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;border:0;background:transparent;pointer-events:none}
+.card-widget-image,.card-widget-frame{position:absolute;inset:0;z-index:1;display:block;width:100%;height:100%;border:0;background:transparent;pointer-events:none}
 /* Keep the themed panel visible through the browser's blank first paint.
  * Opacity lets lazy loading, intersection and the guest's animation frame
  * run normally while we wait for its ready message. */
@@ -287,7 +287,7 @@ body:not(.pip-inset) .pip,body:not(.pip-inset) .pip.pip-compact{background:var(-
  * when the widget fails to report itself healthy (components.js). */
 .card-widget.has-frame .card-widget-default{display:none}
 .card-widget.has-frame.widget-failed .card-widget-default{display:flex}
-.card-widget.has-frame.widget-failed .card-widget-frame{display:none}
+.card-widget.has-frame.widget-failed .card-widget-image,.card-widget.has-frame.widget-failed .card-widget-frame{display:none}
 .card-widget-monogram{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:14px;background:hsl(var(--tile-hue) var(--tile-mono-fill));box-shadow:0 1px 3px hsl(var(--tile-hue) var(--tile-mono-shadow));color:hsl(var(--tile-hue) var(--tile-mono-ink));font-size:1.375rem;font-weight:600;letter-spacing:.5px}
 /* Forced colors repaint backgrounds with system colors, so noise would only
  * dirty the canvas under the letters: drop it, and give the plate an edge. */

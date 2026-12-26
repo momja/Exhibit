@@ -1051,7 +1051,21 @@ The capability-registry work (av-u0vc) covers the **capability-bridge family
 only**; storage adapters and polyfills are orthogonal axes it does not touch.
 Bare "shim" never means the whole preamble — say "render preamble."
 
-**Widget renders take a narrowed preamble** (av-fafu). A gallery card's widget
+**Static gallery images.** An eligible glance can render through
+`/w/:artifactID/image` on the render origin. Its signed image scope cannot
+open a document. The handler checks the current owner and connection policy,
+the browser's image destination and the app-origin referrer. Missing browser
+metadata fails closed. Protected glances retain the path-pinned wrapper.
+
+The renderer rechecks the current blob on every request. Only presentational
+elements and attributes are serialized, with XML escaping. The browser's
+[SVG image processing mode](https://www.w3.org/TR/SVG2/conform.html#secure-animated-mode)
+isolates the result. The response also carries a sandbox CSP with no scripts,
+network, base URL, framing or forms, permits inline styles, denies device
+permissions and uses `no-store`. It contains no saved state, bridges or
+credentials. The eligibility hint never authorizes a request.
+
+**Live widget renders take a narrowed preamble** (av-fafu). A gallery card's widget
 is served from the same render surface under the *artifact's* CSP, so its
 network reach is identical — but it gets the storage adapter with writes
 short-circuited, and **no capability bridges and no polyfills at all** (not

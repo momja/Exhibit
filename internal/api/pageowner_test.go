@@ -343,7 +343,7 @@ func seedOwnedArtifact(t *testing.T, ro *Router, owner int64, id, title, bodyMar
 	require.NoError(t, ro.cfg.Blob.Put(ctx, blobID,
 		strings.NewReader("<html><body><h1>"+bodyMarker+"</h1><script>fetch('https://"+id+".example/data')</script></body></html>")))
 	require.NoError(t, ro.cfg.Blob.Put(ctx, widgetBlobID,
-		strings.NewReader("<html><body>"+bodyMarker+" tile</body></html>")))
+		strings.NewReader("<html><body>"+bodyMarker+" tile<script>void 0</script></body></html>")))
 	require.NoError(t, ro.cfg.Store.PutArtifact(ctx, &store.Artifact{
 		ID: id, OwnerID: owner, Title: title,
 		SourceBlobID: blobID, WidgetBlobID: widgetBlobID,

@@ -1,0 +1,99 @@
+// Run against the isolated e2e/server.mjs fixture only. Compare the same
+// browser, viewport, sample and number of cards across two server builds.
+import { chromium, request } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const mode = process.argv[2] || 'static';
+assert(['static', 'mixed', 'live'].includes(mode));
+const browser = await chromium.launch();
+const fixtures = [];
+async function fixture(name, port) {
+  const origin = 'http://127.0.0.1:' + Number(port);
+  const api = await request.newContext({
+    baseURL: origin, extraHTTPHeaders: { Authorization: 'Bearer jigsmith-e2e-only-token' },
+  });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const ids = [];
+  const subject = { name, origin, api, ids, times: [], paints: [] };
+  fixtures.push(subject);
+  const login = await context.request.post(origin + '/auth/local', {
+    form: { username: 'admin', password: 'changeme', next: '/' },
+  });
+  assert(login.ok());
+  const sample = name => readFile(new URL('../dev/samples/' + name + '/widget.html', import.meta.url), 'utf8');
+  const fixed = await sample('mortgage-calculator');
+  const live = await sample('run-tracker');
+  for (let i = 0; i < 24; i++) {
+    const dynamic = mode === 'live' || (mode === 'mixed' && i % 2);
+    const title = (dynamic ? 'Run Log ' : 'Mortgage Calculator ') + (i + 1);
+    const created = await api.post('/api/artifacts', { data: { title, body: '<p>Sample</p>' } });
+    assert.equal(created.status(), 201, await created.text());
+    const result = await created.json();
+    const { id } = result.artifact ?? result;
+    ids.push(id);
+    const saved = await api.put('/api/artifacts/' + id + '/widget', { data: { body: dynamic ? live : fixed } });
+    assert.equal(saved.status(), 200, await saved.text());
+  }
+
+  const page = await context.newPage();
+  subject.page = page;
+  await page.addInitScript(() => {
+    window.galleryPaint = new Promise(resolve => {
+      function check() {
+        const wells = [...document.querySelectorAll('[data-gallery-widget]')];
+        const visible = wells.filter(w => w.getBoundingClientRect().top < innerHeight);
+        if (wells.length === 24 && visible.length && visible.every(w => {
+          const image = w.querySelector('img.card-widget-image');
+          return image ? image.complete && image.naturalWidth > 0 : w.querySelector('.widget-ready');
+        })) {
+          // One more animation frame allows a paint after the last ready tile.
+          requestAnimationFrame(() => resolve({
+            ms: Math.round(performance.now()), visible: visible.length,
+            images: visible.filter(w => w.querySelector('img.card-widget-image')).length,
+          }));
+        } else if (performance.now() > 10000) resolve({ error: 'missing or failed previews' });
+        else requestAnimationFrame(check);
+      }
+      requestAnimationFrame(check);
+    });
+  });
+}
+
+try {
+  if (process.env.BASELINE_PORT) await fixture('baseline', process.env.BASELINE_PORT);
+  await fixture('candidate', process.env.JIGSMITH_E2E_APP_PORT || 18080);
+  const runs = Number(process.env.RUNS || 11);
+  for (let i = 0; i <= runs; i++) {
+    for (const subject of i % 2 ? fixtures : fixtures.toReversed()) {
+      const { name, page, origin, times, paints } = subject;
+      await page.bringToFront();
+      await page.goto(origin + '/search', { waitUntil: 'commit' });
+      const result = await page.evaluate(() => window.galleryPaint);
+      assert(!result.error, result.error);
+      // Paint timing entries arrive asynchronously, sometimes after all
+      // eager images have decoded. Never count a completion before FCP.
+      const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
+      result.fcp = await fcp.jsonValue();
+      result.ms = Math.max(result.ms, result.fcp);
+      console.log(name, i || 'warmup', result);
+      if (i) {
+        times.push(result.ms);
+        paints.push(result.fcp);
+      } else if (process.env.SCREENSHOTS) {
+        await page.screenshot({ path: process.env.SCREENSHOTS + '/' + name + '-' + mode + '.png' });
+      }
+      await page.goto('about:blank');
+    }
+  }
+  const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  for (const { name, times, paints } of fixtures) {
+    console.log(browser.version(), mode, name, 'median ms', median(times), 'shell FCP', median(paints));
+  }
+} finally {
+  await browser.close();
+  for (const { ids, api } of fixtures) {
+    for (const id of ids) await api.delete('/api/artifacts/' + id);
+    await api.dispose();
+  }
+}

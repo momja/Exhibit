@@ -189,6 +189,7 @@ type Config struct {
 // Router wraps chi.Mux and holds the config.
 type Router struct {
 	*chi.Mux
+	widgetImages render.WidgetImages
 	sourceThemes portableui.SourceThemes
 	cfg          Config
 	stateStore   store.StateStore
@@ -902,6 +903,7 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 		panic("api: RenderHandler requires a render store")
 	}
 	renderer := render.New(render.Config{
+		WidgetImages:        &ro.widgetImages,
 		Store:               st,
 		Blob:                ro.cfg.Blob,
 		AppOrigin:           ro.cfg.AppOrigin,
@@ -962,6 +964,7 @@ func (ro *Router) RenderHandler(st store.RenderStore) http.Handler {
 	// Serve an artifact's gallery-card widget (av-fafu) — same origin, same
 	// per-artifact CSP, narrower preamble.
 	r.Get("/w/{artifactID}", renderer.ServeWidget)
+	r.Get("/w/{artifactID}/image", renderer.ServeWidgetImage)
 	r.Get("/w/{artifactID}/p/{policy}", renderer.ServeWidget)
 	// Serve share via render origin
 	r.Get("/s/{shareID}", renderer.ServeShare)

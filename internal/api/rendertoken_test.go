@@ -131,7 +131,7 @@ func TestEveryEmbeddingSurfaceMintsItsFramesInOnePass(t *testing.T) {
 	require.Equal(t, http.StatusOK, putWidgetReq(t, r, id, "<b>42 km</b>").Code)
 
 	for _, tc := range []struct{ name, path, wantFrame string }{
-		{"gallery card", "/search", "http://render.test/w/" + id + "?t="},
+		{"gallery card", "/search", "http://render.test/w/" + id + "/image?t="},
 		{"artifact detail", "/artifacts/" + id, "http://render.test/a/" + id + "?t="},
 		{"edit page widget panel", "/artifacts/" + id + "/edit", "http://render.test/w/" + id + "?t="},
 		{"card-widget fragment", "/partials/card-widget?artifact=" + id, "http://render.test/w/" + id + "?t="},

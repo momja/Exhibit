@@ -115,6 +115,8 @@
 
   function watch(frame) {
     if (frame.dataset.widgetWatched) return;
+    var image = frame.tagName === 'IMG';
+    if (image && frame.complete) return;
     frame.dataset.widgetWatched = '1';
 
     var timer = null;
@@ -129,14 +131,20 @@
       clearTimeout(timer);
       if (io) io.disconnect();
     }
+    function loaded() {
+      stopDeadline();
+      setFailed(frame, false);
+    }
     function dispose() {
       stopDeadline();
+      if (image) frame.removeEventListener('load', loaded);
       frame.removeEventListener('__avresolved', stopDeadline);
       frame.removeEventListener('jigsmith:widget-dispose', dispose);
       // The gallery reuses this node with a new document on scroll back.
       frame.classList.remove('widget-ready');
       delete frame.dataset.widgetWatched;
     }
+    if (image) frame.addEventListener('load', loaded);
     frame.addEventListener('__avresolved', stopDeadline);
     frame.addEventListener('jigsmith:widget-dispose', dispose);
 
@@ -163,8 +171,9 @@
   }
 
   function watchAll(root) {
-    (root && root.querySelectorAll ? root : document)
-      .querySelectorAll('.card-widget-frame').forEach(watch);
+    var scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('.card-widget-frame').forEach(watch);
+    scope.querySelectorAll('.card-widget-image').forEach(watch);
   }
 
   if (document.readyState === 'loading') {
