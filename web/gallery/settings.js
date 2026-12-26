@@ -77,8 +77,7 @@ import { recoverFocus } from './focus-reveal.js';
       return;
     }
     if (button.dataset.action === 'role') {
-      const promoting = button.dataset.admin !== 'true';
-      patchUser(id, {is_admin: promoting}, promoting ? msg('settings.promoting', { name }) : msg('settings.demoting', { name }));
+      (button.dataset.admin === 'true' ? openDemote : openPromote)(button);
       return;
     }
     if (button.dataset.action === 'enable') {
@@ -90,10 +89,7 @@ import { recoverFocus } from './focus-reveal.js';
       return;
     }
     if (button.dataset.action === 'disable') {
-      // The self-disable warning is the one thing this page confirms, because
-      // it is the one action whose consequence lands on the person taking it
-      // and is not obvious from the button. Everything else is reversible from
-      // this same page a moment later.
+      // Disabling ends the account's sessions at once, so it is confirmed.
       const mine = String(SELF_ID) === String(id);
       const warning = mine
         ? msg('settings.disableSelf')
@@ -160,6 +156,24 @@ import { recoverFocus } from './focus-reveal.js';
       editor.show(button);
     };
   }
+
+  // --- role changes ------------------------------------------------------
+
+  function roleDialog(id, isAdmin, fill) {
+    return accountDialog(document.getElementById(id), {
+      fill,
+      read: () => ({ changes: { is_admin: isAdmin } }),
+      saved: () => window.location.reload()
+    });
+  }
+
+  const openPromote = roleDialog('promote-dialog', true);
+  // Your own demotion is the one you cannot undo, so it says so instead.
+  const openDemote = roleDialog('demote-dialog', false, button => {
+    const mine = String(SELF_ID) === button.dataset.userId;
+    document.querySelector('[data-demote-self]').hidden = !mine;
+    document.querySelector('[data-demote-other]').hidden = mine;
+  });
 
   // --- password reset ----------------------------------------------------
   //

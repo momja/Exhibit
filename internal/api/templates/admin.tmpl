@@ -68,7 +68,7 @@
       </td>
       <td class="settings-actions">
         {{if and (not $.Clerk) (eq .Kind "local")}}<button type="button" class="btn btn-sec btn-sm" data-action="password" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-key"></i> {{msg "templates.admin.resetPassword"}}</button>{{end}}
-        {{if or (ne .Kind "unavailable") .IsAdmin}}<button type="button" class="btn btn-sec btn-sm" data-action="role" data-user-id="{{.ID}}" data-user-name="{{.Name}}" data-admin="{{.IsAdmin}}">{{if .IsAdmin}}<i class="ph ph-arrow-down"></i> {{msg "templates.admin.demote"}}{{else}}<i class="ph ph-arrow-up"></i> {{msg "templates.admin.makeAdmin"}}{{end}}</button>{{end}}
+        {{if or (ne .Kind "unavailable") .IsAdmin}}<button type="button" class="btn btn-sec btn-sm" data-action="role" data-user-id="{{.ID}}" data-user-name="{{if .Name}}{{.Name}}{{else}}{{msg "templates.admin.accountId" "id" .ID}}{{end}}" data-admin="{{.IsAdmin}}">{{if .IsAdmin}}<i class="ph ph-arrow-down"></i> {{msg "templates.admin.demote"}}{{else}}<i class="ph ph-arrow-up"></i> {{msg "templates.admin.makeAdmin"}}{{end}}</button>{{end}}
         <button type="button" class="btn btn-sec btn-sm" data-action="entitlement" data-user-id="{{.ID}}" data-user-name="{{.Name}}" data-plan="{{.Entitlement.Plan}}" data-ref="{{.Entitlement.Ref}}"{{with .Entitlement.StorageLimitBytes}} data-storage-limit="{{.}}"{{end}}><i class="ph ph-sliders"></i> {{msg "templates.admin.entitlement"}}</button>
         {{if .Disabled}}<button type="button" class="btn btn-sec btn-sm" data-action="enable" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-check"></i> {{msg "templates.admin.enable"}}</button>{{else}}<button type="button" class="btn btn-danger btn-sm" data-action="disable" data-user-id="{{.ID}}" data-user-name="{{.Name}}"><i class="ph ph-prohibit"></i> {{msg "templates.admin.disable"}}</button>{{end}}
       </td>
@@ -208,6 +208,42 @@
       <button class="btn btn-sec" type="button" id="entitlement-cancel" data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
       <span class="spacer"></span>
       <button class="btn" type="submit" id="entitlement-save"><i class="ph ph-floppy-disk" aria-hidden="true"></i> {{msg "templates.admin.save"}}</button>
+    </div>
+  </fieldset>
+  </form>
+</dialog>
+
+{{/* A role change is confirmed both ways: one dialog each, so their copy is
+     whole and server-rendered. Cancel takes focus, so Enter alone changes
+     nothing. */}}
+<dialog id="promote-dialog" class="modal-dialog settings-dialog" aria-labelledby="promote-dialog-title"
+  data-controller="modal">
+  <form>
+  <fieldset class="modal-fields">
+    <h2 id="promote-dialog-title">{{msgHTML "templates.admin.promoteTitle" "name" (tag "span" "" "data-account-name" "")}}</h2>
+    <p>{{if .Clerk}}{{msg "templates.admin.promoteClerkHelp"}}{{else}}{{msg "templates.admin.promoteHelp"}}{{end}}</p>
+    <p class="modal-error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-sec" type="button" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+      <span class="spacer"></span>
+      <button class="btn" type="submit"><i class="ph ph-arrow-up" aria-hidden="true"></i> {{msg "templates.admin.makeAdmin"}}</button>
+    </div>
+  </fieldset>
+  </form>
+</dialog>
+
+<dialog id="demote-dialog" class="modal-dialog settings-dialog" aria-labelledby="demote-dialog-title"
+  data-controller="modal">
+  <form>
+  <fieldset class="modal-fields">
+    <h2 id="demote-dialog-title">{{msgHTML "templates.admin.demoteTitle" "name" (tag "span" "" "data-account-name" "")}}</h2>
+    <p data-demote-other>{{msg "templates.admin.demoteHelp"}} {{msg "templates.admin.demoteLibraryKept"}}</p>
+    <p data-demote-self hidden>{{msg "templates.admin.demoteSelfHelp"}} {{msg "templates.admin.demoteSelfRestore"}}</p>
+    <p class="modal-error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-sec" type="button" autofocus data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+      <span class="spacer"></span>
+      <button class="btn" type="submit"><i class="ph ph-arrow-down" aria-hidden="true"></i> {{msg "templates.admin.demote"}}</button>
     </div>
   </fieldset>
   </form>

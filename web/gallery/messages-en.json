@@ -2128,14 +2128,6 @@
     "message": "Password set for {name}.",
     "description": "On the admin accounts page, status after an admin sets a new password. {name} is the account name."
   },
-  "settings.promoting": {
-    "message": "Promoting {name}…",
-    "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
-  },
-  "settings.demoting": {
-    "message": "Demoting {name}…",
-    "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
-  },
   "settings.enabling": {
     "message": "Enabling {name}…",
     "description": "On the admin accounts page, status while a change is saved. {name} is the account name."
