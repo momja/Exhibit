@@ -42,6 +42,7 @@ ph-frame-corners
 ph-gear
 ph-globe
 ph-globe-hemisphere-west
+ph-house
 ph-hard-drives
 ph-key
 ph-link-simple
