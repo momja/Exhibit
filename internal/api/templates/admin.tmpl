@@ -153,16 +153,35 @@
 
 {{end}}
 
-{{/* One dialog reused by every row, filled from the row's data- attributes.
-     A dialog rather than the chained window.prompt()s the password reset uses:
-     three related values, one of which has a meaningful empty state ("put this
-     account back on the instance default"), are not three unrelated questions.
-     Native <dialog>, so the focus trap and the Escape key are the browser's. */}}
-<dialog id="entitlement-dialog" class="modal-dialog settings-dialog" aria-labelledby="entitlement-dialog-title"
+{{/* One dialog of each kind, reused by every row. Native <dialog>, so the
+     focus trap and the Escape key are the browser's; settings.js fills the
+     account name and the fields. */}}
+{{if not .Clerk}}<dialog id="password-dialog" class="modal-dialog settings-dialog" aria-labelledby="password-dialog-title"
   data-controller="modal">
   <form>
   <fieldset class="modal-fields">
-    <h2 id="entitlement-dialog-title">{{msgHTML "templates.admin.entitlementFor" "name" (tag "span" "" "id" "entitlement-who")}}</h2>
+    <h2 id="password-dialog-title">{{msgHTML "templates.admin.passwordFor" "name" (tag "span" "" "data-account-name" "")}}</h2>
+    <p>{{msg "templates.admin.passwordHelp"}}</p>
+    <input type="text" id="password-username" autocomplete="username" readonly hidden>
+    <label for="password-new">{{msg "templates.admin.newPassword"}}</label>
+    <input type="password" id="password-new" autofocus autocomplete="new-password" placeholder="{{msg "templates.admin.newPasswordPlaceholder"}}">
+    <label for="password-confirm">{{msg "templates.admin.confirmPassword"}}</label>
+    <input type="password" id="password-confirm" autocomplete="new-password">
+    <p class="modal-error" role="alert" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-sec" type="button" data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
+      <span class="spacer"></span>
+      <button class="btn" type="submit"><i class="ph ph-floppy-disk" aria-hidden="true"></i> {{msg "templates.admin.setPassword"}}</button>
+    </div>
+  </fieldset>
+  </form>
+</dialog>
+
+{{end}}<dialog id="entitlement-dialog" class="modal-dialog settings-dialog" aria-labelledby="entitlement-dialog-title"
+  data-controller="modal">
+  <form>
+  <fieldset class="modal-fields">
+    <h2 id="entitlement-dialog-title">{{msgHTML "templates.admin.entitlementFor" "name" (tag "span" "" "data-account-name" "")}}</h2>
     <label for="entitlement-plan">{{msg "templates.admin.plan"}}</label>
     <input type="text" id="entitlement-plan" autofocus autocomplete="off" spellcheck="false" placeholder="{{msg "templates.admin.planPlaceholder"}}">
     <label for="entitlement-storage">{{msg "templates.admin.storageLabel"}}</label>
@@ -182,7 +201,7 @@
          modal backdrop, so a refusal reported there is a refusal nobody can
          read — and this is the one place where the fix for it is "correct what
          you typed", which needs what you typed still on screen. */}}
-    <p id="entitlement-error" class="modal-error" hidden></p>
+    <p id="entitlement-error" class="modal-error" role="alert" hidden></p>
     <div class="modal-actions">
       <button class="btn btn-sec" type="button" id="entitlement-cancel" data-modal-dismiss>{{msg "templates.common.cancel"}}</button>
       <span class="spacer"></span>
@@ -192,7 +211,7 @@
   </form>
 </dialog>
 
-<div id="admin-status" class="settings-status" hidden></div>
+<div id="admin-status" class="settings-status" role="status" hidden></div>
 </main>
 
 <script>

@@ -1,6 +1,6 @@
 ---
 id: Exh-cb6u
-status: in_progress
+status: closed
 deps: []
 links: []
 created: 2026-12-26T16:25:58Z

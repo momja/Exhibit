@@ -18,10 +18,10 @@ import { modalFor } from './modal.js';
  * the person clicking, never a control. The server refuses the same requests
  * whether or not this file ran.
  *
- * After a successful change the page reloads rather than patching the table in
- * place. The server already renders this list, the refusals (last admin) can
- * change what the *other* rows may do, and reloading is how the page stays
- * one source of truth instead of two.
+ * After a successful change that the table shows, the page reloads rather than
+ * patching it in place. The server already renders this list, the refusals
+ * (last admin) can change what the *other* rows may do, and reloading is how
+ * the page stays one source of truth instead of two.
  */
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
@@ -71,9 +71,7 @@ import { msg } from './messages.js';
     const name = button.dataset.userName;
 
     if (button.dataset.action === 'password') {
-      const password = window.prompt(msg('settings.passwordPrompt', { name }));
-      if (password === null) return;
-      patchUser(id, {password: password}, msg('settings.settingPassword'));
+      openPassword?.(button);
       return;
     }
     if (button.dataset.action === 'role') {
@@ -103,6 +101,90 @@ import { msg } from './messages.js';
     }
   });
 
+  // --- row dialogs -------------------------------------------------------
+  //
+  // accountDialog wires one <dialog> that every row shares and returns the
+  // function that opens it for a row's button. `read` turns the fields into the
+  // PATCH body, or into a `refusal` to show instead of sending; `saved` runs
+  // once the server has accepted it. Every refusal is shown inside the dialog,
+  // which stays open so the person can correct what they typed. Closing it by
+  // any route empties the fields.
+  function accountDialog(dialog, { fill, read, saved }) {
+    const editor = modalFor(dialog);
+    const form = dialog.querySelector('form');
+    const error = dialog.querySelector('.modal-error');
+    let account = null;
+
+    function complain(message) {
+      error.textContent = message;
+      error.hidden = !message;
+    }
+
+    // Emptied here as well as on open, so a typed password does not stay in
+    // the page after its dialog has gone.
+    dialog.addEventListener('modal:closed', () => { account = null; form.reset(); });
+
+    form.addEventListener('submit', async function(event) {
+      event.preventDefault();
+      if (!account || editor.pending) return;
+      const { changes, refusal } = read();
+      complain(refusal || '');
+      if (refusal) return;
+      const { id, name } = account;
+      const accepted = await editor.run(async () => {
+        try {
+          const response = await apiFetch('/api/admin/users/' + encodeURIComponent(id), {
+            method: 'PATCH', body: JSON.stringify(changes)
+          });
+          if (!response.ok) { complain(await failureText(response)); return; }
+          return true;
+        } catch {
+          complain(msg('settings.unreachable'));
+        }
+      });
+      if (accepted) {
+        editor.close();
+        saved(name);
+      }
+    });
+
+    return function open(button) {
+      if (editor.pending || dialog.open) return;
+      account = { id: button.dataset.userId, name: button.dataset.userName };
+      form.reset();
+      complain('');
+      dialog.querySelector('[data-account-name]').textContent = account.name;
+      fill?.(button);
+      editor.show(button);
+    };
+  }
+
+  // --- password reset ----------------------------------------------------
+  //
+  // Absent on a hosted deployment, where no account has a password here.
+  // Only the mismatch is checked in the page: the length rules belong to the
+  // server, whose refusal already names them.
+  const passwordDialog = document.getElementById('password-dialog');
+  const openPassword = passwordDialog && accountDialog(passwordDialog, {
+    fill(button) {
+      // Tells a password manager whose password this is, so it does not file
+      // the new one under the admin who is typing it.
+      document.getElementById('password-username').value = button.dataset.userName;
+    },
+    read() {
+      const password = document.getElementById('password-new').value;
+      if (password !== document.getElementById('password-confirm').value) {
+        return { refusal: msg('settings.passwordMismatch') };
+      }
+      return { changes: { password } };
+    },
+    // Nothing in the table changes, so there is no reload to wipe this.
+    saved(name) {
+      say(msg('settings.passwordSaved', { name }), false);
+      status.scrollIntoView({block: 'nearest'});
+    }
+  });
+
   // --- entitlements (av-2p8z) -------------------------------------------
   //
   // One dialog for every row, filled from the row button's data- attributes
@@ -114,25 +196,9 @@ import { msg } from './messages.js';
   // `null`, which clears this account's own ceiling and puts it back on the
   // instance default — which is what a downgrade is, and is why the request
   // shape distinguishes an absent field from a null one at all.
-  const dialog = document.getElementById('entitlement-dialog');
   const planInput = document.getElementById('entitlement-plan');
   const storageInput = document.getElementById('entitlement-storage');
   const refInput = document.getElementById('entitlement-ref');
-  let editing = null;
-  const editor = modalFor(dialog);
-  dialog.addEventListener('modal:closed', () => { editing = null; });
-
-
-  function openEntitlement(button) {
-    if (editor.pending || dialog.open) return;
-    editing = {id: button.dataset.userId, name: button.dataset.userName};
-    document.getElementById('entitlement-who').textContent = editing.name;
-    complain('');
-    planInput.value = button.dataset.plan || '';
-    storageInput.value = button.dataset.storageLimit || '';
-    refInput.value = button.dataset.ref || '';
-    editor.show(button);
-  }
 
   // storageLimit reads the ceiling field as one of three answers: a number,
   // `null` for "put this account back on the instance default", or the string
@@ -159,43 +225,23 @@ import { msg } from './messages.js';
     return Number.isSafeInteger(bytes) ? bytes : 'invalid';
   }
 
-  function complain(message) {
-    const box = document.getElementById('entitlement-error');
-    box.textContent = message;
-    box.hidden = !message;
-  }
-
-  dialog.querySelector('form').addEventListener('submit', async function(event) {
-    event.preventDefault();
-    if (!editing || editor.pending) return;
-    const limit = storageLimit();
-    // Not a guard — the server refuses a negative ceiling with a sentence of
-    // its own, and this file is a client. It is a courtesy, reported inside
-    // the dialog and without closing it, so the person typing can correct what
-    // they typed instead of reopening the row and starting again.
-    if (limit === 'invalid') {
-      complain(msg('settings.storageInvalid'));
-      return;
-    }
-    complain('');
-    const who = editing.name;
-    const id = editing.id;
-    const saved = await editor.run(async () => {
-      try {
-        const response = await apiFetch('/api/admin/users/' + encodeURIComponent(id), {
-          method: 'PATCH', body: JSON.stringify({
-            plan: planInput.value.trim(), storage_limit_bytes: limit, entitlement_ref: refInput.value.trim()
-          })
-        });
-        if (!response.ok) { complain(await failureText(response)); return; }
-        return true;
-      } catch {
-        complain(msg('settings.unreachable'));
-      }
-    });
-    if (saved) {
-      editor.close();
-      say(msg('settings.entitlementSaved', { name: who }), false);
+  const openEntitlement = accountDialog(document.getElementById('entitlement-dialog'), {
+    fill(button) {
+      planInput.value = button.dataset.plan || '';
+      storageInput.value = button.dataset.storageLimit || '';
+      refInput.value = button.dataset.ref || '';
+    },
+    read() {
+      const limit = storageLimit();
+      // Not a guard — the server refuses a negative ceiling with a sentence of
+      // its own, and this file is a client.
+      if (limit === 'invalid') return { refusal: msg('settings.storageInvalid') };
+      return { changes: {
+        plan: planInput.value.trim(), storage_limit_bytes: limit, entitlement_ref: refInput.value.trim()
+      } };
+    },
+    saved(name) {
+      say(msg('settings.entitlementSaved', { name }), false);
       window.location.reload();
     }
   });
