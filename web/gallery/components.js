@@ -173,12 +173,20 @@
   // The page signals as soon as the grid is parsed. Read the visible
   // positions together before inserting any images or frame documents.
   document.addEventListener('jigsmith:gallery-parsed', function() {
+    // Leave unsupported images inert. The controller requests ordinary
+    // frames as each card approaches the viewport.
+    if (!window.CSSScopeRule || !CSS.supports('color', 'light-dark(white,black)')) {
+      document.documentElement.dataset.widgetFramesOnly = '';
+      return;
+    }
     var templates = document.querySelectorAll('template[data-widget-preview]');
     var visible = Array.prototype.filter.call(templates, function(template) {
       var box = template.parentNode.getBoundingClientRect();
       return box.bottom > 0 && box.top < innerHeight;
     });
     visible.forEach(function(template) {
+      // The visibility check already excludes offscreen frames.
+      template.content.firstElementChild.loading = 'eager';
       template.replaceWith(template.content);
     });
   }, { once: true });

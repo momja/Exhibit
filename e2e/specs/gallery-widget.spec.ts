@@ -12,7 +12,7 @@ test('gallery keeps the themed panel until each widget document is ready', async
   const well = page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
   const frame = well.locator('iframe');
   for (const initial of [true, false]) {
-    const url = initial ? `**/w/${id}*` : `**/artifacts/${id}/widget/open`;
+    const url = `**/w/${id}*`;
     const pending = Promise.withResolvers<Route>();
     await page.route(url, route => pending.resolve(route), { times: 1 });
     if (initial) {
@@ -76,15 +76,19 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
 
 test('image glances keep the live frame canvas and text contrast in both color schemes', async ({ page, api, artifacts }) => {
   test.setTimeout(90_000);
+  const frameOnly = [
+    'body{height:auto;background:#222;color:white}.value{position:absolute;top:40px}',
+    'body{display:none}:scope>body{display:block}',
+  ];
   const pairs = [];
   for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}',
     'html,body{background:transparent}', ':root{color-scheme:dark}', 'svg{opacity:0}',
     'html{color-scheme:dark}html::before{content:none}',
-    'html{color-scheme:dark;background:white;position:relative;z-index:0}body{color:black}']) {
+    'html{color-scheme:dark;background:white;position:relative;z-index:0}body{color:black}', ...frameOnly]) {
     const cards = [];
     for (const script of ['', '<script>void 0</script>']) {
       const { id } = await artifacts.create('<p>Test</p>');
-      const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style>TEST<svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
+      const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style><span class="value">TEST</span><svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
       const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
       expect(result.ok()).toBeTruthy();
       cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
@@ -93,13 +97,17 @@ test('image glances keep the live frame canvas and text contrast in both color s
   }
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 1280, height: 1200 });
+    await page.setViewportSize({ width: 1280, height: 1350 });
     await page.goto('/search');
-    for (const { cards: [image, live], style } of pairs) {
+    for (const { cards: [preview, live], style } of pairs) {
       await expect(live.locator('iframe.widget-ready')).toHaveCount(1);
-      await image.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+      if (frameOnly.includes(style)) {
+        await expect(preview.locator('iframe.widget-ready')).toHaveCount(1);
+      } else {
+        await preview.locator('img').evaluate((img: HTMLImageElement) => img.decode());
+      }
       const samples = [];
-      for (const card of [image, live]) {
+      for (const card of [preview, live]) {
         // Compare the painted pixels, excluding borders and rounded corners.
         const png = await card.screenshot();
         samples.push(await page.evaluate(async data => {
@@ -202,4 +210,24 @@ test('the gallery waits to load distant images and live frames on a phone', asyn
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   await expect(frame.contentFrame().locator('p')).toHaveText('null');
   expect(requests.sort()).toEqual([`/w/${near}/image`, `/w/${distantImage}/image`, `/w/${distantFrame}`].sort());
+
+  // Older engines can only display the document. They must not request
+  // frame credentials for every distant image during initialization.
+  await page.addInitScript(() => {
+    if (window === window.top) Object.defineProperty(window, 'CSSScopeRule', { value: undefined });
+  });
+  const refreshes: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.endsWith('/widget/open')) refreshes.push(path);
+  });
+  requests.length = 0;
+  await page.goto('/search?q=Preview');
+  await expect(widget(near).locator('iframe.widget-ready')).toHaveAttribute('sandbox', 'allow-scripts');
+  expect(refreshes).toEqual([`/artifacts/${near}/widget/open`]);
+  expect(requests).toEqual([`/w/${near}`]);
+  await widget(distantImage).scrollIntoViewIfNeeded();
+  await expect(widget(distantImage).locator('iframe.widget-ready')).toHaveAttribute('sandbox', 'allow-scripts');
+  expect(requests).toContain(`/w/${distantImage}`);
+  expect(requests.every(path => !path.endsWith('/image'))).toBe(true);
 });

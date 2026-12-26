@@ -63,9 +63,9 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 		http.Redirect(w, r, view.URL, http.StatusFound)
 		return
 	}
-	// An image error may mean that a live or protected widget replaced it.
-	// Return the server-selected frame and its sandbox together. The image
-	// path is disabled for this retry, so decode errors cannot loop.
+	// A returning frame or failed image may need a different wrapper now.
+	// Return the server-selected frame and sandbox together. Disabling
+	// images for this response prevents a loop on decode errors.
 	if r.Header.Get("HX-Request") == "true" {
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 			w.WriteHeader(http.StatusForbidden)

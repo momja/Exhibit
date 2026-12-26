@@ -8,6 +8,8 @@ const mode = process.argv[2] || 'static';
 assert(['static', 'mixed', 'live'].includes(mode));
 const gallery = process.env.GALLERY_PATH || '/search';
 assert(['/', '/search'].includes(gallery));
+const navigation = process.env.GALLERY_NAVIGATION || 'independent';
+assert(['independent', 'repeat'].includes(navigation));
 const browser = await chromium.launch();
 const fixtures = [];
 async function fixture(name, port) {
@@ -17,7 +19,7 @@ async function fixture(name, port) {
   });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const ids = [];
-  const subject = { name, origin, api, ids, times: [], paints: [] };
+  const subject = { name, origin, api, ids, context, times: [], paints: [] };
   fixtures.push(subject);
   const login = await context.request.post(origin + '/auth/local', {
     form: { username: 'admin', password: 'changeme', next: '/' },
@@ -48,9 +50,7 @@ async function fixture(name, port) {
     assert.equal(saved.status(), 200, await saved.text());
   }
 
-  const page = await context.newPage();
-  subject.page = page;
-  await page.addInitScript(() => {
+  await context.addInitScript(() => {
     // Playwright also runs init scripts inside every embedded document.
     // Measure only the gallery and leave guest frame timing untouched.
     if (window !== window.top) return;
@@ -89,7 +89,11 @@ try {
   let visibleCount;
   for (let i = 0; i <= runs; i++) {
     for (const subject of i % 2 ? fixtures : fixtures.toReversed()) {
-      const { name, page, origin, times, paints } = subject;
+      const { name, context, origin, times, paints } = subject;
+      // Keep the authenticated session and resource cache warm in both modes.
+      // Independent visits discard the old renderer. Repeat visits deliberately
+      // keep it alive to expose the cost of rapid successive navigations.
+      const page = subject.page ??= await context.newPage();
       await page.bringToFront();
       await page.goto(origin + gallery, { waitUntil: 'commit' });
       const result = await page.evaluate(() => window.galleryPaint);
@@ -102,6 +106,7 @@ try {
       // eager images have decoded. Never count a completion before FCP.
       const fcp = await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime);
       result.fcp = await fcp.jsonValue();
+      await fcp.dispose();
       result.ms = Math.max(result.ms, result.fcp);
       console.log(name, i || 'warmup', result);
       if (i) {
@@ -110,12 +115,17 @@ try {
       } else if (process.env.SCREENSHOTS) {
         await page.screenshot({ path: process.env.SCREENSHOTS + '/' + name + '-' + mode + '.png' });
       }
-      await page.goto('about:blank');
+      if (navigation === 'repeat') {
+        await page.goto('about:blank');
+      } else {
+        await page.close();
+        subject.page = undefined;
+      }
     }
   }
   const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
   for (const { name, times, paints } of fixtures) {
-    console.log(browser.version(), gallery, mode, name, 'median ms', median(times), 'shell FCP', median(paints));
+    console.log(browser.version(), gallery, navigation, mode, name, 'median ms', median(times), 'shell FCP', median(paints));
   }
 } finally {
   await browser.close();

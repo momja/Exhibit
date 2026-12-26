@@ -244,7 +244,7 @@
      Both leave clicks and keyboard focus to the card. Gallery preview
      templates stay inert until the card approaches the viewport.
      Data: widgetView. */}}
-{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}"{{end}}{{if .Image}} hx-get="{{.ReloadURL}}" hx-trigger="jigsmith:widget-fallback" hx-swap="outerHTML"{{end}}>
+{{define "cardWidget"}}<div class="card-widget{{if .URL}} has-frame{{end}}"{{if .ReloadURL}} data-gallery-widget data-widget-reload="{{.ReloadURL}}" hx-get="{{.ReloadURL}}" hx-trigger="jigsmith:widget-refresh" hx-swap="outerHTML"{{end}}>
   <div class="card-widget-default grain" style="--tile-hue:{{.Hue}}"><span class="card-widget-monogram">{{.Monogram}}</span></div>
   {{if .ReloadURL}}<template data-widget-preview>{{end}}
   {{if .Image}}<img class="card-widget-image" src="{{.URL}}" decoding="async" fetchpriority="low" referrerpolicy="origin" draggable="false" alt="{{msg "templates.partials.widgetTitle" "title" .Title}}">

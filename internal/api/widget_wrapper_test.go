@@ -225,4 +225,23 @@ func TestGalleryImageBecomesProtectedBrowser(t *testing.T) {
 	require.NoError(t, err)
 	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
 	run(chromedp.Poll[chromedp.Void](`document.querySelector('iframe[data-widget-wrapper].widget-ready')?.contentDocument?.querySelector('iframe')?.getAttribute('sandbox') === 'allow-scripts'`))
+
+	// On every re-entry use the current wrapper policy in both directions.
+	// Removing access alone retains provenance until the data is cleared.
+	leave := func() {
+		run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,2500)`))
+		run(chromedp.Poll[chromedp.Void](`!document.querySelector('.card-widget-frame')`))
+	}
+	leave()
+	require.NoError(t, service.Ungrant(ctx, 1, id, connection.ID))
+	require.NoError(t, service.ClearData(ctx, 1, id))
+	require.Equal(t, 200, putWidgetReq(t, ro, id, "<p>Live balance</p><script>void 0</script>").Code)
+	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('.card-widget-frame.widget-ready:not([data-widget-wrapper])')?.getAttribute('sandbox') === 'allow-scripts'`))
+
+	leave()
+	_, err = service.Grant(ctx, 1, id, connectors.GrantRequest{ConnectionID: connection.ID})
+	require.NoError(t, err)
+	run(chromedp.Evaluate[chromedp.Void](`scrollTo(0,0)`))
+	run(chromedp.Poll[chromedp.Void](`document.querySelector('iframe[data-widget-wrapper].widget-ready')?.contentDocument?.querySelector('iframe')?.getAttribute('sandbox') === 'allow-scripts'`))
 }

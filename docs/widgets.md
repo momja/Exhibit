@@ -56,8 +56,10 @@ This keeps rules for SVG icons from styling the outer image.
 
 Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
-Root-relative lengths such as `rem` and conditional or complex color schemes
-also use frames to preserve the original text size and canvas.
+The renderer checks CSS for differences between a document and an image.
+Glances with `:scope`, root-relative lengths such as `rem`, conditional color
+schemes or rules that can change the size of the HTML or body background
+keep a frame. If it cannot determine how those styles apply, it uses a frame.
 WebKit also keeps frames because its SVG image rendering can put light-mode
 text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
@@ -70,7 +72,9 @@ while listing cards to determine eligibility.
 
 The gallery keeps previews in inert templates until layout identifies the
 visible cards. It starts those previews as soon as the grid has been parsed.
-The gallery controller mounts nearby cards and releases distant ones.
+The controller starts loading neighbors after the first screen loads and
+has a chance to paint. Scrolling or resizing starts that work immediately.
+Distant cards retain their monograms.
 
 Image requests carry their own short-lived credential. Scrolling back
 requests a fresh one through the existing owner or recipient route. If an
@@ -137,8 +141,9 @@ The [gallery API](api.md#gallery-glance) reports all sites it detects and
 lists blocked sites in `unapproved_origins`. With **Allow any site** on,
 that list is empty. The scan never adds sites to the allowlist.
 
-**Freshness.** Every request includes the latest saved data. Responses
-use `Cache-Control: no-store`. A visible glance keeps its values until the
+**Freshness.** A live glance receives the latest saved data on each request.
+A static image reads the current glance without loading saved data. Both
+responses use `Cache-Control: no-store`. A visible glance keeps its values until the
 next render. Cards never poll or subscribe to updates.
 
 **Fallback.** An iframe’s `load` event can fire even when the page returns
@@ -150,18 +155,19 @@ A frame cannot grant itself permissions with these messages.
 The timer starts when the frame becomes visible. This lets a closed panel
 or a card below the viewport wait for `loading="lazy"`.
 
-**Gallery document lifetime (av-1a9m).** The gallery keeps frames within
-400 px of the viewport. It removes more distant frames and keeps their
-cards and monograms. Returning reattaches the same iframe and reloads the
-current data. Loading more cards leaves nearby frames in place. The editor
-manages its preview separately.
+**Gallery document lifetime (av-1a9m).** After the first screen loads, the
+gallery keeps previews within 400 px of the viewport. It removes more distant
+frames and clears detached image sources. Loading more cards leaves nearby
+previews in place. The editor manages its preview separately.
 
-Initial frame requests still use the render URL minted with the card. Once a
-frame has been unloaded, its next load uses `/artifacts/:id/widget/open` on the
-app origin. That owner-scoped, non-cacheable redirect mints a fresh ten-minute
-render credential and sends the frame back to the render origin. It prevents an
-old page's token from expiring while its glance is offscreen. The sandbox,
-render-origin CSP and read-only storage rules are unchanged.
+Initial preview requests use the render URL minted with the card. When an
+unloaded preview returns, the app rechecks access at
+`/artifacts/:id/widget/open` for the owner or
+`/artifacts/:id/widget/viewer/open` for a recipient. An image request gets a
+redirect with a new credential. For a returning frame or a failed image, htmx
+requests a fresh card well. The server selects the sandbox and any required
+trusted wrapper together, so a change in connection access also changes the
+wrapper. The render origin still checks the credential and current policy.
 
 Unloading cancels the timer and disconnects the observer. A `ready` report
 also disconnects the observer, even if it arrives before `DOMContentLoaded`
@@ -183,7 +189,7 @@ add one 24-card batch before intersection callbacks unload its distant frames.
 At 375×812, traversing 250 cards peaked at 10 settled frames and retained 8 at
 either end. At 3840×2160, initial paging filled all 208 visible cards (216
 loaded), with no missing glance frames or health failures.
-The iframe nodes are cached without a browsing context while detached, making
+That version kept detached iframe nodes without a browsing context, making
 their documents eligible for collection. The preview browser returned a fixed
 10,000,000 bytes for `performance.memory.usedJSHeapSize` at both library sizes,
 so those measurements cannot establish how much memory the change saved.

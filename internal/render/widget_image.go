@@ -5,7 +5,6 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -136,56 +135,6 @@ func widgetImage(body []byte) ([]byte, bool) {
 	return out.Bytes(), true
 }
 
-// The SVG root owns the image's CSS viewport. Root-relative lengths would
-// use its font metrics instead of the author's html element. Keep these
-// documents, and schemes requiring CSS cascade evaluation, in their frame.
-var (
-	rootLength        = regexp.MustCompile(`(?i)[0-9.]r(em|ex|cap|ch|ic|lh)\b`)
-	schemeDeclaration = regexp.MustCompile(`(?i)(^|[;{])\s*color-scheme\s*:`)
-	rootScheme        = regexp.MustCompile(`(?i)(?:^|})\s*(?:html|:root)\s*{\s*color-scheme\s*:\s*(light\s+dark|light|dark)\s*[;}]`)
-)
-
-func widgetImageScheme(doc *html.Node) (string, bool) {
-	var scheme string
-	for n := range doc.Descendants() {
-		for _, attr := range n.Attr {
-			if rootLength.MatchString(attr.Val) || (attr.Key == "style" && strings.Contains(strings.ToLower(attr.Val), "color-scheme")) {
-				return "", false
-			}
-		}
-		if n.Type != html.TextNode || n.Parent.Data != "style" {
-			continue
-		}
-		css := widgetStyleToken.ReplaceAllStringFunc(n.Data, func(token string) string {
-			if strings.HasPrefix(token, "/*") {
-				return " "
-			}
-			return token
-		})
-		if rootLength.MatchString(css) {
-			return "", false
-		}
-		declarations := schemeDeclaration.FindAllStringIndex(css, 2)
-		if len(declarations) == 0 {
-			continue
-		}
-		// Only a single, unconditional declaration on html or :root can
-		// select the canvas. Do not infer it from nested or media rules.
-		if scheme != "" || len(declarations) > 1 || len(n.Parent.Attr) != 0 || strings.Contains(css[:declarations[0][0]], "@") {
-			return "", false
-		}
-		match := rootScheme.FindStringSubmatch(css)
-		if match == nil {
-			return "", false
-		}
-		scheme = strings.ToLower(strings.Join(strings.Fields(match[1]), " "))
-	}
-	if scheme == "" {
-		scheme = "light"
-	}
-	return scheme, true
-}
-
 func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	switch n.Type {
 	case html.CommentNode, html.DoctypeNode:
@@ -193,7 +142,7 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	case html.TextNode:
 		text := n.Data
 		if n.Parent.Data == "style" {
-			if !localStyle(text) || strings.Contains(text, "]]>") {
+			if strings.Contains(text, "]]>") {
 				return false
 			}
 			// The author's root is html. In particular, selectors for inline
@@ -250,11 +199,11 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 				return false
 			}
 			continue
-		case "style", "fill", "stroke":
+		case "fill", "stroke":
 			if !localStyle(attr.Val) {
 				return false
 			}
-		case "class", "id", "lang", "dir", "role", "aria-label", "aria-hidden", "title", "media",
+		case "style", "class", "id", "lang", "dir", "role", "aria-label", "aria-hidden", "title", "media",
 			"viewBox", "preserveAspectRatio", "width", "height", "transform", "d", "points",
 			"x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "opacity",
 			"stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "fill-rule":
@@ -278,26 +227,4 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	}
 	out.WriteString("</" + n.Data + ">")
 	return true
-}
-
-// localStyle has already excluded escapes. Leave quoted text and comments
-// alone when mapping the document root to the only child of foreignObject.
-// :where(html) adds no specificity, so this still weighs one pseudo-class.
-var widgetStyleToken = regexp.MustCompile(`(?is)/\*.*?\*/|"[^"]*"|'[^']*'|:root\b`)
-
-func widgetImageSelectors(css string) string {
-	return widgetStyleToken.ReplaceAllStringFunc(css, func(token string) string {
-		if strings.EqualFold(token, ":root") {
-			return ":where(html):first-child"
-		}
-		return token
-	})
-}
-
-// A compatibility check, not the network boundary. Let the frame handle
-// resource references (including escaped CSS) under the artifact's policy.
-func localStyle(css string) bool {
-	css = strings.ToLower(css)
-	return !strings.ContainsAny(css, `\`) && !strings.Contains(css, "url(") &&
-		!strings.Contains(css, "@import") && !strings.Contains(css, "image-set(")
 }
