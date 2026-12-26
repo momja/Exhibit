@@ -139,6 +139,7 @@ type Manager struct {
 	codemodePath string
 
 	mu             sync.Mutex
+	idleQuestions  map[string]idleQuestion
 	sessions       map[string]*Session
 	processOwners  map[int64]int
 	processCount   int
@@ -248,6 +249,8 @@ type ImageContent struct {
 
 // CreateOpts describes a new session.
 type CreateOpts struct {
+	// IdleQuestionStream binds a browser restart to the exact reaped process.
+	IdleQuestionStream string
 	// MobileDeviceID is set by the foreground authorization layer only.
 	MobileDeviceID string
 	OwnerID        int64
@@ -320,6 +323,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		return nil, fmt.Errorf("mock provider is not enabled on this server")
 	}
 	var resume *store.Transcript
+	var interrupted idleQuestion
 	if opts.ResumeSessionID != "" {
 		// Claim the identity before reading either history or its usage seed.
 		// A snapshot read by the caller can already be stale by the time the
@@ -328,12 +332,20 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 			return nil, ErrSessionLive
 		}
 		defer m.releaseConversationStart(opts.ResumeSessionID)
+		if opts.IdleQuestionStream != "" {
+			m.mu.Lock()
+			interrupted = m.idleQuestions[opts.ResumeSessionID]
+			m.mu.Unlock()
+			if !interrupted.matches(opts) {
+				return nil, ErrSessionLive
+			}
+		}
 		var err error
 		resume, err = m.st.GetTranscript(ctx, opts.OwnerID, opts.ArtifactID, opts.ResumeSessionID)
 		if err != nil {
 			return nil, fmt.Errorf("read the conversation to resume: %w", err)
 		}
-		if resume == nil || !resume.Resumable {
+		if (resume == nil && interrupted.stream == "") || (resume != nil && !resume.Resumable) {
 			return nil, fmt.Errorf("conversation is no longer available to resume")
 		}
 	}
@@ -356,6 +368,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	}()
 
 	id := uuid.New().String()
+	if interrupted.stream != "" {
+		id = opts.ResumeSessionID
+	}
 	var baseline []TranscriptMessage
 	title := ""
 	var recorded store.UsageTotals
@@ -419,6 +434,9 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 	if resume != nil && resume.StatePrivate != nil && opts.MobileDeviceID == "" {
 		grant.SetStatePrivate(*resume.StatePrivate)
 	}
+	if interrupted.private != nil {
+		grant.SetStatePrivate(*interrupted.private)
+	}
 	sysPrompt := buildSystemPrompt(m.cfg.SystemPrompt, m.cfg.InferenceKinds, opts)
 	sessionFile := filepath.Join(workDir, sessionFileName)
 	resumeNotice := ""
@@ -431,6 +449,10 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 			return nil, fmt.Errorf("restore session file: %w", err)
 		}
 		resumeNotice = resumedNotice
+	}
+
+	if interrupted.stream != "" {
+		resumeNotice = interruptedNotice + "\n\n" + resumedNotice
 	}
 
 	args := []string{
@@ -596,6 +618,7 @@ func (m *Manager) Create(ctx context.Context, opts CreateOpts) (*Session, error)
 		s.kill()
 		return nil, ErrSessionLive
 	}
+	delete(m.idleQuestions, id)
 	m.sessions[id] = s
 	m.mu.Unlock()
 	slog.InfoContext(ctx, "agent session started",
@@ -806,13 +829,23 @@ func (m *Manager) ownerSessionsLocked(ownerID int64, skipID string) (count int, 
 // reap closes sessions idle longer than the configured timeout.
 func (m *Manager) reap() {
 	for range time.Tick(time.Minute) {
-		m.reapIdle(time.Now().Add(-m.cfg.IdleTimeout))
+		m.ReapIdleBefore(time.Now().Add(-m.cfg.IdleTimeout))
 	}
 }
 
-func (m *Manager) reapIdle(cutoff time.Time) {
+// ReapIdleBefore releases idle processes last active before the cutoff.
+func (m *Manager) ReapIdleBefore(cutoff time.Time) {
 	m.mu.Lock()
-	var stale []*Session
+	for id, q := range m.idleQuestions {
+		if time.Now().After(q.until) {
+			delete(m.idleQuestions, id)
+		}
+	}
+	type expiredSession struct {
+		session  *Session
+		question string
+	}
+	var stale []expiredSession
 	for _, s := range m.sessions {
 		s.mu.Lock()
 		// A model waiting on a person is not doing work. If the browser
@@ -820,15 +853,26 @@ func (m *Manager) reapIdle(cutoff time.Time) {
 		// expire instead of holding a subprocess and an owner slot forever.
 		idle := !s.closed && !s.stopping && s.lastActive.Before(cutoff) && (!s.streaming || s.hasPendingInteractions())
 		if idle {
+			for _, i := range s.interactions {
+				if i.resolving {
+					idle = false
+					break
+				}
+			}
+		}
+		if idle {
+			stale = append(stale, expiredSession{s, m.rememberQuestion(s)})
 			s.stopping = true
 		}
 		s.mu.Unlock()
-		if idle {
-			stale = append(stale, s)
-		}
 	}
 	m.mu.Unlock()
-	for _, s := range stale {
+	for _, expired := range stale {
+		s := expired.session
+		if expired.question != "" {
+			event, _ := json.Marshal(map[string]string{"type": "jigsmith_question_paused", "requestId": expired.question})
+			s.broadcast(event)
+		}
 		slog.Info("reaping idle agent session", slog.String("session_id", s.ID))
 		s.kill()
 	}

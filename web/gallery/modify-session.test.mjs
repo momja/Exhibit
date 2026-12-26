@@ -2677,3 +2677,106 @@ test('native widget saves notify this tool independently of the gallery card', a
   assert.equal(h.finished[0].widgetSaved, false);
   h.dispose();
 });
+
+test('idle question waits for a reply before restarting the same conversation', async () => {
+  const h = await harness({ responses: { create: () => json(201, {
+    id: 'session-1', stream_id: 'old', sse_ticket: 'first'
+  }) } });
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+  assert.equal(h.stream().closed, true);
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.api.creates().length, 1);
+  h.api.set('create', () => json(201, { id: 'session-1', stream_id: 'new', sse_ticket: 'again' }));
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }], responseBody: { action: 'message', message: 'My library' } };
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  assert.ok((await detail.response).ok);
+  assert.deepEqual(JSON.parse(h.api.creates()[1].body), {
+    artifact_id: 'art-1', resume_session_id: 'session-1', idle_question_stream: 'old'
+  });
+  const message = h.api.promptBodies()[1].message;
+  for (const text of ['Change the heading', 'Which title?', 'My library']) assert.ok(message.includes(text));
+  assert.match(h.api.prompts()[1].query, /stream_id=new/);
+  assert.equal(h.lastRun().phase, 'working');
+  h.dispose();
+});
+
+test('a sleeping tab can recover a missed pause, and Stop cancels the pending restart', async () => {
+  const h = await harness({ responses: {
+    create: () => json(201, { id: 'session-1', stream_id: 'old', sse_ticket: 'first' }),
+    ticket: () => json(404, { code: 'question_paused', stream_id: 'old', request_id: 'q1' })
+  } });
+  await h.session.submit(draft('Change the heading'));
+  h.echo('Change the heading');
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', requestId: 'q1', pending: true });
+  h.stream().fail();
+  await h.ticks.advance(1000);
+  await h.settle();
+  assert.equal(h.api.tickets().length, 1);
+  assert.equal(h.lastRun().phase, 'asking');
+  const detail = { sessionId: 'session-1', streamId: 'old', requestId: 'q1',
+    questions: [{ id: 'title', question: 'Which title?' }], responseBody: { action: 'skip' } };
+  h.api.set('create', () => json(503, { error: 'Unavailable' }));
+  await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+  assert.equal((await detail.response).message, 'Unavailable');
+  assert.equal(h.lastRun().phase, 'asking');
+  await h.page.byId('modify-stop').click();
+  assert.equal(h.lastRun().phase, 'idle');
+  assert.equal(h.api.prompts().length, 1);
+  assert.equal(h.api.posts('/abort').length, 0);
+  h.dispose();
+});
+
+test('a marked restart retains earlier answers and a queued change through a refused send', async () => {
+  let headSeq = 7, cleared = false;
+  const h = await harness({ beforeSend: async draft => {
+    if (cleared && draft.marks.length) throw new Error('These marks have left the pen');
+    return { headSeq, frameCurrent: true };
+  }, responses: { create: () => json(201, { id: 'session-1', stream_id: 'old', sse_ticket: 'first' }) } });
+  const mark = { id: 'm7', number: 7, generation: 1, versionSeq: 7, gesture: 'point',
+    rect: { x: 1, y: 1, width: 4, height: 4 }, elements: [], note: 'Rename it' };
+  await h.session.submit(draft('First change', [mark]));
+  cleared = true;
+  h.echo(h.api.promptBodies()[0].message);
+  assert.equal((await h.session.submit(draft('Second change'))).kind, 'queued');
+  h.emit({ type: 'tool_execution_end', toolCallId: 'a', result: { details: {
+    jigsmith: 'questions_answered', questions: [{ id: 'view', question: 'Which layout?',
+      options: [{ label: 'Grid', description: 'Two columns' }] }], answers: [{ id: 'view', selected: ['Grid'] }]
+  } } });
+  h.emit({ type: 'tool_execution_end', toolCallId: 'b', result: { details: {
+    jigsmith: 'questions_answered', questions: [], message: 'Keep the colors'
+  } } });
+  h.questionCards.set('agent-interaction-q1', { querySelector: () => ({}) });
+  h.emit({ type: 'jigsmith_interaction', kind: 'questions', requestId: 'q1', pending: true });
+  h.emit({ type: 'jigsmith_question_paused', requestId: 'q1' });
+  const reply = async (streamId, text) => {
+    const detail = { sessionId: 'session-1', streamId, requestId: 'q1',
+      questions: [{ id: 'title', question: 'Which title?' }],
+      responseBody: { action: 'answer', answers: [{ id: 'title', text }] } };
+    await h.page.document.dispatchEvent({ type: 'jigsmith:resume-question', detail });
+    return detail.response;
+  };
+  headSeq = 8;
+  assert.equal((await reply('old', 'First title')).ok, false);
+  assert.equal(h.api.creates().length, 1);
+  headSeq = 7;
+  h.api.set('create', () => json(201, { id: 'session-1', stream_id: 'new', sse_ticket: 'again' }));
+  h.api.set('prompt', () => json(429, { error: 'Try later' }));
+  assert.equal((await reply('old', 'First title')).retryStream, 'new');
+  assert.equal(h.lastRun().phase, 'asking');
+  assert.equal(h.queueRow.prompt(), 'Second change');
+  h.api.set('prompt', () => json(202));
+  assert.ok((await reply('new', 'Final title')).ok);
+  assert.equal(h.api.creates().length, 2);
+  const body = h.api.promptBodies()[2];
+  assert.deepEqual(body.snippets, h.api.promptBodies()[0].snippets);
+  assert.match(body.message, /Grid.*Two columns.*Keep the colors.*Final title/s);
+  assert.doesNotMatch(body.message, /First title/);
+  assert.equal(h.queueRow.prompt(), 'Second change');
+  h.dispose();
+});

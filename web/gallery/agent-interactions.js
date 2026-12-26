@@ -167,19 +167,44 @@ export async function respondToInteraction(sessionId, requestId, responseBody) {
   status.textContent = msg('agentInteractions.sending');
   let failureMessage = msg('agentInteractions.sendFailed');
   try {
-    const response = await apiFetch(requestPath(sessionId, requestId), {
+    const retryStream = kind === 'questions' && card.dataset.retryStream;
+    const response = retryStream ? null : await apiFetch(requestPath(sessionId, requestId), {
       method: 'POST', body: JSON.stringify({ ...responseBody, revision: Number(card.dataset.revision) })
     });
     if (!isCurrent(sessionId, generation)) return false;
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
+    if (!response?.ok) {
+      const data = response ? await response.json().catch(() => ({})) : {};
       if (!isCurrent(sessionId, generation)) return false;
+      if (retryStream || (kind === 'questions' && data.code === 'question_paused' && data.request_id === requestId)) {
+        const detail = { sessionId, requestId, streamId: retryStream || data.stream_id, responseBody,
+          questions: [...card.querySelectorAll('[data-question-id]')].map(field => ({
+            id: field.dataset.questionId, question: field.querySelector('legend').textContent,
+            options: [...field.querySelectorAll('[data-question-choice]')].map(choice => ({
+              label: choice.value, description: choice.querySelector?.('.question-option-description')?.textContent
+            }))
+          })) };
+        document.dispatchEvent(new CustomEvent('jigsmith:resume-question', { detail }));
+        if (detail.response) {
+          const result = await detail.response;
+          if (!isCurrent(sessionId, generation)) return false;
+          if (!result.ok) {
+            if (result.retired) card.dataset.pending = 'false';
+            if (result.retryStream) card.dataset.retryStream = result.retryStream;
+            failureMessage = result.message || failureMessage;
+            throw new Error(failureMessage);
+          }
+          focusAfterResponse.delete(key);
+          card.dataset.pending = 'false';
+          status.textContent = msg('agentInteractions.responseSent');
+          return true;
+        }
+      }
       const retired = ['interaction_stale', 'interaction_closed', 'interaction_stopping'].includes(data.code);
-      if (retired || response.status === 404) {
+      if (retired || !response || response.status === 404) {
         card.dataset.pending = 'false';
         status.textContent = msg('agentInteractions.noLongerWaiting');
         resolved(sessionId, requestId);
-        if (response.status !== 404) await refreshInteraction(sessionId, requestId);
+        if (response && response.status !== 404) await refreshInteraction(sessionId, requestId);
         return false;
       }
       if (data.code === 'interaction_delivery_pending') {

@@ -266,11 +266,53 @@ func TestAbandonedQuestionSessionStillExpires(t *testing.T) {
 	s.streaming = true
 	s.interactions = map[string]Interaction{"r": {ID: "r", State: InteractionPending, Blocking: true}}
 	s.mu.Unlock()
-	m.reapIdle(time.Now().Add(-time.Minute))
+	m.ReapIdleBefore(time.Now().Add(-time.Minute))
 	require.NotNil(t, m.Get(7, s.ID), "a fresh question stays available")
 	s.mu.Lock()
 	s.lastActive = time.Now().Add(-time.Hour)
 	s.mu.Unlock()
-	m.reapIdle(time.Now().Add(-30 * time.Minute))
+	m.ReapIdleBefore(time.Now().Add(-30 * time.Minute))
 	assert.Nil(t, m.Get(7, s.ID), "a lost browser cannot strand a waiting subprocess forever")
+}
+
+func TestIdleQuestionRestart(t *testing.T) {
+	for _, history := range []bool{false, true} {
+		t.Run(map[bool]string{false: "first", true: "continued"}[history], func(t *testing.T) {
+			m := newLimitedManager(t)
+			var s *Session
+			if history {
+				s = resumableConversation(t, m, "conversation")
+			} else {
+				var err error
+				s, err = m.Create(t.Context(), resumeOptions(""))
+				require.NoError(t, err)
+			}
+			s.grant.SetStatePrivate(true)
+			require.True(t, s.addInteraction(Interaction{ID: "question", Kind: InteractionQuestions, Blocking: true}))
+			m.ReapIdleBefore(time.Now().Add(time.Minute))
+			waitForConversationRelease(t, m, s.ID)
+			stream, request := m.IdleQuestion(7, s.ID)
+			require.Equal(t, s.StreamID, stream)
+			require.Equal(t, "question", request)
+			_, foreign := m.IdleQuestion(8, s.ID)
+			require.Empty(t, foreign)
+			opts := resumeOptions(s.ID)
+			opts.IdleQuestionStream = "stale"
+			_, err := m.Create(t.Context(), opts)
+			require.ErrorIs(t, err, ErrSessionLive)
+			opts.IdleQuestionStream = stream
+			resumed, err := m.Create(t.Context(), opts)
+			require.NoError(t, err)
+			require.Equal(t, s.ID, resumed.ID)
+			require.NotEqual(t, s.StreamID, resumed.StreamID)
+			require.Equal(t, true, *resumed.grant.StateChoice())
+			if history {
+				file, err := os.ReadFile(resumed.sessionFile)
+				require.NoError(t, err)
+				require.Equal(t, "{\"turn\":1}\n", string(file))
+			}
+			_, request = m.IdleQuestion(7, s.ID)
+			require.Empty(t, request)
+		})
+	}
 }

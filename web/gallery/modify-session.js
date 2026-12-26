@@ -556,7 +556,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function beginRun(entry, headSeq) {
     admitted = {
-      draftId: entry.request.draftId,
+      draft: entry.draft, draftId: entry.request.draftId,
       request: entry.request,
       display: entry.display,
       sessionId,
@@ -603,6 +603,10 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (run.stopRequested) return holdUnsent(msg("modify.session.youStoppedThisChange"));
     // The first send is what starts the session, so the run learns its id now.
     run.sessionId = sessionId;
+    return sendPrompt(run, entry);
+  }
+
+  async function sendPrompt(run, entry) {
     const query = new URLSearchParams({ idle_only: '1' });
     if (streamId) query.set('stream_id', streamId);
 
@@ -1016,7 +1020,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         response = await apiFetch(sessionPath(watching) + '/ticket' + streamQuery(),
           { method: 'POST', signal: controller.signal });
       } catch { /* offline, aborted or timed out: try again with more backoff */ }
-      const data = response?.ok ? await response.json().catch(() => ({})) : null;
+      const data = response?.ok || response?.status === 404 ? await response.json().catch(() => ({})) : null;
       clearTimeout(timeout);
       if (ticketController !== controller || sessionId !== watching) return;
       ticketController = null;
@@ -1025,6 +1029,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
         // native app now runs the conversation (Exh-uf6a): either way it is
         // no longer this page's, so stop retrying.
         if (response && (response.status === 404 || response.status === 409)) {
+          if (data?.code === 'question_paused' && data.stream_id === streamId && pauseQuestion(data.request_id)) return;
           handleEvent({ type: 'jigsmith_session_closed' });
           return;
         }
@@ -1276,7 +1281,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     if (run) {
       // The turn may still have committed something; this page cannot know.
       run.complete = false;
-      run.outcome = 'unknown';
+      run.outcome ||= 'unknown';
       finishRun(run);
     }
     if (remembered === ended) rememberSession(null);
@@ -1289,6 +1294,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function handleEvent(ev, sequence = 0) {
     if (!sessionId) return;
+    if (ev.type === 'jigsmith_question_paused' && pauseQuestion(ev.requestId)) return;
     const echo = ev.type === 'message_end' && ev.message?.role === 'user' ? messageTextOf(ev.message) : null;
     const userText = echo === null ? undefined : matchEcho(echo);
     document.dispatchEvent(new CustomEvent('jigsmith:agent-event', { detail: { sessionId, event: ev } }));
@@ -1353,6 +1359,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
 
   function bookkeep(ev, historical) {
     switch (ev.type) {
+      case 'tool_execution_end': {
+        const result = ev.result?.details;
+        if (admitted?.echoMatched && !ev.isError && result?.jigsmith === 'questions_answered' &&
+            !result.blocked && !result.expired && Array.isArray(result.questions)) {
+          (admitted.exchanges ||= new Map()).set(ev.toolCallId, questionExchange(result.questions, result));
+        }
+        break;
+      }
       case 'jigsmith_diagnostics_requested':
         void answerDiagnostics(ev);
         break;
@@ -1540,10 +1554,113 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     questionPolls.set(requestId, setTimeout(poll, 0));
   }
 
+  // Use only completed replies the tool reported after screening. The
+  // question may have come from another tab, or its POST response been lost.
+  function questionExchange(questions, response) {
+    const prompt = item => msg('agentQuestions.question', { question: item.question });
+    if (response.message || !response.answers?.length) {
+      return [...questions.map(prompt), response.message || msg('agentQuestions.skipped')].join('\n');
+    }
+    return response.answers.map(answer => {
+      const question = questions.find(item => item.id === answer.id);
+      if (!question) return '';
+      const choices = (answer.selected || []).map(label => {
+        const option = question.options?.find(item => item.label === label);
+        return [label, option?.description].filter(Boolean).join('\n');
+      });
+      return [prompt(question), ...choices, answer.text].filter(Boolean).join('\n');
+    }).join('\n\n');
+  }
+
+  // Leave the mounted form (and its unsent draft) alone when the old process
+  // expires. A reply still goes to the owner endpoint, which confirms the
+  // exact idle waiter even if the browser slept through the stream event.
+  function pauseQuestion(id) {
+    if (!admitted || observing || admitted.stopRequested || admitted.external ||
+        pendingQuestions.get(id) !== 'questions' || !streamId ||
+        !document.getElementById('agent-interaction-' + id)?.querySelector('form')) return false;
+    closeEvents();
+    admitted.paused = id;
+    return true;
+  }
+
+  function resumeQuestion({ detail }) {
+    if (detail.sessionId !== sessionId || detail.streamId !== streamId) return;
+    if (admitted?.retryQuestion !== detail.requestId && !pauseQuestion(detail.requestId)) return;
+    detail.response = restartTurn(admitted, detail);
+  }
+
+  async function restartTurn(run, { requestId, questions, responseBody }) {
+    const current = () => admitted === run && !run.stopRequested && !admissionRefusal();
+    // The composer removed accepted marks from the pen. The immutable
+    // snippets and images still describe the head checked on the first send.
+    const gate = await gateFor({ ...run.draft, marks: [] });
+    if (run.draft.marks?.length && gate.ok && gate.headSeq !== run.startSeq) {
+      return { ok: false, message: msg("modify.session.theArtifactChangedSinceYouMarked") };
+    }
+    if (!current() || !gate.ok) return { ok: false, message: gate.reason };
+    await privacyWrite;
+    if (!current()) return { ok: false };
+    const intent = privacy?.intended;
+    if (!run.retryQuestion) {
+      const response = await apiFetch('/api/agent/sessions', { method: 'POST', body: JSON.stringify({
+        artifact_id: artifact, resume_session_id: sessionId, idle_question_stream: streamId
+      }) });
+      const started = await response.json().catch(() => ({}));
+      if (response.status !== 201 || started.id !== run.sessionId || !started.stream_id || !started.sse_ticket) {
+        return { ok: false, message: started.error };
+      }
+      if (!current()) {
+        await apiFetch(sessionPath(started.id) + '?' + new URLSearchParams({ stream_id: started.stream_id }), { method: 'DELETE' });
+        return { ok: false };
+      }
+      beginStream(started);
+      startPrivacyOver(started.private_state, started.privacy_revision);
+      connectEvents(started.sse_ticket);
+    }
+    // Resume the last settled history. The interrupted turn isn't in that
+    // history, so supply the original request, its attachments and the reply.
+    // A partial turn may already have changed the artifact.
+    const reply = questionExchange(questions, responseBody);
+    const previous = run.request;
+    const message = [previous.message, ...(run.exchanges?.values() || []), reply].join('\n\n');
+    run.request = { ...previous, message, body: { ...previous.body, message } };
+    run.display = reply;
+    run.complete = false;
+    run.echoMatched = false;
+    run.paused = null;
+    run.retryQuestion = null;
+    const exchanges = run.exchanges;
+    run.exchanges = null;
+    clearQuestions();
+    setPhase('sending');
+    publishRun();
+    const result = await sendPrompt(run, { request: run.request, privacyIntent: intent });
+    if (result.kind === 'accepted') return { ok: true };
+    // A definite refusal leaves the question editable on the new session.
+    // Keep the one queued change independent, and never replay a send whose
+    // outcome is unknown.
+    if (result.kind === 'rejected' && !admitted && !run.finished && !run.stopRequested &&
+        !disposed && !leaving && sessionId === run.sessionId) {
+      admitted = run;
+      run.request = previous;
+      run.exchanges = exchanges;
+      run.retryQuestion = requestId;
+      pendingQuestions.set(requestId, 'questions');
+      settleQuestionPhase();
+      return { ok: false, retryStream: streamId, message: result.message };
+    }
+    return { ok: false, retired: true, message: result.message };
+  }
+
   function onQuestionResolved(event) {
     const detail = event.detail || {};
     if (!sessionId || detail.sessionId !== sessionId || !detail.requestId) return;
     if (!pendingQuestions.has(detail.requestId)) return;
+    if (admitted?.paused === detail.requestId) {
+      dropSession(msg("modify.session.thisAgentSessionEndedYourNext"));
+      return;
+    }
     pendingQuestions.delete(detail.requestId);
     stopQuestionPoll(detail.requestId);
     settleQuestionPhase();
@@ -1646,6 +1763,14 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // Stop is the run owner's control; an observer stops nothing.
     if (observing || !run || run.finished) return;
     run.stopRequested = true;
+    if (run.retryQuestion || run.paused) {
+      if (run.retryQuestion) {
+        void apiFetch(sessionPath() + '?' + new URLSearchParams({ stream_id: streamId }), { method: 'DELETE' }).catch(() => {});
+      }
+      run.outcome = 'stopped';
+      dropSession(msg("modify.session.youStoppedThisChange"));
+      return;
+    }
     if (slot && !slot.held) fillSlot(slot, { held: true, reason: msg("modify.session.youStoppedThisChange") });
     stageLabel = msg("modify.session.stopping");
     publishRun();
@@ -2059,7 +2184,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
     // attaches to it again (Exh-f6ok). A session this page only watched is
     // somebody else's to close.
     const kept = !event?.disposing && remembered && remembered === sessionId;
-    if (!observing && !kept) closeSession(sessionId);
+    if (!observing && !kept && !admitted?.paused) closeSession(sessionId);
   }
 
   function onPageShow(event) {
@@ -2097,6 +2222,7 @@ export function connectModifySession({ root, artifactId, beforeSend, onRun, onFi
   listen(ui.connections, 'htmx:after:swap', revealConnection);
   listen(ui.stop, 'click', event => { event.preventDefault?.(); return stop(); });
   listen(ui.savedConversation, 'click', onViewSavedConversation);
+  listen(document, 'jigsmith:resume-question', resumeQuestion);
   listen(document, 'jigsmith:interaction-resolved', onQuestionResolved);
   listen(document.body, 'jigsmith:library-look-changed', rememberThemeSaved);
   listen(window, 'pagehide', onPageHide);

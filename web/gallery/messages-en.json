@@ -1248,6 +1248,14 @@
     "message": "Question {position} of {total}",
     "description": "Above the agent's question, its place in the set. {position} and {total} are numbers."
   },
+  "agentQuestions.question": {
+    "message": "Jigsmith asked “{question}”",
+    "description": "Identifies the agent’s question before the user’s answer in a recovered conversation. {question} is the original question."
+  },
+  "agentQuestions.skipped": {
+    "message": "Questions skipped. No answers were sent.",
+    "description": "Shown in the conversation when a person skips questions after an idle timeout."
+  },
   "agentQuestions.unanswered": {
     "message": "Add an answer to continue.",
     "description": "Error when moving on from, or sending, one of the agent's questions that has no answer yet."

@@ -233,6 +233,7 @@ func TestTranscriptUserTextOmitsTheSessionsNotices(t *testing.T) {
 	cases := map[string]string{
 		WithConnectionNotice("My day", "Google Calendar"):                                                       "My day",
 		WithConnectionNotice("My day", "Example (work)") + "\n\n" + selectionNotice(1) + "\n\n" + resumedNotice: "My day",
+		"Make it blue\n\n" + interruptedNotice + "\n\n" + resumedNotice:                                         "Make it blue",
 		"Make it blue":                                                   "Make it blue",
 		"Make it blue\n\n" + selectionNotice(1):                          "Make it blue",
 		"Make it blue\n\n" + selectionNotice(3):                          "Make it blue",

@@ -190,6 +190,7 @@ func selectionNotice(n int) string {
 // It is fixed text, authored here, so it can sit in the user's message like the
 // selection notice does — nothing in it comes from the artifact.
 var resumedNotice = renderPrompt("resumed_notice", nil)
+var interruptedNotice = renderPrompt("interrupted_notice", nil)
 
 // WithConnectionNotice identifies the service selected for this turn. Only a
 // configured app name or an approved hostname belongs here. Keep account
@@ -219,6 +220,7 @@ var trimmedNotePattern = regexp.MustCompile(`\n\n\(Some marked context was trimm
 // person had typed them (Exh-xj41).
 func withoutHostNotices(text string) string {
 	text = strings.TrimSuffix(text, "\n\n"+resumedNotice)
+	text = strings.TrimSuffix(text, "\n\n"+interruptedNotice)
 	text = selectionNoticePattern.ReplaceAllString(text, "")
 	text = connectionNoticePattern.ReplaceAllString(text, "")
 	return trimmedNotePattern.ReplaceAllString(text, "")
