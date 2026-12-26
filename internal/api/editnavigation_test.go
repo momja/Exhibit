@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"testing"
 
 	"github.com/momja/Jigsmith/internal/store"
@@ -68,9 +67,9 @@ func TestEditorNavigationMarkupAndVersionRefresh(t *testing.T) {
 	assert.NotContains(t, versions, "saved version")
 	assert.Contains(t, page, "1 version")
 	detail := getPage(t, ro, "/artifacts/"+id)
-	assert.Contains(t, detail, `aria-label="Starred" title="Starred"><i class="ph ph-star"`)
+	assert.Contains(t, detail, `aria-label="Starred" title="Starred"><i class="ph ph-house"`)
 	assert.NotContains(t, detail, "Back to gallery")
-	assert.Equal(t, 1, strings.Count(detail, `class="ph ph-star"`))
+	assert.NotContains(t, detail, `class="ph ph-star"`, "nothing in the bar looks like a star toggle")
 	in := newGrantedInstance(t)
 	assert.Equal(t, http.StatusNotFound, in.get(t, "/partials/edit-versions?artifact="+in.granted, in.cookieTwo).Code)
 }
