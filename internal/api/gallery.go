@@ -193,6 +193,12 @@ func (u renderURLs) version(id string, seq int) string {
 	return u.origin + "/a/" + id + policySuffix(policy) + "/versions/" + strconv.Itoa(seq) + "?" + rendertoken.Param + "=" + u.signer.Mint(scope, u.ownerID)
 }
 
+func (u renderURLs) widgetImage(id string) string {
+	// Two partial renders can mint the same credential within one second.
+	// Give each a new URL so the browser checks the current glance again.
+	return cacheBust(u.origin + "/w/" + id + "/image?" + rendertoken.Param + "=" + u.mint(rendertoken.WidgetImageScope(id)))
+}
+
 // widget returns the tokened URL of an artifact's widget document.
 func (u renderURLs) widget(id string) string {
 	policy, err := u.policyPath(id)
@@ -1251,7 +1257,7 @@ func widgetPreview(a *store.Artifact, urls renderURLs, allowImage bool) widgetVi
 	}
 	if allowImage && !v.Wrapped && urls.imageEligible != nil && urls.imageEligible(a.WidgetBlobID) {
 		v.Image = true
-		v.URL = urls.origin + "/w/" + a.ID + "/image?" + rendertoken.Param + "=" + urls.mint(rendertoken.WidgetImageScope(a.ID))
+		v.URL = urls.widgetImage(a.ID)
 	} else {
 		v.URL = urls.widget(a.ID)
 	}

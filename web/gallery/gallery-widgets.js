@@ -49,6 +49,9 @@ export function initializeGalleryWidgets(root) {
     // Keep the monogram visible while htmx fetches the server-selected
     // frame. Only the server knows whether it needs the trusted wrapper.
     release(well);
+    // Eager images can fail before htmx processes the initial document.
+    // process() initializes this well and skips already wired elements.
+    window.htmx.process(well);
     well.dispatchEvent(new Event('jigsmith:widget-fallback', { bubbles: true }));
   }
 
@@ -63,7 +66,8 @@ export function initializeGalleryWidgets(root) {
     widgets.set(well, { node, reload: false });
     if (visibility) visibility.observe(well);
     // The parser can finish an image request before the controller connects.
-    if (node.tagName === 'IMG' && node.complete && !node.naturalWidth) fallback(node);
+    if (node.tagName === 'IMG' && (!window.CSSScopeRule || !CSS.supports('color', 'light-dark(white,black)') ||
+        (node.complete && !node.naturalWidth))) fallback(node);
   }
 
   function release(well) {

@@ -28,16 +28,28 @@ func (ro *Router) openGalleryWidget(w http.ResponseWriter, r *http.Request) {
 	}
 	id := urlParamID(r, "artifactID")
 	a, err := ro.cfg.Store.GetArtifact(r.Context(), ownerIDFromCtx(r.Context()), id)
-	if err != nil {
-		serverError(w, r, "gallery widget reload lookup", err)
+	if !ro.widgetAvailable(w, r, a, err) {
 		return
 	}
-	if a == nil {
-		ro.notFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
 	ro.refreshWidget(w, r, a, ro.renderURLs(r))
+}
+
+func (ro *Router) widgetAvailable(w http.ResponseWriter, r *http.Request, a *store.Artifact, err error) bool {
+	w.Header().Set("Cache-Control", "no-store")
+	partial := r.Header.Get("HX-Request") == "true"
+	switch {
+	case err != nil && partial:
+		fragmentServerError(w, r, "gallery widget lookup", err)
+	case err != nil:
+		serverError(w, r, "gallery widget lookup", err)
+	case a == nil && partial:
+		fragmentNotFound(w, r)
+	case a == nil:
+		ro.notFound(w, r)
+	default:
+		return true
+	}
+	return false
 }
 
 func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store.Artifact, urls renderURLs) {
@@ -92,14 +104,8 @@ func (ro *Router) openReadableGalleryWidget(w http.ResponseWriter, r *http.Reque
 	}
 	urls := ro.renderURLs(r)
 	a, err := ro.cfg.Store.GetArtifactReadableBy(r.Context(), store.ViewerID(urls.viewerID), urlParamID(r, "artifactID"))
-	if err != nil {
-		serverError(w, r, "readable gallery widget lookup", err)
+	if !ro.widgetAvailable(w, r, a, err) {
 		return
 	}
-	if a == nil {
-		ro.notFound(w, r)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
 	ro.refreshWidget(w, r, a, urls.ownedBy(a.OwnerID))
 }

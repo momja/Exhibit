@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -126,10 +127,16 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	case html.CommentNode, html.DoctypeNode:
 		return true
 	case html.TextNode:
-		if n.Parent.Data == "style" && !localStyle(n.Data) {
-			return false
+		text := n.Data
+		if n.Parent.Data == "style" {
+			if !localStyle(text) {
+				return false
+			}
+			// The author's root is html. In particular, selectors for inline
+			// icons must never hide or resize the enclosing SVG image.
+			text = "@scope (foreignObject) {" + widgetImageSelectors(text) + "}"
 		}
-		return xml.EscapeText(out, []byte(n.Data)) == nil
+		return xml.EscapeText(out, []byte(text)) == nil
 	case html.ElementNode:
 	default:
 		return false
@@ -194,9 +201,13 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	out.WriteByte('>')
 	if n.Data == "head" {
 		out.WriteString(widgetBaseCSS)
-		// A light-only frame gets an opaque white canvas in a dark host.
-		// Images have no canvas, so supply that backing on the SVG root.
-		out.WriteString(`<style>@media(prefers-color-scheme:dark){html{background:light-dark(white,transparent)}}</style>`)
+		// Frames with a different color scheme get an opaque canvas.
+		// Paint it behind the author backgrounds so a transparent reset
+		// cannot remove it. The pseudo-element inherits html's used scheme.
+		out.WriteString(`<style>
+html::before{content:"";position:fixed;inset:0;z-index:-2147483648;background:light-dark(transparent,Canvas)}
+@media(prefers-color-scheme:dark){html::before{background:light-dark(Canvas,transparent)}}
+</style>`)
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if !writeImageNode(out, c) {
@@ -205,6 +216,20 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	}
 	out.WriteString("</" + n.Data + ">")
 	return true
+}
+
+// localStyle has already excluded escapes. Leave quoted text and comments
+// alone when mapping the document root to the only child of foreignObject.
+// :where(html) adds no specificity, so this still weighs one pseudo-class.
+var widgetStyleToken = regexp.MustCompile(`(?is)/\*.*?\*/|"[^"]*"|'[^']*'|:root\b`)
+
+func widgetImageSelectors(css string) string {
+	return widgetStyleToken.ReplaceAllStringFunc(css, func(token string) string {
+		if strings.EqualFold(token, ":root") {
+			return ":where(html):first-child"
+		}
+		return token
+	})
 }
 
 // A compatibility check, not the network boundary. Let the frame handle

@@ -77,21 +77,23 @@ test('a static glance paints as an image and a later live edit gets a fresh sand
 test('image glances keep the live frame canvas and text contrast in both color schemes', async ({ page, api, artifacts }) => {
   test.setTimeout(90_000);
   const pairs = [];
-  for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}']) {
+  for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}',
+    'html,body{background:transparent}', ':root{color-scheme:dark}html{color-scheme:light}', 'svg{opacity:0}']) {
     const cards = [];
     for (const script of ['', '<script>void 0</script>']) {
       const { id } = await artifacts.create('<p>Test</p>');
-      const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style>TEST${script}`;
+      const body = `<style>${style}body{font:bold 40px system-ui;padding:24px}</style>TEST<svg width="8" height="8"><circle cx="4" cy="4" r="4"/></svg>${script}`;
       const result = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
       expect(result.ok()).toBeTruthy();
       cards.push(page.locator(`[data-href="/artifacts/${id}"] .card-widget`));
     }
-    pairs.push(cards);
+    pairs.push({ cards, style });
   }
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 1280, height: 1200 });
     await page.goto('/search');
-    for (const [image, live] of pairs) {
+    for (const { cards: [image, live], style } of pairs) {
       await expect(live.locator('iframe.widget-ready')).toHaveCount(1);
       await image.locator('img').evaluate((img: HTMLImageElement) => img.decode());
       const samples = [];
@@ -116,8 +118,31 @@ test('image glances keep the live frame canvas and text contrast in both color s
           return { background: pixels[0], contrast: max - min };
         }, png.toString('base64')));
       }
-      expect(samples[0].contrast).toBeGreaterThan(150);
-      expect(Math.abs(samples[0].background - samples[1].background)).toBeLessThan(5);
+      const message = JSON.stringify({ colorScheme, style, samples });
+      expect.soft(samples[0].contrast, message).toBeGreaterThan(150);
+      expect.soft(Math.abs(samples[0].background - samples[1].background), message).toBeLessThan(5);
     }
   }
+});
+
+test('initial and swapped image failures retry once during a filtered search', async ({ page, api, artifacts }) => {
+  const { id } = await artifacts.create('<p>Preview</p>', 'Garden ledger');
+  expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<p>Seedlings</p>' } })).ok()).toBeTruthy();
+  await page.route(`**/w/${id}/image?*`, route => route.fulfill({ status: 404 }));
+  // Give the image error time to arrive before htmx starts.
+  await page.route('**/htmx/htmx.min.js', async route => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  let retries = 0;
+  page.on('request', req => { if (req.url().endsWith(`/artifacts/${id}/widget/open`)) retries++; });
+  await page.goto('/search?q=Garden');
+  const frame = page.locator(`[data-href="/artifacts/${id}"] iframe.widget-ready`);
+  await expect(frame).toHaveCount(1);
+  expect(retries).toBe(1);
+  await page.locator('[data-gallery-query]').fill('Missing');
+  await expect(frame).toHaveCount(0);
+  await page.locator('[data-gallery-query]').fill('ledger');
+  await expect(frame).toHaveCount(1);
+  expect(retries).toBe(2);
 });

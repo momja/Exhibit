@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 
 const mode = process.argv[2] || 'static';
 assert(['static', 'mixed', 'live'].includes(mode));
+const gallery = process.env.GALLERY_PATH || '/search';
+assert(['/', '/search'].includes(gallery));
 const browser = await chromium.launch();
 const fixtures = [];
 async function fixture(name, port) {
@@ -31,6 +33,10 @@ async function fixture(name, port) {
     const result = await created.json();
     const { id } = result.artifact ?? result;
     ids.push(id);
+    if (gallery === '/') {
+      const starred = await api.put('/api/artifacts/' + id + '/starred', { data: { starred: true } });
+      assert.equal(starred.status(), 204, await starred.text());
+    }
   }
   // Second-resolution creation times can tie. Assign the mix in gallery
   // order so the same number of each type appears above the fold.
@@ -45,6 +51,9 @@ async function fixture(name, port) {
   const page = await context.newPage();
   subject.page = page;
   await page.addInitScript(() => {
+    // Playwright also runs init scripts inside every embedded document.
+    // Measure only the gallery and leave guest frame timing untouched.
+    if (window !== window.top) return;
     window.galleryPaint = new Promise(resolve => {
       async function check() {
         const wells = [...document.querySelectorAll('[data-gallery-widget]')];
@@ -76,13 +85,17 @@ try {
   if (process.env.BASELINE_PORT) await fixture('baseline', process.env.BASELINE_PORT);
   await fixture('candidate', process.env.JIGSMITH_E2E_APP_PORT || 18080);
   const runs = Number(process.env.RUNS || 11);
+  assert(Number.isInteger(runs) && runs > 0);
+  let visibleCount;
   for (let i = 0; i <= runs; i++) {
     for (const subject of i % 2 ? fixtures : fixtures.toReversed()) {
       const { name, page, origin, times, paints } = subject;
       await page.bringToFront();
-      await page.goto(origin + '/search', { waitUntil: 'commit' });
+      await page.goto(origin + gallery, { waitUntil: 'commit' });
       const result = await page.evaluate(() => window.galleryPaint);
       assert(!result.error, result.error);
+      visibleCount ??= result.visible;
+      assert.equal(result.visible, visibleCount, 'viewport changed across samples');
       const expected = name === 'baseline' || mode === 'live' ? 0 : mode === 'mixed' ? Math.ceil(result.visible / 2) : result.visible;
       assert.equal(result.images, expected, 'unexpected renderer or card mix');
       // Paint timing entries arrive asynchronously, sometimes after all
@@ -102,7 +115,7 @@ try {
   }
   const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
   for (const { name, times, paints } of fixtures) {
-    console.log(browser.version(), mode, name, 'median ms', median(times), 'shell FCP', median(paints));
+    console.log(browser.version(), gallery, mode, name, 'median ms', median(times), 'shell FCP', median(paints));
   }
 } finally {
   await browser.close();

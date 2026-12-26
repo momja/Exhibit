@@ -20,6 +20,9 @@ func TestWidgetImage(t *testing.T) {
 	assert.Contains(t, string(image), `viewBox="0 0 32 32"`)
 	assert.Contains(t, string(image), "Payment, amortization &amp; total interest")
 	assert.Contains(t, string(image), widgetBaseCSS)
+	assert.Contains(t, string(image), "@scope (foreignObject)")
+	assert.Equal(t, `:where(html):first-child{--label:":root"}/* :root */`,
+		widgetImageSelectors(`:ROOT{--label:":root"}/* :root */`))
 
 	for _, body := range []string{
 		"", "  ", "<!-- empty -->", "<style>p{color:red}</style>",

@@ -50,12 +50,16 @@ For small self-contained glances, the gallery can use a browser image instead
 of creating a document for each card. The render server converts supported
 HTML, inline CSS and SVG shapes to an SVG image with XHTML inside a
 `foreignObject`. It uses the card's dimensions and color scheme. The app
-never inserts this markup into its own document.
+never inserts this markup into its own document. The renderer scopes author
+styles to the embedded content and maps the CSS root to the HTML element.
+This keeps rules for SVG icons from styling the outer image.
 
 Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
 WebKit also keeps frames because its SVG image rendering can put light-mode
-text on a dark card.
+text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
+the normal widget frame.
+
 The editor, public embeds and version previews are unchanged. The gallery
 learns eligibility when a glance is saved or its regular widget document
 renders. The process keeps up to 4,096 immutable blob IDs. After a restart

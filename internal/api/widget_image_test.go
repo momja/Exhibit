@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -26,6 +27,8 @@ func TestGalleryWidgetImage(t *testing.T) {
 	page := getPage(t, ro, "/search")
 	src := regexp.MustCompile(`class="card-widget-image" src="([^"]+)"`).FindStringSubmatch(page)
 	require.Len(t, src, 2)
+	src[1] = html.UnescapeString(src[1])
+	assert.Contains(t, src[1], "&r=")
 	assert.NotContains(t, page, "Static &amp; local")
 	assert.NotContains(t, page, "card-widget-frame")
 	webkit := httptest.NewRequest("GET", "/search", nil)
@@ -142,4 +145,26 @@ func TestPortableGlancesKeepTheirThemeRenderer(t *testing.T) {
 		doc := renderGet(t, in.ro, credentials[0].url)
 		require.Contains(t, doc.Body.String(), `data-jigsmith-ui="v1"`)
 	}
+}
+
+func TestGalleryImageFallbackAfterAccessEnds(t *testing.T) {
+	in := newGrantedInstance(t)
+	require.NoError(t, in.ro.cfg.Store.DeleteGrant(t.Context(), in.ownerOne, in.granted, in.ownerTwo))
+	check := func(suffix string, cookie *http.Cookie) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/artifacts/"+in.granted+suffix, nil)
+		r.Header.Set("HX-Request", "true")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		in.ro.ServeHTTP(w, r)
+		require.Equal(t, http.StatusNotFound, w.Code)
+		assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+		assert.Contains(t, w.Body.String(), `class="frag-error"`)
+		assert.NotContains(t, w.Body.String(), "<html")
+	}
+	check("/widget/viewer/open", in.cookieTwo)
+	_, err := in.ro.cfg.Store.DeleteArtifact(t.Context(), in.ownerOne, in.granted)
+	require.NoError(t, err)
+	check("/widget/open", in.cookieOne)
 }
