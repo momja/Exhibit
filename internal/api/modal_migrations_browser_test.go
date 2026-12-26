@@ -314,18 +314,24 @@ func TestAdminPasswordModalBrowser(t *testing.T) {
 			submit := func(password, confirm string) {
 				b.eval(fmt.Sprintf(`document.getElementById('password-new').value=%q;document.getElementById('password-confirm').value=%q;document.querySelector('#password-dialog [type=submit]').click()`, password, confirm))
 			}
+			kept := func(password, confirm string) {
+				b.check(fmt.Sprintf(`document.getElementById('password-new').value===%q && document.getElementById('password-confirm').value===%q`, password, confirm))
+			}
 			refused := func(sentence string) {
 				b.wait(fmt.Sprintf(`document.querySelector('#password-dialog .modal-error').textContent===%q`, sentence))
-				b.check(`document.getElementById('password-dialog').open && document.getElementById('password-new').value!==''`)
+				b.check(`document.getElementById('password-dialog').open`)
 			}
 			submit("a-new-password", "a-new-passwrod")
 			refused("The passwords do not match.")
+			kept("a-new-password", "a-new-passwrod")
 			b.capture("Exh-cb6u/mismatch", width)
 			submit("short", "short")
 			refused(messages.Text(messages.EnglishUS, "server.api.admin.passwordTooShort", "count", minPasswordLength))
+			kept("short", "short")
 			long := strings.Repeat("x", maxPasswordLength+1)
 			submit(long, long)
 			refused(messages.Text(messages.EnglishUS, "server.api.admin.passwordTooLong", "count", maxPasswordLength))
+			kept(long, long)
 
 			submit("a-new-password", "a-new-password")
 			b.wait(`!document.getElementById('password-dialog').open && !document.getElementById('admin-status').hidden`)
@@ -338,6 +344,17 @@ func TestAdminPasswordModalBrowser(t *testing.T) {
 			// Dismissing forgets what was typed.
 			b.eval(open + `;document.getElementById('password-new').value='abandoned';document.querySelector('#password-dialog [data-modal-dismiss]').click()`)
 			b.check(`document.getElementById('password-new').value===''`)
+
+			// Your own reset ends your session, so the page must not stay up.
+			b.eval(fmt.Sprintf(`document.querySelector('[data-action="password"][data-user-id="%d"]').click()`, in.admin.ID))
+			submit("my-own-new-password", "my-own-new-password")
+			// Polled from here: the navigation being waited for would end an
+			// in-page poll.
+			require.Eventually(t, func() bool {
+				gone, err := chromedp.Run(b.ctx, chromedp.Evaluate[bool](`document.readyState==='complete' && !document.getElementById('accounts')`))
+				return err == nil && gone
+			}, 8*time.Second, 50*time.Millisecond)
+			loginAs(t, in.ro, adminName, "my-own-new-password")
 		})
 	}
 }

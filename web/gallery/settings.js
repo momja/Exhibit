@@ -130,10 +130,10 @@ import { msg } from './messages.js';
       const { changes, refusal } = read();
       complain(refusal || '');
       if (refusal) return;
-      const { id, name } = account;
+      const submitted = account;
       const accepted = await editor.run(async () => {
         try {
-          const response = await apiFetch('/api/admin/users/' + encodeURIComponent(id), {
+          const response = await apiFetch('/api/admin/users/' + encodeURIComponent(submitted.id), {
             method: 'PATCH', body: JSON.stringify(changes)
           });
           if (!response.ok) { complain(await failureText(response)); return; }
@@ -144,7 +144,7 @@ import { msg } from './messages.js';
       });
       if (accepted) {
         editor.close();
-        saved(name);
+        saved(submitted);
       }
     });
 
@@ -178,8 +178,15 @@ import { msg } from './messages.js';
       }
       return { changes: { password } };
     },
-    // Nothing in the table changes, so there is no reload to wipe this.
-    saved(name) {
+    saved({ id, name }) {
+      // A new password ends every session of its account. Reloading after
+      // your own reset lands on sign-in rather than leaving a page whose
+      // controls no longer work.
+      if (String(SELF_ID) === String(id)) {
+        window.location.reload();
+        return;
+      }
+      // Nothing in the table changes, so there is no reload to wipe this.
       say(msg('settings.passwordSaved', { name }), false);
       status.scrollIntoView({block: 'nearest'});
     }
@@ -240,7 +247,7 @@ import { msg } from './messages.js';
         plan: planInput.value.trim(), storage_limit_bytes: limit, entitlement_ref: refInput.value.trim()
       } };
     },
-    saved(name) {
+    saved({ name }) {
       say(msg('settings.entitlementSaved', { name }), false);
       window.location.reload();
     }
