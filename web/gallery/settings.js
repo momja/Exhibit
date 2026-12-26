@@ -25,12 +25,14 @@ import { modalFor } from './modal.js';
  */
 import { apiFetch } from './api-module.js';
 import { msg } from './messages.js';
+import { recoverFocus } from './focus-reveal.js';
 
 (function() {
   const status = document.getElementById('admin-status');
 
-  function say(message, isError) {
+  function say(message, isError, action) {
     status.textContent = message;
+    if (action) status.append(' ', action);
     status.classList.toggle('is-error', !!isError);
     status.hidden = false;
     if (isError) status.scrollIntoView({block: 'nearest'});
@@ -253,20 +255,41 @@ import { msg } from './messages.js';
     }
   });
 
+  // With no answer the account may or may not exist, so offer the list rather
+  // than inviting a blind retry.
+  function sayUnanswered() {
+    const refresh = document.createElement('button');
+    refresh.type = 'button';
+    refresh.className = 'btn btn-sec';
+    refresh.textContent = msg('settings.refreshAccounts');
+    refresh.addEventListener('click', () => window.location.reload());
+    say(msg('settings.createUnanswered'), true, refresh);
+  }
+
   document.getElementById('create-user')?.addEventListener('click', async function() {
+    const button = this;
     const username = document.getElementById('new-username').value.trim();
     const password = document.getElementById('new-password').value;
     if (!username) { say(msg('settings.loginRequired'), true); return; }
     say(msg('settings.creatingAccount'), false);
-    const r = await apiFetch('/api/admin/users', {
-      method: 'POST',
-      body: JSON.stringify({
-        username: username,
-        password: password,
-        is_admin: document.getElementById('new-is-admin').checked
-      })
-    });
-    if (!r.ok) { say(await failureText(r), true); return; }
-    window.location.reload();
+    button.disabled = true;
+    try {
+      const r = await apiFetch('/api/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: username,
+          password: password,
+          is_admin: document.getElementById('new-is-admin').checked
+        })
+      });
+      // Stays disabled until the reloaded page replaces it.
+      if (r.ok) { window.location.reload(); return; }
+      say(await failureText(r), true);
+    } catch (e) {
+      sayUnanswered();
+    }
+    button.disabled = false;
+    // Disabling dropped focus, so hand it back.
+    recoverFocus(button, null, button, status);
   });
 })();
