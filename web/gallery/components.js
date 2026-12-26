@@ -170,6 +170,19 @@
     io.observe(frame);
   }
 
+  // The page signals as soon as the grid is parsed. Read the visible
+  // positions together before inserting any images or frame documents.
+  document.addEventListener('jigsmith:gallery-parsed', function() {
+    var templates = document.querySelectorAll('template[data-widget-preview]');
+    var visible = Array.prototype.filter.call(templates, function(template) {
+      var box = template.parentNode.getBoundingClientRect();
+      return box.bottom > 0 && box.top < innerHeight;
+    });
+    visible.forEach(function(template) {
+      template.replaceWith(template.content);
+    });
+  }, { once: true });
+
   function watchAll(root) {
     var scope = root && root.querySelectorAll ? root : document;
     scope.querySelectorAll('.card-widget-frame').forEach(watch);

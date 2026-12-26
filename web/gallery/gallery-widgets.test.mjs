@@ -36,15 +36,22 @@ async function loadWidgets({ intersection = true } = {}) {
   root.querySelectorAll = (selector) => selector === "[data-gallery-widget]"
     ? widgets.filter((widget) => widget.well.isConnected).map((widget) => widget.well) : [];
 
-  function addWidget() {
+  function addWidget({ deferred = false } = {}) {
     const well = page.byId(`well-${widgets.length}`);
     const frame = page.byId(`frame-${widgets.length}`);
     well.isConnected = true;
     well.dataset.widgetReload = `/artifacts/widget-${widgets.length}/widget/open`;
     well.classList.add("has-frame");
     well.matches = (selector) => selector === "[data-gallery-widget]";
-    well.querySelector = () => frame.parentNode === well ? frame : null;
-    frame.parentNode = well;
+    let template = deferred ? {
+      content: { firstElementChild: frame },
+      remove() { template = null; }
+    } : null;
+    well.querySelector = (selector) => {
+      if (selector === "template[data-widget-preview]") return template;
+      return frame.parentNode === well ? frame : null;
+    };
+    frame.parentNode = template?.content || well;
     frame.contentWindow = {};
     frame.src = `https://render.test/w/${widgets.length}?t=original-token`;
     const events = [];
@@ -151,4 +158,30 @@ test("browsers without IntersectionObserver retain native lazy loading", async (
   const page = await loadWidgets({ intersection: false });
   assert.equal(page.first.frame.parentNode, page.first.well);
   assert.equal(page.visibility, undefined);
+});
+
+test("deferred widgets keep their first URL only while near the viewport", async () => {
+  const page = await loadWidgets();
+  const near = page.addWidget({ deferred: true });
+  const far = page.addWidget({ deferred: true });
+  await page.process(near);
+  await page.process(far);
+  const original = near.frame.src;
+  page.intersect(near, true);
+  page.intersect(far, false);
+  assert.equal(near.frame.src, original);
+  assert.deepEqual(near.events, ["mount"]);
+  assert.deepEqual(far.events, []);
+  assert.equal(far.well.classList.contains("has-frame"), false);
+  page.intersect(far, true);
+  assert.equal(far.frame.src, far.well.dataset.widgetReload);
+  assert.deepEqual(far.events, ["mount"]);
+});
+
+test("deferred widgets mount without IntersectionObserver", async () => {
+  const page = await loadWidgets({ intersection: false });
+  const card = page.addWidget({ deferred: true });
+  await page.process(card);
+  assert.equal(card.frame.parentNode, card.well);
+  assert.deepEqual(card.events, ["mount"]);
 });

@@ -144,9 +144,6 @@ func (ro *Router) loadGalleryGrid(r *http.Request, gallery galleryDefinition, of
 		grid.NextURL = grid.url(gallery.FragmentPath, offset+limit)
 	}
 	for i := range cards {
-		// Start the first rows while styles load. Limit eager work so a
-		// dense gallery still paints its shell and controls promptly.
-		cards[i].Widget.EagerImage = offset == 0 && i < 8
 		for j := range cards[i].Actions.Items {
 			item := &cards[i].Actions.Items[j]
 			if item.Href == "/artifacts/"+cards[i].ArtifactID+"/edit" {

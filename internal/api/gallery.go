@@ -715,6 +715,10 @@ func (ro *Router) cardWidgetPartial(w http.ResponseWriter, r *http.Request) {
 	if view.URL != "" {
 		view.URL = cacheBust(view.URL)
 	}
+	writeCardWidget(w, r, view)
+}
+
+func writeCardWidget(w http.ResponseWriter, r *http.Request, view widgetView) {
 	fragment, err := renderPage(requestLocale(r), "cardWidget", view)
 	if err != nil {
 		fragmentServerError(w, r, "card widget partial render", err)
@@ -1071,10 +1075,9 @@ func (v capabilityView) HasTrigger() bool {
 // stable for the life of the artifact, so a card keeps the same face every
 // visit and stays recognizable at a glance.
 type widgetView struct {
-	// URL is the render-origin widget document, empty when there is no widget.
-	URL        string
-	Image      bool
-	EagerImage bool
+	// URL points to the render-origin preview and is empty for a monogram.
+	URL   string
+	Image bool
 	// ReloadURL marks gallery widgets whose live documents are unloaded away
 	// from the viewport. Re-entry mints a fresh render credential here.
 	ReloadURL string

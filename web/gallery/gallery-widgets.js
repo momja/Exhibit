@@ -13,9 +13,12 @@ export function initializeGalleryWidgets(root) {
   }, { rootMargin: '400px 0px' });
 
   function unmount(well, widget) {
-    if (widget.node.parentNode !== well) return;
-    widget.node.dispatchEvent(new Event('jigsmith:widget-dispose'));
-    widget.node.remove();
+    // An initially distant card may never have mounted. Its original
+    // credential can still expire before it first approaches the viewport.
+    if (widget.node.parentNode === well) {
+      widget.node.dispatchEvent(new Event('jigsmith:widget-dispose'));
+      widget.node.remove();
+    }
     well.classList.remove('has-frame', 'widget-failed');
     widget.reload = true;
   }
@@ -42,10 +45,8 @@ export function initializeGalleryWidgets(root) {
 
   // A stale token, a newly scripted glance or a failed decode all go
   // through the ordinary owner/viewer refresh and frame health checks.
-  function fallback(image) {
-    const well = image.parentNode;
-    const widget = widgets.get(well);
-    if (widget?.node !== image || !well.isConnected) return;
+  function fallback(well) {
+    if (!well.isConnected) return;
     // Keep the monogram visible while htmx fetches the server-selected
     // frame. Only the server knows whether it needs the trusted wrapper.
     release(well);
@@ -56,18 +57,28 @@ export function initializeGalleryWidgets(root) {
   }
 
   function imageError(event) {
-    if (event.target.tagName === 'IMG') fallback(event.target);
+    const image = event.target;
+    const well = image.parentNode;
+    if (image.tagName === 'IMG' && widgets.get(well)?.node === image) fallback(well);
   }
 
   function register(well) {
     if (widgets.has(well)) return;
-    const node = well.querySelector('.card-widget-frame, .card-widget-image');
+    const template = well.querySelector('template[data-widget-preview]');
+    const node = template?.content.firstElementChild || well.querySelector('.card-widget-frame, .card-widget-image');
     if (!node) return;
-    widgets.set(well, { node, reload: false });
-    if (visibility) visibility.observe(well);
-    // The parser can finish an image request before the controller connects.
+    template?.remove();
+    const widget = { node, reload: false };
+    widgets.set(well, widget);
+    // An eager image can finish before the controller connects. Images
+    // from an inert template have not made a request yet.
     if (node.tagName === 'IMG' && (!window.CSSScopeRule || !CSS.supports('color', 'light-dark(white,black)') ||
-        (node.complete && !node.naturalWidth))) fallback(node);
+        (!template && node.complete && !node.naturalWidth))) {
+      fallback(well);
+      return;
+    }
+    if (visibility) visibility.observe(well);
+    else mount(well, widget);
   }
 
   function release(well) {

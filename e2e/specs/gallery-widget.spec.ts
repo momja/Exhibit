@@ -78,7 +78,9 @@ test('image glances keep the live frame canvas and text contrast in both color s
   test.setTimeout(90_000);
   const pairs = [];
   for (const style of ['', 'html{color-scheme:light dark}', ':root{color-scheme:light dark}',
-    'html,body{background:transparent}', ':root{color-scheme:dark}html{color-scheme:light}', 'svg{opacity:0}']) {
+    'html,body{background:transparent}', ':root{color-scheme:dark}', 'svg{opacity:0}',
+    'html{color-scheme:dark}html::before{content:none}',
+    'html{color-scheme:dark;background:white;position:relative;z-index:0}body{color:black}']) {
     const cards = [];
     for (const script of ['', '<script>void 0</script>']) {
       const { id } = await artifacts.create('<p>Test</p>');
@@ -125,6 +127,29 @@ test('image glances keep the live frame canvas and text contrast in both color s
   }
 });
 
+test('root-relative text keeps the frame font metrics and fits the card', async ({ page, api, artifacts }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const cards = [];
+  for (const script of ['', '<script>void 0</script>']) {
+    const { id } = await artifacts.create('<p>Balance</p>');
+    const body = '<style>html{font-size:10px}body{font-size:2rem;white-space:nowrap}</style><span>Balance $123,456</span>' + script;
+    const saved = await api.put(`/api/artifacts/${id}/widget`, { data: { body } });
+    expect(saved.ok()).toBeTruthy();
+    cards.push(page.locator(`[data-href="/artifacts/${id}"] iframe.widget-ready`));
+  }
+  await page.goto('/search');
+  const widths = [];
+  for (const card of cards) {
+    const text = card.contentFrame().locator('span');
+    await expect(text).toHaveCSS('font-size', '20px');
+    const rect = await text.evaluate(node => ({ width: node.getBoundingClientRect().width,
+      clipped: node.getBoundingClientRect().right > window.innerWidth }));
+    expect(rect.clipped).toBe(false);
+    widths.push(rect.width);
+  }
+  expect(widths[0]).toBe(widths[1]);
+});
+
 test('initial and swapped image failures retry once during a filtered search', async ({ page, api, artifacts }) => {
   const { id } = await artifacts.create('<p>Preview</p>', 'Garden ledger');
   expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body: '<p>Seedlings</p>' } })).ok()).toBeTruthy();
@@ -145,4 +170,36 @@ test('initial and swapped image failures retry once during a filtered search', a
   await page.locator('[data-gallery-query]').fill('ledger');
   await expect(frame).toHaveCount(1);
   expect(retries).toBe(2);
+});
+
+test('the gallery waits to load distant images and live frames on a phone', async ({ page, api, artifacts }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 375, height: 667 });
+  for (let i = 0; i < 18; i++) await artifacts.create('<p>Sample</p>', 'Preview ' + i);
+  const listed = await (await api.get('/api/artifacts')).json();
+  const [near, distantImage, distantFrame] = [listed[0].id, listed[16].id, listed[17].id];
+  const widget = (id: string) => page.locator(`[data-href="/artifacts/${id}"] .card-widget`);
+  for (const id of [near, distantImage, distantFrame]) {
+    const body = id === distantFrame
+      ? '<p></p><script>document.querySelector("p").textContent = self.origin</script>' : '<p>Ready</p>';
+    expect((await api.put(`/api/artifacts/${id}/widget`, { data: { body } })).ok()).toBeTruthy();
+  }
+  const requests: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith('/w/')) requests.push(path);
+  });
+  await page.goto('/search');
+  await widget(near).locator('img').evaluate((img: HTMLImageElement) => img.decode());
+  await expect(widget(distantFrame).locator('template')).toHaveCount(0);
+  await expect(widget(distantImage).locator('img')).toHaveCount(0);
+  await expect(widget(distantFrame).locator('iframe')).toHaveCount(0);
+  expect(requests).toEqual([`/w/${near}/image`]);
+
+  await widget(distantFrame).scrollIntoViewIfNeeded();
+  await widget(distantImage).locator('img').evaluate((img: HTMLImageElement) => img.decode());
+  const frame = widget(distantFrame).locator('iframe.widget-ready');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(frame.contentFrame().locator('p')).toHaveText('null');
+  expect(requests.sort()).toEqual([`/w/${near}/image`, `/w/${distantImage}/image`, `/w/${distantFrame}`].sort());
 });

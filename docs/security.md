@@ -1058,7 +1058,9 @@ the browser's image destination and the app-origin referrer. Missing browser
 metadata fails closed. Protected glances retain the path-pinned wrapper.
 
 The renderer rechecks the current blob on every request. Only presentational
-elements and attributes are serialized, with XML escaping. The browser's
+elements and attributes are serialized. The renderer escapes XML text and
+attributes, and emits stylesheets as CDATA only when they contain no closing
+delimiter. The browser's
 [SVG image processing mode](https://www.w3.org/TR/SVG2/conform.html#secure-animated-mode)
 isolates the result. The response also carries a sandbox CSP with no scripts,
 network, base URL, framing or forms, permits inline styles, denies device

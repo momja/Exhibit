@@ -74,13 +74,7 @@ func (ro *Router) refreshWidget(w http.ResponseWriter, r *http.Request, a *store
 		if view.URL != "" {
 			view.ReloadURL = r.URL.Path
 		}
-		fragment, err := renderPage(requestLocale(r), "cardWidget", view)
-		if err != nil {
-			fragmentServerError(w, r, "gallery widget fallback", err)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, fragment)
+		writeCardWidget(w, r, view)
 		return
 	}
 	if view.Wrapped {

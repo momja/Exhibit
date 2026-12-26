@@ -111,8 +111,22 @@ func widgetImage(body []byte) ([]byte, bool) {
 	if err != nil {
 		return nil, false
 	}
+	scheme, ok := widgetImageScheme(doc)
+	if !ok {
+		return nil, false
+	}
 	var out bytes.Buffer
-	out.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><foreignObject width="100%" height="100%">`)
+	out.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">`)
+	// A frame whose scheme differs from the gallery gets an opaque canvas.
+	// Keep the backing outside the author's markup, backgrounds and stacking
+	// contexts. The adaptive scheme always matches the host.
+	if scheme != "light dark" {
+		out.WriteString(`<style>
+:root>rect{fill:light-dark(transparent,Canvas)}
+@media(prefers-color-scheme:dark){:root>rect{fill:light-dark(Canvas,transparent)}}
+</style><rect width="100%" height="100%" style="color-scheme:` + scheme + `"/>`)
+	}
+	out.WriteString(`<foreignObject width="100%" height="100%">`)
 	for n := doc.FirstChild; n != nil; n = n.NextSibling {
 		if !writeImageNode(&out, n) {
 			return nil, false
@@ -122,6 +136,56 @@ func widgetImage(body []byte) ([]byte, bool) {
 	return out.Bytes(), true
 }
 
+// The SVG root owns the image's CSS viewport. Root-relative lengths would
+// use its font metrics instead of the author's html element. Keep these
+// documents, and schemes requiring CSS cascade evaluation, in their frame.
+var (
+	rootLength        = regexp.MustCompile(`(?i)[0-9.]r(em|ex|cap|ch|ic|lh)\b`)
+	schemeDeclaration = regexp.MustCompile(`(?i)(^|[;{])\s*color-scheme\s*:`)
+	rootScheme        = regexp.MustCompile(`(?i)(?:^|})\s*(?:html|:root)\s*{\s*color-scheme\s*:\s*(light\s+dark|light|dark)\s*[;}]`)
+)
+
+func widgetImageScheme(doc *html.Node) (string, bool) {
+	var scheme string
+	for n := range doc.Descendants() {
+		for _, attr := range n.Attr {
+			if rootLength.MatchString(attr.Val) || (attr.Key == "style" && strings.Contains(strings.ToLower(attr.Val), "color-scheme")) {
+				return "", false
+			}
+		}
+		if n.Type != html.TextNode || n.Parent.Data != "style" {
+			continue
+		}
+		css := widgetStyleToken.ReplaceAllStringFunc(n.Data, func(token string) string {
+			if strings.HasPrefix(token, "/*") {
+				return " "
+			}
+			return token
+		})
+		if rootLength.MatchString(css) {
+			return "", false
+		}
+		declarations := schemeDeclaration.FindAllStringIndex(css, 2)
+		if len(declarations) == 0 {
+			continue
+		}
+		// Only a single, unconditional declaration on html or :root can
+		// select the canvas. Do not infer it from nested or media rules.
+		if scheme != "" || len(declarations) > 1 || len(n.Parent.Attr) != 0 || strings.Contains(css[:declarations[0][0]], "@") {
+			return "", false
+		}
+		match := rootScheme.FindStringSubmatch(css)
+		if match == nil {
+			return "", false
+		}
+		scheme = strings.ToLower(strings.Join(strings.Fields(match[1]), " "))
+	}
+	if scheme == "" {
+		scheme = "light"
+	}
+	return scheme, true
+}
+
 func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	switch n.Type {
 	case html.CommentNode, html.DoctypeNode:
@@ -129,12 +193,17 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	case html.TextNode:
 		text := n.Data
 		if n.Parent.Data == "style" {
-			if !localStyle(text) {
+			if !localStyle(text) || strings.Contains(text, "]]>") {
 				return false
 			}
 			// The author's root is html. In particular, selectors for inline
 			// icons must never hide or resize the enclosing SVG image.
-			text = "@scope (foreignObject) {" + widgetImageSelectors(text) + "}"
+			// Keep a stylesheet in one XML text section. Escaping each
+			// newline and quote separately slows the image decoder.
+			out.WriteString("<![CDATA[@scope (foreignObject) {")
+			out.WriteString(widgetImageSelectors(text))
+			out.WriteString("}]]>")
+			return true
 		}
 		return xml.EscapeText(out, []byte(text)) == nil
 	case html.ElementNode:
@@ -201,13 +270,6 @@ func writeImageNode(out *bytes.Buffer, n *html.Node) bool {
 	out.WriteByte('>')
 	if n.Data == "head" {
 		out.WriteString(widgetBaseCSS)
-		// Frames with a different color scheme get an opaque canvas.
-		// Paint it behind the author backgrounds so a transparent reset
-		// cannot remove it. The pseudo-element inherits html's used scheme.
-		out.WriteString(`<style>
-html::before{content:"";position:fixed;inset:0;z-index:-2147483648;background:light-dark(transparent,Canvas)}
-@media(prefers-color-scheme:dark){html::before{background:light-dark(Canvas,transparent)}}
-</style>`)
 	}
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if !writeImageNode(out, c) {

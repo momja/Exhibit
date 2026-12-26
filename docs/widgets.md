@@ -56,6 +56,8 @@ This keeps rules for SVG icons from styling the outer image.
 
 Scripts, portable themes, resource references, unsupported markup, source
 over 64 KiB and connection-protected glances keep the existing frame.
+Root-relative lengths such as `rem` and conditional or complex color schemes
+also use frames to preserve the original text size and canvas.
 WebKit also keeps frames because its SVG image rendering can put light-mode
 text on a dark card. Browsers without CSS `@scope` or `light-dark()` request
 the normal widget frame.
@@ -65,6 +67,10 @@ learns eligibility when a glance is saved or its regular widget document
 renders. The process keeps up to 4,096 immutable blob IDs. After a restart
 or eviction, the first visit uses the frame again. It never reads a blob
 while listing cards to determine eligibility.
+
+The gallery keeps previews in inert templates until layout identifies the
+visible cards. It starts those previews as soon as the grid has been parsed.
+The gallery controller mounts nearby cards and releases distant ones.
 
 Image requests carry their own short-lived credential. Scrolling back
 requests a fresh one through the existing owner or recipient route. If an

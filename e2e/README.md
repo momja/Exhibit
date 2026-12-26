@@ -151,8 +151,9 @@ BASELINE_PORT=18180 node e2e/gallery-paint.mjs live
 ```
 
 The benchmark uses Search by default. Set `GALLERY_PATH=/` to star the fixtures
-and measure the Starred home page. It creates 24 artifacts per server, warms both pages once,
-alternates build order for 11 navigations and deletes its artifacts. It uses
+and measure the Starred home page. It creates 24 artifacts per server, warms
+both pages once, alternates build order for 11 navigations and deletes its
+artifacts. Set `RUNS=21` to collect 21 navigations per build. It uses
 the mortgage calculator for static cards and Run Log for live cards, half
 of each in mixed mode. At 1280×800 it reports navigation through the next
 animation frame after all visible glances decode or signal readiness, plus
